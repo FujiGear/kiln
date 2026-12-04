@@ -48,7 +48,9 @@ public static partial class Coverage
         Row("Game types (Kiln.Ecs, Reflected, GameTypes)", CoverageKind.RecordingFake,
             "the kit's kiln.types holds the types of the Kiln.Game beside the tests (the layouts the mod was compiled against: about 1,500 " +
             "structs, enums and arrays of the game's components and events), so Ecs.TryGet, Ecs.Has, Ecs.All, Reflected.Component and " +
-            "GameTypes.Find work on the fake world. Without a Kiln.Game in the test output the service is unavailable. Unavailable either " +
+            "GameTypes.Find work on the fake world. Without a Kiln.Game in the test output it lists no types (GameTypes.Available is false). " +
+            "Either way it names the ImpactVariable records the ability natives fake lays out (Kiln.Abilities reads a native call's " +
+            "arguments through them). Unavailable either " +
             "way: game systems and their hooks (GameSystems), the profiler, the game's event streams (GameEvents), default values, " +
             "alignments, and the game's other 9,500 types", TypesFake.Service);
     }

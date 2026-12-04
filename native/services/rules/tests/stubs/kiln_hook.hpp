@@ -103,4 +103,6 @@ private:
 // check fails closed here, as with a table too old to qualify code (the rules host test builds items/pide.cpp).
 namespace kitems {
 template <size_t N> bool qualified_code(const void*, uintptr_t, const uint8_t (&)[N]) { return false; }
+// since 0.2.0-dev.32.16 createPide's spawn site is checked as a sigdb range [site, items/PideSpawnEnd): fails closed too
+inline bool qualified_range(const void*, uintptr_t, uintptr_t) { return false; }
 }  // namespace kitems

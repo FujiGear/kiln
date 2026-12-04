@@ -315,6 +315,12 @@ Commands.Register("time", ctx =>
   ([Server settings](#server-settings)). `Commands.UnknownCommands` (`UnknownCommandPolicy.PassThrough` /
   `Reply`) reads the value in effect; a mod may set it in code, but the server's chat.json, when it sets the key, wins.
   Commands run from the console, the control folder or code (`Commands.Execute`) still report unknown names as errors.
+- Since **0.2.0-dev.32.16**, names and aliases may start with one `/`: register `/set` for `//set`, or alias a normal
+  command as `/s` for `//s`. Both plain and typed registrations work. Check `Commands.DoubledPrefixAvailable`
+  (`chat.double_prefix`, managed, static, no native/game dependency). A registered alias keeps its primary command's
+  permissions; a leading-slash primary has its own node such as `mymod.command./set`. **Unregistered `//` lines stay
+  ordinary chat exactly as typed, even with `unknownCommands: "reply"`.** Console files run registered doubled-prefix
+  commands but keep other `//` comments. No EMF parser change is needed. Details: [Commands](../commands.md#worldedit-style-doubled-slashes-since-020-dev3216).
 - Code: `CommandResult r = Commands.Execute(CommandSource.Console, "time 7:30");` (tick thread). `r.Found`, `r.Denied`,
   `r.Ok`, `r.Error`, `r.Output`, `r.Text`. Sources: `CommandSource.Console` (admin), `CommandSource.Remote("dashboard",
   admin: true)`, `CommandSource.ForPlayer(entity)`.
@@ -330,7 +336,14 @@ Commands.Register("time", ctx =>
 - Kiln's shared commands: a service's command tree that mods ask for (`CreatureAdminCommands.Register()`,
   `BuildCommands.Register()`) belongs to Kiln (owner `kiln`, node `kiln.command.<name>`). It is added once, however
   many mods ask, stays while one of their registrations is held, and goes when the last one is disposed or its mod
-  unloads. Its handlers run as Kiln.
+  unloads. Its handlers run as Kiln. Since 0.2.0-dev.32.16 Kiln holds `/build` itself from its first service tick, so
+  it never goes ([build.md](build.md#commands-build-admin-only)).
+- Which lines Kiln.Chat takes: Kiln.Chat subscribes to kiln.chat once a mod asks for players' lines (a `Received`
+  handler, a command of its own, a share of a Kiln command, `Diagnostics.Inject`), and from then on takes every line.
+  Kiln's own commands, registered with no mod, did not subscribe, so on a server where no mod asked they were not in the
+  chat (only the console folder ran them). Since 0.2.0-dev.32.16 Kiln subscribes for `/build` in every world, but until
+  a mod asks it takes only the lines that name `/build`: every other line, Kiln's other commands (`/help`, `/types`,
+  `/component`, `/quests`, `/kick` ...) among them, goes on to the game untouched, as before.
 - Handlers run on the tick thread in their mod's context (Scheduler, `await`, services attribute work to that mod).
 
 ## Tab completion in the game's chat (kiln:chat)

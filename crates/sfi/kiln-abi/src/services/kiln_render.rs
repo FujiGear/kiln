@@ -5,6 +5,34 @@ use crate::*;
 pub const KILN_RENDER_CAPTURE_READBACK: i32 = 2;
 pub const KILN_RENDER_CAPTURE_REPEAT: i32 = 1;
 pub const KILN_RENDER_CAPTURE_STOP: i32 = 4;
+pub const KILN_RENDER_DEPTH_PLAIN: i32 = 2;
+pub const KILN_RENDER_DEPTH_TESTED: i32 = 0;
+pub const KILN_RENDER_DEPTH_TESTED_OR_PLAIN: i32 = 1;
+pub const KILN_RENDER_FACES_CULL_BACK: i32 = 2;
+pub const KILN_RENDER_FACES_ENDED: i32 = 1;
+pub const KILN_RENDER_FACES_FACE_LIMIT: i32 = 8;
+pub const KILN_RENDER_FACES_FAILED: i32 = 2;
+pub const KILN_RENDER_FACES_HIDDEN: i32 = 1;
+pub const KILN_RENDER_FACES_LIVE: i32 = 0;
+pub const KILN_RENDER_FACES_NO_BACKEND: i32 = 1;
+pub const KILN_RENDER_FACES_OK: i32 = 0;
+pub const KILN_RENDER_FACES_OVERLAY_OFF: i32 = 2;
+pub const KILN_RENDER_FACES_OWNER: i32 = 4;
+pub const KILN_RENDER_FACES_OWNER_LIMIT: i32 = 6;
+pub const KILN_RENDER_FACES_RELEASED: i32 = 3;
+pub const KILN_RENDER_FACES_SHOWN_ALL: i32 = 0;
+pub const KILN_RENDER_FACES_SHOWN_BUDGET: i32 = 5;
+pub const KILN_RENDER_FACES_SHOWN_EMPTY: i32 = 3;
+pub const KILN_RENDER_FACES_SHOWN_ENDED: i32 = 8;
+pub const KILN_RENDER_FACES_SHOWN_GPU: i32 = 9;
+pub const KILN_RENDER_FACES_SHOWN_HIDDEN: i32 = 2;
+pub const KILN_RENDER_FACES_SHOWN_NO_CAMERA: i32 = 7;
+pub const KILN_RENDER_FACES_SHOWN_NO_DEPTH: i32 = 6;
+pub const KILN_RENDER_FACES_SHOWN_OUT_OF_VIEW: i32 = 4;
+pub const KILN_RENDER_FACES_SHOWN_WAITING: i32 = 1;
+pub const KILN_RENDER_FACES_TOTAL_LIMIT: i32 = 7;
+pub const KILN_RENDER_FACES_UNAVAILABLE: i32 = 3;
+pub const KILN_RENDER_FACES_WORLD: i32 = 5;
 pub const KILN_RENDER_OUTLINE_DESPAWNED: i32 = 17;
 pub const KILN_RENDER_OUTLINE_ENDED: i32 = 3;
 pub const KILN_RENDER_OUTLINE_EXPIRED: i32 = 19;
@@ -56,7 +84,7 @@ pub const KILN_RENDER_TEXT_CENTER_Y: i32 = 8;
 pub const KILN_RENDER_TEXT_OUTLINE: i32 = 2;
 pub const KILN_RENDER_TEXT_RIGHT: i32 = 16;
 pub const KILN_RENDER_TEXT_SHADOW: i32 = 1;
-pub const KILN_RENDER_VERSION: u32 = 6;
+pub const KILN_RENDER_VERSION: u32 = 7;
 pub const KILN_TEXT_STYLE_BOSS_NAME: i32 = 5;
 pub const KILN_TEXT_STYLE_HINT: i32 = 8;
 pub const KILN_TEXT_STYLE_MAP_LABEL: i32 = 3;
@@ -227,6 +255,65 @@ pub struct KilnRenderTextureStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderFace {
+    pub corner: [f32; 3],
+    pub edge_u: [f32; 3],
+    pub edge_v: [f32; 3],
+    pub rgba: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderFaceBatch {
+    pub size: u32,
+    pub flags: u32,
+    pub origin: [f64; 3],
+    pub depth_mode: u32,
+    pub occluded_alpha: f32,
+    pub depth_bias: f32,
+    pub depth_bias_rel: f32,
+    pub priority: i32,
+    pub reserved: [u32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderFaceInfo {
+    pub size: u32,
+    pub state: u32,
+    pub reason: u32,
+    pub refusal: u32,
+    pub faces: u32,
+    pub drawn: u32,
+    pub why_not: u32,
+    pub tested: u32,
+    pub version: u32,
+    pub reserved: u32,
+    pub frame: u64,
+    pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderFacesStatus {
+    pub size: u32,
+    pub available: u32,
+    pub depth: u32,
+    pub depth_live: u32,
+    pub batches: u32,
+    pub faces: u32,
+    pub drawn: u32,
+    pub budget: u32,
+    pub depth_width: u32,
+    pub depth_height: u32,
+    pub depth_frames: u64,
+    pub frames: u64,
+    pub detail: [core::ffi::c_char; 128],
+    pub depth_detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -259,4 +346,11 @@ pub struct KilnRenderApi {
     pub texture_release: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub texture_clear: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub texture_status: Option<unsafe extern "C" fn(*mut KilnRenderTextureStatus) -> KilnResult>,
+    pub faces_create: Option<unsafe extern "C" fn(KilnOwner, *const KilnRenderFaceBatch, *const KilnRenderFace, u32, *mut KilnHandle) -> KilnResult>,
+    pub faces_set: Option<unsafe extern "C" fn(KilnHandle, *const KilnRenderFace, u32) -> KilnResult>,
+    pub faces_options: Option<unsafe extern "C" fn(KilnHandle, *const KilnRenderFaceBatch) -> KilnResult>,
+    pub faces_info: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderFaceInfo) -> KilnResult>,
+    pub faces_release: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub faces_clear: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub faces_status: Option<unsafe extern "C" fn(*mut KilnRenderFacesStatus) -> KilnResult>,
 }

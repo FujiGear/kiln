@@ -120,7 +120,18 @@ struct Shape {
     Guid pool;
     std::set<std::string> dependencies;
     bool terrain_brush = false;          // raw fill bytes rather than building-shape bits
+    // A scaled copy of a game shape (ScaledShapeBlock, a file's "scaledShapes" section, since 0.2.0-dev.32.16): the game shape as mods
+    // name it (its Kiln id, game:<its debug name in lower case>) and the factor (kMinShapeScale..kMaxShapeScale). Its size, cells and
+    // preview come from the game's own when the tables merge (resolve_scaled); until then x/y/z/bits are empty.
+    std::string scale_of;
+    uint32_t scale = 0;
+    std::string base_name;               // the game shape item's debug name, once resolved
+    uint32_t base_item_id = 0;
+    Bytes model;                         // the preview model scaled from the game's own; empty: made from the cells (voxel_model)
+    bool scaled() const { return scale != 0; }
 };
+// "block blueprint <name> (mod <mod>)", "block scaledShape <name> (mod <mod>)": how the merge names a shape in what it refuses.
+std::string shape_label(const Shape& s);
 
 // A crafting prop of a mod (PropBlock.Provides): a place in the game's table of props a recipe can ask to stand near (WorkshopRegistryResource.craftingProps), kiln.worldtables'
 // own like a material's id. Read from the "provides" of a prop block in a data file, or from a "craftingProps" block that code defined. docs/kiln/services/worldtables.md.
@@ -358,6 +369,53 @@ struct ModelLayout {
 Bytes voxel_model(const Shape& s, const ModelLayout& M);
 inline constexpr uint8_t kFullCell = 0x12, kRoofCell = 0x08;
 inline constexpr uint32_t kMaxShapeCells = 32;
+
+// ---- scaled game shapes (ScaledShapeBlock, K11, since 0.2.0-dev.32.16) -------------------------------------------------------------
+// Kiln's own bounds, not the game's: a factor of 2..4, each side at most kMaxShapeCells, and a ghost of at most kMaxPreviewCells cells
+// (a preview model is one byte per cell of its box). A game client draws a ghost of more cells than its own preview holds only with
+// worldtables.shape_preview_large (preview.h); the game's own capacity is read from its code, never written here.
+inline constexpr uint32_t kMinShapeScale = 2, kMaxShapeScale = 4, kMaxPreviewCells = 4096;
+// One entry of the game's blueprint-items table: the item, its size in cells and its cells (compressed: one bit per cell; otherwise one
+// fill byte per cell, the terrain shapes).
+struct ShapeEntry {
+    uint32_t item_id = 0, x = 0, y = 0, z = 0;
+    bool compressed = true;
+    Bytes data;
+};
+// Every entry of the table whose item is not in `skip` (the block items, which are in the table too). false + *why: it doesn't read.
+bool read_shape_entries(const Bytes& table, const Layouts& L, const std::set<uint32_t>& skip, std::vector<ShapeEntry>* out, std::string* why);
+// Each cell becomes k x k x k cells: cell (x, y, z) of the result is cell (x / k, y / k, z / k) of the shape, in the table's order (x
+// fastest, then y, then z). false: the data is not one bit (compressed) or one byte per cell of its size, or k is 0.
+bool scale_cells(uint32_t x, uint32_t y, uint32_t z, bool compressed, const Bytes& data, uint32_t k, Bytes* out);
+// A preview model (keen::VoxelModelResource) at k times its size: the game's header with its size times k, each cell's byte k^3 times
+// as scale_cells places them. false + *why: the model doesn't read as its layout says.
+bool scale_model(const Bytes& model, const ModelLayout& M, uint32_t k, Bytes* out, std::string* why);
+// A game item's debug name as Kiln ids hold it (DisplayNames.StableName): lower case, and any other character than a-z 0-9 _ . - as _.
+std::string stable_item_name(const std::string& debug_name);
+// A game item's Kiln id (ItemRegistryNames): game:<its stable name>, and ~<its GUID's first 8 hex digits> after it when more than one
+// item of the game has that name (`shared`).
+std::string game_item_id(const std::string& debug_name, const Guid& item, bool shared);
+// What follows "game:" in a Kiln id a mod writes, in the stable form: "game:Blueprint_Voxel_Block_Wall_Straight_4m" ->
+// "blueprint_voxel_block_wall_straight_4m". "" when the id is no game id.
+std::string game_item_key(const std::string& id);
+// A shape of the game's table as mods see it: its item's Kiln id and debug name, its GUID, the GUID of its preview model (zero: none)
+// and its entry.
+struct GameShape {
+    std::string id, debug_name;
+    Guid item, model;
+    ShapeEntry entry;
+};
+// The game shape a Kiln id names, or nullptr and *why: no game shape has that id, or (written without its ~ suffix) more than one does.
+const GameShape* find_game_shape(const std::vector<GameShape>& shapes, const std::string& id, std::string* why);
+// What a placement of a shape fills in the open, as the game counts it (docs/re/building.md 1.2): one per cell of a building shape,
+// and for a terrain shape its fill bytes over 255, rounded.
+uint64_t filled_cells(bool compressed, const Bytes& data);
+// Why a game shape of this size can't be made `k` times bigger ("" when it can): the factor, a side past kMaxShapeCells, a ghost past
+// kMaxPreviewCells.
+std::string scale_refusal(uint32_t x, uint32_t y, uint32_t z, uint32_t k);
+// A scaled shape resolved against its game shape: size, cells (fill bytes for a terrain shape), and the preview scaled from the game's
+// model when there is one. "" when it is made, else the reason (the shape is then not made).
+std::string resolve_scaled(Shape* s, const ShapeEntry& base, const std::string& base_name, const Bytes* base_model, const ModelLayout* M);
 
 // ---- crafting props -----------------------------------------------------------------------------------------------
 // keen::WorkshopRegistryResource.craftingProps: BlobArray<keen::CraftingPropResource> {guid, id (FNV-1a of the GUID), index (the bit in the 64-bit CraftingPropMask), name (a loca

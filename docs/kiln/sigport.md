@@ -515,6 +515,68 @@ runs either way. `kiln-fptool <exe> <request.json>` answers `{"sites": {"<name>"
 `port.py` carries contracts as they are (it edits patterns only). It does not yet compare them on the new build: run
 `sigdb_check.py --fptool` on the new exe before a record is made, and update the accepted texts (or fix the definition)
 for every site that fails; the core holds the features of a failing contract until then.
+## Identical-code qualifications (`qualify.py`, since 0.2.0-dev.32.16)
+
+An exact signature match is not permission to carry a build qualification. The optional port stage
+`port.py ... --prove-identical --old-record OLD_RECORD --test-table STATIC_TEST.py` writes proposals under
+`OUT/proof/`. It can also replay an existing port without running the matcher again:
+
+```sh
+python3 -I tools/sigport/qualify.py --report PORT/report.json --defs PORT/tree/client.json \
+  --cache PORT_CACHE --old-record OLD_RECORD --steam-build NEW_BUILD \
+  --test native/core/tests/map_control_sigdb_test.py --writer both -o PROOF
+```
+
+The cache directory is read-only here. Cached hashes propose function pairs; they never establish identity. Cache
+loads use the study's restricted unpickler (`loadpkl.py`), including the ordinary sigport exe reader: only plain
+containers and arrays load, and a cache it refuses (another class, a malformed file, not a field map) stops the tool
+with exit 2, never an exit 1 that reads as an incomplete port. Function bounds
+come freshly from the PE exception table and bounded leaf control-flow graphs reached by direct calls, never from
+cached extents. Gaps, incomplete decodes, overlapping leaves and ambiguous mappings are not identical.
+
+For each guarded feature the stage checks every declared symbol, every probe strategy, enclosing bodies of constant
+captures, qualification constant pins, required features and the reachable direct-call closure. Every non-relocation
+byte must agree, including register bits, immediates, stack/struct displacements, prefixes and instruction/chunk
+boundaries. Only RIP displacement fields, consistently mapped relative branch operands, and bounded compiler-switch
+address fields/table entries may move. Import transfers must name the same import. Relocation mappings must be
+one-to-one across the whole dependency closure; changed switch bounds, byte maps or targets are not relocations.
+There is no skeleton mode. Unproven code/data addresses, unresolved dependencies and changed values stay held with
+specific reasons; a source build must already qualify the feature. A supplied source record's feature holds (including
+required features) and holds of the qualification itself block carry: identical code cannot reapprove a held contract.
+Malformed source holds are refused. A code proof records `static`, never a new lab run.
+
+Outputs are proposals, not a verified record and not modifications of live definitions:
+
+- `qualifications.record.json`: the final build-record format's `qualified` entries (`level`, `date`, `evidence`) and
+  explicit feature `holds`. The writer creates an **unverified output-only candidate** at
+  `builds/<side>/<new-sha>.json` with `build_record.py` and invokes its `qualify` command for each proven entry.
+  `qualification-writer.json` records those command arguments. A refused record-only qualification is absent, so it
+  remains off; its reason is in the proof, not a fictitious sigdb feature hold. Explicit holds from the port's
+  partial plan survive unchanged; a code qualification never silently clears them. No repository record is edited.
+  A legacy core-only guard without a `"qualified/NAME"` literal uses the legacy adapter instead: the stage never
+  bypasses `build_record.py qualify`'s name validation. `--writer record` holds such a guard with an adapter reason.
+- `qualifications.legacy.json` and `qualifications.patch`: new entries for the existing per-feature qualification
+  lists. A client patch targets only client definitions/overlays, never shared server files. `--writer record|legacy|both`
+  chooses the adapter; the proof is independent of the destination format. The seven former C++ qualification lists
+  now use build-record entries, not generated C++ edits.
+- `test-tables.json` and `test-tables.py`: per-build test rows, read as literal data without importing or executing
+  the tests. `test_tables.json` supplies explicit schemas; `--table-bindings FILE` adds/replaces those bindings.
+  `steam-build` tables take their values from the supplied build metadata. `sites` tables bind `(label, pins)` to
+  named resolved symbols (for example the test's `SITES` list): every old pin must agree with that name, and its
+  enclosing function/offset must be byte-identical apart from checked relocations. These **test-row** proofs have
+  explicit `build-identity` or `symbol-pins` scope; they do not qualify a feature whose wider dependency closure is
+  held. Other literal-only rows require the whole feature proof. An in-image integer is never guessed to be a
+  pointer: untyped addresses, unsupported expressions and instruction-operand text stay held for a new measurement.
+  Nor is the old build's number copied under the new key: without a `steam-build` binding the row stays held.
+  Run the original static suite after applying a proposed row.
+- `qual-proof.json` and `qual-proof.txt`: individual decisions, byte-proof evidence and refusal reasons.
+
+`qualification_guards.json` names dependencies for record-only guards. It contains no game values. A marker catalog
+peer relation, SET contract scan or DLLmod binding/layout approval is not established by identical sigdb code; these
+remain unqualified until their own evidence is supplied. Client presentation also needs its non-sigdb frame contracts.
+This is intentionally narrower than the old advisory study: the study masked all external branch targets, treated
+unbounded switch-table tails loosely, and used cached normalized hashes. Historical hand ports also used measurements,
+contract-specific reasoning and labs. Neither a study percentage nor a hand approval is substituted for this stage's proof.
 
 ## Benchmarks (`bench.py`)
 | Run | Symbols P / R | Constants P / R |
@@ -594,13 +656,27 @@ record (deployed `kiln/sigdb/builds/server/` or the source tree's `sigdb/builds/
 ### `kilnctl update <name>`
 stop → backup → cache the exe (if verified) → steamcmd → `sigdb_check` → if Kiln is deployed and the new sha has no
 verified record: **port → gate → mark → registry proof** → summary → start. Marking requires all three:
-1. the port is complete (nothing lost, nothing below confidence),
+1. the port is complete, **or** it has a contained partial-port plan (since 0.2.0-dev.32.16): every unproven
+   symbol/constant and its scope/capture consumers are covered by explicit feature holds with readable reasons.
+   Required features and typed-link rows are held too. A must-port failure, written-tree mismatch, or unproven name
+   without a declared consumer still refuses marking,
 2. the deployed definitions work as they are (`symbols.patch` is empty). Otherwise the instance would run definitions
    the gate did not test,
 3. the gate is green (its capability sweep included: every row that went off is explained by the record).
 
+Build-specific alternatives are ordinary `find` strategies, not a new runtime schema. `port.py` now accounts for
+an existing unique match on the new build even when that alternative has no site on the old build; the old alternative
+is preserved rather than regenerated over the hand port. A probe is an AND group, so every strategy in it is scored:
+one with no old site that matches the new build once counts as an existing match, and one with an old site is still
+judged by the function matcher (an exact match outside the function its old site maps to stays a low-confidence hold),
+so a new-build-only strategy neither creates a zero-confidence hold nor hides one. This is a static match, not an
+identical-code proof.
+
 Then kilnctl writes `kiln/sigdb/builds/server/<sha>.json` with `"verified": true` into the instance (never replacing a
-verified record), a copy for the repository into the port's folder, and the gate result (with its capability table) as the new baseline. Without
+verified record), preserving every proposed hold exactly, a copy for the repository into the port's folder, and the
+gate result (with its capability table) as the new baseline. A partial result is **verified with holds**, not complete:
+only the covered features stay off; their reasons are in the record and capability report. The candidate record's SHA
+and side must match the report. Without
 all three, nothing is marked and `NEXT.txt` in the port's folder says what a human has to do (apply the patch and
 redeploy, review the low-confidence names, look at the gate's regressions). The server then starts in safe idle as
 before. `--no-port` keeps the old report-only behaviour, `--no-gate` ports without booting (nothing is marked), and
@@ -745,6 +821,17 @@ strategies, the gate booted the candidate definitions (197/197 symbols, 319/319 
 for a human (NEXT.txt + symbols.patch).
 
 ## Game values come from the build
+
+The tools readers migrated in 0.2.0-dev.32.16 keep separate scoped probes for the ammo catalog's access,
+hash map and held-item pointer (`@ui/AmmoCatalogAccess`, `@ui/AmmoCatalogMap`, `@ui/AmmoHeldInfo`). Each is an
+input only of its own reader: `ui.ammo.catalog` (access/map) or `ui.ammo.context` (held pointer). A lost probe
+holds exactly that reader feature, never the shared list/pick qualification or terrain picker. ItemInfo and
+ItemCategory are absent from these builds' reflection exports, so the selector's own category/subtype
+subtractions supply their routing values too. `catalog_sigdb_test.py` proves the old values and unchanged
+feature states on all seven supported images, and removes each probe in turn to check refusal scope.
+InventorySetup size/field checks and the held observer's named actionbar index use `kiln.types` instead.
+None of this changes hook installation, original-byte qualification or mid-link site contracts.
+
 A port only carries what sigdb and kiln.types know. A number written into Kiln's code does not move with the game: after
 the 12-01 update, `kDynamicAggroSize = 0xb20` (the game's DynamicAggro became 0xaf0 bytes), the exact-SHA build lists of
 the entity check and the terrain hooks, SET's tested link stamps, ItemInfo offsets and PlayerInputType/CursorFlag
@@ -757,7 +844,23 @@ running build**.
 | An offset or size only the code knows (a frame slot, a field the reflection lacks) | A sigdb constant, captured per build from the instruction that uses it: a typed hole in the symbol's pattern (`0F B6 53 {tools/cost.cell:d8}`), declared under `constants` and listed by its feature; read with `api->constant(text("tools/cost.cell"), &v)`. sigport ports it ("6. Constants" above) |
 | An enum number or a flag bit | kiln.types by name: `kiln::game_enum::value(t, "keen::ecs::PlayerInputType", "Sprint")` (-1: not on this build), `bit(t, "keen::ecs::CursorFlag", "NoPermissionItem")` |
 | "Only on the builds we measured" (an exact-SHA or link-stamp list) | The build record: the feature's level, or a hold with its reason (`sigdb/builds/README.md`). A list in the code has to be edited for every game update, and says nothing to the capability table |
-| A byte check on game code (a prologue, an instruction the hook relies on) | The symbol's sigdb pattern. The pattern is what sigport ports; bytes compared in the code are not ported |
+| A byte check on game code (a prologue, an instruction the hook relies on) | The symbol's sigdb pattern. The pattern is what sigport ports; bytes compared in the code are not ported. When a rel32 hole elsewhere also captures the symbol, the capture alone resolves it: put the checked bytes in a probe scoped to the symbol's start (`@dyes/TintPayEntry`, `@stations/AddToBaseStock.entry`) and list it in the features that rely on them |
+| How far the checked code reaches (a range kiln.hooks' code-state check covers, a function's reach) | An end symbol: a pattern scoped to the start symbol whose `offset` is where the checked code ends (`items/PideSpawnEnd`, `stations/RebuildBaseStockReach`). The code checks `[start, end)`; a lost end turns off only the features that list it |
+
+Since **0.2.0-dev.32.16** the core's own UI services take their layouts from sigdb as well. `ui.gemforge.sources`
+reads every view and selection offset (`ui/view.*`, `ui/gemforge.selected`, `ui/gemforge.selectedView` and
+`ui/gemforge.selectedViewLast`, the last captured in the hooked resolve's own pattern, so losing it holds that row
+alone) and compares the live code at its hook sites with the exe file's bytes instead of byte strings in the code; the
+inventory slot reads take the slot result's size from `ui/slot.resultBytes`.
+`tools/sigport/tests/test_gemforge.py` (`KILN_GEMFORGE_EXE=<copy>`) checks the values on each client and that a lost
+resolve holds only `ui.gemforge.sources`.
+The centre banner (`ui.hud.banner`) writes its entry at the offsets the game's own drawer reads (`ui/center.new`,
+`main`, `second`, `sound`, captured by the probes `@ui/CenterDraw*`; `tools/sigport/tests/test_xp_line.py`). The
+entity screens take each HUD screen and the client view's fields by name from kiln.types (`keen::HudScreenType`,
+`ClientInteractionOffer.isOffered`, `InteractionLock.requiredItem`/`requiredPermission`,
+`ClientInteractionLock.itemUsed`), and the server's check (`ui.entity_check`) captures the lock flags, the spark code
+and the event walk's layout (`ui/EntityCheckSpark`, `ui/EntityCheckEventWalk`); its track stride, which only an
+addressing mode's scale holds, is a fixed value pinned by `ui/EntityCheckTracks`' pattern.
 
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
@@ -808,6 +911,36 @@ quest_layout_types_test.py --exe <static-copy> ...` parses the same tables, reso
 `kiln_game_enum.hpp` does, checks every build gives one value equal to the host tests' fixture
 (`tests/quest_layout_fixture.h`) and the replaced literal, and that each lost capture holds exactly its features
 (the blob capture none, a flame capture `quests.flame` and nothing else).
+Since 0.2.0-dev.32.16, kiln.combat's first literal batch follows both routes by who reads the value. The HitCandidate's
+entity fields are read by the hit hooks, which install at boot before kiln.types is available. So sigdb captures them
+(`@combat/HitConclusion.entities`, the five `combat/hit.*` entity constants), and they are inputs of `combat.hits` only.
+The transforms a damage request writes, Kiln's WorldTransform view and the HitEventFlags bits are read by kiln.types at
+`on_ready` (`native/services/combat/reflected_hit.h`); a missing name turns off only damage requests, transform reads or
+that bit. `native/services/combat/tests/hit_fields_sigdb_test.py --exe <static-copy> ...` checks the values and that a
+lost probe holds exactly `combat.hits`; `tests/reflected_test.cpp` checks the reflected part over a fake kiln.types.
+Skill-screen records (since 0.2.0-dev.32.16) illustrate narrow dependencies: the existing map captures feed the reader
+and writer, while `skills/ui.rec_low` is needed only by the shadow-node screen writer. It is checked there, after the
+screen hook's own feature check; it is not an input of `skills.shadow` or the read-only client view. A missing write
+capture leaves the other skill features unchanged. The static regression removes each record/map probe and checks the
+exact feature-state differences; the host fixture removes each writer capture before a write.
+Since **0.2.0-dev.32.16**, the scrolling pause menu (`ui.menu_scroll`, `client.d/ui.json`) takes the layout of the
+blocks it fills from the game's own list scroll view: `@ui/InfoScroller.scrollbar` captures the frame slots where the
+recipe-info list builds its scroll parameters and scrollbar (`ui/list.*`; each field is its store's slot minus its
+block's slot), `@ui/ScrollParamsInit.end` and the bar copy's last store give the two blocks' sizes, and
+`@ui/UiVStack.frame` and `@ui/ScrollLayoutBegin.frame` give a frame builder's node, the builder's size and the scroll
+layout's size. These probes and constants are inputs of `ui.menu_scroll` alone. `menu_scroll.h` refuses a field outside
+its block, a block larger than Kiln's storage or split config halves; those checks run after the feature resolved, so
+a capture sigdb lost keeps sigdb's reason. When porting, run `native/services/ui/tests/menu_scroll_sigdb_test.py --exe
+<copy>` for each client: it checks that every derived value equals what 0.2.0-dev.32.13 compiled in, and that losing any
+one probe holds `ui.menu_scroll` and no other feature.
+In the same release the character preview's stock factory call and target description (`preview/factory.*`,
+`preview/target.*` in `@preview/ClientCreate.factory`, `@preview/ClientCreate.result` and `@preview/StockTarget.contract`,
+inputs of `ui.character_preview_backend` and listed in each measured build of its qualification) and the main-menu
+footer's text object (`ui/footer.text_next` in `@ui/MainMenuFooter.next_line`, an input of `ui.menu_footer`) are laid out
+from frame-slot captures the same way. The footer's window call is the named symbol `ui/MainMenuFooterWindowCall`
+(ui/MainMenuFooter's pattern with an `offset` at its last E8); it is optional and no feature's input, as Kiln keeps the
+game's window call without it. `native/services/ui/tests/ui_layouts_sigdb_test.py --exe <copy>` checks those values and
+lost probes per client.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,

@@ -67,6 +67,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread -I"$vkh" "$here/v
 "$out/vk_external_tsan_test"
 # kiln.render v6's render textures (render_texture_core.h): limits, refusals, the capture budget, the ends, read-back
 bash "$here/render_texture_test.sh"
+# kiln.render v7's world faces (faces_core.h): arguments, limits, the ends, batching and the frame budget, culling, the
+# depth math the shaders mirror, the depth tap's command and layout checks, the capability rows
+bash "$here/faces_test.sh"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/text_style_test.cpp" -o "$out/text_style_test"
@@ -102,6 +105,20 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/menu_scroll_test.cpp" -o "$out/menu_scroll_test"
 "$out/menu_scroll_test"
 bash "$here/run-menu-scroll-host.sh"
+# its layouts from sigdb's captures on read-only client copies (read as files, never run): each value as 32.13 compiled
+# in, each lost probe holds ui.menu_scroll alone (menu_scroll_sigdb_test.py; slow: one sigdb resolve per probe)
+if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
+    python3 -I "$here/menu_scroll_sigdb_test.py" --exe "$KILN_CLIENT_EXE" ${KILN_CLIENT_NEW_EXE:+--exe "$KILN_CLIENT_NEW_EXE"}
+else
+    echo "SKIP menu_scroll signatures: supply KILN_CLIENT_EXE (a static client copy)"
+fi
+# the preview's stock factory/target layouts, the footer's text object and window call from sigdb's captures on read-only
+# client copies: each value as 32.13 compiled in, each lost probe holds its own feature alone (ui_layouts_sigdb_test.py)
+if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
+    python3 -I "$here/ui_layouts_sigdb_test.py" --exe "$KILN_CLIENT_EXE" ${KILN_CLIENT_NEW_EXE:+--exe "$KILN_CLIENT_NEW_EXE"}
+else
+    echo "SKIP ui layout signatures: supply KILN_CLIENT_EXE (a static client copy)"
+fi
 # the middle and side mouse buttons and the wheel as key presses: twins of raw records and messages, notches (mouse_press.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/mouse_press_test.cpp" -o "$out/mouse_press_test"
 "$out/mouse_press_test"
@@ -189,6 +206,9 @@ python3 -I "$here/popups_sigdb_test.py"
 # Kiln's line in the main menu's footer: its text, its mark's place, when Kiln's copy runs (menu_footer.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/menu_footer_test.cpp" -o "$out/menu_footer_test"
 "$out/menu_footer_test" "$here/../../../../sigdb/symbols/client.d/ui.json"
+# which HUD screens have a target entity: keen::HudScreenType's names from the build's reflection (hud_screens.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/hud_screens_test.cpp" -o "$out/hud_screens_test"
+"$out/hud_screens_test"
 # Kiln's own texts kiln.ui draws (ui_text.h): the handoff from Kiln.Ui, English fallback, plurals, placeholders, and the
 # built-in English against runtime/locales/en.json
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" "$here/ui_text_test.cpp" -o "$out/ui_text_test"
@@ -231,7 +251,7 @@ done
 wait
 objs=("$out/imgui.o" "$out/imgui_draw.o" "$out/imgui_tables.o" "$out/imgui_widgets.o")
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
-    -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" -I"$imgui/vulkan-headers/include" \
     "$here/render_host_test.cpp" "${objs[@]}" -o "$out/render_host_test"
 "$out/render_host_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
@@ -286,8 +306,9 @@ else
 fi
 # 0.2.0-dev.32.3: what proves a chest, factory or altar screen opened (client), and the server's check before it
 # (ui.entity_check, both exes); 0.2.0-dev.32.11 (kiln#179): NPC crafting through the game's NPC window. Static PE copies
-# only, read, never launched.
-for t in ui_entity_screens_v2_sigdb_test.py ui_entity_check_sigdb_test.py ui_entity_screens_npc_sigdb_test.py; do
+# only, read, never launched. 0.2.0-dev.32.16 (kiln#181): an entity screen's navigation bar (ui.entity_screens.nav).
+for t in ui_entity_screens_v2_sigdb_test.py ui_entity_check_sigdb_test.py ui_entity_screens_npc_sigdb_test.py \
+    ui_entity_screens_nav_sigdb_test.py; do
     echo "== $t"
     if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
         PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/$t" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"

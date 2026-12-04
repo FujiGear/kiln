@@ -27,6 +27,9 @@
 //    later (a hot load) is kept from that player until it is cleared again, at its next content ack.
 //  - Client guard: a mid hook where the game's create path uses its template lookup drops a create of a template this
 //    game lacks, along the game's own failure path.
+// Entity holds (kiln.net.holds, kiln_net_holds.h, holds.h; since 0.2.0-dev.32.16): the same queue hook keeps one entity
+// (and its children) from every player's game but the local machine's and the ones a hold names, whatever their Kiln; what
+// it kept goes out from the player's own job once nothing keeps it.
 #include <windows.h>
 
 #include <algorithm>
@@ -49,6 +52,7 @@
 #include "create_guard.h"
 #include "game.h"
 #include "health.h"
+#include "holds.h"
 #include "outbound.h"
 #include "kiln_api.h"
 #include "lab.h"
@@ -57,6 +61,7 @@
 #include "safetyhook.hpp"  // safetyhook::Context: the mid handlers' register view
 #include "services/kiln_assets.h"
 #include "services/kiln_net.h"
+#include "services/kiln_net_holds.h"
 // Steam peer-to-peer messages (kiln_net.h, steam_messages.h)
 #include "../../core/src/launch_internal.h"  // kiln.internal.launch (Kiln-internal, the core's own)
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal, the core's own)
@@ -245,6 +250,12 @@ std::atomic<uint64_t> g_known_count[32];
 // the GameServer, so the first enqueue after a template was added reads the new count.
 std::atomic<uint64_t> g_step{1}, g_count_step{0}, g_count{0};
 constexpr size_t kMaxKeptBack = 65536;
+// kiln.net.holds: g_holds is the queue hook's view (lock-free), g_hold_entries what was asked for (g_mu), g_hold_rows the
+// rows g_holds was last given (g_mu): a slot a row no longer holds from gets what its job kept back.
+knet::holds::Table g_holds;
+knet::holds::Holds g_hold_entries;
+std::vector<std::pair<uint32_t, uint32_t>> g_hold_rows;
+std::atomic<uint64_t> g_hold_kept{0}, g_hold_sent{0};
 constexpr uint8_t kStateInHeap = 8;           // the entity state's flag byte: it is in the player's heap (0x66922c)
 std::atomic<const KilnAssetsApi*> g_assets{nullptr};
 
@@ -321,6 +332,21 @@ void forget_slot(uint32_t slot) {
     g_known_count[slot].store(0, std::memory_order_release);
 }
 
+// kiln.net.holds: the rows of the hook's view from the holds and this world's players (a slot whose player is not known yet
+// is held from). Returns the slots a row holds less from than before: what their jobs kept back is looked at again.
+uint32_t recompute_holds_locked() {
+    std::vector<knet::holds::Slot> slots;
+    for (const auto& [id, p] : g_peers)
+        if (p.has_player && p.rec.slot < 32 && (p.transport == KILN_NET_TRANSPORT_GAME || p.bound || is_local_machine(id)))
+            slots.push_back({p.rec.slot, p.rec.entity, is_local_machine(id)});
+    auto rows = knet::holds::rows(g_hold_entries, slots);
+    if (rows == g_hold_rows) return 0;
+    const uint32_t lost = knet::holds::lost(g_hold_rows, rows);
+    g_holds.publish(rows);
+    g_hold_rows = std::move(rows);
+    return lost;
+}
+
 // Which player slots get no entities of Kiln-only templates: every remote player Kiln.Network hasn't cleared. A cleared
 // player's slot gets the templates there were when it was cleared; entities of templates added since wait for its next
 // clear (hk_enqueue).
@@ -350,6 +376,7 @@ void recompute_withheld_locked() {
     // A slot no longer withheld sends what its job kept back. Release: a hook that sees the new mask sees the cleared slots.
     const uint32_t old = g_withheld_slots.exchange(mask, std::memory_order_acq_rel);
     resend |= old & ~mask;
+    resend |= recompute_holds_locked();
     if (resend) g_resend_slots.fetch_or(resend, std::memory_order_relaxed);
 }
 
@@ -581,8 +608,11 @@ bool entity_kiln_only(uintptr_t storage, uint32_t id, const KilnAssetsApi* a, bo
     return false;
 }
 
+bool keep(uintptr_t storage, uint8_t slot, uint32_t entity);
+
 // Sends what this player's job kept back, from inside that job: the game's own thread and moment for this queue. An id
-// with no state left has gone out of the player's relevance; if it comes back the game queues it again.
+// with no state left has gone out of the player's relevance; if it comes back the game queues it again. An id something
+// still keeps (keep(): withheld, a template added after the last clear, a hold) is kept back again.
 void resend_kept_back(uintptr_t storage, uintptr_t player, uint8_t slot) {
     g_resend_slots.fetch_and(~(1u << slot), std::memory_order_relaxed);
     std::set<uint32_t> ids;
@@ -594,7 +624,9 @@ void resend_kept_back(uintptr_t storage, uintptr_t player, uint8_t slot) {
     for (uint32_t id : ids) {
         uint8_t flags = 0;
         const uintptr_t state = knet::player_entity_state(player, id, &flags);
-        if (state && (flags & kStateInHeap) == 0) g_enqueue.call<void>(storage, player, state, id, options);
+        if (!state || (flags & kStateInHeap) != 0 || keep(storage, slot, id)) continue;
+        g_enqueue.call<void>(storage, player, state, id, options);
+        g_hold_sent.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -649,33 +681,53 @@ bool keep_back_newer(uintptr_t storage, uint32_t entity, const KilnAssetsApi* a,
     return true;
 }
 
+// Whether `entity` stays out of `slot`'s queue now; a kept one is remembered for the slot's job to send later. Withheld
+// slots keep Kiln-only templates, cleared ones the templates added after their clear, and every slot what a hold keeps
+// from it (holds.h: the entity or a parent held from the slot).
+bool keep(uintptr_t storage, uint8_t slot, uint32_t entity) {
+    const uint32_t slots = g_withheld_slots.load(std::memory_order_acquire);
+    if (((slots >> slot) & 1) != 0) {
+        const KilnAssetsApi* a = g_assets.load(std::memory_order_acquire);
+        if (a && entity_kiln_only(storage, entity, a)) {
+            g_withheld_total.fetch_add(1, std::memory_order_relaxed);
+            std::lock_guard<std::mutex> lk(g_kept[slot].mu);
+            if (g_kept[slot].ids.size() < kMaxKeptBack) g_kept[slot].ids.insert(entity);
+            return true;
+        }
+    } else if (((g_cleared_slots.load(std::memory_order_relaxed) >> slot) & 1) != 0) {
+        const KilnAssetsApi* a = g_assets.load(std::memory_order_acquire);
+        if (a && kiln_template_count(a) != g_known_count[slot].load(std::memory_order_acquire) && keep_back_newer(storage, entity, a, slot))
+            return true;
+    }
+    const auto parent = [storage](uint32_t id, uint32_t* p) {
+        uint8_t guid[16];
+        return knet::entity_template(storage, id, guid, p);
+    };
+    if (knet::holds::held(g_holds, entity, slot, parent)) {
+        g_hold_kept.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lk(g_kept[slot].mu);
+        if (g_kept[slot].ids.size() < kMaxKeptBack) g_kept[slot].ids.insert(entity);
+        return true;
+    }
+    return false;
+}
+
 // The game's only way into a player's replication queue (0x6691a0: storage, the player's replication object, the
 // entity's state for that player, the entity, options). Runs on the game's replication threads, per changed entity.
 // For a cleared peer this is a few loads and the call while no Kiln-only template was added since its clear; after one
 // was, it looks up the entity's template until the peer is cleared again.
+// With a hold in the world, each push for any slot also walks the entity's parents in the hold table (keep()).
 void __fastcall hk_enqueue(uintptr_t storage, uintptr_t player, uintptr_t state, uint32_t entity, void* options) {
     const uint32_t slots = g_withheld_slots.load(std::memory_order_acquire);
     const uint32_t cleared = g_cleared_slots.load(std::memory_order_relaxed);
     const uint32_t resend = g_resend_slots.load(std::memory_order_relaxed);
-    if ((slots | cleared | resend) != 0) {
+    if ((slots | cleared | resend | g_holds.slots()) != 0) {
         // The object's first byte is the player's slot (0x67d3e1 compares it with entity id - 1 to find the player's own entity).
         const uint8_t slot = *reinterpret_cast<const uint8_t*>(player);
         if (slot < 32) {
-            const bool withheld = ((slots >> slot) & 1) != 0;
-            if (!withheld && ((resend >> slot) & 1) != 0) resend_kept_back(storage, player, slot);
-            if (withheld) {
-                const KilnAssetsApi* a = g_assets.load(std::memory_order_acquire);
-                if (a && entity_kiln_only(storage, entity, a)) {
-                    g_withheld_total.fetch_add(1, std::memory_order_relaxed);
-                    std::lock_guard<std::mutex> lk(g_kept[slot].mu);
-                    if (g_kept[slot].ids.size() < kMaxKeptBack) g_kept[slot].ids.insert(entity);
-                    return;
-                }
-            } else if (((cleared >> slot) & 1) != 0) {
-                const KilnAssetsApi* a = g_assets.load(std::memory_order_acquire);
-                if (a && kiln_template_count(a) != g_known_count[slot].load(std::memory_order_acquire) && keep_back_newer(storage, entity, a, slot))
-                    return;
-            }
+            // What the job kept back goes out (keep() looks at each id again): a hold let go, or the slot cleared.
+            if (((resend >> slot) & 1) != 0) resend_kept_back(storage, player, slot);
+            if (keep(storage, slot, entity)) return;
         }
     }
     g_enqueue.call<void>(storage, player, state, entity, options);
@@ -1500,7 +1552,14 @@ void server_stopped(size_t dropped) {
 }
 
 void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
-    if (ev && ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_SERVER) server_stopped(g_out.server_world_stopped());
+    if (ev && ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_SERVER) {
+        server_stopped(g_out.server_world_stopped());
+        // entity holds name this world's ids: they mean nothing in the next one
+        std::lock_guard<std::mutex> lk(g_mu);
+        g_hold_entries.clear();
+        g_hold_rows.clear();
+        g_holds.publish({});
+    }
     if (ev && ev->event == KILN_WORLD_STARTED && ev->kind == KILN_WORLD_SERVER) g_out.server_world_started();
     if (ev && ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_CLIENT) {
         client_set_up(false, 0);
@@ -1833,6 +1892,50 @@ KilnResult KILN_CALL t_withhold_set(KilnPeer peer, uint32_t on) {
     recompute_withheld_locked();
     return KILN_OK;
 }
+
+// ---- kiln.net.holds (kiln_net_holds.h) ----
+KilnResult KILN_CALL t_holds_status(KilnNetHoldsStatus* out) {
+    if (!out || out->size < sizeof(KilnNetHoldsStatus)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    out->available = g_can_withhold ? 1u : 0u;
+    out->held_slots = g_holds.slots();
+    out->kept = g_hold_kept.load(std::memory_order_relaxed);
+    out->sent_later = g_hold_sent.load(std::memory_order_relaxed);
+    if (!g_can_withhold)
+        std::snprintf(out->detail, sizeof out->detail, "%s", "the game's replication queue is not hooked on this build (feature net.withhold)");
+    std::lock_guard<std::mutex> lk(g_mu);
+    out->entities = static_cast<uint32_t>(g_hold_entries.size());
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_hold(KilnEntity entity, const KilnEntity* seen_by, uint32_t count) {
+    if (!entity || count > KILN_NET_HOLDS_SEEN_MAX || (count && !seen_by)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_can_withhold) return KILN_ERR_UNAVAILABLE;
+    std::vector<uint32_t> seen(seen_by, seen_by + count);
+    std::sort(seen.begin(), seen.end());
+    seen.erase(std::unique(seen.begin(), seen.end()), seen.end());
+    std::lock_guard<std::mutex> lk(g_mu);
+    const auto it = g_hold_entries.find(entity);
+    if (it == g_hold_entries.end() && g_hold_entries.size() >= KILN_NET_HOLDS_MAX) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (it != g_hold_entries.end() && it->second == seen) return KILN_OK;
+    g_hold_entries[entity] = std::move(seen);
+    recompute_withheld_locked();
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_release(KilnEntity entity) {
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_can_withhold) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard<std::mutex> lk(g_mu);
+    if (!g_hold_entries.erase(entity)) return KILN_ERR_NOT_FOUND;
+    recompute_withheld_locked();
+    return KILN_OK;
+}
+
+const KilnNetHoldsApi kHoldsTable = {{sizeof(KilnNetHoldsApi), KILN_NET_HOLDS_VERSION}, &t_holds_status, &t_hold, &t_release};
 
 using CreateReaderFn = uint64_t*(__fastcall*)(uint64_t* out, uintptr_t world, const void* message, uint32_t id, uint8_t prediction);
 using RelevanceStepFn = void(__fastcall*)(uintptr_t player, uintptr_t world);
@@ -2418,5 +2521,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // Steam peer-to-peer messages: exports, owner and capability row now; the exit flag at exit
     init_steam_messages();
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload)) info->on_unload = &on_exit_steam;
+    // Entity holds: a process that serves a world; status() says whether the queue hook is in
+    if (g_server_role) api->register_service(owner, KilnStr{KILN_NET_HOLDS_SERVICE, sizeof(KILN_NET_HOLDS_SERVICE) - 1}, &kHoldsTable);
     return api->register_service(owner, KilnStr{KILN_NET_SERVICE, sizeof(KILN_NET_SERVICE) - 1}, &kTable);
 }

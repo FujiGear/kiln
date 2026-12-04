@@ -1,7 +1,7 @@
 # The mod API: the game UI, HUD and keys
 
 Part of the mod API guides ([api.md](api.md) is the index). Here: menus, screens, HUD, key bindings, presses as they come,
-looks and themes, item icons, values in the game's own UI, the game's inventory slots, tooltip lines, outlines, render textures. Signatures
+looks and themes, item icons, values in the game's own UI, the game's inventory slots, tooltip lines, outlines, render textures, world faces. Signatures
 are the common ones; the XML docs and the generated API reference ([docs-map.md](docs-map.md)) have the rest.
 
 ## Game UI, HUD, keys
@@ -28,6 +28,16 @@ before the game: keep it short, return true to keep the press from the game. Whe
 server) the listener is not `Ok`, with a `Reason`; it never throws for that. `KeyInput.PressCode(vk, scan)` and
 `p.Chord.ToString()` are what the Keys page stores. Don't read Kiln's internals (`KilnText`, `UiNative`, `KeyNames`) by
 reflection: `KilnLanguage` and `KeyInput` are the public members for them (`docs/kiln/ui.md`, the XHL-Core table).
+
+**Tool input sessions (dev.32.16+, Kiln.Ui, client only; not yet tried in a real game).** For a tool that takes keys while
+the player uses it (a wand, a brush): `ToolInput.Begin(new ToolInputOptions { Keys = [...], Chords = [...], Wheel = true,
+Pointer = true, Hotbar = true, HoldActions = [GameAction.PrimaryAttack, GameAction.SecondaryAttack], OnKey = p => ...,
+OnWheel = w => ..., OnEnd = why => ... })` returns a `ToolInputSession` (`Ok`, `Reason`, `Active`, `Ended`, `IsDown(code)`,
+`Dispose()`). Only what you name is kept from the game and given to you; movement, camera, jump and glider pass through.
+`Hotbar` keeps the action bar on its slot (row `client.actionbar_hold`, `ToolInput.HotbarAvailable`); `HoldActions` keeps
+game actions released (`client.game_input`). It ends once with a `ToolInputEnd` (`Closed`, `GameMenu`, `Death`, `World`,
+`Unloaded`); one session at a time. Guard `ToolInput.Available` (row `ui.tool_input`). Page `docs/kiln/ui.md` "Tool input
+sessions".
 
 **The pointer and drag and drop (dev.30.3+, Kiln.Ui; not yet seen in a real game).** In a draw callback: `ui.Pointer`
 (`Vector2?`, overlay pixels, `DrawRect`'s space), `ui.ButtonHeld(UiMouseButton.Left)`, and ImGui's drag and drop:
@@ -270,3 +280,21 @@ Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/
 - **Limits and lifetime.** 16 textures and 128 MiB a mod, 64 and 512 MiB in all; at most 4 captures and one 4K picture
   of pixels per frame, thirty 1080p pictures a second. Textures are the mod's: `Dispose`, unload, and a change of client
   world end them (`State == Ended`, `Reason` says which). `Render.TextureStats` counts every mod's.
+
+## World faces (dev.32.16+)
+Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/world-faces.md`.
+- **Translucent faces in the world, hidden by the scene.** Check `Render.FacesAvailable` (capability `ui.world_faces`), then
+  `var b = Render.CreateFaces(faces, new WorldFaceOptions { Origin = corner, Depth = WorldFaceDepth.TestedOrPlain })`
+  (never null: `Unavailable` or `Failed` with `b.Detail` saying why). A `WorldFace` is `(corner, edgeU, edgeV, colour)` in
+  metres from the origin; `WorldFace.CellSide(min, cellSize, WorldCellSide.Up, colour)` gives a voxel's side facing out.
+  Drawn at every frame until `Dispose`, under Kiln's windows; one GPU draw a batch.
+- **Depth.** `Tested` hides faces where terrain, walls or characters are nearer (not drawn in a frame without depth),
+  `TestedOrPlain` falls back to plain, `Plain` never tests. `OccludedAlpha` dims instead of hiding; `DepthBias` (0.02 m)
+  and `DepthBiasPerMetre` keep faces on a surface visible. The depth exists only with an upscaling anti-aliasing (FSR 3,
+  DLSS/DLAA): `Render.FaceDepthAvailable` (`ui.world_faces.depth`) and `Render.FaceStats?.DepthDetail` say.
+- **Changes.** `b.SetFaces(span)` replaces the faces (returns `WorldFaceBatchReason.None` or `FaceLimit` / why not live);
+  `b.SetOptions(b.Options with { Hidden = true })` moves or hides without a copy. Faces draw over game menus too: hide the
+  batch while `RenderFrameEvent.PlayHudShown` is false if it should not.
+- **Limits.** 131,072 faces a batch; 64 batches and 262,144 faces a mod, 512 and 524,288 in all; 131,072 faces drawn a
+  frame, by `Priority` (`b.Shown == WorldFaceShown.Budget` when cut). Ends with `Dispose`, the mod's unload or a change of
+  client world. Where faces are off, draw with `RenderDraw.FillPolygon` in a `RenderFrameEvent` instead.

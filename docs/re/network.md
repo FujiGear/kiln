@@ -50,7 +50,9 @@ maximum message size(%u) for game channel %u`, `channel %u tried to send %u mess
 
 ## Server side (dedicated server)
 
-- `GameServer+0x30` = the game's socket set: `[0]` session, `[2]` player table (0x20-byte entries, `handle & 0x3F`),
+- `GameServer+0x30` = the game's socket set: `[0]` session, `[2]` player table (0x20-byte entries, `handle & 0x3F`,
+  `+0` handle, `+0x10` `Socket*[25]`; ServerReceive's player loop reads it with `and r8d,0x3f; shl r8,5; add r8,[set+0x10];
+  cmp [r8],edi; …; mov r8,[r8+0x10]`, where sigdb captures all four: `@repl/ServerReceiveFn.players`, `repl/players.*`),
   `[5]` (+0x28) machine table (0x20-byte entries, `peer & 0x7F`: `+0` handle, `+0x10` `Socket*[25]`, `+0x18` count).
 - `GameServer+0x16A0`: 17 machine slots `{u32 peer handle; u8 flags}` (flag bit 0 = logged in; ChatSend's loop).
 - `ServerReceive(GameServer)` `0x7bdb20` (the GameServer frame's receive step, tick thread, before the sim step):
@@ -409,6 +411,37 @@ Marks: **[dump]** read from a crash dump, **[log]** real logs, **[dis]** read in
 | A destroy for it | it can be sent: type-4 messages list ids from a per-player set (`0x61e9d0`), and whether a never-created entity gets in depends on flag bits this wasn't traced to the end. The reader calls `destroyEntity` for each id (`0x677d72`), which looks the id up first and returns on a miss (`0x63e8e5`..`0x63e90b`). So harmless either way |
 | Ids inside components (a follow or guard target, an owner, the NPC directory) | the client already handles ids it doesn't have: entities outside a player's relevance are never sent. No component was audited one by one |
 | Knowledge ids | docs/re/quests.md section 4: the client stores ids it doesn't know and uses none. Not run |
+
+### Entity holds **[dis]** **[data]**, not run (since 0.2.0-dev.32.16)
+kiln.net.holds (`NetEntityHolds`, docs/kiln/network.md "Entity holds") is the per-entity, per-slot form of withholding,
+in the same `net/ReplicationEnqueue` hook (`keep()` in net.cpp, the table in `holds.h`):
+- The tick thread turns the holds (entity -> the player entities that see it) into rows (entity -> the slots it is held
+  from): every slot but the local machine's (a host's own game) and those whose player a hold names. A slot whose player
+  is not known yet (one who joins later) is held from. The rows are published to a sorted table that the hook reads
+  lock-free (a seqlock over atomics; a read that keeps overlapping a publish keeps the entity back, to be safe).
+- The hook, for any slot some row holds something from: the entity or a parent (`EntityRecord+0x14`, up to 8, the walk the
+  Kiln-only test uses) held from that slot -> the push is skipped and the id remembered in the slot's kept set (as for
+  withheld templates: no heap entry, so nothing holds the player's Replication Checkpoint).
+- When a slot loses a hold (`release`, a new hold naming its player), it gets the resend bit: the next push for that
+  player sends the kept ids from the player's own job, each looked at again (`keep()`), so one still held stays back. An
+  id with no state left in the player's map has gone out of relevance and needs nothing.
+- An entity the player's game already has when the hold begins: its updates are pushes like any other and stay back, so
+  the copy stops changing. Its removal is no push: when it leaves the player's relevance the game's destroy list
+  (type-4 messages, a per-player set, above) can still name it [inferred: that path was not traced to the end]; a player
+  who joins again starts without it. Kiln sends no removal of its own.
+- What the game replicates for a Flame Altar [data] (kfc decode over client 27093864's templates): `Home_Base_FlameAltar`
+  (`5bcf6d3e`) carries `BaseIdComponent`/`ClientBaseIdComponent`, `Level`/`NetworkLevel`, `PlayerSpawnPoint`,
+  `TriggerShape`, `Upgrade`/`ClientUpgrade` and one sub-entity, `Home_Base_Build_Inhibitor` (`82c3e0ed`: `NoBuildZone`,
+  `ClientNoBuildZone`, `TriggerShape`), held with it by the parent walk. It has no `MapMarker`: the marker is on the
+  level models `Home_Base_FlameAltar_Level0_Unclaimed`, `_Level1`..`_Level5` (`DoNotSave`), the `upgradeEntity` of each
+  level in both `Upgrade` (server) and `ClientUpgrade` (the client spawns its own) [inferred: a game that never gets the
+  altar has no `ClientUpgrade` to spawn a marker from]. The base zones go to every peer as the three zone lists
+  (`0x61a780`, build.md section 12: bounds and counts, no altar entity), so a game that never gets the altar still has the
+  zone's bounds; its own no-build zone around the altar (`ClientNoBuildZone`) is missing there, the server's stands.
+  **What a game without Kiln shows for a base whose altar it never got (map, base list, building inside the zone) is
+  not seen yet.**
+- Cost: while a row holds something from a slot, every push for that slot walks the entity's parents in the table (at
+  most 9 binary searches and 8 record reads). Not measured.
 
 ### Lab results (no client)
 Simulated peers on the lab transport run the real managed decisions, native gate state and timers, and the real entity and template reads. The queue hook and the create guard also ran on the game's own functions, through `lab_selftest` (below). Nothing in a lab sends a real Gameplay Ready, so that hook has only been installed and resolved.

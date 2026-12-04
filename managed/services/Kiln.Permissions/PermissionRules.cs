@@ -105,7 +105,7 @@ internal sealed class PermissionModel
 
     public PermissionGroup GroupOf(string name)
     {
-        if (PermissionRules.Normalize(name) is null || name.Contains('.') || name.Contains('*'))
+        if (PermissionRules.Normalize(name) is null || name.Contains('.') || name.Contains('*') || name.Contains('/'))
             throw new ArgumentException($"invalid group name '{name}'");
         if (!Groups.TryGetValue(name, out var g)) Groups[name] = g = new PermissionGroup(name);
         return g;
@@ -164,7 +164,8 @@ internal static class PermissionRules
 {
     private const uint RightsMask = 0x1F;  // ReceiveExp (0x20) is ORed into every group by the game
 
-    /// <summary>Lower-case node or pattern; null when invalid. Segments of [a-z0-9_-:], "*" only as the last one.</summary>
+    /// <summary>Lower-case node or pattern; null when invalid. Segments of [a-z0-9_-:] with an optional leading slash
+    /// (command names since 0.2.0-dev.32.16), "*" only as the last one. Group names still forbid slash.</summary>
     public static string? Normalize(string? node)
     {
         if (string.IsNullOrWhiteSpace(node)) return null;
@@ -176,7 +177,8 @@ internal static class PermissionRules
         {
             var p = parts[i];
             if (p == "*" && i == parts.Length - 1 && i > 0) continue;
-            if (p.Length == 0 || !p.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '_' or '-' or ':')) return null;
+            var word = p.StartsWith('/') ? p[1..] : p;
+            if (word.Length == 0 || !word.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '_' or '-' or ':')) return null;
         }
         return n;
     }

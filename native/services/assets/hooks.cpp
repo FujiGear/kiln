@@ -48,6 +48,7 @@ struct Sym {
 bool g_res_on = false, g_content_on = false, g_ui_on = false;
 std::string g_res_why, g_content_why, g_ui_why;
 int64_t g_kfc_header = 0x60, g_kfc_cmap = 0x30;
+int64_t g_kfc_reader = 0;  // sigdb assets/svc.reader: where S keeps the content reader (since 0.2.0-dev.32.16; 0: unknown)
 
 kiln::RawHook h_init, h_by_key, h_data, h_key_of, h_by_type, h_io_create, h_cmap, h_populate;
 
@@ -688,10 +689,11 @@ bool game_copy(void* out, const void* game, size_t n) { return rd(reinterpret_ca
 bool game_blob_find(const HashK& h, GameBlob* out, bool lazy) {
     const void* m = g_game_map.load();
     if (!m && g_content_on && lazy) {
-        // Not requested by the game yet: ask the accessor ourselves (reader = S + 8).
+        // Not requested by the game yet: ask the accessor ourselves, with the reader ContentSubmit hands it
+        // ([S + assets/svc.reader]).
         const uintptr_t S = g_S.load();
         uintptr_t reader = 0;
-        if (S && rd(S + 8, &reader, 8) && reader) {
+        if (S && g_kfc_reader > 0 && rd(S + static_cast<uintptr_t>(g_kfc_reader), &reader, sizeof reader) && reader) {
             m = h_cmap.call<const void*>(reader);
             note_game_map(m, 0);
             m = g_game_map.load();
@@ -838,6 +840,16 @@ bool install_content_hooks(std::string* why) {
         } else {
             w = "KfcContentMap is not the expected accessor";
         }
+    }
+    if (ok) {
+        // the reader ContentSubmit hands KfcContentMap: [S + assets/svc.reader] (+8 on every build so far), the slot
+        // game_blob_find asks the accessor through before the game did (since 0.2.0-dev.32.16; it was a +8 in kiln-assets)
+        int64_t reader = 0;
+        ok = cst("assets/svc.reader", &reader, &w) && reader > 0 && reader < 128 && reader % 8 == 0;
+        if (ok)
+            g_kfc_reader = reader;
+        else if (w.empty())
+            w = "assets/svc.reader is no slot of the resource service on this build";
     }
     if (ok) {
         // Kiln's container: an empty file the IO queue opens like the game's own empty containers.

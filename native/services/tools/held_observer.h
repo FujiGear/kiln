@@ -2,6 +2,7 @@
 // gate: binder tools (kiln.tools: tool strokes counted per family owner as the Gate's event:ToolAction, lock-free; families reach it through one path, G13's kiln:toolFamilies feeds it)
 #pragma once
 #include "held_state.h"
+#include "component_layout.h"
 #include "kiln_api.h"
 #include "services/kiln_client.h"
 #include <atomic>
@@ -29,7 +30,7 @@ class HeldObserver final {
     std::atomic<KilnOwner> owner_{};
     std::atomic<std::shared_ptr<const Sample>> sample_;
     const KilnApi* api_{};const KilnClientApi* client_{};HeldGetComponent get_{};
-    KilnHandle tick_{},world_{};
+    KilnHandle tick_{},world_{};size_t actionbar_offset_{};
     static bool live(const KilnClientState& state) {
         return state.side==KILN_SIDE_CLIENT&&state.session!=KILN_SESSION_NONE&&state.local_player&&state.client_session&&
             (state.flags&KILN_CLIENT_LOCAL_PLAYER)&&(state.flags&KILN_CLIENT_LIFECYCLE);
@@ -52,7 +53,7 @@ class HeldObserver final {
                 Source(HeldGetComponent function,uintptr_t value):get(function),world(value){}
                 bool snapshot(uint32_t entity,uint32_t hash,void* out,size_t size) override {return copy_held_component(get,world,entity,hash,out,size);}
             } source(get_,world);
-            const auto item=read_held_item(source,before.local_player);
+            const auto item=read_held_item(source,before.local_player,actionbar_offset_);
             KilnClientState after{};after.size=sizeof after;
             if(client_->state(&after)!=KILN_OK||!same(before,after)||client_->client_world()!=world||owner_.load(std::memory_order_acquire)!=owner){sample_.store({});return;}
             sample_.store(std::make_shared<const Sample>(Sample{owner,after.generation,after.client_session,after.local_player,item,after.client_steps}),std::memory_order_release);
@@ -66,6 +67,14 @@ public:
         uintptr_t get=0;if(api->symbol({"GetComponent",12},&get)!=KILN_OK||!get)return false;
         KilnClientState state{};state.size=sizeof state;
         if(client->state(&state)!=KILN_OK||state.side!=KILN_SIDE_CLIENT||!(state.flags&KILN_CLIENT_LIFECYCLE))return false;
+        // The layout check runs after the sigdb symbol and side checks, so its reason never hides theirs.
+        if(!held_actionbar_offset(api,sizeof(HeldSelection),actionbar_offset_)) {
+            if(api->log) {
+                constexpr char reason[]="tools: held-item observer unavailable: SlotSelection.actionbarSlotSelection/index layout is missing or outside the copied component";
+                api->log(owner,KILN_LOG_WARN,{reason,sizeof reason-1});
+            }
+            return false;
+        }
         api_=api;client_=client;get_=reinterpret_cast<HeldGetComponent>(get);owner_.store(owner,std::memory_order_release);
         if(api->subscribe_world(owner,&lifecycle,this,&world_)!=KILN_OK||client->subscribe_tick(owner,KILN_TICK_POST,&post,this,&tick_)!=KILN_OK){stop();return false;}
         return true;

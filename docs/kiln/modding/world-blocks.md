@@ -502,6 +502,33 @@ Blocks.Define("arched-window", new BlueprintBlock
 
 A shape is an entry in a table every shape shares, merged at each game's start like the materials' tables, so every player needs the mod (`clients: mod`). Kiln makes its blueprint item, the table entry with its cells, and the model the client draws under the cursor (one of the item's own, so the ghost is the shape, not the wall it starts from). The game reads the table once at start: a shape from a data file is there from the first start; one defined in C# is kept and is there from the next start (`Status` says `Pending`, then `Registered`). The item's id comes from the mod and the block's name, so a placed shape's item stays the same across restarts.
 
+### Bigger game shapes (since 0.2.0-dev.32.16)
+One of the game's own shapes at 2, 3 or 4 times its size, as a hammer entry of its own: the 4 m wall as an 8 m wall, a stair as a grand stair.
+```csharp
+if (WorldTables.ScaledShapesAvailable)
+    Blocks.Define("great-wall", new ScaledShapeBlock { Of = "game:blueprint_voxel_block_wall_straight_4m", Scale = 2 });
+```
+```jsonc
+"scaledShapes": { "great-wall": { "of": "game:blueprint_voxel_block_wall_straight_4m", "scale": 2 } }
+```
+`Of` is the game shape's Kiln id, as the items registry names it: `game:` and its debug name in lower case. `WorldTables.GameShapes` lists
+every shape this build has, with its size and the name players read; `shape.WhyNotScale(3)` says whether it fits. Each cell of the game's
+shape becomes `Scale` x `Scale` x `Scale` cells, its boxes and colliders grow with it, and it takes the materials the game's shape takes, one
+block per cell it fills. Its name is the game shape's and the factor (`Wall ×2`) unless you give `Name`. `Description`, `Recipe`, `Was` and
+`Tweak` as every block. Terrain shapes scale too.
+
+A scaled shape fits in 32 cells each way, as every shape, and its box is at most 4,096 cells: the 4 m wall (8 x 8 x 1 cells) scales x2, x3
+or x4, a 4 m stair (8 x 8 x 8) only x2, and the 4 m roof pieces (9 cells or more each way) not at all; 44 of the game's 50 shapes scale by
+at least 2. A bigger one is refused with the size it would have.
+
+**The ghost under the cursor.** The game draws a shape's ghost only up to 1,024 cells. On a client with `WorldTables.LargeShapePreviewAvailable`
+Kiln gives it room for 4,096 (`WorldTables.ShapePreviewCapacity`), only at a start that has such a shape. Without it the shape still places;
+players just see no ghost. A dedicated server draws none and reports `wrong-side`.
+
+Every player needs the mod (`clients: mod`), and as every shape a scaled one from C# is there from the next start (`Status`: `Pending`,
+then `Registered`). Not yet tried in a game: how a scaled shape feels to place and snap, and its ghost past 1,024 cells
+([worldtables.md](../services/worldtables.md#scaled-game-shapes-020-dev3216)).
+
 ### Custom pools for new shapes (dev.29)
 
 A `BuildingMaterialPoolBlock` groups 1..64 distinct building-material block items. `BlueprintBlock.MaterialPool` names it; a wall/roof shape and every member must agree on `Roof`. Use named material references or handles, and stable `GameMaterials` names for game entries. A cross-mod reference requires an enabled declared dependency. The pool and shape spend no additional material IDs. Both sides require `clients: mod`.

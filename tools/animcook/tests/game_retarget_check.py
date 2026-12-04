@@ -30,7 +30,7 @@ from kfc.blob import Decoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 from test_retarget import foreign, qangle  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = os.environ.get("KILN_GAME")  # a game folder copy (or --game); no installed-game default
 PLAYER = "87b29df6-6518-43ef-9298-e3f85a6204b9"
 
 
@@ -97,7 +97,7 @@ def check_clip(game_sk, guid, raw, twist, scale, seed):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--game", default=str(GAME))
+    ap.add_argument("--game", default=GAME, required=GAME is None, help="a copy of the game folder (or KILN_GAME)")
     ap.add_argument("--out", default=os.path.join(os.environ.get("KILN_OUT", str(HERE.parent.parent.parent / ".out" / "models")), "retargetcheck"))
     ap.add_argument("--skeleton", action="append", help=f"a ModelHierarchyResource GUID (default the player's, {PLAYER}, and the next 4 with clips)")
     ap.add_argument("--clips", type=int, default=12, help="clips per skeleton")

@@ -283,11 +283,14 @@ def cases(client, server):
             mine = {f: set(v[0]) | set(v[1]) | set(v[2]) for f, v in FEATURES.items()}
             for name, definition in self.tree.doc["features"].items():
                 used = set(definition.get("symbols", [])) | set(definition.get("constants", []))
+                # the game screen rows (0.2.0-dev.32.15) find their altar stat-list sites inside ui/EntityAltarUi: that
+                # function is their scope, they patch none of the altar feature's bytes
+                shared = {"ui/EntityAltarUi"} if name.startswith("ui.screen_rows.") else set()
                 for feature, names in mine.items():
                     # view_item adds only a qualification to the client view's call anchor
                     if name != feature and not (name == "ui.entity_screens.view_item" and feature == "ui.entity_screens.view"):
                         with self.subTest(feature=name, of=feature):
-                            self.assertFalse(used & names)
+                            self.assertFalse((used & names) - shared)
             server = Tree(ROOT / "sigdb" / "symbols" / "server.json")
             for feature in FEATURES:
                 self.assertNotIn(feature, server.doc["features"])
@@ -448,10 +451,15 @@ def cases(client, server):
                              {"kViewOffer": VIEW["ClientInteractionOffer"][0],
                               "kViewLockState": VIEW["ClientInteractionLock"][0],
                               "kViewLock": VIEW["InteractionLock"][0]})
-            line = "kViewOffered" + source.split("constexpr int64_t kViewOffered")[1].split(";")[0]
-            offs = {k: int(v, 16) for k, v in re.findall(r"(kView[A-Za-z]+) = (0x[0-9a-f]+)", line)}
-            self.assertEqual(offs, {"kViewOffered": 0x8, "kViewItemUsed": 0, "kViewLockItem": 0x10,
-                                    "kViewLockPermission": 0x14})
+            # since 0.2.0-dev.32.16 the fields are the build's by name (kiln.types), each of the width Kiln reads: the
+            # names are VIEW's (whose offsets the reflection check above compares on this build), the widths the dump's
+            named = re.findall(r'ViewField kView[A-Za-z]+\{"keen::ecs::([A-Za-z]+)", "([A-Za-z]+)", (\d+)\}', source)
+            self.assertEqual({(c, f) for c, f, _ in named}, {(c, f) for c, (_, fs) in VIEW.items() for f in fs})
+            for comp, field, width in named:
+                if comp == "ClientInteractionLock" and not V["item_lock"]:
+                    continue
+                f = next(x for x in by["keen::ecs::" + comp]["fields"] if x["name"] == field)
+                self.assertEqual(by[f["type"]]["size"], int(width), f"{comp}.{field}")
             self.assertIn('"BasicPlayerInfos"', source)
             self.assertIn('"ui/EntityViewPermissions", "ui/EntityViewPermissionsCall"', source)
 
@@ -509,10 +517,17 @@ def cases(client, server):
             self.assertIn("env().qualified(row, &q)", source)
             self.assertEqual(set(re.findall(r'"(ui\.entity_screens\.[a-z_]+)"', source)),
                              set(FEATURES) | {"ui.entity_screens.view_item", "ui.entity_screens.npc"})
-            screens = dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source))
-            for k, v in (("kHudStorageChest", HUD_CHEST), ("kHudFactory", HUD_FACTORY), ("kHudFlameAltar", HUD_ALTAR),
-                         ("kHudInGame", HUD_INGAME)):
-                self.assertEqual(int(screens[k]), v, k)
+            # the screens by name (kiln.types keen::HudScreenType, since 0.2.0-dev.32.16); 1 (InGame) the setter's back
+            self.assertEqual(dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source)).get("kHudInGame"), str(HUD_INGAME))
+            names = re.findall(r'"([A-Za-z]+)"', re.search(r"kHudNames\[\] = \{([^}]*)\}", source).group(1))
+            self.assertTrue({"StorageChest", "FactoryCrafting", "FlameAltar"} <= set(names))
+            dump = ROOT / "sigdb/types/client" / f"{self.sha}.json"
+            if dump.is_file():  # the reflection names exactly the numbers the game's code uses (decoded above)
+                types = json.loads(dump.read_text())["types"]
+                hud = next(t for t in types if isinstance(t, dict) and t.get("qualifiedName") == "keen::HudScreenType")
+                values = {v["name"]: v["value"] for v in hud["values"]}
+                self.assertEqual((values["StorageChest"], values["FactoryCrafting"], values["FlameAltar"], values["InGame"]),
+                                 (HUD_CHEST, HUD_FACTORY, HUD_ALTAR, HUD_INGAME))
 
     return EntityScreensV2SigdbTest
 

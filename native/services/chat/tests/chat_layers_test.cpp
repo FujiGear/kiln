@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -265,7 +266,8 @@ KilnResult KILN_CALL a_build_info(KilnBuildInfo* out) {
 }
 bool KILN_CALL a_feature(KilnStr name) {
     const std::string n(name.ptr, name.len);
-    return n == "chat.receive" || n == "chat.send";
+    // qualified/emf.net_client: this image is one of emf.net_client's reviewed ones (sigdb client.d/emf-net.json)
+    return n == "chat.receive" || n == "chat.send" || n == "qualified/emf.net_client";
 }
 KilnResult KILN_CALL a_symbol(KilnStr name, uintptr_t* out) {
     const std::string n(name.ptr, name.len);
@@ -296,7 +298,9 @@ KilnResult KILN_CALL a_constant(KilnStr name, int64_t* out) {
         {"chat/sys.inbox_count", 16}, {"chat/sys.reader_active", 32}, {"chat/sys.reader_gen", 36},
         {"chat/sys.reader_pending", 40}, {"chat/sys.reader_stride", 16}, {"chat/sys.readers", 2},
         {"chat/node.len", 8},         {"chat/node.handle", 12},      {"chat/node.account", 16},
-        {"chat/node.mask", 24},       {"chat/node.text", 28}};
+        {"chat/node.mask", 24},       {"chat/node.text", 28},
+        // kiln-emf's client chat layout: the GameClient's chat slot (g_client_storage) and ChatResult.value's offset
+        {"emf/gc.chat", 0xF8},        {"emf/chat_add.value", offsetof(ChatResult, value)}};
     auto it = k.find(std::string(name.ptr, name.len));
     if (it == k.end()) return KILN_ERR_NOT_FOUND;
     *out = it->second;

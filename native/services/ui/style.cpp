@@ -287,6 +287,7 @@ void make_game(ImGuiStyle& st, const look::Palette& p, float scale) {
     game_shape(st);
     apply_roles(st, p, kAllRoles);
     st.ScaleAllSizes(scale);
+    keep_cursor(st);
     st.FontScaleDpi = scale;
 }
 
@@ -351,6 +352,7 @@ void make_kiln(ImGuiStyle& st, float scale) {
     c[ImGuiCol_TextSelectedBg] = hex(0xff6a1a, 0.35f);
     c[ImGuiCol_NavCursor] = hex(0xf9c74f);
     st.ScaleAllSizes(scale);
+    keep_cursor(st);
     st.FontScaleDpi = scale;
 }
 
@@ -1211,6 +1213,12 @@ std::unordered_map<KilnHandle, Image*> g_images;
 std::vector<Image*> g_img_dead;
 
 }  // namespace
+
+// ImGui's ScaleAllSizes truncates the cursor scale (imgui.cpp: ImTrunc(MouseCursorScale * scale)): below scale 1 (the
+// display's scale times Kiln's Size, e.g. Windows 100 % with Size 85 %) it was 0, and the software cursor Kiln menus draw
+// had no size: invisible since 0.2.0-dev.29.16. Kept at least 1, as theme_make_style keeps 1-px lines; at 1 and above
+// ImGui's whole-number scale stays.
+void keep_cursor(ImGuiStyle& st) { st.MouseCursorScale = std::max(1.0f, st.MouseCursorScale); }
 
 float style_scale() { return g_scale; }
 float user_scale() { return g_user_scale.load(std::memory_order_relaxed); }

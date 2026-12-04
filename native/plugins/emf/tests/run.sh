@@ -44,6 +44,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     "$here/orders_test.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_orders.cpp" "$here/../src/orders_model.cpp" \
     -o "$out/orders_test"
 "$out/orders_test"
+"$out/orders_test" renumbered  # the same game on a build that renumbered enemy01::State and FactionType
 # v44/v45/v47 terrain translation, async queue and callback timing.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
@@ -65,7 +66,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/hits_test.cpp" "$here/../src/api_hits.cpp" "$here/../src/hits_model.cpp" "$here/../src/api_events.cpp" \
     -o "$out/hits_test"
-for mode in "" no-mods no-relay mod-event bad-layout bad-size; do "$out/hits_test" $mode; done
+for mode in "" no-mods no-relay mod-event bad-layout bad-size item-layout; do "$out/hits_test" $mode; done
 # v32 buffs and v35 player_view (0.2.0-dev.31.13): the production adapters with fake services; the two Impact programs
 # through kiln.abilities' own verifier
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -D__fastcall= \

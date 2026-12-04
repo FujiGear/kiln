@@ -16,7 +16,7 @@ namespace Kiln;
 /// crafting from base storage never use them) and its water sources. Reads on the tick thread of the server world
 /// (dedicated server, hosting client); a joined client has none (<see cref="Available"/> false).
 /// </summary>
-public static class Bases
+public static partial class Bases
 {
     /// <summary>The capability row of the reads.</summary>
     public const string Capability = Stations.ReadCapability;

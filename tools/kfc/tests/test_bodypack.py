@@ -12,6 +12,9 @@ import uuid
 from pathlib import Path
 
 from test_questbuild import GAME, OUT, compile_cli
+
+# a dedicated server folder copy (optional; no installed-game default)
+SERVER = Path(os.environ["KILN_TEST_SERVER"]) if os.environ.get("KILN_TEST_SERVER") else None
 from kfc.util import fnv1a32, guid_bytes
 
 MODEL = "3cfc8711-f659-5b14-873d-430c16e9c536"
@@ -198,16 +201,16 @@ class BodyPack(unittest.TestCase):
                 self.assertIn(missing, report["reason"])
                 self.assertEqual(b"Z", result)
 
-    @unittest.skipUnless((GAME / "enshrouded.exe").is_file(), "no installed game reflection")
+    @unittest.skipUnless(GAME is not None and (GAME / "enshrouded.exe").is_file(), "no client folder copy (KILN_TEST_GAME)")
     def test_local_game_layouts_and_every_decoded_unrelated_field_are_preserved(self):
         from kfc.archive import Kfc, ResourceKey
         from kfc.blob import Decoder
         from kfc.refl import TypeDb
         layouts = json.loads(subprocess.run([str(self.exe), "--body-layout"], capture_output=True, text=True, check=True).stdout)
         self.assertGreater(len(layouts), 20)
-        server = Path.home() / ".local/share/Steam/steamapps/common/EnshroudedServer"
+        server = SERVER
         installs = [(GAME, "enshrouded.exe")]
-        if (server / "enshrouded_server.exe").is_file():
+        if server is not None and (server / "enshrouded_server.exe").is_file():
             installs.append((server, "enshrouded_server.exe"))
         for directory, exe in installs:
             with self.subTest(side=exe):
@@ -263,7 +266,7 @@ class BodyPack(unittest.TestCase):
                     else: self.assertEqual(a, b)
                 same(expected, decoder.decode("keen::ecs::TemplateResource", result))
 
-    @unittest.skipUnless((GAME / "enshrouded.exe").is_file(), "no installed game data")
+    @unittest.skipUnless(GAME is not None and (GAME / "enshrouded.exe").is_file(), "no client folder copy (KILN_TEST_GAME)")
     def test_local_game_fisher_motion_closure_clones_and_remaps_every_reference(self):
         # 16f S4 on the game's own Fisher template and its 21 sequences (read only, nothing kept): every animation event
         # bound in order, local times inside the retimed sub-sequences, every template reference a clone, no source left.
@@ -281,8 +284,8 @@ class BodyPack(unittest.TestCase):
         bound = {}
         for row in rows:
             bound.setdefault(row["role"], []).append(row["state"])
-        server = Path.home() / ".local/share/Steam/steamapps/common/EnshroudedServer"
-        installs = [(GAME, "enshrouded.exe")] + ([(server, "enshrouded_server.exe")] if (server / "enshrouded_server.exe").is_file() else [])
+        server = SERVER
+        installs = [(GAME, "enshrouded.exe")] + ([(server, "enshrouded_server.exe")] if server is not None and (server / "enshrouded_server.exe").is_file() else [])
         for directory, exe in installs:
             with self.subTest(side=exe):
                 types = TypeDb.from_exe(directory / exe)

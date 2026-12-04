@@ -11,6 +11,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <ProjectReference Include="../../services/Kiln.Pets/Kiln.Pets.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <!-- kiln.types in the kit: a body's faction (keen::FactionType) and a route's moves (keen::ecs::PathMoveType) are
+         mapped by name since 0.2.0-dev.32.16 -->
+    <ProjectReference Include="../../Kiln.Game/Kiln.Game.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- PetsSample's revive cooldown (ReviveCooldownTests): only the sample's own pets -->

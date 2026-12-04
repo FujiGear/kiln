@@ -935,8 +935,9 @@ void Server::bad(Link& l, uint64_t now, const char* why) {
 
 uint32_t Server::accepted_mask(const Link& l) const {
     uint32_t m = l.caps & (wire::kCapCompass | wire::kCapWorld | wire::kCapFollowPoses);
-    // MapText (issue 160): the client's markers.map_text is on; it goes into a map entry, so it needs the map as well
-    if (l.map_ok) m |= l.caps & (wire::kCapMap | wire::kCapMapText);
+    // MapText (issue 160): the client's markers.map_text is on; it goes into a map entry, so it needs the map as well.
+    // MapDelete (issue 163): the player's deletes of map rows, so the map too.
+    if (l.map_ok) m |= l.caps & (wire::kCapMap | wire::kCapMapText | wire::kCapMapDelete);
     return m;
 }
 
@@ -1086,6 +1087,62 @@ void Server::on_resync(Link& l, const wire::Resync&, uint64_t now) {
     reset_data(l);  // the obsolete flight goes; the current view goes as one snapshot
 }
 
+// MAP_DELETE (GitHub issue 163): this link's player removed one of the records it was sent with the game's own map Remove.
+// The player is the link's, never a claim of the message, and the record must be this link's view under that wire id.
+// It is suppressed for this connection alone (a P-layer suppression, as suppress_sent makes: send to the player, unsend
+// or clear_sent of the player's layer shows it again; a broadcast send does not) and the publisher is told: REMOVED,
+// SERVER_TARGET, recipient the player, cause PLAYER_DELETED. A record that changed or went since is no change here (its
+// delta goes as it would). A refusal (a limit) sends the record again under a new wire id: the player sees it again.
+void Server::on_map_delete(Link& l, const wire::MapDelete& m, uint64_t now) {
+    if (!(l.accepted & wire::kCapMapDelete)) return bad(l, now, "MAP_DELETE without the MapDelete capability");
+    if (!valid_identifier(m.ns.data(), m.ns.size()) || !valid_identifier(m.key.data(), m.key.size()))
+        return bad(l, now, "MAP_DELETE names an invalid namespace or key");
+    const EKey ek{m.ns, m.publisher_generation, m.key};
+    auto v = l.view.find(ek);
+    if (v == l.view.end() || v->second.wire_id != m.wire_id) return;  // another incarnation now, or gone: its delta settles it
+    auto mark = [&] {
+        l.dirty.insert(ek);
+        if (l.dirty.size() > kPeerEffective) {
+            l.dirty.clear();
+            l.need_full = true;
+        }
+    };
+    Pub* p = pub_of(m.ns, m.publisher_generation);
+    const Spec1* was = p ? effective(*p, l, m.key) : nullptr;
+    if (!p || !was || !l.entity || !(l.flags & kHasPlayer)) return mark();  // the next delta removes it from the client's view
+    const Override* old = nullptr;
+    if (auto layer = p->P.find(l.identity); layer != p->P.end())
+        if (auto o = layer->second.find(m.key); o != layer->second.end()) old = &o->second;
+    auto refuse = [&](const char* why) {
+        log(KILN_LOG_INFO, "markers: player %u removed '%s' of '%s' on the map, but %s: it is shown again", l.entity, m.key.c_str(),
+            m.ns.c_str(), why);
+        l.view.erase(v);  // the client dropped it: it goes again under a new wire id
+        mark();
+    };
+    if (!old && p->count >= kPerPublisherSent) return refuse("its publisher has 128 sent markers (the most)");
+    if (!old && defs_ >= kServerDefinitions) return refuse("the server holds 1024 sent markers (the most)");
+    const char* why = nullptr;
+    if (!store_.server_change(p->owner, KILN_MARKER_REMOVED, KILN_MARKER_SERVER_TARGET, l.entity, l.generation, m.key, 1,
+                              KILN_MARKER_PLAYER_DELETED, true, &why))
+        return refuse(why ? why : "the change queue is full");
+    const bool was_follow = was->follow != 0;
+    Override& o = p->P[l.identity][m.key];
+    if (old) count_follow(&o.spec, nullptr);
+    else {
+        ++p->count;
+        ++defs_;
+    }
+    o.suppress = true;
+    o.spec = Spec1{};
+    l.eff -= 1;
+    if (was_follow) l.followed -= 1;
+    mark();  // the next delta's remove of that wire id is the client's confirmation
+    if (l.refused == wire::kAckFull) {
+        l.refused = 0;
+        l.need_full = true;
+    }
+}
+
 void Server::handle(Link& l, Inbound& m, uint64_t now) {
     const uint8_t* p = m.bytes.data();
     const size_t n = m.bytes.size();
@@ -1121,6 +1178,13 @@ void Server::handle(Link& l, Inbound& m, uint64_t now) {
             if (!wire::check_header(h)) return bad(l, now, "RESYNC's header is not schema 1");
             if (!tuple()) return;
             return on_resync(l, x, now);
+        }
+        case wire::kMapDelete: {
+            wire::MapDelete x;
+            if (!wire::decode_map_delete(p, n, &h, &x, &why)) return bad(l, now, why);
+            if (!wire::check_header(h)) return bad(l, now, "MAP_DELETE's header is not schema 1");
+            if (!tuple()) return;
+            return on_map_delete(l, x, now);
         }
         default: return;
     }

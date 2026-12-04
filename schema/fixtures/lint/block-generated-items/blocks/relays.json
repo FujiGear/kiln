@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "props": {
+    "relay-sconce": {
+      "name": "Relay Sconce",
+      "was": "old-sconce",
+      "visual": { "like": "Material_Fixture_Logs" },
+      "placement": { "inBase": true, "on": "wall" }
+    },
+    "relay-brazier": {
+      "name": "Relay Brazier",
+      "visual": { "like": "Material_Fixture_Logs" },
+      "placement": { "inBase": true, "on": "floor" }
+    },
+    "relay-hanging": {
+      "name": "Hanging Relay",
+      "visual": { "like": "Material_Fixture_Logs" },
+      "placement": { "inBase": true, "on": "ceiling" }
+    }
+  },
+  "effects": { "glow": { "heal": 1 } },
+  "looks": { "amber": { "like": "Material_Fixture_Logs" } }
+}

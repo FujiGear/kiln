@@ -503,6 +503,11 @@
       "ago": "il y a {dur}"
     },
     "map": {
+      "labelSize": "Taille du texte",
+      "iconSize": "Taille des icônes",
+      "labelFont": "Police du texte",
+      "size": {"s": "Petit", "m": "Moyen", "l": "Grand", "xl": "Très grand"},
+      "font": {"original": "Originale", "sans": "Sans", "system": "Système"},
       "chestGold": "Coffre en or",
       "chestSilver": "Coffre en argent",
       "chestWood": "Coffre en bois",

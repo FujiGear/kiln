@@ -1,0 +1,78 @@
+{
+ "format": 1,
+ "side": "server",
+ "comment": "kiln.rules.base_count (dev.32.16 shaper-k9b-altars; native/services/rules/base_count.cpp, kiln_base_count.h): Flame Altars left out of the game's own altar count. The count is ServerProgressSystem's, made again in every server step: rules/BaseCountReset is program home_base_count_reset's update (zeroes the count and the highest altar level), rules/BaseCount program home_base_count's (per BaseIdComponent: skips one whose abandoned byte is set, else adds 1 to the count; iterator slots [rbp-0x41] = BaseIdComponent, [rbp+7] = ServerProgressSystem). The three checks that refuse an altar call limits/AltarLimit with BalancingRegistry and ServerProgressSystem's Flame level (rules/basecount.level) and compare the same count: rules/BaseLimitCursor the build cursor (MaxAltarCountReached, or 0x40; two shapes: 26430253/26430625 write it through r15), @rules/BaseLimit.reclaim a reclaim (cmp count, limit; jae; the count + 1), @rules/BaseLimit.place the placement, which compares the limit with rules/BaseCountReserved (a capture of the call; its body pinned by @rules/BaseCountReserved.body, scoped to it: a twin getter for another system reads +0x18 of a table at +0x1d80) = the count + the non-empty reservation slots of the bases system (rules/basecount.slots = 16, the game's base structures). rules/BaseLimitFn is the function those checks call; base_count.cpp requires it to be limits/AltarLimit (a capture of its own name: these patterns never vote on limits/*). Server 27094742: reset 0xfb260, count 0xfb040, checks 0x9fdd8 / 0xc27eb / 0xc8139, getter 0x20c960, AltarLimit 0x94f740; all 7 builds in docs/re/build.md section 14.",
+ "symbols": {
+  "rules/BaseCount": {
+   "find": [
+    {
+     "pattern": "40 55 41 56 41 57 48 8D 6C 24 B9 48 81 EC C0 00 00 00 41 B8 58 00 00 00 48 8D 55 B7 4C 8B F9 E8 ?? ?? ?? ?? 48 8B 4D F7 E8 ?? ?? ?? ?? 41 B8 58 00 00 00 48 8D 55 B7 49 8B CF 44 8B F0 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 4C 89 A4 24 F8 00 00 00 45 33 E4 48 89 9C 24 E0 00 00 00 48 89 B4 24 E8 00 00 00 48 89 BC 24 F0 00 00 00 0F 1F 00 48 8B 45 BF 44 38 60 {rules/basecount.abandoned:d8} 0F 85 ?? ?? ?? ?? 48 8B 45 07 FF 40 {rules/basecount.count:d8} 48 8B 5D C7"
+    }
+   ]
+  },
+  "rules/BaseCountReset": {
+   "find": [
+    {
+     "pattern": "48 83 EC 38 41 B8 10 00 00 00 48 8D 54 24 20 E8 ?? ?? ?? ?? 48 8B 44 24 28 33 C9 89 48 {rules/basecount.count:d8} 48 8B 44 24 28 89 48 {rules/basecount.highest:d8} 48 83 C4 38 C3"
+    }
+   ]
+  },
+  "@rules/BaseCountReserved.body": {
+   "find": [
+    {
+     "scope": {"symbol": "rules/BaseCountReserved", "size": 80},
+     "pattern": "4C 8B D2 48 8D 81 ?? ?? ?? ?? 45 33 C0 41 B9 {rules/basecount.slots:d32} 83 78 F0 00 75 16 48 83 78 F8 00 75 0F 83 38 00 75 0A 80 78 04 00 75 04 32 D2 EB 02 B2 01 84 D2 41 8D 48 01 41 0F 44 C8 48 83 C0 18 44 8B C1 49 83 E9 01 75 CB 41 8B 42 {rules/basecount.count:d8} 03 C1 C3"
+    }
+   ]
+  },
+  "rules/BaseLimitCursor": {
+   "find": [
+    {
+     "pattern": "48 8B 96 ?? ?? ?? ?? 48 8B 8E ?? ?? ?? ?? 8B 52 {rules/basecount.level:d8} E8 {rules/BaseLimitFn:rel32} 48 8B 8E ?? ?? ?? ?? 3B 41 {rules/basecount.count:d8} 77 03 83 0F 40"
+    },
+    {
+     "pattern": "48 8B 96 ?? ?? ?? ?? 48 8B 8E ?? ?? ?? ?? 8B 52 {rules/basecount.level:d8} E8 {rules/BaseLimitFn:rel32} 48 8B 8E ?? ?? ?? ?? 3B 41 {rules/basecount.count:d8} 77 04 41 83 0F 40"
+    }
+   ]
+  },
+  "@rules/BaseLimit.reclaim": {
+   "find": [
+    {
+     "pattern": "48 8B 55 ?? 48 8B 4D ?? 8B 52 {rules/basecount.level:d8} E8 {rules/BaseLimitFn:rel32} 48 8B 4D ?? 39 41 {rules/basecount.count:d8} 0F 83 ?? ?? ?? ??"
+    }
+   ]
+  },
+  "@rules/BaseLimit.place": {
+   "find": [
+    {
+     "pattern": "44 38 A7 ?? ?? ?? ?? 74 ?? 48 8B 55 ?? 48 8B 4D ?? 8B 52 {rules/basecount.level:d8} E8 {rules/BaseLimitFn:rel32} 48 8B 55 ?? 8B D8 48 8B 4D ?? E8 {rules/BaseCountReserved:rel32} 3B C3 0F 83"
+    }
+   ]
+  }
+ },
+ "constants": {
+  "rules/basecount.abandoned": {
+   "min_votes": 1
+  },
+  "rules/basecount.count": {
+   "min_votes": 5
+  },
+  "rules/basecount.highest": {
+   "min_votes": 1
+  },
+  "rules/basecount.level": {
+   "min_votes": 3
+  },
+  "rules/basecount.slots": {
+   "min_votes": 1
+  }
+ },
+ "features": {
+  "rules.base_count": {
+   "symbols": ["rules/BaseCount", "rules/BaseCountReset", "rules/BaseCountReserved", "@rules/BaseCountReserved.body", "rules/BaseLimitFn",
+               "rules/BaseLimitCursor", "@rules/BaseLimit.reclaim", "@rules/BaseLimit.place", "limits/AltarLimit"],
+   "constants": ["rules/basecount.abandoned", "rules/basecount.count", "rules/basecount.highest", "rules/basecount.level",
+                 "rules/basecount.slots"]
+  }
+ }
+}

@@ -145,7 +145,9 @@
       "feature": "its menu (required)",
       "kiln": {
         "ui/UiFrameEnd": "not hooked: kiln-ui calls it",
-        "skills/UiScopeClose": "not hooked: kiln-skills calls it (skills.canvas closes the widget scope it opens on the skill-tree page; the same function as ui/UiFrameEnd)"
+        "skills/UiScopeClose": "not hooked: kiln-skills calls it (skills.canvas closes the widget scope it opens on the skill-tree page; the same function as ui/UiFrameEnd)",
+        "ui/screen_rows.FlameAltar.ValueEnd": "not hooked: kiln-core's game screen rows call it (it closes the frame of each mod row Kiln adds to the altar's stat list; the same function as ui/UiFrameEnd)",
+        "ui/screen_rows.AltarUpgrade.ValueEnd": "not hooked: kiln-core's game screen rows call it (it closes the frame of each mod row Kiln adds to the altar's stat list; the same function as ui/UiFrameEnd)"
       }
     },
     {

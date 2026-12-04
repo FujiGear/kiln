@@ -14,6 +14,7 @@ recipe's calls, the centre ring's layout and that type 9 is drawn by the celebra
     KILN_XP_LINE_SERVER_EXE=<read-only copy of enshrouded_server.exe 26430253> \\
         python3 -I -m unittest discover -s tools/sigport/tests -p test_xp_line.py
 """
+import copy
 import hashlib
 import json
 import os
@@ -122,7 +123,8 @@ class XpLineSignatures(unittest.TestCase):
         self.assertEqual({"ui/xp.frameObj": 0x40, "ui/xp.textObj": 0x20, "ui/xp.labelStyle": 0x10BBC, "ui/xp.textShown": 0x5D,
                           "ui/xp.smallSize": 0x10B9C, "ui/xp.textNode": 0x28, "ui/xp.textFlags": 0xB0, "ui/xp.textSize": 0x9C,
                           "ui/center.ring": 0x309B8, "ui/center.head": 0x580, "ui/center.tail": 0x588, "ui/center.capacity": 16,
-                          "ui/center.entryBytes": 0x58, "ui/center.doorType": 9, "ui/center.doorSound": 0x12310}, c)
+                          "ui/center.entryBytes": 0x58, "ui/center.doorType": 9, "ui/center.doorSound": 0x12310,
+                          "ui/center.new": 4, "ui/center.main": 8, "ui/center.second": 0x20, "ui/center.sound": 0x40}, c)
         # the text object's fields the way kiln.ui.values' tooltip recipe has them (ui/tt.*: shown +0x3d, node +8,
         # flags +0x90, size +0x7c) and the same font size
         self.assertEqual((0x3D, 0x08, 0x90, 0x7C), (c["ui/xp.textShown"] - 0x20, c["ui/xp.textNode"] - 0x20,
@@ -224,9 +226,29 @@ class XpLineSignatures(unittest.TestCase):
         self.assertEqual(bytes.fromhex("83 e9 08 74 15"), self.at(0xCFDDA2, 5))
         self.assertEqual(bytes.fromhex("41 0f 10 44 24 08"), self.at(0xCFEB64, 6))
         self.assertEqual(bytes.fromhex("40 38 b5 f0 03 00 00 0f 84"), self.at(0xCFEC20, 9))  # badge only when [rbp+0x3f0]
+        # the entry's fields kiln.ui.hudline writes are the drawers' own reads (since 0.2.0-dev.32.16): new +4 and the
+        # sound +0x40 in drawCelebratoryMessage, its main text +8 (above), the second text +0x20 in the other drawer
+        self.assertEqual(bytes.fromhex("41 38 74 24 04"), self.at(CELEBRATORY + 0xDE, 5))
+        self.assertEqual(bytes.fromhex("41 0f 10 44 24 40"), self.at(CELEBRATORY + 0x191, 6))
+        self.assertEqual(bytes.fromhex("41 0f 10 45 20"), self.at(0xCFFA74, 5))
+        for name in ("@ui/CenterDrawNew", "@ui/CenterDrawSound", "@ui/CenterDrawMain", "@ui/CenterDrawSecond"):
+            self.assertTrue(self.syms[name]["ok"], name)
         # the door message the banner copies: its push passes pauseLoot 0
         self.assertEqual(bytes.fromhex("33 d2"), self.at(0xB357A9, 2))
         self.assertEqual(CENTER_PUSH, self.target(0xB35807))
+
+
+    def test_a_lost_drawer_probe_holds_only_the_banner(self):
+        """Each drawer probe carries one of the entry's fields: a build where it does not match holds ui.hud.banner and
+        no other feature (ui.hud.lines draws without the centre ring)."""
+        for name, const in (("@ui/CenterDrawNew", "ui/center.new"), ("@ui/CenterDrawSound", "ui/center.sound"),
+                            ("@ui/CenterDrawMain", "ui/center.main"), ("@ui/CenterDrawSecond", "ui/center.second")):
+            with self.subTest(probe=name):
+                doc = copy.deepcopy(self.doc)
+                doc["symbols"][name]["find"] = [{"pattern": "DE AD BE EF 11 22 33 44 55 66 77 88"}]
+                _, consts, features = Resolver(self.image, doc).run()
+                self.assertFalse(consts.get(const, {}).get("ok"))  # a capture of no match is not there
+                self.assertEqual({BANNER}, {n for n in self.features if self.features[n] != features.get(n)})
 
 
 class XpLineServer(unittest.TestCase):

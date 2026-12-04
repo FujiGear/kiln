@@ -616,9 +616,13 @@ public static class Commands
     private static readonly Dictionary<string, Entry> ByName = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<Entry> All = new();
     private static (Func<CommandSource, bool> Check, ModContext? Owner)? _adminCheck;
+    private const string DoublePrefixCapability = "chat.double_prefix";
+    private static readonly ServiceCapRows PrefixRows = new("Kiln.Commands", static () =>
+        ServiceCaps.Static(DoublePrefixCapability, true, CapabilityReason.None, ""));
 
     static Commands()
     {
+        PrefixRows.Ensure();
         ModCalls.OnRetire(mod =>
         {
             var gone = new List<Entry>();
@@ -645,6 +649,14 @@ public static class Commands
     /// <summary>What starts a command in chat. Default "/".</summary>
     public static string Prefix { get; set; } = "/";
 
+    /// <summary>Command names and aliases may start with one slash, making // commands with the default prefix.
+    /// Pure managed support, independent of the native chat service. Since 0.2.0-dev.32.16.</summary>
+    [AnyThread, CapabilityGuard(DoublePrefixCapability)]
+    public static bool DoubledPrefixAvailable
+    {
+        get { PrefixRows.Ensure(); return Capabilities.Is(DoublePrefixCapability); }
+    }
+
     private static UnknownCommandPolicy _unknownCommands = UnknownCommandPolicy.PassThrough;
 
     /// <summary>What a chat line naming an unknown command does. Default <see cref="UnknownCommandPolicy.PassThrough"/>:
@@ -658,8 +670,9 @@ public static class Commands
     }
 
     /// <summary>Registers a command owned by the calling mod (removed when it unloads). Names are case-insensitive,
-    /// made of letters, digits and <c>_ - . :</c>. Throws when the name or an alias is taken by another mod; the
-    /// same mod registering a name again replaces its command.</summary>
+    /// made of letters, digits and <c>_ - . :</c>. Since 0.2.0-dev.32.16, an optional leading slash makes a doubled-slash
+    /// command with the default prefix (name or alias <c>/set</c> is typed <c>//set</c>). Throws when a name or alias
+    /// is taken by another mod; the same mod registering a name again replaces its command.</summary>
     /// <param name="name">Name without the prefix, e.g. "time".</param>
     /// <param name="handler">Runs on the tick thread, in the registering mod's context.</param>
     /// <param name="permission">Who may run it (default level of its node <c>&lt;mod&gt;.command.&lt;name&gt;</c>).</param>
@@ -722,8 +735,12 @@ public static class Commands
         ArgumentNullException.ThrowIfNull(build);
         var caller = ModCalls.Caller;
         ModCalls.Watch(caller);
+        CommandRegistration? held;
         lock (Lock)
-            if (HoldLocked(name, caller) is { } held) return held;
+            held = HoldLocked(name, caller);
+        // a mod's share asks for players' lines even when the command is already there (since 0.2.0-dev.32.16 Kiln holds
+        // /build itself from its first service tick, so a mod's share of it is never the first)
+        if (held is not null) return Asked(held, caller);
         // The tree, its permission nodes and the command are Kiln's: none of them may go with the mod that asked first.
         ModContext.CurrentMod = null;
         try
@@ -739,13 +756,17 @@ public static class Commands
             CommandRegistration registration;
             lock (Lock)
             {
-                if (HoldLocked(name, caller) is { } meanwhile) return meanwhile;
-                foreach (var n in (string[])[root.Name, .. root.Aliases])
-                    if (ByName.TryGetValue(n, out var other))
-                        throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
-                AddLocked(entry);
-                registration = HoldLocked(name, caller)!;
+                held = HoldLocked(name, caller);
+                if (held is null)
+                {
+                    foreach (var n in (string[])[root.Name, .. root.Aliases])
+                        if (ByName.TryGetValue(n, out var other))
+                            throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
+                    AddLocked(entry);
+                }
+                registration = held ?? HoldLocked(name, caller)!;
             }
+            if (held is not null) return Asked(held, caller);  // added meanwhile
             RegisterNode(entry.Info.PermissionNode, entry.Info.Permission, $"{Prefix}{entry.Info.Name}");
             Backend.Current.Log(0, LogLevel.Info, $"kiln.chat: {Prefix}{entry.Info.Name} added (Kiln's, node {entry.Info.PermissionNode}) for {ModCalls.OwnerName(caller)}");
             if (caller is not null) Chat.EnsureSubscribed();
@@ -755,6 +776,13 @@ public static class Commands
         {
             ModContext.CurrentMod = caller;
         }
+    }
+
+    // A mod's hold on a shared command is a mod asking for players' lines (Chat.EnsureSubscribed); Kiln's own is not.
+    private static CommandRegistration Asked(CommandRegistration held, ModContext? caller)
+    {
+        if (caller is not null) Chat.EnsureSubscribed();
+        return held;
     }
 
     // One more hold on the shared command called name; null when there is none. Under Lock.
@@ -835,6 +863,8 @@ public static class Commands
 
     private static CommandRegistration Add(Entry entry, string[] names)
     {
+        if (names.Any(n => n.StartsWith('/')) && !DoubledPrefixAvailable)
+            throw ServiceCaps.Unavailable(DoublePrefixCapability);
         var owner = entry.Owner;
         lock (Lock)
         {
@@ -1143,10 +1173,15 @@ public static class Commands
         return new CommandCompletion(start, items);
     }
 
-    /// <summary>The text starts with the prefix followed by a name character.</summary>
-    public static bool IsCommandLine(string text) =>
-        Prefix.Length > 0 && text.Length > Prefix.Length && text.StartsWith(Prefix, StringComparison.Ordinal) &&
-        !char.IsWhiteSpace(text[Prefix.Length]) && !text.AsSpan(Prefix.Length).StartsWith(Prefix);
+    /// <summary>The text starts with the prefix followed by a name character. A doubled prefix is a command only
+    /// when its name or alias is registered; other doubled-prefix lines stay ordinary chat, even under Reply policy.
+    /// Leading-slash names since 0.2.0-dev.32.16.</summary>
+    public static bool IsCommandLine(string text)
+    {
+        if (Prefix.Length == 0 || text.Length <= Prefix.Length || !text.StartsWith(Prefix, StringComparison.Ordinal) ||
+            char.IsWhiteSpace(text[Prefix.Length])) return false;
+        return !text.AsSpan(Prefix.Length).StartsWith(Prefix) || Find(LineName(text)) is not null;
+    }
 
     /// <summary>Chat entry: runs the command as the sender. Returns true when the line must not reach the chat.</summary>
     internal static bool RunFromChat(ChatMessage message) => RunFromChat(message, message.Text);
@@ -1194,8 +1229,12 @@ public static class Commands
     /// escapes the next character.</summary>
     public static IReadOnlyList<string> Tokenize(string text) => CommandLine.Tokenize(text).Select(t => t.Text).ToArray();
 
-    internal static bool ValidName(string name) =>
-        name.Length is > 0 and <= 48 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or ':' or '?');
+    internal static bool ValidName(string name)
+    {
+        if (name.Length is 0 or > 48) return false;
+        var word = name[0] == '/' ? name[1..] : name;
+        return word.Length > 0 && word.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or ':' or '?');
+    }
 
     private static void AddLocked(Entry e)
     {

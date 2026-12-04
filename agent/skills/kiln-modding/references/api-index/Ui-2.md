@@ -1,5 +1,22 @@
 # Ui (Kiln.Ui): part 2 of 3
 
+## RenderFrameEvent — Posted on the Kiln event bus once per presented frame of the game client, while anything subscribes to it (Forge: `RenderGuiEvent` / `RenderLevelStageEvent`).
+- `Camera { get; } -> RenderCamera` — The camera the game renders with this frame (`RenderCamera.Valid` expires 500 ms after the last write, or is false...
+- `Capturing { get; } -> bool` — A Kiln screen or window has the mouse and keyboard.
+- `DeltaSeconds { get; } -> float` — Seconds since the previous frame (at most 0.25).
+- `Draw { get; } -> RenderDraw` — Drawing in pixels, under Kiln's windows and over the game's picture, the game's menus included.
+- `Fps { get; } -> float` — Frames per second, smoothed over about half a second.
+- `Frame { get; } -> ulong` — Overlay frames since the game started.
+- `Height { get; } -> float` — Screen height in pixels (`RenderFrameEvent.Width` is the width).
+- `MenuOpen { get; } -> bool` — The Kiln menu is open.
+- `PlayHud { get; } -> RenderDraw` `0.2.35` — Drawing in pixels like `RenderFrameEvent.Draw`, but only on the game's play HUD: it draws nothing while one of the...
+- `PlayHudShown { get; } -> bool` `0.2.35` — True when the game's play HUD shows this frame: no known game menu covers the world, so `RenderFrameEvent.PlayHud`...
+- `Scale { get; } -> float` — UI scale (DPI); multiply your own pixel sizes by it.
+- `Screen { get; } -> GameScreen` — The game's screen (main menu, in game, map, ...): the one read for this frame (since 0.2.0-dev.31; read again at...
+- `Width { get; } -> float` — Screen size in pixels.
+- `World { get; } -> WorldDraw` — Drawing at world positions with `RenderFrameEvent.Camera`.
+- `WorldOverMenus { get; } -> WorldDraw` `0.2.17` — Drawing at world positions like `RenderFrameEvent.World`, but also while a game menu (map, inventory, crafting, ...)...
+
 ## RenderStats — `Render.Stats`: handlers, frames posted, the time all handlers took (last frame and the slowest), handlers turned off, and the camera's state.
 - `RenderStats()`
 - `RenderStats(int Handlers, long Frames, double LastFrameMs, double MaxFrameMs, int Disabled, bool Camera, bool CameraValid, long CameraFrames)`
@@ -131,6 +148,42 @@ enum: Plain, Shadow, Outline
 ## ToastKind — The kind of a `Hud.Toast` message, which sets its look.
 enum: Info, Success, Warning, Error
 
+## ToolInput `0.2.44` — Tool input sessions: a mod holds keys, mouse buttons, the wheel, the hotbar and game actions back from the game while one of its tools is in use, and gets them itself.
+- `static Available { get; } -> bool` — Sessions can begin here (capability `ui.tool_input`).
+- `static Begin(ToolInputOptions options) -> ToolInputSession` — Begins a session with `options`: from now until it ends, what they name is the mod's and not the game's.
+- `static HotbarAvailable { get; } -> bool` — `ToolInputOptions.Hotbar` works here (capabilities `ui.tool_input` and `client.actionbar_hold`).
+
+## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
+enum: None, Closed, GameMenu, Death, World, Unloaded
+
+## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
+- `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
+- `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
+- `HoldActions { get; init; } -> IReadOnlyCollection<GameAction>` — The game's own actions held released at every input sample, whatever the player bound them to (capability...
+- `Hotbar { get; init; } -> bool` — The game's action bar (hotbar) keeps its slot, whatever the player bound to change it: the wheel, the slot keys, a...
+- `Keys { get; init; } -> IReadOnlyCollection<uint>` — Keyboard keys taken with any modifiers, as `KeyPress.Code` gives them (the Keys page's codes: letters and digits are...
+- `OnEnd { get; init; } -> Action<ToolInputEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
+- `OnKey { get; init; } -> Action<KeyPress>?` — A taken key or button: its press, repeats and release (`KeyPress.Owned` for the repeats and the release...
+- `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
+- `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
+- `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.
+
+## ToolInputSession `0.2.44` — A tool input session (`ToolInput.Begin`).
+- `Active { get; } -> bool` — It began and has not ended.
+- `DisplayName { get; } -> string` — Its name: `ToolInputOptions.DisplayName`, else the mod's id.
+- `Dispose() -> void` — Ends the session (`ToolInputEnd.Closed`); nothing after it.
+- `Ended { get; } -> ToolInputEnd` — Why it ended; `ToolInputEnd.None` while active or when it never began.
+- `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
+- `Ok { get; } -> bool` — The session began.
+- `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.
+
+## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
+- `ToolInputWheel()`
+- `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
+- `Delta { get; init; } -> int` — +1 for a notch up (or right, `Horizontal`), -1 for down (or left).
+- `Horizontal { get; init; } -> bool` — A tilt of the wheel (left or right) rather than a turn.
+- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the notch.
+
 ## TooltipColor `0.2.12` — A tooltip line's colour: the game's own palette (the rarity colours of the detail's header), a positive and a negative colour, and a muted one.
 enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Unique, Muted
 
@@ -158,6 +211,9 @@ enum: End, AfterStats
 - `const ConfirmCapability = "ui.confirm" -> string` `0.2.35` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
 - `static ConfirmUnavailableReason { get; } -> string` `0.2.35` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
 - `static CreateCharacterPreview(int width, int height) -> UiCharacterPreview` `0.2.35` — Creates a session/local-player-bound character preview (each dimension 1..4096).
+- `static EntityScreenNavAvailable { get; } -> bool` `0.2.44` — True when `Ui.OpenEntityScreenSession` can open a session now (capability `ui.entity_screens.nav`): a game client on...
+- `const EntityScreenNavCapability = "ui.entity_screens.nav" -> string` `0.2.44` — The capability of `Ui.OpenEntityScreenSession`: a navigation session over an NPC's or a station's crafting screen.
+- `static EntityScreenNavUnavailableReason { get; } -> string` `0.2.44` — Why `Ui.EntityScreenNavAvailable` is false, in plain words; empty when it is true.
 - `const EntityScreensCapability = "ui.entity_screens" -> string` `0.2.35` — The capability of `Ui.OpenEntityScreen`: the game's screens about an entity.
 - `static EntityScreenUnavailableReason(EntityScreenKind screen) -> string` `0.2.35` — Why `Ui.CanOpenEntityScreen` is false for `screen`, in plain words; empty when it is true.
 - `static FindWindow(string modId, string placementId) -> UiWindowHandle?` `0.2.23` — A window of `modId` that accepts docks (`UiWindowOptions.AcceptDock`), by its `UiWindowOptions.PlacementId` (else...
@@ -171,6 +227,7 @@ enum: End, AfterStats
 - `static LoadImage(string path) -> UiImage?` — A PNG file (absolute, or relative to the calling mod's folder).
 - `static MenuOpen { get; set; } -> bool` — The Kiln menu (mods, network, keys).
 - `static OpenEntityScreen(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` `0.2.35` — Opens one of the game's own screens about an entity for the local player: `screen` about `target`, the screen the...
+- `static OpenEntityScreenSession(EntityId target, EntityScreenKind screen, IReadOnlyList<EntityScreenNavEntry> entries, int selected = 0, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenSessionResult>` `0.2.44` — Opens `screen` about `target` (as `Ui.OpenEntityScreen`) with the mod's own `entries` in the screen's top navigation...
 - `static OpenScreens { get; } -> IReadOnlyList<UiScreen>` — The screens open now, the top one last.
 - `static OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` — Opens a radial wheel (`UiWheel`) with `entries`; `onResult` gets the chosen index or -1 (render thread).
 - `static Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null) -> UiScreen` — A full screen drawn by `draw` every frame while open (closed at first).

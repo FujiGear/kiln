@@ -46,6 +46,7 @@ pub const KILN_MARKER_OUT_OF_RANGE: i32 = 5;
 pub const KILN_MARKER_OWNER_RETIRED: i32 = 1;
 pub const KILN_MARKER_PARTIAL: i32 = 5;
 pub const KILN_MARKER_PEER_LEFT: i32 = 3;
+pub const KILN_MARKER_PLAYER_DELETED: i32 = 6;
 pub const KILN_MARKER_READY: i32 = 0;
 pub const KILN_MARKER_RECEIVED: i32 = 3;
 pub const KILN_MARKER_REMOVED: i32 = 2;

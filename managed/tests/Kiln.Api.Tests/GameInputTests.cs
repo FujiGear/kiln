@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Kiln.Client's game input (GameInput.cs) against a fake kiln.client.game_input v1 table: the binding is
+// Kiln.Client's game input (GameInput.cs) against a fake kiln.client.game_input v2 table: the binding is
 // kiln_client_game_input.h byte for byte, the public surface is the settled one, the refusals (a dedicated server, the row
 // off, no mod, bad arguments, the native answers) throw what the spec says, the reads never throw, a handler sees its
 // sample and its Press/Release reach the native answer (the later call wins, only inside its own call), handlers end with
 // their handle, their mod's unload or five faults, and Repeat sends the clamped interval, evaluates its condition (the
-// action's own held bit by default) and ends when the world does.
+// action's own held bit by default) and ends when the world does. v2 (0.2.0-dev.32.16): Kiln.ToolInput's internal hold
+// sends what it holds, refuses with the row's reason, and ends with its handle; a v1 table has no hold.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -56,7 +57,8 @@ public sealed unsafe class GameInputTests : IDisposable
     public void The_binding_is_kiln_client_game_input_h_byte_for_byte()
     {
         Assert.Equal(72, sizeof(GameInputNative.Sample));
-        Assert.Equal(40, sizeof(GameInputNative.Table));
+        Assert.Equal(48, sizeof(GameInputNative.Table));
+        Assert.Equal(16, sizeof(GameInputNative.HoldSpec));
         var s = default(GameInputNative.Sample);
         Assert.Equal(4, Offset(&s, &s.Player));
         Assert.Equal(8, Offset(&s, &s.ClientSession));
@@ -77,10 +79,53 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal(16, Offset(&t, &t.Subscribe));
         Assert.Equal(24, Offset(&t, &t.Repeat));
         Assert.Equal(32, Offset(&t, &t.Unsubscribe));
+        Assert.Equal(40, Offset(&t, &t.Hold));
+        Assert.Equal(GameInputNative.V1Size, Offset(&t, &t.Hold));
+        var h = default(GameInputNative.HoldSpec);
+        Assert.Equal((4, 8, 12), (Offset(&h, &h.Flags), Offset(&h, &h.Release), Offset(&h, &h.Reserved)));
+        Assert.Equal(1u, GameInputNative.HoldActionbar);
         // KILN_GAME_ACTION_* and KILN_GAME_HELD_* (Kiln.ActionKind's numbers)
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, Enum.GetValues<GameAction>().Select(a => (int)a));
         Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact" }, Enum.GetNames<GameAction>());
         Assert.Equal((0, 1, 2), ((int)ActionKind.Melee, (int)ActionKind.Bow, (int)ActionKind.Tool));
+    }
+
+    [Fact]
+    public void Hold_sends_what_it_holds_and_ends_with_its_handle()
+    {
+        _backend.Features.Add(GameInput.ActionbarCapability);
+        var hold = GameInput.Hold(_mod, true, [GameAction.PrimaryAttack, GameAction.SecondaryAttack], out var why);
+        Assert.NotNull(hold);
+        Assert.Null(why);
+        Assert.Equal((4343ul, 16u, 1u, 0b11u, 0u), (FakeGameInputTable.LastOwner, FakeGameInputTable.LastHold.Size,
+            FakeGameInputTable.LastHold.Flags, FakeGameInputTable.LastHold.Release, FakeGameInputTable.LastHold.Reserved));
+        var handle = FakeGameInputTable.HandleOf(0);
+        hold!.Dispose();
+        hold.Dispose();
+        Assert.Equal(new[] { handle }, FakeGameInputTable.Unsubscribed);
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Hold(_mod, false, [(GameAction)9], out _));
+    }
+
+    [Fact]
+    public void Hold_refuses_with_the_reason_of_the_row_it_needs()
+    {
+        // the action bar's own row off (sigdb client.actionbar_input missing on this build): only that hold is refused
+        Assert.Null(GameInput.Hold(_mod, true, [], out var why));
+        Assert.Contains(GameInput.ActionbarCapability, why);
+        Assert.NotNull(GameInput.Hold(_mod, false, [GameAction.Block], out why));
+        FakeGameInputTable.Rc = 3;  // UNAVAILABLE (a refused install)
+        Assert.Null(GameInput.Hold(_mod, false, [GameAction.Block], out why));
+        Assert.Contains("unavailable", why);
+        FakeGameInputTable.Rc = 0;
+        _backend.Features.Remove(GameInput.Capability);
+        Assert.Null(GameInput.Hold(_mod, false, [GameAction.Block], out why));
+        Assert.StartsWith(GameInput.Capability, why);
+        // a v1 table (a Kiln before 0.2.0-dev.32.16): no hold, the v1 members stay
+        _backend.Features.Add(GameInput.Capability);
+        ((GameInputNative.Table*)_backend.Tables[GameInputNative.Service])->Header.Size = GameInputNative.V1Size;
+        Assert.True(GameInputNative.Members != null);
+        Assert.Null(GameInput.Hold(_mod, false, [GameAction.Block], out why));
+        Assert.Contains("no hold", why);
     }
 
     [Fact]
@@ -341,6 +386,7 @@ internal static unsafe class FakeGameInputTable
 {
     public static GameInputNative.Sample Last;
     public static uint Reason, LastSize, LastAction, LastInterval;
+    public static GameInputNative.HoldSpec LastHold;
     public static ulong LastOwner;
     public static int Rc, Subscribes, Repeats;
     public static readonly List<ulong> Unsubscribed = [];
@@ -354,6 +400,7 @@ internal static unsafe class FakeGameInputTable
     {
         Last = default;
         Reason = LastSize = LastAction = LastInterval = 0;
+        LastHold = default;
         LastOwner = 0;
         Rc = Subscribes = Repeats = 0;
         Unsubscribed.Clear();
@@ -372,6 +419,7 @@ internal static unsafe class FakeGameInputTable
         t->Subscribe = &SubscribeFn;
         t->Repeat = &RepeatFn;
         t->Unsubscribe = &UnsubscribeFn;
+        t->Hold = &HoldFn;
         return (nint)t;
     }
 
@@ -430,6 +478,18 @@ internal static unsafe class FakeGameInputTable
         Repeats++;
         *out_ = ++_next;
         Subs.Add((*out_, 0, (nint)cond, (nint)user));
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HoldFn(ulong owner, GameInputNative.HoldSpec* hold, ulong* out_)
+    {
+        LastOwner = owner;
+        LastHold = *hold;
+        *out_ = 0;
+        if (Rc != 0) return Rc;
+        *out_ = ++_next;
+        Subs.Add((*out_, 0, 0, 0));
         return 0;
     }
 

@@ -299,13 +299,18 @@ public sealed class FollowTests : IDisposable
     {
         QueryPathResult R(QueryPathStatus s, bool reaches, params byte[] moves) =>
             new(s is QueryPathStatus.Found or QueryPathStatus.Partial, null, 1, 1, s, 0, reaches, moves.Select(m => new QueryPathPoint(new WorldPosition(0, 0, 0), m)).ToList(), 1, 1);
-        Assert.NotNull(GamePetMover.Accept(R(QueryPathStatus.Found, true, 0, 0)).Route);
-        Assert.Null(GamePetMover.Accept(R(QueryPathStatus.Found, true)).Route);              // code 0 with no points is no route
-        Assert.Null(GamePetMover.Accept(R(QueryPathStatus.Partial, false, 0, 0)).Route);     // never a partial route
-        Assert.Null(GamePetMover.Accept(R(QueryPathStatus.Found, false, 0, 0)).Route);
-        Assert.Null(GamePetMover.Accept(R(QueryPathStatus.Found, true, 0, 2)).Route);        // a jump
-        Assert.Null(GamePetMover.Accept(R(QueryPathStatus.Found, true, 0, 5)).Route);        // a door
-        Assert.Null(GamePetMover.Accept(R(QueryPathStatus.Found, true, 0, 1)).Route);        // flying
+        // a point's move is named through kiln.types (keen::ecs::PathMoveType, since 0.2.0-dev.32.16): the kit's, made from
+        // the Kiln.Game beside the tests
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Boot();
+        bool Walked(QueryPathStatus s, bool reaches, params byte[] moves) => kiln.Run(() => GamePetMover.Accept(R(s, reaches, moves)).Route is not null);
+        Assert.True(Walked(QueryPathStatus.Found, true, 0, 0));
+        Assert.False(Walked(QueryPathStatus.Found, true));              // code 0 with no points is no route
+        Assert.False(Walked(QueryPathStatus.Partial, false, 0, 0));     // never a partial route
+        Assert.False(Walked(QueryPathStatus.Found, false, 0, 0));
+        Assert.False(Walked(QueryPathStatus.Found, true, 0, 2));        // a jump
+        Assert.False(Walked(QueryPathStatus.Found, true, 0, 5));        // a door
+        Assert.False(Walked(QueryPathStatus.Found, true, 0, 1));        // flying
     }
 
     [Fact]

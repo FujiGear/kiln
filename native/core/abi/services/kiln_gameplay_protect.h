@@ -59,7 +59,8 @@ typedef struct KilnGameplayProtectStatus {
     uint8_t kinds;          /* 1: host kinds are computed (gameplay.kinds) */
     uint8_t objects;        /* 1: object protections work (components readable) */
     uint8_t objects_client; /* 0 in v1: a Kiln client does not show a protected object's prompt as locked yet */
-    uint8_t reserved[2];
+    uint8_t ranked_zones;   /* 1: zone flag KILN_GAMEPLAY_ZONE_SMALLEST_WINS is honoured (since 0.2.0-dev.32.16; 0 before) */
+    uint8_t reserved[1];
     uint32_t object_count;  /* protections registered */
     uint32_t object_active; /* of those, active */
     uint64_t transfers_seen, transfers_canceled;

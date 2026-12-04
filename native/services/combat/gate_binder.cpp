@@ -87,9 +87,12 @@ KilnResult component_snapshot(const KilnWorldApi* w, const KilnObjectRef& ref, u
     return rc;
 }
 
+std::atomic<bool> g_network_health{false};  // set_network_health: the build's NetworkHealth is Kiln's view
+
 // Validate identity and read NetworkHealth through the same world/session/generation-bound ref. A server tracker
 // serial cannot be proved by a client's SpawnTime. Never substitute the replacement entity's health on a mismatch.
 KilnResult replicated_health(void*, const KilnGateKey& key, cstate::NetworkHealth* out) {
+    if (!g_network_health.load(std::memory_order_relaxed)) return KILN_ERR_UNAVAILABLE;
     if (key.kind != KILN_GATE_KEY_ENTITY || !key.a || key.a > UINT32_MAX) return KILN_ERR_NOT_FOUND;
     const auto* w = world_table();
     if (!w || w->header.size < offsetof(KilnWorldApi, ecs_snapshot) + sizeof(void*) || !w->ecs_snapshot)
@@ -222,6 +225,8 @@ void boot(const KilnApi* api, KilnOwner owner, const CombatSide& side) {
 }
 
 bool registered() { return g_registered; }
+
+void set_network_health(bool matches) { g_network_health.store(matches, std::memory_order_relaxed); }
 
 void pre(uint64_t step) {
     g_step = step;

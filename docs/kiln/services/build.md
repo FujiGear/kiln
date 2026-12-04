@@ -2,7 +2,7 @@
 
 Mods change the world (terrain, building blocks, props) the way the game itself does, so **vanilla clients see the
 result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem`), a per-session undo journal,
-`Build.PlaceOnce` (a structure placed once per world) and `/build` admin commands.
+`Build.PlaceOnce` (a structure placed once per world), structures in data packs and `/build` admin commands.
 
 | Layer | File |
 |---|---|
@@ -87,6 +87,60 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
 
+## Surface previews (since 0.2.0-dev.32.16)
+
+`Build.Surface(box, mask, faceBudget: 50_000)` reads exposed cell faces on the **server tick**, without editing,
+recording history or keeping save regions. `Build.SurfaceAsync(box, mask, faceBudget, timeout)` uses `Build.Load`
+to wait for the selection **and its six one-cell neighbour slabs**, sharing one timeout (default 20 seconds).
+The synchronous call asks for missing tiles and throws `BuildException`; unreadable neighbours are never guessed to
+be air. Boxes use the normal Build limits (4,194,304 cells, 4,096 per axis). Their immediate neighbours must also be
+valid, readable grid cells; an out-of-grid neighbour refuses the query rather than inventing an exposed edge.
+
+- `BuildSurfaceMask.Classes` selects `Air`, `Terrain`, `Building`, or their flag combinations. The default is
+  `Occupied` (terrain + buildings). Occupancy is the same as `Build.BlockAt`: **zero-paint building blocks are still
+  occupied**, zero-fill terrain is air, and partial terrain fill is occupied. These are cell-cube previews, not the
+  game's interpolated terrain mesh.
+- `Materials` optionally intersects that class selection with raw material ids. Empty means all. Supply the ids for
+  category shortcuts such as ores from your own material picker/catalogue; Kiln does not hard-code an ore list.
+- `SurfaceOnly` intersects the mask with cells next to air. Occupied cells without an air neighbour have no exposed
+  faces anyway; when explicitly selecting air, an enclosed air cavity is excluded but air next to other air is allowed.
+- A selected occupied cell emits a face only against actual air, **not** against a different, unselected material.
+  Selected air emits only faces toward occupied neighbours (useful for fill previews). Faces always belong to a cell
+  **inside** the box; outside cells may occlude them but never produce extra faces.
+
+`BuildSurface.Faces` contains `BuildSurfaceFace(Cell, Direction, Material, Kind)`, in z/y/x order, then
+`NegativeX`, `PositiveX`, `NegativeY`, `PositiveY`, `NegativeZ`, `PositiveZ`. `TotalFaces` counts before thinning.
+If the caller's nonnegative budget is smaller, `Thinned` is true and exactly the budget is retained, evenly and
+reproducibly across that order (budget zero returns counts only). The budget is mod policy; Kiln does not enforce
+Shaper's selection or permission limits.
+
+### Sending a preview
+
+`surface.Pages(maxPageBytes: 60_000)` produces independently decodable compact byte arrays. Each has a 48-byte
+little-endian `KFS1` header (box, total faces, retained faces, page offset/count, reserved zero) and six bytes per face:
+a u32 box-relative linear cell index, a byte packing direction and material class, and the material byte.
+`BuildSurfacePage.Decode(bytes)` validates the header, bounds, record count and face codes and returns the page's
+faces plus `Box`, `TotalFaces`, `RetainedFaces`, `Offset` and `Thinned`. An empty result still sends one header-only
+page. Keep pages grouped by a mod-owned request id; offsets refer to the retained face list, not world cells.
+Send the server's `Build.Grid` origin and cell size alongside the request when drawing cells on a joined client;
+do not hard-code grid geometry or query the client's nonexistent server world.
+
+Pass a byte budget **below your NetChannel's `MaxMessageBytes`**, leaving room for the request id and your message
+codec's envelope. For a 1 KiB channel, for example, 1,000 bytes leaves 24 bytes. The default channel limit is 256 KiB
+(configurable 1 KiB–16 MiB); its automatic 8,000-byte framing does not bypass that message limit. Pace pages to the
+channel/client's byte budget (default 512 KiB/s); page generation itself does not send or rate-limit messages.
+See [networking](../network.md). Page decoding is pure managed code and works on joined clients without world access.
+
+| Capability | Kind | Says |
+|---|---|---|
+| `build.surface` | managed (Kiln.Build), static, first use | the managed face extractor and `kiln.build` reader are present and `build.read` is available; otherwise inherits the missing dependency's reason |
+
+Check `Build.SurfaceAvailable` before querying. An unavailable reader throws `KilnUnavailableException` naming
+`build.surface`. No new native symbols, writes, or hooks are required; existing feature states are unchanged.
+Host tests: `managed/tests/Kiln.Terrain.Tests/SurfaceTests.cs` (fixed cells, exact faces, halo occlusion, masks,
+thinning, compact paging, invalid data and tile waits). Actual tile streaming and rendered previews remain unverified
+in a running game.
+
 ## Block facts, wall searches and controlled breaking
 
 Since 0.2.0-dev.30.6: `Build.BlockAt`, `Build.FindWall` and `Build.BreakBox` expose loaded cell facts, typed
@@ -149,16 +203,100 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Keep(box)`, `Release(box)` | Kiln's save regions |
 | `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)` | the session journal |
 | `await PlaceOnce(key, schematic, at, options)`, `PlaceOnce(key, Func<Task<bool>>)`, `WasPlaced`, `PlacedOnce`, `ForgetPlaced` | per mod, per world |
+| `StructuresAvailable`, `Structures`, `await PlaceStructure(id, options)`, `await RaiseStructureEvent(name, options)`, `ForgetStructure(id)` | data-pack structures (since 0.2.0-dev.32.16, [below](#structures-in-data-packs-since-020-dev3216)) |
 
 `BuildOptions`: `Flags` (`RespectZones`, `InBases`, `AllowAltars`, `Unloaded`, `DryRun`, `Transient`, `GameSave`), `Actor`,
-`Journal` (default true), `LoadTimeout`, `Label`.
+`Journal` (default true), `LoadTimeout`, `Label`, `Transaction` (since 0.2.0-dev.32.16).
 
 ### Journal and undo
 Every edit through Kiln.Build is recorded for the session under its owner (the calling mod, or `player:<entity>` when
 `Actor` is set; `/build` uses the player): the cells before and after, the props placed and removed. `Undo` writes the
 old cells back **only where the world still holds what Kiln wrote** (a later change by a player or another edit wins;
-`UndoResult.CellsKept` counts those), removes the props it placed and puts removed ones back. A paste is one entry.
-The journal keeps the newest 64 entries and about 24 M cells; it is gone after a restart.
+`UndoResult.CellsKept` counts those), removes the props it placed and puts removed ones back. Since 0.2.0-dev.32.16
+`CellsKept` counts only cells the edit actually changed: a cell the edit left as it was, changed later by someone else,
+is no longer counted, so `Complete` can now be true where earlier builds reported false. `UndoResult.Reason` says in
+words why `Complete` is false (empty when complete). A paste is one entry.
+Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells, across undo and redo combined.
+`Build.ConfigureHistory(new BuildHistoryDepth { Entries = 64, Cells = 24L << 20 }, owner)` changes one owner's limits;
+`HistoryDepth(owner)` reads them. Oldest entries of that owner are evicted, never another owner's. `Entries = 0`
+disables retention. As before, the cell bound never evicts the owner's newest entry (one big paste stays undoable).
+Cells count the retained before/after patch
+arrays (overlapping calls can count a cell more than once), not just changed cells. On top of that,
+`BuildJobSettings.HistoryCells` (default 96 Mi cells, set with `Build.ConfigureJobs`) bounds the whole server across all
+owners: over it, the globally oldest entries go first, but never any owner's newest entry. This history is in memory and
+is gone after a restart. The native transient journal on disk is separate.
+
+### Transactions and redo (since 0.2.0-dev.32.16)
+`Build.TransactionsAvailable` / capability `build.transactions` say the managed API is present. They do not promise
+that the world's underlying read, write or prop feature is currently available; each edit still checks those.
+The mod analyzer recognizes `TransactionsAvailable` and `JobsAvailable` as guards for their own capability rows,
+not just `kiln.build`.
+`Build.BeginTransaction(options)` returns a `BuildTransaction`. Pass its `Options` to each Build call (including shape
+calls); for custom options set `Transaction = transaction`, retaining the same actor and `Journal = true`. Pastes
+accept `PasteOptions.Transaction` too. Calls without that option stay separate, including calls from editing handlers.
+This is explicit grouping, not an ambient scope; nested transactions, another caller/actor and closed handles refuse
+before writing. `Commit()` returns the single journal id (0 if empty), and is idempotent. `Dispose()` **commits** a
+partial group too; it does not roll back on exceptions. On mod unload an open ordinary transaction commits.
+Inner call events are unchanged but carry journal id 0 until the group commits. A job-owned transaction
+refuses manual `Commit`/`Dispose` while active: the job closes it itself.
+
+`await Build.Undo(owner)` now retains a redo record containing only changes it actually restored.
+`RedoHistory(owner)` lists the next redo first; `await Build.Redo(owner)` or `/build redo` reapplies only where the
+world still holds the values undo restored. Both use `UndoResult` (`CellsRestored` means cells written by that
+reversal). A later change wins in either direction. Overlapping grouped writes compare against the group's final
+value, not intermediate values. A new changed edit by that owner clears its redo stack, including unjournaled edits;
+other owners do not clear it. Concurrent undo/redo for the same owner refuses with `InvalidOperationException`.
+
+Placed props are tracked by entity identity **and** their recorded template/transform/item state: a moved or changed
+prop is left alone (a prop whose state could not be read when it was placed goes by identity alone). Restored props get new entity ids, which subsequent undo/redo tracks; a missing old identity is
+never replaced by a nearest-position/template guess. Props placed then removed within a group cancel each other.
+A removed prop with non-unit scale is put back as before (the place ABI has no scale parameter, so at unit scale;
+replay does not call the separate, manifest-granted `World.SetTransformScale`). The result then has `Complete = false`
+and a `Reason` naming the lost scale, rather than dropping the prop or hiding the loss.
+
+### Sliced jobs (since 0.2.0-dev.32.16)
+`Build.JobsAvailable` / `build.jobs` guard the managed scheduler. `Build.StartJob(box, (position, before) => after,
+options)` returns a `BuildJob`. It transforms cells x fastest on the tick thread, loading each slice's tiles first.
+The callback must only compute a voxel, not change the world. The compare runs after `BuildEditingEvent` handlers;
+a changed expected cell, refusal, unverified write, timeout or kernel exception stops the job and starts rollback.
+Each slice writes (and compares) only the cells the callback changed; cells it returns unchanged are not addressed,
+so their kept/transient save state stays as it was. A success is one transaction/history entry. `Progress.NotUndoable` / `Result.NotUndoable` (with
+`NotUndoableReason`) are set from the start when the box holds more cells than the owner's history keeps (or the owner
+keeps none): the job still runs, but its entry stays undoable only while it is that owner's newest edit. Larger than 4 Mi-cell boxes are supported (up to 4096 per axis), without
+allocating a whole selection array. Existing synchronous writes and shape calls are not automatically sliced.
+
+Use `job.Options` for explicit additional Build calls (cells, shapes, props, or `PasteOptions.Transaction` with the
+same actor) that should belong to the job's single entry. These caller-driven calls remain synchronous; only the
+queued transform is automatically budgeted. Cancellation seals those options immediately; further calls refuse.
+Cancel rollback includes the additional calls too. Native writes that fail partway through a slice are recorded for
+rollback rather than being lost when the native error is thrown.
+
+`job.Progress` is an immutable snapshot for the queued transform (`TotalCells`, `CellsProcessed`, `CellsChanged`, `State`, `Reason`),
+`job.Cancel()` requests rollback, and `await job.Completed` returns `BuildJobResult`. Completed does not fault:
+`Succeeded`, `Canceled`, `RollbackComplete`, `JournalId` and `Reason` describe the outcome. Cancellation and rollback
+are over subsequent ticks, not synchronous. Later changes are left alone during rollback too. Failed/incomplete
+rollback retains a history entry for the remaining edit (subject to the configured owner depth). Mod unload cancels
+a job and releases its kernel; the service continues rollback without invoking unloaded mod code. A server stop
+settles pending handles and drops their queued work, so no old-world writes run in a later hosted session. If the
+server stops before rollback finishes, `RollbackComplete` is false; cancel and await while ticks still run when a
+complete rollback before shutdown is required. New jobs refuse while stopping or without a server world.
+
+`Build.JobSettings` / `ConfigureJobs(new BuildJobSettings { CellsPerTick = 8192, MinimumTicksPerSecond = 15 })`
+configure **one budget per server shared by every mod/job**, including job cancellation rollback. Ordinary
+`Undo`/`Redo` still run synchronously once their tiles are loaded; only queued jobs are automatically sliced. Waiting jobs do not consume cells;
+round-robin scheduling prevents one large job from permanently starving another. Writes and rollback pause below the
+configured observed tick rate (`TickInfo.WallDeltaMs`); zero disables that pause. The threshold and budget are
+mechanisms chosen by the caller/server, not player permissions or Shaper limits. Streaming waits use the edit's
+`LoadTimeout`, starting with the first missing-tile request for each slice, not time spent queued. A tick-rate pause
+resets the active tile-wait window rather than expiring the edit while paused. The clock compares elapsed time, so
+large nonnegative TimeSpan values do not overflow a DateTime deadline. A zero timeout is an immediate refusal when
+tiles are absent.
+
+Focused offline coverage: `managed/tests/Kiln.Terrain.Tests/BuildHistoryTests.cs`, `BuildJobsTests.cs` and `BuildJobGroupingTests.cs`, using a fake
+kiln.build table. First-tick rows are tested by `managed/tests/Kiln.Contract.Tests/BuildStartupTests.cs`. Missing native table bindings
+are retried, so first-tick capability reporting cannot freeze Build off before a late publisher binds it.
+No real-client visual/replication test or dedicated-server job timing measurement has been run for
+this addition.
 
 ### Events
 | Event | When | Thread | Cancel | Fields |
@@ -267,7 +405,9 @@ player's own game draws zones and counts altars by its own table, which has the 
 | Capability | Kind | Says |
 |---|---|---|
 | `build.base_rules` | native (kiln.content), static | base rules can be staged and are written in this process: as `mods.boot.resource_patches` (`policy` without a boot phase, `service-missing` without kiln.assets' resources) |
-| `build.base_limits` | managed (Kiln.Build), static, reported at Kiln.Build's first use | `Build.BaseLimits` can read: kiln.base_rules is here (kiln.content of 0.2.0-dev.31 or later) and kiln.world runs (`service-missing` otherwise) |
+| `build.transactions` | managed (Kiln.Build), static, since 0.2.0-dev.32.16 | grouped journal and redo implementation present with kiln.build; underlying operations still have their own guards; `service-missing` without the table |
+| `build.jobs` | managed (Kiln.Build), static, since 0.2.0-dev.32.16 | sliced scheduler present with kiln.build; same per-operation guards; `service-missing` without the table |
+| `build.base_limits` | managed (Kiln.Build), static, reported at startup | `Build.BaseLimits` can read: kiln.base_rules is here (kiln.content of 0.2.0-dev.31 or later) and kiln.world runs (`service-missing` otherwise) |
 
 Native: `kiln.base_rules` v1 (`native/core/abi/services/kiln_base_rules.h`, published by kiln-content.dll) answers
 the same as JSON (`state`, tick thread). Tests: `native/services/content/tests/baserules_test.sh` (host: More Flame
@@ -326,18 +466,156 @@ Little-endian binary:
 - Capture keeps building props (`PropFilter.Placed`) unless asked for more, never a flame altar.
 - `Schematic.Hash`: SHA-256 over the size, the cells and the props (what PlaceOnce records).
 
-## Commands (`BuildCommands.Register()`, admin only)
-`/build` belongs to Kiln. A mod that wants it calls `BuildCommands.Register()` (the Schematics sample does): the first
-call adds the command, later calls share it, and it goes when the last registration is disposed or its mod unloads.
-The handlers run as Kiln: an edit from the console is journaled under `kiln`, a player's under that player. Schematics
-live in `kiln/data/kiln.build/schematics/`.
+## Structures in data packs (since 0.2.0-dev.32.16)
+A mod ships schematics in a `structures/` folder beside its `content/` folder and says in a `"structures"` section of
+any of its `content/*.json` files when each is placed: **once per world** at a point, **on a command** (an admin's
+`/structure place`, or any mod's `Build.PlaceStructure`), or **on an event** (`/structure event`, or any mod's
+`Build.RaiseStructureEvent`). No code is needed: a data-only mod works. Kiln.Build places each structure **as its
+mod**, with `Build.PlaceOnce` under the key `structure:<name>` (or `Schematic.Paste` for one that repeats), so the
+once-per-world record is that mod's, in that world's WorldData: a restart, a reload or a second request does not place
+it again.
+
+```
+my-mod/
+  kiln.mod.json
+  content/structures.json
+  structures/watchtower.kschem         a schematic (Schematic.Save, or /build capture <name>)
+  structures/camp-small.kschem
+```
+
+```json
+{
+  "format": 1,
+  "structures": {
+    "comment": "a note (skipped)",
+    "watchtower": { "at": [3024, 902.6, 1552], "rotation": 90 },
+    "camp":       { "schematic": "camp-small", "place": "command", "mode": "merge" },
+    "shrine":     { "place": "event", "event": "first-flame", "at": [3100, 905, 1600], "displayName": "Ancient Shrine" },
+    "tent":       { "place": "event", "event": "rain", "repeat": true, "flags": ["inBases"] }
+  }
+}
+```
+
+A structure's id is `<mod>:<name>` (`my-mod:watchtower`); a name has letters, digits, `-`, `_` and `.` (at most 64).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `schematic` | the structure's name | a file in the mod's `structures/` folder (`.kschem` is added when missing); a plain file name, no path |
+| `place` | `"once"` | `"once"`: once per world at `at`, as soon as the world runs. `"command"`: when asked. `"event"`: when `event` is raised |
+| `at` | none | `[x, y, z]` in world metres: the schematic's anchor cell lands on its cell (as `Paste`). Needed for `"once"`. A request's own point wins over it; an event's point is only for a structure without one |
+| `rotation` | `0` | `0`, `90`, `180` or `270`: degrees about the vertical (`PasteOptions.Rotation` quarter turns); a request may give its own |
+| `mode` | `"replace"` | `"replace"` (every cell, air too) or `"merge"` (only the schematic's solid cells): `PasteMode` |
+| `clearProps` | `false` | building props in its box are removed first |
+| `flags` | none | any of `"inBases"`, `"respectZones"`, `"allowAltars"`, `"transient"`, `"gameSave"`: the paste's `BuildFlags` (above). Without `inBases` a structure is not placed into a player's base |
+| `event` | none | the event's name (ignoring case); needed with `"place": "event"` |
+| `repeat` | `false` | `"command"` and `"event"` only: placed again at every request, with no once-per-world record |
+| `displayName` | the schematic's name, else the structure's name | the name `/structure` and `StructureResult.DisplayName` show |
+| `comment` | | skipped |
+
+- **Refused rules.** A rule that cannot work is a pack error naming the structure and why, and the pack's other
+  structures still apply: an unknown `place`, `mode` or flag; `"once"` without `at`; `repeat` with `"once"`;
+  `"event"` without `event`; `transient` with `gameSave`; `transient` with `"once"` (the record would claim a structure
+  a restart took away); a schematic outside the mod's `structures/` folder, missing, or not a schematic. Unknown keys,
+  and `event` on a structure not placed on an event, are warnings. The content sync's layer on a client is not read.
+- **Several files.** Each pack file adds its structures. A later file of the same mod that declares a name again
+  replaces the earlier one (a warning names both files). Editing or removing a pack file, unloading the mod and a
+  world reset take its structures off, as with every pack section. The schematic files are read when the pack is
+  applied, and read again only when they changed.
+- **When "once" runs.** Every 10 ticks, once a server world runs (`Spawn.WorldRunning`, or a voxel grid where
+  kiln.spawn is missing) and that world's mod data is read (`Saves.WorldDataReady`), for each loaded mod's `"once"`
+  structures, while the row `build.structures` is on. A structure placed in this world already is `AlreadyPlaced` and
+  nothing changes. The record is kept under the mod's id and the structure's name as written: renaming the mod or the
+  structure (also only its case) places it again. One whose paste is
+  refused (a base, a zone, tiles that did not load, a `BuildEditingEvent` handler) logs
+  `Kiln.Build: structures: <id> was not placed: <reason>` once and is not tried again until its pack applies again,
+  the next world or start, or someone asks (`/structure place`). Several mods' structures that overlap are placed in
+  pack order; the later paste writes over the earlier one.
+- **A request** (`Build.PlaceStructure`, `RaiseStructureEvent`, `/structure`) works for every placement kind, `"once"`
+  structures too. It does not wait for the world: before the world runs it is refused (`WorldNotRunning`).
+
+### The API
+```csharp
+if (Build.StructuresAvailable)                                               // the row build.structures
+{
+    foreach (PackStructure s in Build.Structures)                            // every loaded mod's, in pack order
+        Log.Info($"{s.Id} ({s.DisplayName}): {s.Placement}, in this world: {s.Placed is not null}, last failure: {s.LastFailure}");
+
+    StructureResult r = await Build.PlaceStructure("my-mod:camp", new PlaceStructureOptions { At = pos, Rotation = 1, Actor = player });
+    if (!r.Ok) Log.Warn($"{r.DisplayName}: {r.Refusal} ({r.Reason})");
+
+    IReadOnlyList<StructureResult> raised = await Build.RaiseStructureEvent("first-flame", new() { At = pos });
+    Build.ForgetStructure("my-mod:watchtower");                              // placed again at the next start
+}
+```
+
+| Member | Notes |
+|---|---|
+| `StructuresAvailable` | any thread; the row `build.structures` |
+| `Structures` | `PackStructure`: `Id`, `Mod`, `Name`, `DisplayName` (never empty), `File`, `Source` (the pack file), `Placement`, `Event`, `At`, `Rotation` (quarter turns), `Mode`, `ClearProps`, `Flags`, `Repeat`, `Schematic`, `Placed` (its `PlaceOnceRecord` in this world, a copy), `LastFailure` |
+| `await PlaceStructure(id, options)` | one structure, any placement kind, as its mod. `PlaceStructureOptions`: `At` (instead of the rule's), `Rotation` (quarter turns, instead of the rule's), `Actor` (the player it is for: the journal entry and `respectZones` are that player's) |
+| `await RaiseStructureEvent(name, options)` | every structure with `"place": "event"` and that `event` (ignoring case), in pack order; `options.At` is for the ones without `at`. No structure waits for it: an empty list |
+| `ForgetStructure(id)` | forgets its once-per-world record in this world (its mod's `ForgetPlaced("structure:<name>")`); what it built stays. False: unknown, no record, no world |
+
+`StructureResult` (`IKilnResult`): `Id`, `DisplayName`, `Placed` (now), `AlreadyPlaced` (its mod placed it in this
+world before), `Ok` (`Placed || AlreadyPlaced`), `Record`, `Paste` (the `PasteResult`), `Refusal` and `Reason`.
+`StructureRefusal`: `None`, `UnknownStructure`, `NoPosition` (no `at` and none given), `WorldNotRunning`, `Busy` (it is
+being placed now), `ModNotLoaded` (also when the mod unloaded while it was placed), `PasteFailed` (`Reason` says why:
+the paste's refusal, props that could not be placed, an exception).
+
+Members other than `StructuresAvailable` run on the tick thread and throw `KilnUnavailableException`
+(`build.structures`) when the row is off; a blank id or event name is an `ArgumentException`. The PlaceOnce key
+`structure:<name>` is the structure's mod's: that mod's own code sees the record with `Build.WasPlaced` and must not use
+the key for something else.
+
+### `/structure` (admin)
+Kiln's command, there while a loaded mod has structures (each such mod holds it, as `/build`; node
+`kiln.command.structure`, level Admin):
+```
+/structure [list]                                   every structure: how it is placed, and whether it is in this world
+/structure place <mod>:<name> [0|90|180|270] [x y z]   at x y z, else its own point, else where you stand
+/structure event <name> [x y z]                     places every structure that waits for it (x y z, else where you stand,
+                                                    for the ones without a point of their own)
+/structure forget <mod>:<name>                      forgets its record in this world (what it built stays)
+```
+A player's placement is journaled under that player (`/build undo` takes it back); from the console, under the
+structure's mod.
+
+### The row and its limits
+- `build.structures` (managed row, reported by Kiln.Build): on when `kiln.build`, `build.write`, `build.persist`,
+  `kiln.saves` and `kiln.gamedata` are (the section reaches Kiln.Build through kiln.gamedata's pack sections, the
+  records live in WorldData). Pending (`session`) while one of them is pending or not reported yet, decided again
+  every 25 steps until each is. Off: `service-missing`, naming them; no `"once"` structure is placed at the start and the
+  members throw. It turns nothing else on or off.
+- Kiln.Content starts Kiln.Build for a data-only mod that has a `"structures"` section, as it does for `creatures`
+  ([gamedata](gamedata.md#pack-sections-of-other-services)).
+- Server side, as all of Kiln.Build. A client's data packs place nothing; joined clients see the cells and props as
+  the game replicates them.
+- What a structure writes is a normal Kiln.Build edit: the base, zone and altar rules of its flags apply, it shows in
+  `BuildEditingEvent` / `BuildEditEvent` (label `structure <mod>:<name>`), and the limits [below](#limits) hold
+  (4 M cells per schematic, Kiln's save regions).
+- Not shown on a real server yet (host tests only): placing at the world's first start, the record across a restart,
+  and a structure far from every player (its tiles load as for any paste).
+
+## Commands (`/build`, admin only)
+`/build` belongs to Kiln. Since 0.2.0-dev.32.16 Kiln adds it itself at its first service tick (`BuildStartup` in
+`managed/services/Kiln.Build/BuildCommands.cs`, an entry of `ServiceTick.AutoStart`), so every Kiln world has it for
+hosts and admins, with no mod: a dedicated server, and a game that hosts or plays offline. Before, it was there only
+while a mod asked for it. A mod may still call `BuildCommands.Register()` (the Schematics sample does): calls share the
+one command, and Kiln's own registration is never let go, so a mod's unload or `Dispose` leaves `/build` in place. A mod
+that registers a command of its own named `build` before Kiln's first tick keeps it, Kiln does not add its own, and
+kiln.log says `kiln.build: /build is not available: command 'build' is already registered by <mod>`; after that tick the
+name is Kiln's and such a mod's `Commands.Register` throws as for any taken name. Players' `/build` lines reach it also
+on a server where no mod asked for players' lines; until one does, every other line stays the game's ([which lines
+Kiln.Chat takes](chat.md)). The handlers run as Kiln: an edit from the console is journaled under `kiln`, a player's
+under that player. Schematics live in `kiln/data/kiln.build/schematics/`. Kiln Shaper's commands (`/sh`, and its `//`
+aliases) are other names: no clash.
 
 ```
 /build [status]                       what works here
 /build pos1 [x y z] | pos2 [x y z]    selection corners (your position by default); /build sel shows it
 /build capture <name>                 selection -> <name>.kschem
 /build paste <name> [0|90|180|270] [x y z]
-/build list | undo | history          your journal (per player)
+/build list | undo | redo | history          your journal (per player)
 /build dig <sphere|box|cylinder> <size> [x y z]
 /build add <sphere|box|cylinder> <size> <material id | block item> [x y z]
 /build flatten <radius> [level] | smooth <radius> | paint <radius> <material>
@@ -492,7 +770,8 @@ the base 780 m away, visible at once after the teleport, gone after undo). 4 and
 Kiln.Build follows [the API contract](../modding/contract.md). Server side only (`[ServerOnly]` on `Build`).
 
 - **Capabilities.** `kiln.build` and its sigdb features `build.read`, `build.write`, `build.persist`, `build.items`,
-  `build.zones` (lowered by Kiln.Build when the service is not loaded). Every member that needs the service carries
+  `build.zones` (lowered by Kiln.Build when the service is not loaded); the managed row `build.structures` (since
+  0.2.0-dev.32.16) for data-pack structures. Every member that needs the service carries
   `[RequiresCapability("kiln.build")]` and throws `KilnUnavailableException` naming it (a `NotSupportedException`, as
   before).
 - **Results.** `BuildResult`, `PasteResult` and `PlaceOnceResult` implement `IKilnResult`. `BuildResult.Ok` is

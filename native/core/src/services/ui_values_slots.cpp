@@ -37,7 +37,6 @@ namespace kiln::uivalues {
 namespace {
 
 constexpr uint32_t kSlotsBudget = 4096;
-constexpr size_t kSlotResultBytes = 0x20;
 constexpr size_t kRecordMin = offsetof(KilnUiVisibleSlotV2, holder);  // the chapter's record (88 bytes)
 
 struct SlotsLayout {
@@ -331,9 +330,11 @@ bool install_slots(uint32_t list) {
     SlotsLayout& L = g_sl;
     int64_t result = 0;
     uintptr_t item_slot = 0, geometry = 0, frame = 0;
+    // the result's size is the build's (sigdb ui/slot.resultBytes, pinned by ui/ItemSlotResult's two 16-byte stores;
+    // since 0.2.0-dev.32.16 no size of Kiln's): the state bytes Kiln reads must lie inside it, after the rect
     if (!load_view_layout(&L.view) || !sig_constant("ui/slot.resultBytes", &result) ||
-        result != static_cast<int64_t>(kSlotResultBytes) || !sig_constant("ui/slot.hoverCandidate", &L.state) ||
-        L.state < 0 || L.state + 16 > result || !sig_constant("ui/sys.frame_arg", &L.frame_arg) ||
+        !sig_constant("ui/slot.hoverCandidate", &L.state) ||
+        L.state < 16 || L.state + 16 > result || !sig_constant("ui/sys.frame_arg", &L.frame_arg) ||
         !sig_constant("ui/sys.canvas_w", &L.canvas_w) || !sig_constant("ui/sys.canvas_h", &L.canvas_h) ||
         !sig_constant("ui/sys.viewport", &L.viewport) || !sig_constant("ui/sys.px_per_unit", &L.ppu) ||
         !sig_symbol("ui/ItemSlot", &item_slot) || !sig_symbol("ui/SlotGeometry", &geometry) ||

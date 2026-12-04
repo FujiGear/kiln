@@ -88,6 +88,8 @@ CreatureAdminCommands.Register();
 
 ## Values (per entity)
 
+Since 0.2.0-dev.32.16, `Faction` keeps its public Kiln numbers, but reads and writes translate through the running game's `keen::FactionType` names, cached once. A missing, ambiguous or invalid name refuses only that faction read or write with `KilnUnavailableException`; it does not turn off the creature service or unrelated values. `Faction.None` and the native catalog's absent enemy class are Kiln ABI sentinels, not game enumerators. `CreatureTemplate.Faction` is not translated: the shipped catalog already numbers factions by name in Kiln's own order.
+
 | Member | Component (field) | Notes (lab, svn 1285601, player-free) |
 |---|---|---|
 | `Level` | `Level.dataStorage[0]` (clamped 1..`Level_Max`) + `DynamicEnemyScaling.nextUpdateTime = 0` | the game's `enemy_scaling` re-scales health (and damage) within a step: 119 → 417 at 10 (`NetworkLevel` follows), 1031 at 20, back to 119 on revert |

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 #include <thread>
 
 #include "../src/hooks.cpp"
@@ -401,53 +402,93 @@ void checkRuleListRace() {
     CHECK(out.a[1] == 1);
 }
 
-// Catalog entries against a fake image: the build record's qualification, pattern and anchors, each entry on its own.
+// Catalog entries against a fake sigdb (since 0.2.0-dev.32.16 an entry names its function and anchors in sigdb,
+// sigdb/symbols/server.d/set.json): the build record's qualification, the names and the anchors' offsets, each entry on
+// its own.
 void checkCatalog() {
     using contracts::Entry;
-    const uintptr_t base = imageBase();
-    const char* tick = "40 55 53 56 41 55 48 8D AC 24 F8 FF";
-    const uint8_t bytes[] = {0x40, 0x55, 0x53, 0x56, 0x41, 0x55, 0x48, 0x8D, 0xAC, 0x24, 0xF8, 0xFF};
-    std::memcpy(image.data() + 0x100, bytes, sizeof bytes);
-    scans[tick] = {base + 0x100};
-    scans["90"] = {base + 1, base + 2};
+    std::map<std::string, uintptr_t> sigdb;  // what the core resolved on this "build"
+    const contracts::Resolve resolve = [&](const char* name) -> uintptr_t {
+        auto it = name ? sigdb.find(name) : sigdb.end();
+        return it == sigdb.end() ? 0 : it->second;
+    };
+    // the live code: the exe file's bytes except where something patched it (what kiln.hooks code_state answers)
+    std::set<uintptr_t> patched;
+    std::string liveErr;
+    const contracts::Live live = [&](uintptr_t at, size_t n, std::string& err) {
+        err = liveErr;
+        if (!err.empty()) return false;
+        for (uintptr_t p : patched)
+            if (p >= at && p < at + n) return false;
+        return true;
+    };
+    const uintptr_t fn = 0x140100000;
+    sigdb["t/Tick"] = fn;
+    sigdb["t/Tick.a"] = fn;
+    sigdb["t/Tick.b"] = fn + 6;
+    sigdb["t/Tick.late"] = fn + 7;  // resolved, but not at the entry's offset
     // the fake build record qualifies "set.test" (and, below, the catalog's own names per side)
     const char* B = "qualified/set.test";
     const contracts::Qualified record = [](const char* q) { return std::string(q) == "qualified/set.test"; }, none;
+    const char* T = "t/Tick";
     std::vector<Entry> entries = {
-        {"ok", {"u64", "u8"}, "void", contracts::Args, {}, B, tick, {{0, "40 55"}, {6, "48 8D ?? 24"}}, "test"},
-        {"anchor", {"u64"}, "void", contracts::Args, {}, B, tick, {{0, "41 55"}}, "test"},
-        {"outside", {"u64"}, "void", contracts::Args, {}, B, tick, {{0x7fffffff, "90"}}, "test"},
-        {"other build", {"u64"}, "void", contracts::Args, {}, "qualified/set.other", tick, {}, "test"},
-        {"ambiguous", {"u64"}, "void", contracts::Args, {}, B, "90", {}, "test"},
-        {"hidden", {"u64"}, "hidden", contracts::Block, {}, B, tick, {}, "test"},
-        {"fields", {"u64"}, "void", contracts::Fields, {}, B, tick, {}, "test"},
-        {"no note", {"u64"}, "void", contracts::Args, {}, B, tick, {}, ""},
-        {"kind", {"u64", "skip"}, "void", contracts::Fields, {{1, "s", 0, "cstr", true}}, B, tick, {}, "test"},
+        {"ok", {"u64", "u8"}, "void", contracts::Args, {}, B, T, {{0, 2, "t/Tick.a"}, {6, 3, "t/Tick.b"}}, "test"},
+        {"anchor", {"u64"}, "void", contracts::Args, {}, B, T, {{6, 1, "t/Tick.late"}}, "test"},
+        {"lost anchor", {"u64"}, "void", contracts::Args, {}, B, T, {{0x7fffffff, 1, "t/Tick.gone"}}, "test"},
+        {"other build", {"u64"}, "void", contracts::Args, {}, "qualified/set.other", T, {}, "test"},
+        {"unresolved", {"u64"}, "void", contracts::Args, {}, B, "t/Gone", {}, "test"},
+        {"hidden", {"u64"}, "hidden", contracts::Block, {}, B, T, {}, "test"},
+        {"fields", {"u64"}, "void", contracts::Fields, {}, B, T, {}, "test"},
+        {"no note", {"u64"}, "void", contracts::Args, {}, B, T, {}, ""},
+        {"kind", {"u64", "skip"}, "void", contracts::Fields, {{1, "s", 0, "cstr", true}}, B, T, {}, "test"},
         {"overlap", {"u64", "skip"}, "void", contracts::Fields, {{1, "a", 0, "i32", true}, {1, "b", 2, "i16", true}},
-         B, tick, {}, "test"},
+         B, T, {}, "test"},
         {"shared", {"u64", "skip"}, "void", contracts::Fields, {{1, "a", 0, "i32", false}, {1, "b", 4, "i32", false}},
-         B, tick, {}, "test"},
-        {"arg kind", {"Health*"}, "void", contracts::Args, {}, B, tick, {}, "test"},
-        {"read only", {"u64", "skip"}, "void", contracts::Fields, {{1, "a", 0, "entity", true, true}}, B, tick, {}, "test"},
+         B, T, {}, "test"},
+        {"arg kind", {"Health*"}, "void", contracts::Args, {}, B, T, {}, "test"},
+        {"read only", {"u64", "skip"}, "void", contracts::Fields, {{1, "a", 0, "entity", true, true}}, B, T, {}, "test"},
         {"reads off stack", {"u64", "skip"}, "void", contracts::Fields,
-         {{1, "a", 0, "i32", false}, {1, "b", 4, "entity", false, true}}, B, tick, {}, "test"},
+         {{1, "a", 0, "i32", false}, {1, "b", 4, "entity", false, true}}, B, T, {}, "test"},
+        {"no name", {"u64"}, "void", contracts::Args, {}, B, "", {}, "test"},
+        {"unnamed anchor", {"u64"}, "void", contracts::Args, {}, B, T, {{0, 1, nullptr}}, "test"},
+        {"empty anchor", {"u64"}, "void", contracts::Args, {}, B, T, {{0, 0, "t/Tick.a"}}, "test"},
     };
-    auto s = contracts::check(base, record, entries);
-    CHECK(s.size() == 14 && s[12].why.find("writable") != std::string::npos && s[13].why.empty());
-    CHECK(s[0].fn == base + 0x100 && s[0].why.empty());
-    CHECK(!s[1].fn && s[1].why == "Anchor 1 differs" && !s[2].fn && s[2].why == "Anchor 1: outside the game image");
-    CHECK(!s[3].fn && s[3].why == "Untested build" && s[4].why.find("ambiguous") != std::string::npos);
+    auto s = contracts::check(resolve, live, record, entries);
+    CHECK(s.size() == 17 && s[12].why.find("writable") != std::string::npos && s[13].why.empty());
+    CHECK(!s[16].fn && s[16].why == "an anchor without bytes");
+    CHECK(s[0].fn == fn && s[0].why.empty());
+    CHECK(!s[1].fn && s[1].why == "Anchor 1 differs" && !s[2].fn && s[2].why == "Anchor 1 differs");
+    CHECK(!s[3].fn && s[3].why == "Untested build" && !s[4].fn && s[4].why == "Pattern: sigdb has no t/Gone on this game build");
     CHECK(s[5].why.find("hidden") == 0 && s[6].why.find("fields") == 0 && s[7].why == "no RE note");
     CHECK(s[8].why == "field kind isn't a number" && s[9].why.find("overlap") != std::string::npos);
     CHECK(s[10].why == "more than one field off the stack" && s[11].why == "unknown argument kind" && s[0].entry == &entries[0]);
+    CHECK(!s[14].fn && s[14].why == "no sigdb name" && !s[15].fn && s[15].why == "an anchor without a sigdb name");
     // a build whose record qualifies nothing, or a core without the answer: every entry off
-    const auto unlisted = contracts::check(base, [](const char*) { return false; }, entries);
+    const auto unlisted = contracts::check(resolve, live, [](const char*) { return false; }, entries);
     for (const auto& f : unlisted) CHECK(!f.fn);
     CHECK(unlisted[0].why == "Untested build" && unlisted[13].why == "Untested build" && unlisted[7].why == "no RE note");
-    for (const auto& f : contracts::check(base, none, entries)) CHECK(!f.fn && !f.why.empty());
-    // anyBuild: pattern and anchors whatever the record says (after a game update, before its record is written)
-    auto any = contracts::check(base, none, entries, true);
-    CHECK(any[0].fn && any[3].fn == base + 0x100);
+    for (const auto& f : contracts::check(resolve, live, none, entries)) CHECK(!f.fn && !f.why.empty());
+    // no resolver (no sigdb answers): every well formed, qualified entry off with the name it misses
+    const auto blind = contracts::check(nullptr, live, record, entries);
+    CHECK(!blind[0].fn && blind[0].why == "Pattern: sigdb has no t/Tick on this game build");
+    // anyBuild: names and anchors whatever the record says (after a game update, before its record is written)
+    auto any = contracts::check(resolve, live, none, entries, true);
+    CHECK(any[0].fn && any[3].fn == fn);
+    // an anchor sigdb found in the exe file but patched in memory differs, as when SET compared live memory with its
+    // bytes; kiln.hooks unable to tell is the anchor's reason; no live check at all: off too
+    patched.insert(fn + 8);
+    auto p = contracts::check(resolve, live, record, entries);
+    CHECK(!p[0].fn && p[0].why == "Anchor 2 differs" && p[3].why == "Untested build");
+    patched = {fn + 9};  // past anchor 2's three bytes
+    p = contracts::check(resolve, live, record, entries);
+    CHECK(p[0].fn == fn && p[0].why.empty());
+    liveErr = "outside the game image";
+    p = contracts::check(resolve, live, record, entries);
+    CHECK(!p[0].fn && p[0].why == "Anchor 1: outside the game image");
+    liveErr.clear();
+    patched.clear();
+    p = contracts::check(resolve, nullptr, record, entries);
+    CHECK(!p[0].fn && p[0].why == "Anchor 1: the live code cannot be checked");
     contracts::setChecked(s);
     contracts::Status found;
     CHECK(contracts::find("ok", found) && found.fn == s[0].fn && !contracts::find("missing", found));
@@ -457,45 +498,52 @@ void checkCatalog() {
     const auto& cat = contracts::catalog();
     CHECK(cat.size() == 2 && std::string(cat[0].name) == "combat_xp" && std::string(cat[1].name) == "hit");
     CHECK(std::string(cat[0].qualified) == "qualified/set.combat_xp" && std::string(cat[1].qualified) == "qualified/set.hit");
+    CHECK(std::string(cat[0].symbol) == "set/CombatXp" && std::string(cat[1].symbol) == "set/Hit");
     const contracts::Qualified client = [](const char* q) { return std::string(q) == "qualified/set.combat_xp" || std::string(q) == "qualified/set.hit"; };
     const contracts::Qualified server = [](const char* q) { return std::string(q) == "qualified/set.combat_xp"; };
     CHECK(cat[0].thunk == hk::ThunkCombatXp && cat[1].thunk == hk::NoThunk && (cat[0].caps & contracts::After) && !(cat[1].caps & contracts::After));
+    sigdb.clear();
     {
-        const auto onServer = contracts::check(base, server, cat);
-        CHECK(!onServer[0].fn && onServer[0].why.find("Pattern: ") == 0);  // qualified, not in this image
+        const auto onServer = contracts::check(resolve, live, server, cat);
+        CHECK(!onServer[0].fn && onServer[0].why == "Pattern: sigdb has no set/CombatXp on this game build");  // qualified, not resolved
         CHECK(!onServer[1].fn && onServer[1].why == "Untested build");      // hit: client builds only
     }
-    for (const auto& e : contracts::check(base, client, cat)) CHECK(!e.fn && e.why.find("Pattern: ") == 0);  // qualified, not in this image
-    // With the patterns "found" and the anchors in place, both check out on a listed build.
-    std::string err;
-    for (const auto& e : cat) {
-        std::string norm;
-        std::vector<int> bs;
-        CHECK(parse_pattern(e.pattern, norm, bs, err));
-        const uintptr_t at = base + (std::string(e.name) == "hit" ? 0x200 : 0x800);
-        scans[norm] = {at};
-    }
-    image.resize(0x2000, 0xCC);  // may move: the scans above are re-pointed below
-    const uintptr_t nb = imageBase();
-    for (auto& [pat, hits] : scans) for (auto& h : hits) h = h - base + nb;
-    auto put = [&](uintptr_t off, std::initializer_list<int> bs) { size_t i = 0; for (int b : bs) image[off + i++] = uint8_t(b); };
-    put(0x800 + 0x14, {0x80, 0x7A, 0x04, 0x00}); put(0x800 + 0x1A, {0x8B, 0x02}); put(0x800 + 0xEC, {0xC3, 0xCC});
-    put(0x200 + 0x3E7, {0x41, 0x8B, 0xB5, 0xBC, 0, 0, 0});
-    put(0x200 + 0x861, {0xBA, 0xE0, 0x57, 0x0D, 0xCC, 0x41, 0xB8, 0xF8, 0, 0, 0});
-    put(0x200 + 0x94F, {0x89, 0xB3, 0xBC, 0, 0, 0});
-    auto real = contracts::check(nb, client, cat);
-    CHECK(real[0].why.empty() && real[0].fn == nb + 0x800 && real[1].why.empty() && real[1].fn == nb + 0x200);
+    for (const auto& e : contracts::check(resolve, live, client, cat)) CHECK(!e.fn && e.why.find("Pattern: ") == 0);  // qualified, not resolved
+    // With the names resolved where the RE's anchors are (server 26430253's RVAs and set.json's names), both check out on a
+    // listed build.
+    const uintptr_t xp = 0x140937270, hit = 0x140190fb0;
+    sigdb = {{"set/CombatXp", xp}, {"set/CombatXp.is_set", xp + 0x14}, {"set/CombatXp.level", xp + 0x1A},
+             {"set/CombatXp.ret", xp + 0xEC}, {"set/Hit", hit}, {"set/Hit.health_read", hit + 0x3E7},
+             {"set/Hit.event_post", hit + 0x861}, {"set/Hit.health_copy", hit + 0x94F}};
+    auto real = contracts::check(resolve, live, client, cat);
+    CHECK(real[0].why.empty() && real[0].fn == xp && real[1].why.empty() && real[1].fn == hit);
     {
-        const auto realServer = contracts::check(nb, server, cat);
-        CHECK(realServer[0].fn == nb + 0x800 && realServer[0].why.empty());
+        const auto realServer = contracts::check(resolve, live, server, cat);
+        CHECK(realServer[0].fn == xp && realServer[0].why.empty());
         CHECK(!realServer[1].fn && realServer[1].why == "Untested build");
     }
     // a build whose record qualifies neither (nobody checked it) stays off, the same code or not
-    const auto unchecked = contracts::check(nb, none, cat);
+    const auto unchecked = contracts::check(resolve, live, none, cat);
     CHECK(!unchecked[0].fn && unchecked[0].why == "Untested build" && !unchecked[1].fn && unchecked[1].why == "Untested build");
-    image[0x200 + 0x94F] = 0x90;  // one anchor differs: only that entry is off
-    real = contracts::check(nb, client, cat);
+    // the RE's anchors cover set.json's anchor bytes: a patch on hit's HitEvent post (its 11th byte) turns hit off alone
+    CHECK(cat[0].anchors.size() == 3 && cat[0].anchors[0].size == 4 && cat[0].anchors[1].size == 2 && cat[0].anchors[2].size == 2);
+    CHECK(cat[1].anchors.size() == 3 && cat[1].anchors[0].size == 7 && cat[1].anchors[1].size == 11 && cat[1].anchors[2].size == 6);
+    patched = {hit + 0x861 + 10};
+    real = contracts::check(resolve, live, client, cat);
+    CHECK(real[0].fn == xp && !real[1].fn && real[1].why == "Anchor 2 differs");
+    patched = {hit + 0x861 + 11, xp + 0xEE};  // next to the anchors, not on them
+    real = contracts::check(resolve, live, client, cat);
+    CHECK(real[0].fn == xp && real[1].fn == hit);
+    patched.clear();
+    sigdb.erase("set/Hit.health_copy");  // one anchor lost (clients 27054636+): only that entry is off
+    real = contracts::check(resolve, live, client, cat);
     CHECK(real[0].fn && !real[1].fn && real[1].why == "Anchor 3 differs");
+    sigdb["set/Hit.health_copy"] = hit + 0x950;  // found, but not where the RE put it
+    real = contracts::check(resolve, live, client, cat);
+    CHECK(real[0].fn && !real[1].fn && real[1].why == "Anchor 3 differs");
+    sigdb.erase("set/CombatXp.ret");
+    real = contracts::check(resolve, live, client, cat);
+    CHECK(!real[0].fn && real[0].why == "Anchor 3 differs" && !real[1].fn);
 }
 
 uint64_t sum8(const uint64_t* a) { return a[0] + a[1] * 2 + a[2] * 3 + a[3] * 4 + a[4] * 5 + a[5] * 6 + a[6] * 7 + a[7] * 8; }

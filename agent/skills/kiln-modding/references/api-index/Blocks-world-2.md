@@ -1,5 +1,68 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## Place `0.2.32` — A named place of the game's world (`Places`): its name as players see it, its kind, and the space the game counts as being there (the range in which a player...
+- `Category { get; } -> string` — What it is, as the admin map's categories name it: "area" (a region), "village", "camp", "farm", "mine", "cave"...
+- `Contains(WorldPosition position) -> bool` — The position is in the space the game counts as this place: within a sphere's radius of its middle, or inside its...
+- `DebugName { get; } -> string` — The game's name of the template ("8kMapLabel_deepforest_Town_04_Peasap"; "BigDungeon" for a big dungeon's box)...
+- `DisplayName { get; } -> string` — The name players see, never null or empty (as every Kiln type's `DisplayName`, docs/kiln/modding/display-names.md)...
+- `DisplayNameIn(string? language) -> string` — The name in `language` ("de-de"; null or "" for the game's text language), as `Place.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `Place.DisplayName` comes from.
+- `Kind { get; } -> PlaceKind` — Region, dungeon or point of interest.
+- `NameTag { get; } -> uint` — The game's loca tag of its name (FNV-1a of the name's GUID), 0 when it has none.
+- `Position { get; } -> WorldPosition` — Where the game places its map marker (the space it covers is around it, see `Place.Contains`).
+- `Radius { get; } -> double` — How far the place reaches from its middle, in metres: a sphere's radius, a box's longest half size.
+
+## PlaceChangedEvent `0.2.32` — A player walked into another place: the most specific place their position is in (`Places.At`) is now `PlaceChangedEvent.To` (null: none), and was...
+- `From { get; } -> Place?` — The place they were in (null: none).
+- `Player { get; } -> EntityId` — The player's entity.
+- `Position { get; } -> WorldPosition` — Where the player stood when Kiln saw it.
+- `To { get; } -> Place?` — The place they are in now (null: none).
+
+## PlaceKind `0.2.32` — What kind of place a `Place` is.
+enum: Region, Dungeon, PointOfInterest
+
+## PlacementBlock — Where and how a player can place something.
+- `Consumed { get; init; } -> bool?` — Placing it takes the item from the stack.
+- `Fog { get; init; } -> bool?` — It can be placed below the Shroud's line.
+- `InBase { get; init; } -> bool?` — Only inside a base, as the game's furniture.
+- `On { get; init; } -> Surface?` — The surfaces it can be placed on: floor, wall, ceiling, or several.
+- `Size { get; init; } -> Vector3?` — Metres, width, height and depth: the box that has to be free to place it, standing on its floor.
+- `Snap { get; init; } -> bool?` — The cursor starts out snapping to the voxel grid.
+- `Water { get; init; } -> bool?` — It can stand in water.
+
+## Places `0.2.32` — The game's named places: which one a position is in (`Places.At`), every one around it (`Places.AllAt`), the nearest (`Places.Nearest`), and `PlaceChangedEvent` when...
+- `static All { get; } -> IReadOnlyList<Place>` — Every place of the world (about 700 on this build).
+- `static AllAt(WorldPosition position) -> IReadOnlyList<Place>` — Every place `position` is in, the most specific first (the smallest space).
+- `static At(WorldPosition position) -> Place?` — The place `position` is in, the most specific one when places nest (a district of the capital before the capital...
+- `static Available { get; } -> bool` — True when the places are read.
+- `const Capability = "world.places" -> string` — The capability: the game's places were read on this build (kiln.assets reads resources, and the data has the shape...
+- `static Nearest(WorldPosition position, double maxDistance = 1000) -> Place?` — The place whose marker stands nearest to `position` along the ground (X and Z), within `maxDistance` metres; null...
+- `static Ready { get; } -> bool` `0.2.36` — The game's places are read: `Places.At`, `Places.AllAt`, `Places.Nearest` and `Places.All` answer on any thread...
+- `static WhenReady { get; } -> Task<bool>` `0.2.36` — Completes when the read is over: true when the places are read (`Places.Ready`), false when this build's data cannot...
+
+## ProcessingBlock — How a station works on its own.
+- `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
+- `Running { get; init; } -> RunningBlock?` — What shows while it runs.
+- `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
+
+## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
+- `PropBlock(PropBlock original)`
+- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
+- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
+- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
+- `Description { get; init; } -> string?` — The description of the item that places it.
+- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
+- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
+- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
+- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
+- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
+- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
+- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
+- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
+- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
+- `Was { get; init; } -> string?` — The name this block had before a rename.
+
 ## PropRef — A prop that `PropBlock.Provides` a crafting prop, by handle or name: a block of this mod, or `"other-mod:name"`.
 - `PropRef()`
 - `PropRef(string Value)`
@@ -19,6 +82,18 @@
 ## RunningBlock — What a station shows while it runs.
 - `Sound { get; init; } -> SoundRef?` — A looping sound in place of its kind's: a cue of this mod (then `clients: mod`), `"other-mod:name"`, or a cue's GUID.
 - `Vfx { get; init; } -> VfxRef?` — In place of its kind's fire or steam.
+
+## ScaledShapeBlock `0.2.44` — One of the game's building or terrain shapes at 2, 3 or 4 times its size, as a hammer entry of its own...
+- `Description { get; init; } -> string?` — The description.
+- `const MaxPreviewCells = 4096 -> int` — The most cells a scaled shape's box has (its ghost is one cell per cell of its box): Kiln's bound, past the game's...
+- `const MaxScale = 4 -> int` — The largest `ScaledShapeBlock.Scale`.
+- `const MinScale = 2 -> int` — The smallest `ScaledShapeBlock.Scale`.
+- `Name { get; init; } -> string?` — The name players read in the build menu.
+- `Of { get; init; } -> string` — The game shape, by its Kiln id: `game:` and its debug name in lower case (`GameShape.Id`).
+- `Recipe { get; init; } -> RecipeBlock?` — How it is made.
+- `Scale { get; init; } -> int` — How many times bigger each way: 2, 3 or 4.
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the shape's item: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
+- `Was { get; init; } -> string?` — The name this block had before a rename.
 
 ## SeatBlock — A seat: the game's sitting, and comfort of the chair category.
 - `Sits { get; init; } -> SpotBlock?` — Where the player sits.
@@ -430,12 +505,18 @@ enum: Building, Terrain
 - `static CraftingProps { get; } -> IReadOnlyList<WorldCraftingProp>` — The crafting props of mods in the game's table (`PropBlock.Provides`), in the order of their places.
 - `static Forget(Guid material) -> bool` — Stops keeping an absent mod's material in every world.
 - `static GameMaterialId(string material) -> int` — A game material's cell id from what a mod writes: a `GameMaterials` name, `Cell<id>`, or its GUID. -1: not a game...
+- `static GameShapes { get; } -> IReadOnlyList<GameShape>` `0.2.44` — The game's shapes, by Kiln id: what `ScaledShapeBlock.Of` names.
 - `static GetMaterialBudget(WorldMaterialCategory category) -> CapacityQueryResult` `0.2.4` — Reads an immutable process snapshot.
 - `static GetMaterialPoolRegistration(Guid registrationId) -> DefinitionRegistrationResult` `0.2.4` — Reads a receipt without waiting.
 - `static GetPoolBudget(string pool) -> CapacityQueryResult` `0.2.4` — Reads one 64-entry pool's process snapshot.
 - `static Hash { get; } -> string` — What a client and a server have to agree on: 16 hex digits covering live materials, crafting props and, when...
+- `static LargeShapePreviewAvailable { get; } -> bool` `0.2.44` — `WorldTables.LargeShapePreviewCapability` is available now.
+- `const LargeShapePreviewCapability = "worldtables.shape_preview_large" -> string` `0.2.44` — The capability of ghosts past the game's own room: the client draws a shape's ghost of up to...
 - `static Materials { get; } -> IReadOnlyList<WorldMaterial>` — Every material in the tables: the building materials, then the terrain ones, live ones first in each.
 - `static RemoveStoredMaterialPool(string pool) -> bool` `0.2.4` — Removes the stored definition of one material pool, `"mod:key"`: what a `Blocks.Define` with...
+- `static ScaledShapesAvailable { get; } -> bool` `0.2.44` — `WorldTables.ScaledShapesCapability` is available now.
+- `const ScaledShapesCapability = "worldtables.scaled_shapes" -> string` `0.2.44` — The capability of `ScaledShapeBlock`: kiln.worldtables read the game's shapes on this build.
+- `static ShapePreviewCapacity { get; } -> int` `0.2.44` — The most cells a shape's ghost under the cursor can hold on this client: `ScaledShapeBlock.MaxPreviewCells` with...
 - `static State { get; } -> string` — `off`, `waiting`, `untouched` or `merged`.
 - `static StatusJson() -> string` — JSON: state, hash, ids, tweaks, each table's bytes against the game's, what was refused and why.
 - `static Tweaks { get; } -> IReadOnlyList<(int CellId, string Mod, string Block)>` — The tweaks of game materials in the tables, in load order: (cell id, mod, block).

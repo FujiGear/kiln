@@ -234,6 +234,12 @@ KilnResult KILN_CALL t_zone_remove(uint32_t id) {
 bool KILN_CALL t_zone_denies(KilnEntity player, KilnVec3 pos, uint32_t action, uint32_t* out_zone) {
     return zone_denies(player, pos, action, out_zone);
 }
+// since 0.2.0-dev.32.16: any thread that may read the zone snapshot (the tick thread, or a worker inside the step)
+bool KILN_CALL t_zone_denies_sphere(KilnEntity player, KilnVec3 center, double radius, uint32_t action, uint32_t* out_zone) {
+    const uint32_t z = zone_check_sphere(player, center, radius, action);
+    if (out_zone) *out_zone = z == kZoneUndecided ? 0 : z;
+    return z != 0;
+}
 KilnResult KILN_CALL t_inject(const KilnGameplayInject* r) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
     const KilnResult rc = inject(r);
@@ -337,8 +343,10 @@ KilnResult KILN_CALL t_component_change(KilnOwner owner, KilnEntity e, uint32_t 
 KilnResult KILN_CALL t_request_build(KilnOwner owner) { return build_request(owner) ? KILN_OK : KILN_ERR_UNAVAILABLE; }
 // Kiln.Host reads this member by its offset (GameplayBuildDemand.Request: the host has no reference to Kiln.Gameplay).
 static_assert(offsetof(KilnGameplayApi, request_build) == 8 + 15 * sizeof(void*) &&
-                  sizeof(KilnGameplayApi) == offsetof(KilnGameplayApi, request_hooks) + sizeof(void*),
-              "request_build remains the 16th member; request_hooks is appended last");
+                  offsetof(KilnGameplayApi, request_hooks) == offsetof(KilnGameplayApi, request_build) + sizeof(void*),
+              "request_build remains the 16th member; request_hooks follows it");
+static_assert(sizeof(KilnGameplayApi) == offsetof(KilnGameplayApi, zone_denies_sphere) + sizeof(void*),
+              "zone_denies_sphere (since 0.2.0-dev.32.16) is appended last");
 
 KilnResult KILN_CALL t_request_hooks(KilnOwner owner,uint32_t groups) {
     if(groups & ~KILN_GAMEPLAY_HOOK_ALL) return KILN_ERR_INVALID_ARGUMENT;
@@ -364,6 +372,7 @@ const KilnGameplayApi kTable = {
     &t_component_change,
     &t_request_build,
     &t_request_hooks,
+    &t_zone_denies_sphere,
 };
 
 KilnHandle g_pre = 0, g_post = 0, g_late_pre = 0, g_build_world = 0;
@@ -574,6 +583,15 @@ void KILN_CALL on_ready(void*) {
     protect_set_services(players, spawn);
     if (!spawn) KG_W("kiln.spawn is unavailable: canceling a natural spawn cannot destroy it");
     const auto* w = g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, 1);
+    if (F.intercept || F.emit) {
+        events::current = events::resolve(kiln::game_enum::types(g_api));
+        const std::pair<const char*, const events::Body*> bodies[] = {{"craft requests", &events::current.craft},
+            {"interaction requests", &events::current.accept}, {"loot requests", &events::current.loot},
+            {"pickup observations", &events::current.pickup}, {"accepted interactions", &events::current.accepted},
+            {"declined interactions", &events::current.declined}};
+        for (const auto& [name, body] : bodies)
+            if (!body->ok()) KG_W("%s are unavailable: %s (other event kinds stay as they were)", name, body->why);
+    }
     program_register(w);
     const auto* gi = static_cast<const KilnGateInternalApi*>(
         g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));
@@ -627,5 +645,6 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         return KILN_ERR_UNAVAILABLE;
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_GAMEPLAY_SERVICE, sizeof(KILN_GAMEPLAY_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK && protect_register(owner) != KILN_OK) KG_W("kiln.gameplay.protect could not be published");
+    if (rc == KILN_OK && hammer_register(owner) != KILN_OK) KG_W("kiln.gameplay.hammer could not be published");
     return rc;
 }

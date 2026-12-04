@@ -62,8 +62,9 @@ constexpr uint32_t kHashTransform = 0x027ac564u;  // keen::ecs::CurrentTransform
 constexpr uint64_t kTransformSize = 0x38;         // WorldTransform (docs/re/spawn.md): i64 pos[3], f32 rot[4], f32 scale[3], pad
 // The code the overlay relies on: RebuildBaseStock's and AddToBaseStock's whole functions, BaseStockForPlayer's (Unified Tweaks
 // Live hooks inside it, C 0x46fb65), their lengths read from the loaded image's own .pdata at resolve (function_extent), and
-// the area deposit's call from its lea of the view (the return - kDepositBefore) over the pattern's kDepositSize bytes, which
-// must lie inside one function (range_in_function). basestock_logic.h has the patterns' reach the extents must cover.
+// the area deposit's call from its lea of the view (stations/AreaDepositStockCall) to the end of the pattern
+// (stations/AreaDepositStockEnd), which must lie inside one function (range_in_function). The extents must cover the
+// patterns' reach, the build's stations/<function>Reach symbols (since 0.2.0-dev.32.16).
 constexpr uint64_t kRecheckEvery = 256;           // steps between code-state checks while the hooks are in
 
 template <typename T>
@@ -95,6 +96,8 @@ using GetComponentFn = PtrSize*(__fastcall*)(PtrSize* out, uintptr_t world, uint
 // sigdb stations.stock_overlay (resolve)
 struct Layout {
     uintptr_t rebuild = 0, add = 0, deposit_ret = 0, stock_fn = 0;
+    uintptr_t rebuild_reach = 0, add_reach = 0, stock_reach = 0, deposit_call = 0, deposit_end = 0;  // range ends (sigdb)
+    CallRange deposit;  // [AreaDepositStockCall, AreaDepositStockEnd) (resolve)
     AddFn add_fn = nullptr;
     MapFindFn map_find = nullptr;
     GetComponentFn get_component = nullptr;
@@ -541,18 +544,20 @@ bool read_extents(std::string* why, std::string* guard_why) {
     struct Fn {
         const char* name;
         uintptr_t at;
-        uint32_t reach;
+        uintptr_t end;  // the build's reach symbol
         uint32_t* out;
         bool guard;
-    } const fns[3] = {{"RebuildBaseStock", L.rebuild, kRebuildReach, &L.rebuild_size, false},
-                      {"AddToBaseStock", L.add, kAddReach, &L.add_size, false},
-                      {"BaseStockForPlayer", L.stock_fn, kStockReach, &L.stock_size, true}};
+    } const fns[3] = {{"RebuildBaseStock", L.rebuild, L.rebuild_reach, &L.rebuild_size, false},
+                      {"AddToBaseStock", L.add, L.add_reach, &L.add_size, false},
+                      {"BaseStockForPlayer", L.stock_fn, L.stock_reach, &L.stock_size, true}};
     for (const Fn& f : fns) {
         if (f.guard && !g_guard_feat) continue;
-        const Extent e = rva(f.at) ? function_extent(img, rva(f.at), f.reach) : Extent{false, 0, "not in the game's exe"};
+        uint32_t reach = 0;
+        const Extent e = !pattern_reach(f.at, f.end, &reach) ? Extent{false, 0, "its sigdb reach is not after its start"}
+                         : rva(f.at) ? function_extent(img, rva(f.at), reach) : Extent{false, 0, "not in the game's exe"};
         if (!e.ok) {
             char b[256];
-            std::snprintf(b, sizeof b, "%s: %s (%u bytes, the pattern reaches %u)", f.name, e.why ? e.why : "?", e.size, f.reach);
+            std::snprintf(b, sizeof b, "%s: %s (%u bytes, the pattern reaches %u)", f.name, e.why ? e.why : "?", e.size, reach);
             if (!f.guard) {
                 *why = b;
                 return false;
@@ -563,8 +568,8 @@ bool read_extents(std::string* why, std::string* guard_why) {
         *f.out = e.size;
     }
     if (g_guard_feat && guard_why->empty()) {
-        const uint32_t lo = rva(L.deposit_ret) >= kDepositBefore ? rva(L.deposit_ret) - kDepositBefore : 0;
-        if (!lo || !range_in_function(img, lo, lo + kDepositSize))
+        const uint32_t lo = rva(L.deposit.at);
+        if (!lo || !L.deposit.size || !range_in_function(img, lo, lo + static_cast<uint32_t>(L.deposit.size)))
             *guard_why = "the area deposit's base-stock call does not lie inside one function (.pdata)";
     }
     return true;
@@ -600,7 +605,7 @@ CodeVerdict code_check(std::string* note) {
     } const all[4] = {{"RebuildBaseStock", L.rebuild, L.rebuild_size, false},
                       {"AddToBaseStock", L.add, L.add_size, false},
                       {"BaseStockForPlayer", L.stock_fn, L.stock_size, true},
-                      {"the area deposit's base-stock call", L.deposit_ret ? L.deposit_ret - kDepositBefore : 0, kDepositSize, true}};
+                      {"the area deposit's base-stock call", L.deposit.at, L.deposit.size, true}};
     const bool guard = g_guard_feat && !g_guard_off.load();
     Range ranges[4];
     Dep deps[4];
@@ -886,7 +891,8 @@ void basestock_resolve() {
     }
     uintptr_t add = 0, map_find = 0, get_component = 0;
     const bool syms = sym("stations/RebuildBaseStock", &L.rebuild) && sym("stations/AddToBaseStock", &add) &&
-                      sym("items/ComponentMapFind", &map_find) && sym("GetComponent", &get_component);
+                      sym("items/ComponentMapFind", &map_find) && sym("GetComponent", &get_component) &&
+                      sym("stations/RebuildBaseStockReach", &L.rebuild_reach) && sym("stations/AddToBaseStockReach", &L.add_reach);
     const bool csts = cst("stations/bases.count", &L.bases_count) && cst("stations/bases.stride", &L.stride) &&
                       cst("stations/stock.items", &L.items) && cst("stations/stock.items_count", &L.items_count) &&
                       cst("stations/registry.tpl_components", &L.tpl_components) && cst("items/registry.components", &L.dyn_components) &&
@@ -925,10 +931,14 @@ void basestock_resolve() {
     if (!g_api->feature(str(kGuardCap)))
         guard_why = "stations.stock_overlay_guard did not resolve on this game build";
     else if (!sym("stations/AreaDepositStockRet", &L.deposit_ret) || !sym("stations/BaseStockForPlayer", &L.stock_fn) ||
+             !sym("stations/BaseStockForPlayerReach", &L.stock_reach) || !sym("stations/AreaDepositStockCall", &L.deposit_call) ||
+             !sym("stations/AreaDepositStockEnd", &L.deposit_end) ||
              !cst("stations/deposit.view", &L.view) || !cst("stations/deposit.view_count", &L.view_count))
         guard_why = "a symbol or constant of stations.stock_overlay_guard did not resolve";
     else if (L.view_count != L.view + 8 || L.view <= 0 || L.view >= 0x80 || !calls(L.deposit_ret, L.stock_fn))
         guard_why = "the area deposit's view or its call of BaseStockForPlayer does not check out";
+    else if (!deposit_range(L.deposit_call, L.deposit_ret, L.deposit_end, &L.deposit))
+        guard_why = "the area deposit's checked call range does not hold its hooked return";
     g_guard_feat = guard_why.empty();
     std::string why;
     if (!read_extents(&why, &guard_why)) {

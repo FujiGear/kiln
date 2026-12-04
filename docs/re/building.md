@@ -600,6 +600,35 @@ identical on both sides. Changing these bytes alone does not change voxel materi
 Biomes are baked into the cells: each biome's dirt is an id of its own (1 grassland, 10 wetlands, 11 steppes, 12 deep forest). The editor's per-biome
 material types (`BiomeVoxelMaterial`) don't ship. **[data]**
 
+### 1.7 Shape previews and scaled shapes (0.2.0-dev.32.16, K11; clients 26430625, 27054636, 27063612, 27093864) **[dis] [data]**
+**A shape and its model.** An entry of `VoxelBlueprintItemRegistryResource` is the item id, its size in cells, its cell bytes and whether they are
+compressed: one bit per cell for a building shape, one fill byte per cell for a terrain shape (kiln.worldtables reads the stride and fields from
+the table, `read_shape_entries`). What the client draws under the cursor is the item's `equipment.voxelObject` (building) or
+`equipment.terrainVoxelObject` (terrain): a `keen::VoxelModelResource` `{size, data, isTerrain}`. The 50 game shape items have box placement
+colliders only (`shape.halfSize`), a `basementHeight` of 0..4 and integer snap-box offsets, so a shape `k` times bigger is those values times `k`.
+
+**The ghost's room** (client 27063612; the other clients differ only in addresses, `sigdb/symbols/client.d/shape-preview.json`). A fill
+(0x52350) takes a preview object from a pool whose constructor (0x58fb0) sets inline storage (0x590df..0x5916f). The object: cell array data
++0x20, count +0x28, capacity +0x30 (0x400), grow +0x38, allocator +0x40 (a tagged pointer: bit 0 = it may allocate), inline cells +0x48 (0x800
+bytes of u16); a bitset of the same room at +0x848 (capacity +0x850 = 0x400, allocator +0x858, inline +0x860). The fill's size check at
+0x523bc is `imul eax, r15d` (`eax` = X·Y, `r15d` = Z, `rcx` = the object) then `cmp rax, [rcx+0x30]; jbe`: a shape whose box is past 1,024 cells
+gets no ghost, and placing it works. The destructor (0x4fd0f) frees the bits through `[[+0x858]]+0x10` and calls the array's resize (0x5a6d0),
+which frees through `(allocator & ~1)` (0x8a2980, `jmp [rax+0x10]`) and allocates through 0x88cc20 (`call [r10+8]` with this, the size and
+alignment 16). The rotation (0x59b30) copies the cells into a stack array whose allocator word it zeroes (`[rsp+0x40]` at 0x59b7c) and grows it
+through 0x51420 → resize when the count is past 0x400; its epilogue frees through that allocator when the capacity is past 0x400. So an object
+given room and an allocator of the same interface is freed by the game's own code, and the rotation's copy needs the allocator too. ATE 1.5.3
+patches the same four places (its P20..P23). Kiln's hooks (kiln.worldtables `preview.cpp`) give room only to a fresh object whose fill wants
+1,025..4,096 cells.
+
+**Who reads the object** (client 27063612, static; review of K11). Every lookup into the pool (element stride 0x8e8, the object at element +8):
+the fill (0x52350: writes cells through `data`/`count`/`capacity`, calls the grow slot +0x38 only past `capacity`, sets bits through `[+0x848]`
+without a bound of its own), the cell reader 0x50930 (indexes `data` by the object's own size), the bounds at 0x586c0 (size only), the
+rotation 0x59b30 (above; it clears the bits for `bits_capacity` bits), its caller 0x5eeb0 (clears `count`, clears the bits for `bits_capacity`,
+then releases), the release 0x541e0 and 0x5eeb0 → destructor 0x4fd00, and the pool's teardown 0x54070 (frees the bits through
+`[[+0x858]]+0x10`, resizes the array to 0). The array's resize (0x5a6d0) frees the old cells only when the old capacity is past 0x400, through
+`allocator & ~1`, and allocates (slot +8 via 0x88cc20) only with the tag bit set. No reader copies the cells into a room of its own other than
+the rotation's stack array. The allocator interface's other slots are not called on these paths.
+
 ## 2. Placed objects
 Placing is `equipment.placedEntity`: an item names a template, the server spawns it (docs/re/build.md 6). Props persist as entities anywhere. Template families among 1,819 placing items: `Prop` 1,118, `None` 257, `Switch` 202, `Container` 71, `Plant` 63, `Animal` 39, `Factory` 30, `Npc` 28, `Water` 7, `Sign` 3, `Altar` 1. **[data]**
 
@@ -784,3 +813,32 @@ through the boot back-end (applies `restart`: written into the bytes before the 
 resident resource would make them `now`. kiln.worldtables' own writers run after kiln.content's apply (kiln-content.dll loads and
 registers for resources-ready first), so a MaterialTweakBlock leaves out the fields a registry edit wrote
 (docs/kiln/services/worldtables.md "The materials registries"). The loot item is read-only: the boot back-end writes no references.
+
+## 9. The hammer's material (kiln.gameplay.hammer, since 0.2.0-dev.32.16) **[dis]**
+Where the cells of a hammer shape get their material, for `kiln.gameplay.hammer`
+([services/gameplay-hammer.md](../kiln/services/gameplay-hammer.md)). Static only (python capstone on read-only copies
+of servers 26430253, 27054986, 27094742 and clients 26430625, 27054636, 27063612, 27093864; the sigdb feature
+`gameplay.blueprint_material`, `sigdb/symbols/server.d/gameplay-hammer.json`, in both compositions: a host's server world
+runs the same code; checked by `tools/sigport/tests/test_gameplay_hammer.py` on each). Not yet observed in a running game.
+
+- **The placement:** `gameplay/PlaceBlueprint` (the building core's placement of a hammer shape; `gameplay.json`):
+  `rcx` = the building op, `rdx` = the placement record (the material item at `+0x1c`), `r8d` = the shape item. Its
+  prologue moves the op into `rsi` (`mov rsi, rcx`, pinned by `@gameplay/PlaceBlueprint.op`), and nothing writes `rsi`
+  again before the material load. The op's player is at `+gameplay/op.player` (`0x14c` on 26430625/26430253, `0x13c`
+  on the later builds).
+- **The material:** it finds the selected material item's `ItemInfo` (`r14`) and loads its voxel material
+  (`movzx eax, byte [r14 + gameplay/blueprint.material_id]`: `+0x454` on 26430625/26430253, `+0x458` on the later
+  builds), then keeps it in a local (`xor edi, edi; mov [rbp + disp32], al`, 8 bytes). The local is read once more, into
+  the voxel edit's stack argument just before its call (27054636: the read at `0x4945de`, stored at `[rsp + 0x30]`,
+  `call 0xa98980`): the material of the shape's cells.
+- **The other two reads** of the same item byte in `PlaceBlueprint`: `movzx edx, ...` into the lookup of the placement's
+  feedback (27054636: `call 0xeae040`, its record kept in the op's output: sound and particles), and `movzx eax, ...;
+  dec al; cmp al, 0x7e` (terrain id or not). Both stay the item's own.
+- **Where Kiln writes:** the link is the instruction after the load (`gameplay/PlaceBlueprintMaterial`: server
+  `0x225f75` on 26430253, `0x2297f5` on 27054986 and 27094742; client `0x48ea55` on 26430625, `0x494335` on 27054636
+  and 27063612, `0x494465` on 27093864): `xor edi, edi; mov [rbp + disp32], al`, relocatable, no branch into it. There
+  `eax` holds the material; Kiln replaces it with the placing player's (op + `gameplay/op.player`) material when a mod
+  set one, and only when the byte at `r14 + material_id` equals `eax` (it is that load). The cost was taken before from
+  the selected item, as Advanced Terrain Edit's Material Overlay does at the same instruction.
+- **Not verified without a live game:** how a shape of a terrain material (1..127) looks and behaves once placed
+  (digging it, its drops, its edges in a base); the feedback of a placement whose cells differ from the item.

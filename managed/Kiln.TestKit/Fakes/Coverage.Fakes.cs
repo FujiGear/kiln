@@ -143,6 +143,11 @@ public static partial class Coverage
             "GemCraftingEvent / GemCraftedEvent come from a hook on the game's gem handler; the kit has neither, so the calls " +
             "end Unavailable (Kiln.Abilities.Tests drive the managed side on a fake kiln.gemcraft table)",
             "kiln.gemcraft");
+        Row("Altar room (Kiln.Rules, since 0.2.0-dev.32.16)", CoverageKind.Unavailable,
+            "no fake: kiln.rules.base_count takes Uncounted altars off the game's own altar count in a server world; the kit has " +
+            "neither, so AltarClasses.UncountedAvailable is false and AltarClasses.Room() answers not Available with the reason, " +
+            "without throwing (off the tick thread it says to call it there). Kiln.Rules.Tests drive the room's rules on a fake game",
+            "kiln.rules.base_count");
         foreach (var fake in KitFakes.All) fake.AddCoverage(rows);  // dev.28 on: Fakes/<Service>/ (IKitFake)
     }
 }

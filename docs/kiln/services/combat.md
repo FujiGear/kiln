@@ -21,6 +21,64 @@ Fails soft: the service is always published; a part that does not resolve on a b
 `KILN_ERR_UNAVAILABLE` (logged at boot: `resolved: health on, hits on (record 0x150), deaths on`). Death events need
 kiln.world (its program registration); drop cancel needs kiln.spawn.
 
+### What comes from the game build (since 0.2.0-dev.32.16)
+
+The hit record's entity fields (target, root target, source, root source, impact id) are no longer compiled in. sigdb
+captures them from the conclusion's own repeat test and merge key (`@combat/HitConclusion.entities`:
+`combat/hit.target`, `.root_target`, `.source`, `.root_source`, `.impact`). They are inputs of `combat.hits` only,
+because its hit hooks read them. The hold filter, the shelter's and the villager guard's hit rules and Kiln's own hits
+run inside those hooks; the damage calculation (`kiln.combat.damage`) already needed them. Without the captures
+`combat.hits` is off with sigdb's reason, and every other sigdb feature keeps its state.
+`native/services/combat/tests/hit_fields_sigdb_test.py --exe <static copy> ...` checks both on every supported build.
+
+At `on_ready`, before the game runs, kiln.combat reads from the build's reflection (kiln.types, by name;
+`reflected_hit.h`):
+
+| What | Reflection | Without it |
+|---|---|---|
+| Kiln's view of a transform | `keen::WorldTransform` (size, `position`, `orientation`, `scale`), `keen::Quaternion` (`x`..`w`) | entity positions are not read: `Damage` and `Kill` requests refuse, and events carry no position |
+| A damage request's transforms | `keen::ecs::HitCandidate` `targetTransform`, `sourceTransform` (inside the captured record) | `Damage` and `Kill` requests refuse (`KILN_ERR_UNAVAILABLE`) |
+| Hit flag bits | `keen::ecs::HitEventFlags` `WasKillingBlow`, `WasHealing`, `ForceInterrupt` | the missing bit only: a heal (no `WasHealing`) or a forced interrupt (no `ForceInterrupt`) refuses; a lethal hit's event has no KillingBlow bit (its `lethal` still says so); a pet's rule counts every hit as an interrupt |
+
+The hit hooks, events and every other feature stay on in each case. kiln.log names what is missing (`transforms: off
+(...)`, `hit flags: ... lacks ...`, `damage requests: off (...)`) and has one summary line (`reflected: WorldTransform
+matches; HitEventFlags KillingBlow 0x2000, Healing 0x4000, ForceInterrupt 0x800000; damage record transforms on (+0x8,
++0x108)` on every supported build). Host test: `tests/reflected_test.cpp`.
+
+The numbers the shelter, the villager death guard and action speed compare are read the same way, by name, at
+`on_ready`:
+
+| What | Reflection | Without it |
+|---|---|---|
+| The players' side | `keen::FactionType` `Player`, `AutomatedPlayer`, `PlayerAlly` | the villager death guard is off: `combat.villager_guard` names the missing ones (so kiln.content makes no villager combat body); the shelter is off too |
+| Traps and hazards | `keen::FactionType` `Environment`, `HitAll`, `HitOthers` | the shelter is off: `combat.shelter` says `the shelter is off: keen::FactionType has no ...`, and `Combat.Shelter` throws with that reason |
+| Action speed's routes | `keen::actor::ActionSequenceTrigger` `Primary`, `Primary_Tap`, `Primary_Hold`, `Heavy`, `Tool`, `SpecialAbility`, `ExternalAbortAndOverride`; `keen::ranged_weapon::WeaponType` `Bow` | only the actions a missing name routes keep the game's timing (no `Heavy`: heavy swings; no `Bow`: the bow's draw, shot and durations); the status detail names them |
+| kiln.log's trigger names | every `keen::actor::ActionSequenceTrigger` name | the census line says `trigger N` |
+
+The hit hooks and every other feature stay on. Host tests: `tests/shelter_test.cpp`, `tests/guard_test.cpp`,
+`tests/shelter_ready_test.cpp` (`no-factions`), `tests/speed_test.cpp`.
+
+Two more layouts are read by code that runs at boot or inside hooks, so sigdb captures them from the game's own code:
+
+| What | sigdb | Without it |
+|---|---|---|
+| Where a creature's attribute values sit (the value offset, flags and count of its attribute block, and an attribute's slot) | `@combat/AttrAdd.layout` (`combat/attr.desc_slot`, `.storage`, `.flags`, `.count`), from the game's attribute add | `combat.health` is off, the same as when the attribute add itself is not found: health reads and writes answer `KILN_ERR_UNAVAILABLE`, and hits, falls and regen are off with it |
+| Where an impact variable's value sits | `@combat/pvp.IsEnemy.args` (`combat/pvp.var_offset`), from the game's isEnemy | `combat.pvp` and `combat.pvp.masks` are off, and players follow the game's own faction rules |
+
+Each probe is an input of only those features. `tests/layout_captures_sigdb_test.py --exe <static copy> ...` checks the
+values and that a lost probe turns off exactly them.
+
+These are checked by name in kiln.types at `on_ready`:
+
+| What | Reflection | Without it |
+|---|---|---|
+| Death events | `keen::ecs::EntityDiedEvent` (size, `deadEntityId`; the record must fit one block of the deaths program's event queue) | death events are off (`[Subscribe]` handlers of `EntityDeathEvent` get none; kiln.log says `no death events`) |
+| A joined client's replicated health | `keen::ecs::NetworkHealth` (size, `health`, `healthMax`) | Gate reads of `creatureState` `Health`/`HealthMax` from the replica answer `KILN_ERR_UNAVAILABLE` (they also do before `on_ready`); the server's own health reads are unchanged |
+| The melee sampler's hands and views | `keen::AttachmentSlot` `HandR`, `HandL`; `keen::ecs::CollisionEvent` (size, `entityA`, `entityB`, `queryId`, `position`, `normal`, `colliderFlagsB`); `keen::WorldTransform` (size, `position`, `orientation`, `scale`) | only the extra melee sampling is off (`melee sampling: off, ...` in action speed's status); action speed and the game's own sampling keep working |
+
+Host tests: `tests/reflected_test.cpp`, `tests/sampler_test.cpp` (`hands_by_name`), `tests/gate_binder_test.cpp`,
+`tests/hostility_test.cpp` (`var_offset`).
+
 ## Managed (mods)
 
 Reference `managed/services/Kiln.Combat/Kiln.Combat.csproj` with `Private="false" ExcludeAssets="runtime"`. All calls

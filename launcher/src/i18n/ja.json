@@ -501,6 +501,11 @@
       "ago": "{dur}前"
     },
     "map": {
+      "labelSize": "ラベルの文字サイズ",
+      "iconSize": "アイコンのサイズ",
+      "labelFont": "ラベルのフォント",
+      "size": {"s": "小", "m": "中", "l": "大", "xl": "特大"},
+      "font": {"original": "元の書体", "sans": "サンセリフ", "system": "システム"},
       "chestGold": "金の宝箱",
       "chestSilver": "銀の宝箱",
       "chestWood": "木の宝箱",

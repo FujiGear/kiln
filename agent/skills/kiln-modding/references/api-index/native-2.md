@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.43): part 2 of 4
+# Native ABI rows (mod API 0.2.44): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -63,7 +63,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gamedata.h `KilnGamedataApi.buff_registration` @152 `0.2.4` — The answer for registration_id now (what became of the definition since: registered, superseded by a later...
 
 ## services/kiln_gameplay.h — service `kiln.gameplay`
-### KilnGameplayApi — 144 bytes
+### KilnGameplayApi — 152 bytes
 - kiln_gameplay.h `KilnGameplayApi.subscribe` @8 — kinds_mask: bit (1 \<\< KILN_GAMEPLAY_*).
 - kiln_gameplay.h `KilnGameplayApi.unsubscribe` @16
 - kiln_gameplay.h `KilnGameplayApi.zone_add` @24 — Zones. *out_id never 0.
@@ -81,6 +81,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay.h `KilnGameplayApi.component_change` @120 `0.2.0` — Queues one change of an interaction-offer component on 'entity' (never a player).
 - kiln_gameplay.h `KilnGameplayApi.request_build` @128 `0.2.4` — First-use build interest, AnyThread.
 - kiln_gameplay.h `KilnGameplayApi.request_hooks` @136 `0.2.4` — AnyThread.
+- kiln_gameplay.h `KilnGameplayApi.zone_denies_sphere` @144 `0.2.44` — --- added later in v1 (since 0.2.0-dev.32.16): check header.size --- Would 'action' (one...
+
+## services/kiln_gameplay_hammer.h — service `kiln.gameplay.hammer`
+### KilnGameplayHammerApi — 40 bytes
+- kiln_gameplay_hammer.h `KilnGameplayHammerApi.set` @8 `0.2.44` — Sets 'player''s material (a voxel material id, 1..255) for the hammer's placements in the live server world.
+- kiln_gameplay_hammer.h `KilnGameplayHammerApi.clear` @16 `0.2.44` — Takes away 'player''s material if 'owner' set it (player 0: every one 'owner' set).
+- kiln_gameplay_hammer.h `KilnGameplayHammerApi.get` @24 `0.2.44` — 'player''s material and the owner that set it (either out may be NULL).
+- kiln_gameplay_hammer.h `KilnGameplayHammerApi.status` @32 `0.2.44` — A copy of the counters.
 
 ## services/kiln_gameplay_protect.h — service `kiln.gameplay.protect`
 ### KilnGameplayProtectApi — 72 bytes
@@ -411,6 +419,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_net.h `KilnNetApi.steam_send` @160 `0.2.12`
 - kiln_net.h `KilnNetApi.steam_receive` @168 `0.2.12`
 - kiln_net.h `KilnNetApi.steam_accept` @176 `0.2.12`
+
+## services/kiln_net_holds.h — service `kiln.net.holds`
+### KilnNetHoldsApi — 32 bytes
+- kiln_net_holds.h `KilnNetHoldsApi.status` @8 `0.2.44`
+- kiln_net_holds.h `KilnNetHoldsApi.hold` @16 `0.2.44` — Holds 'entity' back from every player's game but the local machine's and those of 'seen_by' (player...
+- kiln_net_holds.h `KilnNetHoldsApi.release` @24 `0.2.44` — Lets 'entity' go: the games it was kept from get it queued again (when it is still relevant to them).
 
 ## services/kiln_npcai.h — service `kiln.npcai`
 ### KilnNpcAiApi — 104 bytes

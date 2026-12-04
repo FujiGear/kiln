@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from kfc import anim, animgraph  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = Path(os.environ["KILN_TEST_GAME"]) if os.environ.get("KILN_TEST_GAME") else None  # a game folder copy; no installed-game default
 
 
 def _q(deg):
@@ -86,7 +86,7 @@ class Synthetic(unittest.TestCase):
                 self.assertLess(pos[n["value"]["input"]["value"]], pos[n["value"]["id"]["value"]], "inputs come first")
 
 
-@unittest.skipUnless((GAME / "enshrouded.kfc").exists(), "no installed client")
+@unittest.skipUnless(GAME is not None and (GAME / "enshrouded.kfc").exists(), "no client folder copy: set KILN_TEST_GAME")
 class GameData(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

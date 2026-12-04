@@ -512,6 +512,7 @@ KilnResult KILN_CALL t_status(KilnGameplayProtectStatus* out) {
     s.kinds = g_kinds;
     s.objects = F.components;
     s.objects_client = 0;
+    s.ranked_zones = 1;  // zones.cpp honours KILN_GAMEPLAY_ZONE_SMALLEST_WINS (since 0.2.0-dev.32.16)
     {
         std::lock_guard lock(g_set_mu);
         if (const ObjectSet* set = objects()) s.object_active = static_cast<uint32_t>(set->objects.size());

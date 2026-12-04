@@ -31,8 +31,9 @@ constexpr uint32_t kPrime = 0x01000193u, kInverse = 0x359c449bu, kBasis = 0x811c
 }  // namespace
 
 // kiln-emf's programs: "kemf" + "buff", 0x80 variant, 1 = give, 2 = remove (never a game program's GUID)
-const uint8_t kApplyProgram[16] = {0x6b, 0x65, 0x6d, 0x66, 0x62, 0x75, 0x66, 0x66, 0x80, 0, 0, 0, 0, 0, 0, 0x01};
-const uint8_t kRemoveProgram[16] = {0x6b, 0x65, 0x6d, 0x66, 0x62, 0x75, 0x66, 0x66, 0x80, 0, 0, 0, 0, 0, 0, 0x02};
+const uint8_t kApplyProgram[16] = {0x6b, 0x65, 0x6d, 0x66, 0x62, 0x75, 0x66, 0x66, 0x80, 0, 0, 0, 0, 0, 0, 0x01};  // kiln-game-value: not a game value: kiln-emf's own program GUID ("kemf" "buff"), registered with kiln.abilities
+const uint8_t kRemoveProgram[16] = {0x6b, 0x65, 0x6d, 0x66, 0x62, 0x75, 0x66, 0x66, 0x80, 0, 0, 0, 0, 0, 0, 0x02};  // kiln-game-value: not a game value: kiln-emf's own program GUID ("kemf" "buff"), registered with kiln.abilities
+// kiln-game-value: kept: a content GUID: asset identity (the game's generic impact template, Kiln.Abilities.GenericImpactTemplate), looked up per build by kiln.spawn (pr-s5-plugins review)
 const uint8_t kGenericImpact[16] = {0xa4, 0x20, 0x7a, 0xe9, 0xa2, 0x4e, 0x67, 0x47,
                                     0x89, 0xae, 0xc4, 0x1f, 0xf4, 0x58, 0x48, 0xc1};
 
@@ -48,23 +49,67 @@ uint32_t guid_id(const uint8_t* g) {
     return fnv1a(g, 16);
 }
 
-bool type_of(const uint8_t* r, EmfBuffType* out) {
-    if (!r || !out) return false;
+std::string TypeLayout::read(const std::function<bool(const char*, const char*, uint64_t*, uint32_t*)>& field,
+                             const std::function<uint32_t(const char*)>& type_size) {
+    static constexpr const char* kType = "keen::BuffType";
+    static constexpr const char* kCollection = "keen::BuffTypeCollectionResource";
+    const uint32_t record = type_size(kType), collection = type_size(kCollection);
+    if (!record || record > kMaxRecordSize) return kType;
+    if (!collection) return kCollection;
+    // what kiln-emf reads of each field: its bytes (a GUID-shaped loca tag or helper: 16; a bool or byte enum: 1)
+    const struct {
+        const char* type;
+        const char* name;
+        uint32_t bytes;
+        size_t TypeLayout::*at;
+    } fields[] = {
+        {kType, "buffTypeId", 4, &TypeLayout::id},
+        {kType, "slot", 1, &TypeLayout::slot},
+        {kType, "applyType", 1, &TypeLayout::apply_type},
+        {kType, "defaultLifeTime", 8, &TypeLayout::life},
+        {kType, "name", 16, &TypeLayout::name},
+        {kType, "description", 16, &TypeLayout::description},
+        {kType, "isFoodPoison", 1, &TypeLayout::food_poison},
+        {kType, "hideInUi", 1, &TypeLayout::hide_in_ui},
+        {kType, "showAsTag", 1, &TypeLayout::show_as_tag},
+        {kType, "despawnOnDeath", 1, &TypeLayout::despawn_on_death},
+        {kType, "isSaved", 1, &TypeLayout::saved},
+        {kType, "factionExcludeMask", 2, &TypeLayout::faction_exclude},
+        {kType, "onTimeout", 16, &TypeLayout::on_timeout},  // its BuffTypeReference's GUID first
+        {kType, "onTimeoutIsSet", 1, &TypeLayout::on_timeout_set},
+        {kCollection, "buffs", 8, &TypeLayout::buffs},
+    };
+    TypeLayout l;
+    l.size = record;
+    for (const auto& f : fields) {
+        uint64_t offset = 0;
+        uint32_t bytes = 0;
+        const uint32_t in = f.type == kType ? record : collection;
+        if (!field(f.type, f.name, &offset, &bytes) || bytes != f.bytes || offset > in || in - offset < bytes)
+            return std::string(f.type) + "." + f.name;
+        l.*f.at = static_cast<size_t>(offset);
+    }
+    *this = l;
+    return {};
+}
+
+bool type_of(const uint8_t* r, const TypeLayout& l, EmfBuffType* out) {
+    if (!r || !out || !l.size) return false;
     EmfBuffType t{};
     t.size = sizeof t;
-    t.id = at<uint32_t>(r, 0x00);  // buffTypeId
-    t.slot = r[0x04];              // slot (keen::BuffSlotType: Food, Buff, Debuff, Rested, TerrainDebuff)
-    t.apply_type = r[0x05];        // applyType (Invalid, ResetTime, ReplaceAtEnd, Replace)
-    t.default_ns = at<int64_t>(r, 0x08);  // defaultLifeTime
-    t.name_tag = guid_id(r + 0x10);       // name (NameLocaTag)
-    t.desc_tag = guid_id(r + 0x20);       // description
-    if (r[0x30]) t.flags |= EMF_BUFF_FOOD_POISON;       // isFoodPoison
-    if (r[0x31]) t.flags |= EMF_BUFF_HIDDEN;            // hideInUi
-    if (r[0x32]) t.flags |= EMF_BUFF_SHOW_AS_TAG;       // showAsTag
-    if (r[0x49]) t.flags |= EMF_BUFF_DESPAWN_ON_DEATH;  // despawnOnDeath
-    if (r[0x4A]) t.flags |= EMF_BUFF_SAVED;             // isSaved
-    t.faction_exclude = at<uint16_t>(r, 0x5C);          // factionExcludeMask (bit 7 = Player)
-    t.follow_up = r[0x98] ? guid_id(r + 0x88) : 0;      // onTimeout's follow-up, when onTimeoutIsSet
+    t.id = at<uint32_t>(r, l.id);           // buffTypeId
+    t.slot = r[l.slot];                     // slot (keen::BuffSlotType: Food, Buff, Debuff, Rested, TerrainDebuff)
+    t.apply_type = r[l.apply_type];         // applyType (Invalid, ResetTime, ReplaceAtEnd, Replace)
+    t.default_ns = at<int64_t>(r, l.life);  // defaultLifeTime
+    t.name_tag = guid_id(r + l.name);       // name (NameLocaTag)
+    t.desc_tag = guid_id(r + l.description);
+    if (r[l.food_poison]) t.flags |= EMF_BUFF_FOOD_POISON;
+    if (r[l.hide_in_ui]) t.flags |= EMF_BUFF_HIDDEN;
+    if (r[l.show_as_tag]) t.flags |= EMF_BUFF_SHOW_AS_TAG;
+    if (r[l.despawn_on_death]) t.flags |= EMF_BUFF_DESPAWN_ON_DEATH;
+    if (r[l.saved]) t.flags |= EMF_BUFF_SAVED;
+    t.faction_exclude = at<uint16_t>(r, l.faction_exclude);                // factionExcludeMask (bit 7 = Player)
+    t.follow_up = r[l.on_timeout_set] ? guid_id(r + l.on_timeout) : 0;  // onTimeout's follow-up, when onTimeoutIsSet
     *out = t;
     return true;
 }

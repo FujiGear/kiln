@@ -43,7 +43,7 @@ reads the game's own bytes once, applies every enabled mod's entries, and serves
 ## When
 - `on_ready`: read every enabled mod's `blocks/*.json`, `blocks.tables.json` when there is one, and what code defined in an earlier run (below).
   Each file gives every section this service reads (`materialTweaks`, `buildingMaterials`, `buildingMaterialPools`, `terrainMaterials`, `strengths`,
-  `surfaces`, `blueprints`, `toolMaterialPools`, `toolBrushShapes`, `craftingProps`, and props, stations, containers, doors, beds and seats that
+  `surfaces`, `blueprints`, `scaledShapes`, `toolMaterialPools`, `toolBrushShapes`, `craftingProps`, and props, stations, containers, doors, beds and seats that
   provide a crafting prop); a file needs no other section to be read.
 - When the game's resource service comes up (kiln.assets' `when_resources_ready`), on the game's thread and before its first read: resolve names, give
   ids, write the tables, register them as overrides, then run the table writers. Every service's `on_ready` has run by then, on both sides (client log:
@@ -273,6 +273,52 @@ The process freezes the boot file set and SHA-256 fingerprints before managed mo
 Canonical pool GUID/id, ordered item IDs and blueprint-to-pool bindings enter the handshake under `kiln.materialpools.v1`. The existing network gate consumes that hash before custom block/template streams. A join refused over pools names the pool and which side lacks it or differs (HELLO's `kiln.worldtables.pools`: a digest per pool of its GUID, roof, members and bound shapes); a current peer with no pools sends an empty field, while a peer older than dev.29 sends none and reads the old text. No custom pools preserves the existing fixture hash `78445d0c05b1c25e` exactly; package matching still applies independently.
 
 **Verification boundary:** these paths ship enabled when their inputs resolve. Native sanitizer tests use synthetic resources and original resource bytes from both executables; managed tests use a scriptable fake. The lab proof (`mods/tests/material-pools-test`: 18 cases on two dedicated-server labs, server build 26430253) has passed; a real client has not run it. Registry ingestion, exact menu contents/order, preview, cost, surface/loot, restart/rejoin and real peer refusal remain the coordinator's lab and `17-material-pools` guided check. Do not treat a fake or served byte dump as proof of those outcomes.
+
+## Scaled game shapes (0.2.0-dev.32.16)
+
+`ScaledShapeBlock` (section `scaledShapes`) makes one of the game's building or terrain shapes 2, 3 or 4 times bigger each way, as a hammer
+entry of its own. A mod names the game shape by its Kiln id (`game:` and its item's debug name in lower case, with `~` and the GUID's first 8
+hex digits when two items share a name; `WorldTables.GameShapes` lists them) and never by anything of the game's own: kiln.worldtables reads
+the game's shapes' table at the merge (`read_shape_entries`, entry stride, size and cell bytes from the table itself) and the items' model
+references from the game's reflection (`ItemInfo.equipment.voxelObject` / `terrainVoxelObject`, `read_item_model_refs`).
+
+- **The table entry**: the game shape's own, each cell `k x k x k` cells (`scale_cells`: a building shape's bits, a terrain shape's fill
+  bytes), under the clone's item id, merged like a `BlueprintBlock`'s. A refused one names its block (`block scaledShape <name> (mod <id>)`).
+- **The preview model**: the game shape's `keen::VoxelModelResource` with its size and cells `k` times (`scale_model`), served under the
+  clone's own GUID; when the game's model doesn't read as one, the cells are drawn as a `BlueprintBlock`'s are (status: `preview: "cells"`).
+- **The item**: Kiln.Blocks clones the game shape's item. Its placement and snapping boxes, the snap boxes' offsets, the basement height and
+  every placement collider's centre and half size are kiln.gamedata's `{"mul": k}` on the game's own values (whatever they are on a build);
+  its `voxelObject` (or `terrainVoxelObject`) is its own GUID; its name is the game shape's and the factor (`Wall ×2`) unless the block names
+  it. Nothing here is a number of the game's compiled into Kiln.
+- **Bounds**: a scaled shape fits in 32 cells each way, as every shape, and its box (its ghost) is at most 4,096 cells. Both are checked when
+  the block is defined, against this start's table, and the refusal says by how much: `x4 makes it 64 x 64 x 8, and a side of 64 cells is
+  past the 32 a shape fits in (16 m)`. `GameShape.WhyNotScale(k)` gives the same answer beforehand.
+- **Timing**: as every shape, from a data file at the first start; from C# kept and there from the next (`Pending`, then `Registered`).
+
+**Ghosts past the game's own room (client).** The client draws a shape's ghost from a preview object with room for 1,024 cells on the builds
+of 2026-12; a fill past that gives up and shows nothing, while the placement itself works. On a client whose start has a shape with a box
+of 1,025..4,096 cells (a scaled one, or a mod's own `BlueprintBlock` or terrain shape that big), kiln.worldtables puts two mid hooks in
+(`preview.cpp`): at the fill's size check a fresh preview object gets room for 4,096 cells and a bitset of as many, with Kiln's allocator
+in the game's allocator interface, so the game's own destructor frees it; the rotation's stack copy gets the same allocator. An object the
+game's room holds is left as it is, and a start with no such shape installs nothing. Every offset and slot comes from sigdb
+(`sigdb/symbols/client.d/shape-preview.json`, feature `worldtables.preview_layout`, resolved on the four clients), checked against each
+other (`preview::check`) before anything goes in. Evidence: [docs/re/building.md](../../re/building.md) 1.7.
+
+| Capability | What it says |
+|---|---|
+| `worldtables.scaled_shapes` | the game's shapes read on this build (`WorldTables.ScaledShapesAvailable`); pending until the game's resources are ready, off with the service or when the shapes' table doesn't read |
+| `worldtables.shape_preview_large` | client: ghosts of up to 4,096 cells (`WorldTables.LargeShapePreviewAvailable`, `WorldTables.ShapePreviewCapacity`); `wrong-side` on a dedicated server; off when `worldtables.preview_layout` or kiln.hooks' `code_state` is missing, when another module changed either site, or (`faulted`) when its hooks could not go in |
+| `worldtables.preview_layout` | sigdb feature (client): the preview object's layout and both sites resolved |
+
+Status (`status.json`): `gameShapes` (id, debug name, item, size, filled cells, terrain, model), `gameShapesWhy` when the table doesn't read,
+`shapePreview` (`gameCells`, `capacity`, `armed`, `grown`, `why`), and on each scaled shape of `shapes`: `of`, `scale`, `base`, `terrain`,
+`previewCells`, `preview`. Host test: `native/services/worldtables/tests/test_merge.cpp` (`scaled_shapes_test`, `shape_preview_test`);
+managed: `managed/tests/Kiln.Blocks.Tests/ScaledShapeTests.cs`.
+
+**Not proven in a game.** No client has drawn a scaled shape or a ghost past 1,024 cells, placed or snapped one, or dug one up: how it feels
+in hand, and the scaled colliders' fit are unverified. That no other game code reads the preview object past its own room is a static
+reading of client 27063612 only (docs/re/building.md 1.7, "Who reads the object"). A ramp or
+other part-filled shape scales by repeating each cell, so its slope is stepped `k` times.
 
 ## Changelog
 

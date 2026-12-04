@@ -138,12 +138,14 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
 
 // The server may be stopped or Steam may have replaced its exe since boot.json was written.
 // Read the same record field as the core; filecache avoids hashing an unchanged exe on every poll.
+// Without an installed records folder the status is unknown, not an unverified record verdict.
 fn local_build(dir: &Path) -> Option<crate::direct::BuildCheck> {
     let sha = crate::filecache::sha256(&dir.join(super::game::EXE)).ok()?.to_ascii_lowercase();
     let policy = std::fs::read_to_string(dir.join("kiln/kiln.json"))
         .map(|text| crate::config::build_policy(&text, "server")).unwrap_or_default();
     let short: String = sha.chars().take(12).collect();
-    let known = crate::direct::known_in_game(dir, "server", &sha).unwrap_or(false);
+    // no records folder: the status is unknown, as direct::build_check without a bundle (fu-3215)
+    let known = crate::direct::known_in_game(dir, "server", &sha)?;
     // a build pack standing in for Kiln's data of this exe: as direct::build_check judges a game's (pr-s2)
     let pack = pack_note(dir);
     if !known && pack.as_ref().is_some_and(|p| p.used.is_some()) {
@@ -1354,6 +1356,20 @@ mod unix_runner {
 #[cfg(test)]
 mod installed_tests {
     use super::{installed_kiln, local_build};
+
+    #[test]
+    fn local_build_is_unknown_without_a_records_folder() {
+        let dir = std::env::temp_dir().join(format!("km-server-build-unknown-{}", crate::util::uuid_v4().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        // Fixture bytes only: never a runnable executable.
+        std::fs::write(dir.join(super::super::game::EXE), b"fixture build without records").unwrap();
+        let unknown = local_build(&dir);
+        std::fs::create_dir_all(dir.join("kiln/sigdb/builds/server")).unwrap();
+        let unverified = local_build(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(unknown.is_none(), "a missing records folder is unknown, not unverified: {unknown:?}");
+        assert!(!unverified.unwrap().known, "an existing records folder without a matching record is unverified");
+    }
 
     #[test]
     fn local_build_checks_the_exe_now_not_the_previous_boot() {

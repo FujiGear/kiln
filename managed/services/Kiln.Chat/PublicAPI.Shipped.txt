@@ -441,6 +441,7 @@ static Kiln.Commands.Allowed(Kiln.CommandSource! source, Kiln.CommandInfo! comma
 static Kiln.Commands.Argument(string! name, Kiln.ArgumentType! type) -> Kiln.ArgumentNode!
 static Kiln.Commands.Complete(Kiln.CommandSource! source, string! text, int max = 50) -> Kiln.CommandCompletion!
 static Kiln.Commands.Describe(Kiln.CommandSource? visibleTo = null) -> System.Text.Json.Nodes.JsonArray!
+static Kiln.Commands.DoubledPrefixAvailable.get -> bool
 static Kiln.Commands.Execute(Kiln.CommandSource! source, string! line) -> Kiln.CommandResult!
 static Kiln.Commands.Find(string! name) -> Kiln.CommandInfo?
 static Kiln.Commands.IsAdmin(Kiln.CommandSource! source) -> bool

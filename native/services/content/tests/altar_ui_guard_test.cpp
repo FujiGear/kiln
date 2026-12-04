@@ -10,12 +10,19 @@ using kc::registry::altar_ui::Layout;
 using kc::registry::altar_ui::checked_base;
 
 static void layout_tests() {
-    const Layout layout{8, 16, 80, 32};
+    const Layout layout{8, 16, 80, 32, 32};
     assert(layout.valid(40, 48, 56));
     assert(!layout.valid(40, 48, 64));
-    assert(!(Layout{8, 24, 80, 32}).valid(40, 48, 56));
-    assert(!(Layout{8, 16, 64, 32}).valid(40, 48, 56));
-    assert(!(Layout{INT64_MAX, INT64_MIN, 80, 32}).valid(40, 48, 56));
+    assert(!(Layout{8, 24, 80, 32, 32}).valid(40, 48, 56));
+    assert(!(Layout{8, 16, 64, 32, 32}).valid(40, 48, 56));
+    assert(!(Layout{INT64_MAX, INT64_MIN, 80, 32, 32}).valid(40, 48, 56));
+    // limits/ui.allocator (since 0.2.0-dev.32.16): the grow callback's allocator word, the one after grow
+    assert(!(Layout{8, 16, 80, 32, 24}).valid(40, 48, 56));
+    assert(!(Layout{8, 16, 80, 32, 40}).valid(40, 48, 56));
+    assert(!(Layout{8, 16, 80, 32, -1}).valid(40, 48, 56));
+    assert(!(Layout{8, 16, 80, 32, INT64_MAX}).valid(40, 48, 56));
+    assert((Layout{8, 16, 64, 24, 32}).valid(32, 40, 48));   // the stride reaches the allocator word's end
+    assert(!(Layout{8, 16, 56, 24, 32}).valid(32, 40, 48));  // it does not
 
     std::array<uintptr_t, 20> bases{};
     std::array<uintptr_t, 3> ui{0, reinterpret_cast<uintptr_t>(bases.data()), 2};
@@ -44,6 +51,8 @@ KilnApi api{};
 KilnCapsApi caps{};
 KilnHooksApi hooks{};
 uint32_t side = KILN_SIDE_CLIENT, state = KILN_CODE_ORIGINAL, reason = 0;
+int64_t allocator = 32;     // limits/ui.allocator as the build's grow callback reads it
+std::string_view lost;      // a limits/ui.* constant this build did not resolve
 bool have_layout = true, hook_ok = true;
 int installs = 0, notices = 0, reads = 0, revokes = 0;
 uint32_t after_install = KILN_CODE_MANAGED, tail = KILN_CODE_ORIGINAL;
@@ -67,10 +76,10 @@ void api_setup() {
         return KILN_OK;
     };
     api.constant = [](KilnStr n, int64_t* v) -> KilnResult {
-        constexpr std::pair<std::string_view, int64_t> values[] = {
-            {"array",8},{"count",16},{"stride",80},{"list",32},{"used",40},{"capacity",48},{"grow",56}};
+        const std::pair<std::string_view, int64_t> values[] = {
+            {"array",8},{"count",16},{"stride",80},{"list",32},{"used",40},{"capacity",48},{"grow",56},{"allocator",allocator}};
         for (const auto& [field,value] : values)
-            if (view(n) == std::string("limits/ui.") + std::string(field)) { *v = value; return KILN_OK; }
+            if (view(n) == std::string("limits/ui.") + std::string(field) && field != lost) { *v = value; return KILN_OK; }
         return KILN_ERR_NOT_FOUND;
     };
     api.log = [](KilnOwner o, int32_t, KilnStr s) {
@@ -132,6 +141,12 @@ void install_tests() {
     held.clear();
     missing = "hooks.read_original"; expect(KILN_CAP_REASON_SERVICE_MISSING); missing.clear();
     have_layout = false; expect(KILN_CAP_REASON_SYMBOL_MISSING); have_layout = true;
+    // Since 0.2.0-dev.32.16 the allocator word is the build's capture: without it, or with one that is not the word
+    // after grow, the guard stays out (nothing read, nothing installed) with the layout's reason.
+    lost = "allocator"; expect(KILN_CAP_REASON_SYMBOL_MISSING); lost = {};
+    assert(detail.find("layout could not be verified") != std::string::npos);
+    for (int64_t bad : {24, 40, 0, -8}) { allocator = bad; expect(KILN_CAP_REASON_SYMBOL_MISSING); }
+    allocator = 32;
     assert(reads == 0 && installs == 0);
     for (auto bad : {KILN_CODE_MANAGED, KILN_CODE_FOREIGN, KILN_CODE_UNKNOWN}) {
         state = bad; expect(KILN_CAP_REASON_FAULTED);

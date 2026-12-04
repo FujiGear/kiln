@@ -31,7 +31,7 @@ for f in bc7decomp rgbcx; do
 done
 wait
 inc=(-I"$native/services/ui/tests/stubs" -I"$native/services/ui" -I"$native/core/abi" -I"$imgui" -I"$native/third_party"
-     -I"$native/services" -I"$here")
+     -I"$native/services" -I"$here" -I"$imgui/vulkan-headers/include")
 warn=(-Wall -Wextra -Wno-unused-parameter -Wno-unused-function)
 # kiln.ui's own code under test: the looks and fonts, the theme, kiln.ui.chrome, the game's art, the scale, kiln.render's
 # styled text, kiln.ui.widgets (the controls, the lists)

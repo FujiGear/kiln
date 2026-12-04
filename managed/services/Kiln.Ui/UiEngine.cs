@@ -80,6 +80,7 @@ internal static unsafe class UiEngine
     private static readonly List<UiImage> Images = new();
     private static readonly List<UiCharacterPreview> Previews = new();
     private static readonly List<RenderTexture> Textures = new();
+    private static readonly List<WorldFaceBatch> FaceBatches = new();
     internal static long ScreenOrder;
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
@@ -243,6 +244,25 @@ internal static unsafe class UiEngine
         catch
         {
             texture.Dispose(); // allocation raced the owner's unload: never orphan the native texture
+            throw;
+        }
+    }
+
+    internal static void TrackFaces(WorldFaceBatch batch)
+    {
+        try
+        {
+            UiModCalls.Watch(batch.Owner);
+            lock (FaceBatches)
+            {
+                UiModCalls.RequireAlive(batch.Owner);
+                FaceBatches.RemoveAll(b => b.Disposed);
+                FaceBatches.Add(batch);
+            }
+        }
+        catch
+        {
+            batch.Dispose(); // creation raced the owner's unload: never orphan the native batch
             throw;
         }
     }
@@ -427,6 +447,13 @@ internal static unsafe class UiEngine
             Textures.RemoveAll(t => ReferenceEquals(t.Owner, mod));
         }
         foreach (var t in textures) t.Dispose();
+        WorldFaceBatch[] faceBatches;
+        lock (FaceBatches)
+        {
+            faceBatches = FaceBatches.Where(b => ReferenceEquals(b.Owner, mod)).ToArray();
+            FaceBatches.RemoveAll(b => ReferenceEquals(b.Owner, mod));
+        }
+        foreach (var b in faceBatches) b.Dispose();
         UiWheel.RemoveOwnedBy(mod);
         UiThemes.RemoveOwnedBy(mod);
         Ui.Menus.RemoveOwnedBy(mod);
@@ -435,6 +462,7 @@ internal static unsafe class UiEngine
         UiInventoryScreens.RemoveOwnedBy(mod);
         UiConfirm.RemoveOwnedBy(mod);  // its questions come off the game's screen, their tasks canceled
         UiEntityScreens.RemoveOwnedBy(mod);  // its requests cancelled, their tasks canceled
+        UiEntityNav.RemoveOwnedBy(mod);  // its navigation session ends: the game's own bar is back at the next UI frame
         GameHintsRuntime.RemoveOwnedBy(mod);  // its entries leave the game's key-hint bar on the next UI frame
         GameCompassRuntime.RemoveOwnedBy(mod);  // its marks leave the game's compass
         GameScreenRowsRuntime.RemoveOwnedBy(mod);  // its rows leave the game's screens (kiln-core drops its owner's too)
@@ -634,6 +662,7 @@ internal static unsafe class UiEngine
     internal static void ResetCaptureForTests()
     {
         _remapping = null;
+        _keysDrawn = false;  // a test that drew the Keys page without the frame's end (KeyRemapTests reads the next frame)
         _box = null;
         _boxDrawn = false;
         _boxEnded = null;

@@ -10,6 +10,9 @@ feature is on, the area deposit's call returns to the hooked site and calls Base
 for InventoryCraftingStock, the deposit's two unchecked reads (template byte, then the override that can only switch it off)
 follow the view, the code ranges basestock.cpp checks match .pdata and the pattern, the new rows capture no shared name, and
 a changed byte at any site disables this feature alone (every other feature of the full composed set unchanged).
+@stations/RebuildBaseStock.calls captures stations/AddToBaseStock, so the symbol resolves on that capture alone when its own
+pattern does not match: @stations/AddToBaseStock.entry (since 0.2.0-dev.32.16) keeps the record layout and base count Kiln's
+call relies on checked at its start; a changed byte there leaves the symbol resolved and turns off the overlay alone.
 """
 import argparse
 import copy
@@ -31,7 +34,8 @@ checks = 0
 
 FEATURE = 'stations.stock_overlay'
 GUARD = 'stations.stock_overlay_guard'  # follow-up B: the area deposit's guard apart: without it removals only
-OWN = ['stations/RebuildBaseStock', '@stations/RebuildBaseStock.calls', 'stations/AddToBaseStock', '@stations/AddToBaseStock.fields',
+OWN = ['stations/RebuildBaseStock', '@stations/RebuildBaseStock.calls', 'stations/AddToBaseStock', '@stations/AddToBaseStock.entry',
+       '@stations/AddToBaseStock.fields',
        'stations/AreaDepositStockRet', '@stations/TemplateComponentMap']
 # names the new rows may capture: their own (a changed build must not take a shared constant or symbol down with them)
 OWN_CAPTURES = {'stations/AddToBaseStock', 'stations/deposit.view', 'stations/deposit.view_count', 'stations/registry.tpl_components'}
@@ -124,12 +128,12 @@ def main():
     args = args.parse_args()
     paths = {'server': Path(args.server), 'client': Path(args.client)}
     src = (ROOT / 'native/services/items/basestock_logic.h').read_text()
-    sizes = {k: int(v, 16) for k, v in re.findall(r'constexpr uint32_t (k(?:RebuildReach|AddReach|StockReach|DepositBefore|DepositSize)) = (0x[0-9a-f]+)', src)}
-    check(set(sizes) == {'kRebuildReach', 'kAddReach', 'kStockReach', 'kDepositBefore', 'kDepositSize'},
-          'basestock_logic.h names the patterns\' reach and the deposit range')
-    # the lengths kiln-items checks come from the loaded image's .pdata (function_extent); these are what each function's
-    # sigdb patterns reach, which the extent must cover
-    reach_of = {'stations/RebuildBaseStock': 'kRebuildReach', 'stations/AddToBaseStock': 'kAddReach', 'stations/BaseStockForPlayer': 'kStockReach'}
+    check(not re.search(r'k(?:RebuildReach|AddReach|StockReach|DepositBefore|DepositSize)\b', src),
+          'basestock_logic.h compiles in no reach or deposit range (since 0.2.0-dev.32.16 they are sigdb symbols)')
+    # the lengths kiln-items checks come from the loaded image's .pdata (function_extent); the reach each must cover is
+    # where the function's farthest sigdb pattern ends, a symbol of the build (since 0.2.0-dev.32.16)
+    reach_of = {'stations/RebuildBaseStock': 'stations/RebuildBaseStockReach', 'stations/AddToBaseStock': 'stations/AddToBaseStockReach',
+                'stations/BaseStockForPlayer': 'stations/BaseStockForPlayerReach'}
     PDATA = {'stations/RebuildBaseStock': 0x18b, 'stations/AddToBaseStock': 0x174, 'stations/BaseStockForPlayer': 0x174}
     stations = json.loads((ROOT / 'sigdb/symbols/server.d/stations.json').read_text())
     for name in OWN:
@@ -200,7 +204,7 @@ def main():
                     m = rx.search(img, at, at + (f['scope']['size'] if 'scope' in f else length))
                     if m:
                         reach = max(reach, m.start() + length - at)
-            check(reach == sizes[kname], f'{side}: {fn}\'s patterns reach {reach:#x} ({kname})')
+            check(symbols[kname]['ok'] and symbols[kname]['rva'] - at == reach, f'{side}: {fn}\'s patterns reach {reach:#x} ({kname})')
             check(unwind_covers(raw, at, PDATA[fn]) and PDATA[fn] >= reach,
                   f'{side}: {fn} is {PDATA[fn]:#x} bytes in .pdata, covering its patterns')
         if side == 'client':  # Unified Tweaks Live's known hook inside BaseStockForPlayer (docs/re/stations.md 10.2)
@@ -208,11 +212,24 @@ def main():
                   f'{side}: the checked range holds Unified Tweaks Live\'s site 0x46fb65')
         pattern = stations['symbols']['stations/AreaDepositStockRet']['find'][0]
         _, _, length = parse(pattern['pattern'])
-        check(pattern['offset'] == sizes['kDepositBefore'] and length == sizes['kDepositSize'],
-              f'{side}: the deposit range ({sizes["kDepositBefore"]:#x} before the return, {sizes["kDepositSize"]:#x} bytes) is the pattern')
-        frag = pdata_entry(raw, ret - sizes['kDepositBefore'])
-        check(frag is not None and frag[1] >= ret - sizes['kDepositBefore'] + sizes['kDepositSize'],
+        lo, hi = symbols['stations/AreaDepositStockCall'], symbols['stations/AreaDepositStockEnd']
+        check(lo['ok'] and hi['ok'] and lo['rva'] == ret - pattern['offset'] and hi['rva'] == lo['rva'] + length,
+              f'{side}: the deposit range (AreaDepositStockCall .. AreaDepositStockEnd) is stations/AreaDepositStockRet\'s pattern')
+        frag = pdata_entry(raw, lo['rva'])
+        check(frag is not None and frag[1] >= hi['rva'],
               f'{side}: the deposit range lies inside one .pdata fragment ({frag[0]:#x}..{frag[1]:#x})' if frag else f'{side}: no fragment')
+        # each range symbol is an input of the one feature whose code reads it, and a lost one holds exactly that feature
+        for name, owner in (('stations/RebuildBaseStockReach', FEATURE), ('stations/AddToBaseStockReach', FEATURE),
+                            ('stations/BaseStockForPlayerReach', GUARD), ('stations/AreaDepositStockCall', GUARD),
+                            ('stations/AreaDepositStockEnd', GUARD)):
+            users = sorted(f for f, d in feats.items() if name in d.get('symbols', []))
+            check(users == [owner], f'{side}: {name} is an input of {owner} alone ({users})')
+            if side == 'server':
+                cut = full_doc(side)
+                del cut['symbols'][name]
+                lost = Resolver(image, cut).run()[2]
+                diff = sorted(n for n in features if features[n] != lost.get(n))
+                check(diff == [owner], f'{side}: without {name} only {owner} goes off ({diff})')
         # a changed byte at any site disables the new rows (the fast subset)
         od = own_doc(side)
         check(Resolver(image, od).run()[2]['own'], f'{side}: the new rows resolve alone')
@@ -221,6 +238,19 @@ def main():
                          (rebuild + 0x1f, 'RebuildBaseStock\'s count reset'), (gtc + 0x1e, 'GetTemplateComponent\'s map lookup')):
             check(not Resolver(altered(image, at), od).run()[2]['own'], f'{side}: a changed byte at {at:#x} ({what}) disables the rows')
         if side == 'server':
+            # AddToBaseStock's start changed (its base count, a byte of the record Kiln builds for the call): its own pattern
+            # misses, the call capture still resolves it, @stations/AddToBaseStock.entry takes the overlay alone off
+            entry_syms, _, entry = Resolver(altered(image, add + 0x3f), full_doc(side)).run()
+            check(entry_syms['stations/AddToBaseStock']['ok'] and entry_syms['stations/AddToBaseStock']['rva'] == add and
+                  entry_syms['stations/AddToBaseStock']['source'].startswith('captured by'),
+                  f'{side}: a changed byte at {add + 0x3f:#x} leaves AddToBaseStock resolved on its capture '
+                  f'({entry_syms["stations/AddToBaseStock"].get("source")})')
+            diff = sorted(n for n in features if features[n] != entry.get(n))
+            check(diff == [FEATURE], f'{side}: AddToBaseStock\'s base count changed: only {FEATURE} goes off ({diff})')
+            cut = full_doc(side)
+            del cut['symbols']['@stations/AddToBaseStock.entry']
+            diff = sorted(n for n, v in Resolver(image, cut).run()[2].items() if v != features.get(n))
+            check(diff == [FEATURE], f'{side}: without @stations/AddToBaseStock.entry only {FEATURE} goes off ({diff})')
             # a changed build disables only what it touches: the deposit's call changed takes the guard alone (removals keep
             # working); AddToBaseStock and RebuildBaseStock changed take the overlay alone; every other feature as before
             guardless = Resolver(altered(image, ret - 5), full_doc(side)).run()[2]

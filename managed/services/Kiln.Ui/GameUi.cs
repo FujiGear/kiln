@@ -523,6 +523,7 @@ public static class Screens
             if (prev.LanguageId != cur.LanguageId)
             {
                 Menus.LanguageChanged();
+                UiEntityNav.LanguageChanged(GameLanguage.KeyOf(cur.LanguageId));  // navigation sessions' labels follow
                 KilnText.Refresh(GameLanguage.KeyOf(cur.LanguageId));  // Kiln's own texts follow (setting auto), drawing off too
             }
             if (prev.Kind != cur.Kind) UiEngine.Log(LogLevel.Debug, $"game screen {prev.Kind} -> {cur.Kind} ({cur.State}/{cur.Hud})");
@@ -531,6 +532,8 @@ public static class Screens
             RefusalNotice.ScreenChanged(prev, cur);
             ModStartNotice.ScreenChanged(prev, cur);  // the first main menu: one toast when mods did not start
             SfiSafetyNotice.ScreenChanged(prev, cur);  // entering a world shows the do-not-save banner again
+            try { ToolInput.ScreenChanged(cur); }  // a game screen over play ends the tool input session (0.2.0-dev.32.16)
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"tool input: {e}"); }
             foreach (var (h, owner) in Handlers.Snapshot()) UiModCalls.Invoke(owner, x => h(x.prev, x.cur), (prev, cur), "Ui.Screens.Changed");
             if (Events.HasSubscribers<ScreenChangedEvent>()) Events.Enqueue(new ScreenChangedEvent(prev, cur));
         }

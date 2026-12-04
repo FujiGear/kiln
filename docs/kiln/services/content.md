@@ -101,7 +101,7 @@ too.
   again`. The list of loaded mods changing still logs `the set of loaded mods changed: re-applying data packs`.
 - Every data layer that comes from the packs follows: items, recipes, loot, drops, gear, the gamedata sections
   (`kiln.gamedata`, including their `add` clones), the sections other services register (`creatures`, `abilities`,
-  `Content.RegisterSection`), new items and recipes from `add` lists, and the `registry` section.
+  `structures`, `Content.RegisterSection`), new items and recipes from `add` lists, and the `registry` section.
 - The content generation grows by one, so the [content sync](../sync.md) sends joined Kiln clients the new state, and
   `Content.OnReady` handlers and `ContentReadyEvent` run again (`Reload` true), as after any pack reload.
 - A reload of a mod without data packs re-applies nothing.
@@ -136,7 +136,7 @@ A mod's packs apply whole from one version, never half:
     it breaks, and a recipe leaves its station;
   - kiln.gamedata's `add` clones (templates, sequences, perks, buffs), the same way, and the configs its item paths added
     to an item (`impactValues.<config>` the item did not have);
-  - what it applied in a section of another service (`creatures`, `abilities`): the service takes the mod's part off
+  - what it applied in a section of another service (`creatures`, `abilities`, `structures`): the service takes the mod's part off
     (`pack:<mod>`, every source), also a section it had from the application before. A section that waited for its
     service is forgotten;
   - the stack guard, which is the whole game's: on or off as it was when the mod's packs began, if one of them switched

@@ -507,6 +507,11 @@
       "ago": "{dur} temu"
     },
     "map": {
+      "labelSize": "Rozmiar tekstu",
+      "iconSize": "Rozmiar ikon",
+      "labelFont": "Czcionka etykiet",
+      "size": {"s": "Mały", "m": "Średni", "l": "Duży", "xl": "Bardzo duży"},
+      "font": {"original": "Oryginalna", "sans": "Sans", "system": "Systemowa"},
       "chestGold": "Złota skrzynia",
       "chestSilver": "Srebrna skrzynia",
       "chestWood": "Drewniana skrzynia",

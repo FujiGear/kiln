@@ -22,7 +22,7 @@
 ## MarkerChangedEvent `0.2.17` — One accepted change of a marker's logical value (not of its visibility).
 - `Affected { get; } -> int` — Records changed: 1, or the count a `MarkerChangeKind.Cleared` stands for.
 - `Audience { get; } -> MarkerSource` — Whose record: a local one, a server layer's, or a received one.
-- `Cause { get; } -> string` — Why: `Api` (a call), `OwnerRetired` (its mod unloaded), `WorldStopped`, `PeerLeft`, `Snapshot` or `LinkStale`.
+- `Cause { get; } -> string` — Why: `Api` (a call), `OwnerRetired` (its mod unloaded), `WorldStopped`, `PeerLeft`, `Snapshot`, `LinkStale`, or...
 - `Id { get; } -> string` — The marker's key; empty for `MarkerChangeKind.Cleared`.
 - `Kind { get; } -> MarkerChangeKind` — What happened.
 - `Owner { get; } -> string` — The publisher's namespace (a mod's id).
@@ -76,6 +76,8 @@ enum: None, NativeTooltip
 - `static Changed -> Action<MarkerChangedEvent>?` — Every accepted change of every publisher's markers, in accepted order, at the next step of their world (a client's...
 - `static Clear() -> MarkerResult` — Removes every local marker of the calling mod; `Markers.Changed` reports one `MarkerChangeKind.Cleared` with their...
 - `static ClearSent(EntityId player = default(EntityId)) -> MarkerResult` — Removes the calling mod's sent markers: of one player's layer (the broadcast shows again for them), or with...
+- `static MapDeleteAvailable { get; } -> bool` `0.2.44` — The game's own map Remove is seen on Kiln's map markers here (capability `markers.map_delete`).
+- `static MapDeleteUnavailableReason { get; } -> string` `0.2.44` — Why `Markers.MapDeleteAvailable` is false here (the capability row's reason), or "" when it is true.
 - `static Remove(string id) -> MarkerResult` — Removes the calling mod's local marker of `id`; `Markers.Changed` reports it at the next client step.
 - `static Send(EntityId player, MarkerSpec marker) -> MarkerResult` — Sends the calling mod's marker of `MarkerSpec.Id` to every player (`player EntityId.None`: the broadcast, also for...
 - `static Set(MarkerSpec marker) -> MarkerResult` — Sets the calling mod's local marker of `MarkerSpec.Id` (adds it or replaces its value).

@@ -20,6 +20,8 @@
 
 #include "buffs_model.h"
 #include "emf_internal.h"
+#include "fake_game_types.h"
+#include "kiln_game_enum.hpp"
 #include "services/kiln_abilities.h"
 #include "services/kiln_playerstate.h"
 #include "services/kiln_render.h"
@@ -153,32 +155,40 @@ const EmfApi* api_table() {
 }  // namespace kemf
 
 // ---------------------------------------------------------------------------------------------- buff types ------
-// The BuffRegistry singleton -> +0x20 the collection resource -> +0x18 BlobArray {rel, count} -> 184-byte records.
+// The BuffRegistry singleton -> +0x20 the collection resource -> +0x18 BlobArray {rel, count} -> 184-byte records, as
+// every game build Kiln has a record of keeps them (kiln.types: the stand-in catalog below, which a test can change).
+constexpr size_t kGameRecord = 0xB8, kRoom = 0xC8;  // the game's keen::BuffType; room for a record grown by 16 bytes
 alignas(8) static uint8_t registry[64];
-alignas(8) static uint8_t collection[0x20 + 4 * buffs::kTypeRecordSize];
+alignas(8) static uint8_t collection[0x20 + 4 * kRoom];
+static fake_game_types::Catalog game_types;
+static KilnTypesApi game_types_api{};
+static bool types_loaded = true;  // false: no kiln.types
 static const uint8_t kNameGuid[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 static const uint8_t kDescGuid[16] = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
 static const uint8_t kFollowGuid[16] = {7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7};
 constexpr uint32_t kBleed = 0xb1eed000u, kWet = 0x0000e700u, kPotion = 0x00710700u, kRested = 0x00055700u;
+// A record where the catalog `c` puts BuffType's fields.
 static void make_record(uint8_t* r, uint32_t id, uint8_t slot, uint8_t apply, int64_t ns, uint16_t faction, bool saved,
-                        bool follow) {
-    std::memset(r, 0, buffs::kTypeRecordSize);
-    std::memcpy(r, &id, 4);
-    r[4] = slot;
-    r[5] = apply;
-    std::memcpy(r + 8, &ns, 8);
-    std::memcpy(r + 0x10, kNameGuid, 16);
-    std::memcpy(r + 0x20, kDescGuid, 16);
-    r[0x30] = slot == EMF_BUFF_FOOD;  // isFoodPoison
-    r[0x31] = id == kRested;         // hideInUi
-    r[0x32] = slot == EMF_BUFF_DEBUFF;  // showAsTag
-    r[0x49] = slot == EMF_BUFF_DEBUFF;  // despawnOnDeath
-    r[0x4A] = saved;
-    std::memcpy(r + 0x5C, &faction, 2);
-    std::memcpy(r + 0x88, kFollowGuid, 16);
-    r[0x98] = follow;  // onTimeoutIsSet
+                        bool follow, fake_game_types::Catalog& c = game_types) {
+    auto at = [&c](const char* name) { return fake_game_types::field_of(c, "keen::BuffType", name); };
+    std::memset(r, 0, c.types.at("keen::BuffType").size);
+    std::memcpy(r + at("buffTypeId"), &id, 4);
+    r[at("slot")] = slot;
+    r[at("applyType")] = apply;
+    std::memcpy(r + at("defaultLifeTime"), &ns, 8);
+    std::memcpy(r + at("name"), kNameGuid, 16);
+    std::memcpy(r + at("description"), kDescGuid, 16);
+    r[at("isFoodPoison")] = slot == EMF_BUFF_FOOD;
+    r[at("hideInUi")] = id == kRested;
+    r[at("showAsTag")] = slot == EMF_BUFF_DEBUFF;
+    r[at("despawnOnDeath")] = slot == EMF_BUFF_DEBUFF;
+    r[at("isSaved")] = saved;
+    std::memcpy(r + at("factionExcludeMask"), &faction, 2);
+    std::memcpy(r + at("onTimeout"), kFollowGuid, 16);
+    r[at("onTimeoutIsSet")] = follow;
 }
 static void make_collection(uint32_t count) {
+    const size_t size = game_types.types.at("keen::BuffType").size;
     std::memset(registry, 0, sizeof registry);
     std::memset(collection, 0, sizeof collection);
     const uintptr_t c = reinterpret_cast<uintptr_t>(collection);
@@ -187,10 +197,22 @@ static void make_collection(uint32_t count) {
     std::memcpy(collection + 0x18, &rel, 4);
     std::memcpy(collection + 0x1C, &count, 4);
     uint8_t* r = collection + 0x20;
-    make_record(r + 0 * buffs::kTypeRecordSize, kBleed, EMF_BUFF_DEBUFF, 0, 6'000'000'000LL, 1u << 7, false, false);
-    make_record(r + 1 * buffs::kTypeRecordSize, kWet, EMF_BUFF_DEBUFF, 1, 60'000'000'000LL, 0, true, true);
-    make_record(r + 2 * buffs::kTypeRecordSize, kPotion, EMF_BUFF_BUFF, 2, 300'000'000'000LL, 0, true, false);
-    make_record(r + 3 * buffs::kTypeRecordSize, kRested, EMF_BUFF_RESTED, 1, 900'000'000'000LL, 0, false, false);
+    make_record(r + 0 * size, kBleed, EMF_BUFF_DEBUFF, 0, 6'000'000'000LL, 1u << 7, false, false);
+    make_record(r + 1 * size, kWet, EMF_BUFF_DEBUFF, 1, 60'000'000'000LL, 0, true, true);
+    make_record(r + 2 * size, kPotion, EMF_BUFF_BUFF, 2, 300'000'000'000LL, 0, true, false);
+    make_record(r + 3 * size, kRested, EMF_BUFF_RESTED, 1, 900'000'000'000LL, 0, false, false);
+}
+// The layout kiln-emf reads from a catalog (TypeLayout::read through kiln_game_enum.hpp, as api_buffs.cpp does).
+static std::string layout_of(fake_game_types::Catalog& c, buffs::TypeLayout* l) {
+    static KilnTypesApi t;
+    t = fake_game_types::api(&c);
+    const std::string why = l->read(
+        [](const char* type, const char* name, uint64_t* offset, uint32_t* size) {
+            return kiln::game_enum::field(&t, type, name, offset, size);
+        },
+        [](const char* type) { return kiln::game_enum::type_size(&t, type); });
+    game_types_api = fake_game_types::api(&game_types);  // the plugin's catalog again
+    return why;
 }
 static int64_t collection_constant = 0x20;  // sigdb gamedata/buffreg.collection; -1 = not resolved on this "build"
 
@@ -409,6 +431,7 @@ static KilnApi api{};
 static void setup() {
     api.service = [](KilnStr n, uint32_t) -> const void* {
         const std::string s(n.ptr, n.len);
+        if (s == KILN_TYPES_SERVICE) return types_loaded ? &game_types_api : nullptr;
         if (s == KILN_PLAYERSTATE_SERVICE) return &playerstate;
         if (s == KILN_ABILITIES_SERVICE) return &abilities;
         if (s == KILN_RENDER_SERVICE) return kemf::g_side == KILN_SIDE_SERVER ? nullptr : &render;
@@ -462,6 +485,8 @@ static void setup() {
     render.header.size = sizeof render;
     render.header.version = KILN_RENDER_VERSION;
     render.camera = &rd_camera;
+    fake_game_types::add_buff_types(game_types);
+    game_types_api = fake_game_types::api(&game_types);
     make_collection(4);
 }
 
@@ -496,18 +521,78 @@ static void watch_cb(EmfWorld*, const EmfBuffEvent* e, void*) {
 
 // ---------------------------------------------------------------------------------------------- model ------------
 static void test_model() {
-    // a record at EMF's offsets
+    // a record where the game build keeps its fields (kiln.types): EMF's offsets on every build Kiln has a record of
+    buffs::TypeLayout game;
+    CHECK(layout_of(game_types, &game).empty());
+    CHECK(game.size == kGameRecord && game.id == 0 && game.slot == 4 && game.apply_type == 5 && game.life == 8 &&
+          game.name == 0x10 && game.description == 0x20 && game.food_poison == 0x30 && game.hide_in_ui == 0x31 &&
+          game.show_as_tag == 0x32 && game.despawn_on_death == 0x49 && game.saved == 0x4a && game.faction_exclude == 0x5c &&
+          game.on_timeout == 0x88 && game.on_timeout_set == 0x98 && game.buffs == 0x18);
     EmfBuffType t{};
-    CHECK(buffs::type_of(collection + 0x20, &t));
+    CHECK(buffs::type_of(collection + 0x20, game, &t));
     CHECK(t.size == sizeof t && t.id == kBleed && t.slot == EMF_BUFF_DEBUFF && t.apply_type == 0 && t.default_ns == 6'000'000'000LL);
     CHECK(t.name_tag == buffs::guid_id(kNameGuid) && t.desc_tag == buffs::guid_id(kDescGuid) && t.name_tag != 0);
     CHECK(t.faction_exclude == (1u << 7) && t.follow_up == 0);
     CHECK(t.flags == (EMF_BUFF_SHOW_AS_TAG | EMF_BUFF_DESPAWN_ON_DEATH));
-    CHECK(buffs::type_of(collection + 0x20 + buffs::kTypeRecordSize, &t) && t.id == kWet && t.apply_type == 1 &&
+    CHECK(buffs::type_of(collection + 0x20 + kGameRecord, game, &t) && t.id == kWet && t.apply_type == 1 &&
           t.flags == (EMF_BUFF_SAVED | EMF_BUFF_SHOW_AS_TAG | EMF_BUFF_DESPAWN_ON_DEATH) && t.follow_up == buffs::guid_id(kFollowGuid));
-    CHECK(buffs::type_of(collection + 0x20 + 3 * buffs::kTypeRecordSize, &t) && t.flags == EMF_BUFF_HIDDEN && t.slot == EMF_BUFF_RESTED);
+    CHECK(buffs::type_of(collection + 0x20 + 3 * kGameRecord, game, &t) && t.flags == EMF_BUFF_HIDDEN && t.slot == EMF_BUFF_RESTED);
     uint8_t zero[16] = {};
-    CHECK(buffs::guid_id(zero) == 0 && !buffs::type_of(nullptr, &t));
+    CHECK(buffs::guid_id(zero) == 0 && !buffs::type_of(nullptr, game, &t) && !buffs::type_of(collection + 0x20, buffs::TypeLayout{}, &t));
+
+    // a game build that added a field in front: the same buff from its own offsets, nothing read at EMF's
+    {
+        fake_game_types::Catalog moved;
+        fake_game_types::add_buff_types(moved, 16);
+        buffs::TypeLayout l;
+        CHECK(layout_of(moved, &l).empty() && l.size == kGameRecord + 16 && l.id == 16 && l.saved == 0x5a && l.on_timeout_set == 0xa8);
+        alignas(8) uint8_t r[kRoom];
+        make_record(r, kWet, EMF_BUFF_DEBUFF, 1, 60'000'000'000LL, 1u << 7, true, true, moved);
+        EmfBuffType a{};
+        CHECK(buffs::type_of(r, l, &a) && a.id == kWet && a.slot == EMF_BUFF_DEBUFF && a.apply_type == 1 &&
+              a.default_ns == 60'000'000'000LL && a.name_tag == buffs::guid_id(kNameGuid) && a.desc_tag == buffs::guid_id(kDescGuid) &&
+              a.faction_exclude == (1u << 7) && a.follow_up == buffs::guid_id(kFollowGuid) &&
+              a.flags == (EMF_BUFF_SAVED | EMF_BUFF_SHOW_AS_TAG | EMF_BUFF_DESPAWN_ON_DEATH));
+    }
+    // a field missing, of another size or outside the record, a type missing: no layout, the first one named
+    {
+        fake_game_types::Catalog c;
+        fake_game_types::add_buff_types(c);
+        auto& bt = c.types.at("keen::BuffType");
+        const auto gone = std::find_if(bt.fields.begin(), bt.fields.end(), [](auto& x) { return x.first == "isSaved"; });
+        bt.widths.erase(bt.widths.begin() + (gone - bt.fields.begin()));
+        bt.fields.erase(gone);
+        buffs::TypeLayout l;
+        CHECK(layout_of(c, &l) == "keen::BuffType.isSaved" && l.size == 0);
+    }
+    {
+        fake_game_types::Catalog c;
+        fake_game_types::add_buff_types(c);
+        c.types.at("keen::BuffType").widths[0] = 8;  // buffTypeId of 8 bytes: not EMF's u32
+        buffs::TypeLayout l;
+        CHECK(layout_of(c, &l) == "keen::BuffType.buffTypeId");
+    }
+    {
+        fake_game_types::Catalog c;
+        fake_game_types::add_buff_types(c);
+        c.types.at("keen::BuffType").size = 0x98;  // onTimeoutIsSet just past the record's end
+        buffs::TypeLayout l;
+        CHECK(layout_of(c, &l) == "keen::BuffType.onTimeoutIsSet");
+        c.types.at("keen::BuffType").size = 0x97;  // onTimeout's last byte too
+        CHECK(layout_of(c, &l) == "keen::BuffType.onTimeout");
+    }
+    {
+        fake_game_types::Catalog c;
+        fake_game_types::add_buff_types(c);
+        c.types.at("keen::BuffType").size = static_cast<uint32_t>(buffs::kMaxRecordSize + 8);  // larger than kiln-emf copies
+        buffs::TypeLayout l;
+        CHECK(layout_of(c, &l) == "keen::BuffType");
+        c.drop("keen::BuffType");
+        CHECK(layout_of(c, &l) == "keen::BuffType");
+        fake_game_types::add_buff_types(c);
+        c.drop("keen::BuffTypeCollectionResource");
+        CHECK(layout_of(c, &l) == "keen::BuffTypeCollectionResource");
+    }
 
     // rows -> EmfBuff: the time base is the world's ECS time; end 0 = not known
     const buffs::Row rows[] = {
@@ -678,11 +763,35 @@ static void test_server() {
     CHECK(t.buff_type(server(), kPotion, &bt) && bt.slot == EMF_BUFF_BUFF && bt.default_ns == 300'000'000'000LL);
     CHECK(!t.buff_type(server(), 0x12345u, &bt) && !t.buff_type(server(), kPotion, nullptr) && !t.buff_type(nullptr, kPotion, &bt));
     CHECK(t.buff_types(reinterpret_cast<EmfWorld*>(0x9999), &bt, 1) == 0);
-    collection_constant = 0x28;  // a game build whose BuffRegistry keeps the collection elsewhere: not read at +0x20
-    CHECK(t.buff_types(server(), nullptr, 0) == 0 && !t.buff_type(server(), kPotion, &bt));
-    collection_constant = -1;  // not resolved: EMF's +0x20
-    CHECK(t.buff_types(server(), nullptr, 0) == 4);
+    // a game build whose BuffRegistry keeps the collection elsewhere: read where sigdb says
+    std::memcpy(registry + 0x28, registry + 0x20, 8);
+    std::memset(registry + 0x20, 0, 8);
+    collection_constant = 0x28;
+    CHECK(t.buff_types(server(), nullptr, 0) == 4 && t.buff_type(server(), kPotion, &bt) && bt.default_ns == 300'000'000'000LL);
     collection_constant = 0x20;
+    CHECK(t.buff_types(server(), nullptr, 0) == 0);  // nothing at +0x20 on that build
+    make_collection(4);
+    collection_constant = -1;  // not resolved: off (before 0.2.0-dev.32.16, EMF's +0x20)
+    CHECK(t.buff_types(server(), nullptr, 0) == 0 && !t.buff_type(server(), kPotion, &bt));
+    collection_constant = 0x20;
+    types_loaded = false;  // no kiln.types: off
+    CHECK(t.buff_types(server(), nullptr, 0) == 0 && !t.buff_type(server(), kPotion, &bt));
+    types_loaded = true;
+    {
+        // a game build whose records grew by 16 bytes in front: read where kiln.types says
+        fake_game_types::add_buff_types(game_types, 16);
+        make_collection(4);
+        CHECK(t.buff_types(server(), types.data(), 4) == 4 && types[0].id == kBleed && types[1].id == kWet &&
+              types[1].follow_up == buffs::guid_id(kFollowGuid) && types[3].flags == EMF_BUFF_HIDDEN);
+        CHECK(t.buff_type(server(), kRested, &bt) && bt.slot == EMF_BUFF_RESTED && bt.default_ns == 900'000'000'000LL);
+        // one field gone on a build: off
+        game_types.types.at("keen::BuffType").fields.pop_back();
+        game_types.types.at("keen::BuffType").widths.pop_back();
+        CHECK(t.buff_types(server(), nullptr, 0) == 0 && !t.buff_type(server(), kPotion, &bt));
+        fake_game_types::add_buff_types(game_types);
+        make_collection(4);
+    }
+    CHECK(t.buff_types(server(), nullptr, 0) == 4);
     make_collection(0);  // an empty or unreadable collection
     CHECK(t.buff_types(server(), nullptr, 0) == 0);
     make_collection(4);

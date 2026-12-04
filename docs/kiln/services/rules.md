@@ -77,6 +77,10 @@ Every member is optional (null: no opinion).
 | `FreeCrafting` | switch | crafting takes no materials and needs none: the recipe's payment answers "paid" inside the game's own transaction, the output goes in as usual. This covers every craft made from a crafting menu: in the inventory, at a crafting station and with an NPC crafter. A recipe's water is still taken. A production station's own cycle (smelter, kiln, loom and the others that work over time) still takes its inputs from the station's slots, and filling a station moves real items. In the game's crafting menus Craft and Craft x10 are enabled without the materials when the game's other checks pass (the menus' own dry run, through kiln.items) | server (+ client for the buttons) |
 | `KeepConsumables` | switch | fired arrows, thrown items (bombs), staff ammunition, health and mana potions and healing food are not used up: the game's consume removals remove nothing (`KeptConsumables`). Food and drink buffs, bandages, lotions, flasks and scrolls too, where `rules.consume_buff` resolves (`KeptFoodAndPotions`; see "How the hooks decide") | server |
 | `DigDamage` | multiplier | the damage the player's tools deal to terrain and blocks; 1000 = one hit | server |
+| `DigRadius` | factor 0.25..4 | the radius of the player's digging (the pickaxe: the game's Remove edit); the hit's damage grows with the sphere's volume (the factor cubed), so the larger dig goes about as deep (see "Tool tuning"). Since 0.2.0-dev.32.16 | server |
+| `RakeRadius` | factor 0.25..4 | the radius of the player's flattening (the rake: Flatten, FlattenHorizontal). Since 0.2.0-dev.32.16 | server |
+| `OvergrowthRadius`, `DecayRadius` | factor 0.25..4 | the radius in which the player's tools add or remove overgrowth, or decay. Since 0.2.0-dev.32.16 | server |
+| `MineAnyMaterial` | switch | the player's tools break any material: a material the game refuses for its hardness (unbreakable, or harder than the tool) takes the damage the tool deals the hardest softer category it damages. Since 0.2.0-dev.32.16 | server |
 | `Invulnerable` | switch | no damage from hits | server |
 | `NoFallDamage` | switch | no damage and no hard-landing stagger from falls, from any height (Kiln.Combat's fall event, canceled); `Invulnerable` already covers falls | server |
 | `MinHealth`, `MinStamina`, `MinMana` | fraction 0..1 | kept at least this full (1 = locked full) | server |
@@ -96,7 +100,8 @@ Every member is optional (null: no opinion).
 **How rule sets combine** (several mods, scopes and times at once):
 - switches: `true` from any rule set grants, an explicit `false` from any rule set denies, and a denial wins (an arena
   that bans flight beats creative mode);
-- multipliers multiply (two half-cost rules make a quarter);
+- multipliers multiply (two half-cost rules make a quarter); the tool radii multiply too, then are held to 0.25..4 (0,
+  negative and NaN factors have no say);
 - floors take the highest;
 - `GlideBoost` takes the most generous of each value (the server's `maxGlideSpeed` holds `MaxSpeed` and `Climb`);
 - `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it);
@@ -161,8 +166,10 @@ only this waiver stays off, its reason is logged once, and the other Creative ru
 
 ### Other API
 - `Rules.Status()`: which hooks are installed on this build and side (`Flight`, `BuildingZone`, `Placement`, `Costs`,
-  `Mining`, `ShroudTimer`, `Gliding`, `GlideSteer`, `CharacterFlight`, `NoClip`), with counters (`FlyAllowed`, `ZoneForced`, `CursorCleared`, `CostsScaled`,
-  `RefundsScaled`, `DigsScaled`, `ShroudHeld`, `GlideChanged`, `GlideSteered`, `Faults`) and `Detail`.
+  `Mining`, `ShroudTimer`, `Gliding`, `GlideSteer`, `CharacterFlight`, `NoClip`, `ToolRadius`, `MineAnyMaterial`), with counters (`FlyAllowed`, `ZoneForced`, `CursorCleared`, `CostsScaled`,
+  `RefundsScaled`, `DigsScaled`, `ShroudHeld`, `GlideChanged`, `GlideSteered`, `ToolsScaled`, `ToolsSkipped`, `MineAnyHits`, `Faults`) and `Detail`.
+- `Rules.ToolRadiusAvailable`, `Rules.MineAnyMaterialAvailable` (capabilities `Rules.ToolRadiusCapability` =
+  `rules.tool_radius`, `Rules.MineAnyMaterialCapability` = `rules.mine_any`; since 0.2.0-dev.32.16): see "Tool tuning".
 - `Rules.ClientOf(player)`: `Host`, `Kiln` (a Kiln game with the rules channel: flight and placement work),
   `KilnWithoutRules`, `Vanilla`, `Pending`, `Unknown`. Server-side rules apply whatever the client; flight and placement
   need `Kiln` or `Host`.
@@ -204,7 +211,9 @@ could name a preset too (an item that applies one while held, a quest reward of 
 `allowGlideSteer` (true), `maxGlideSteerAngle` (0..85 degrees, 85),
 `allowNoFallDamage`, `allowFreeCrafting`, `allowKeepConsumables`, `allowCharacterFlight` (**false** by default),
 `allowNoClip` (**false** by default: a tool for admins and for debugging), `minSkillCost` (0..1, default 0: the lowest
-`SkillCost` any rule set may give; 1 turns skill-cost rules off; since mod API 0.2.30).
+`SkillCost` any rule set may give; 1 turns skill-cost rules off; since mod API 0.2.30), `maxToolRadius` (1..4, default 4:
+the largest `DigRadius`, `RakeRadius`, `OvergrowthRadius`, `DecayRadius` any rule set may give; 1 turns larger radii off,
+smaller ones stay; a factor held lists `toolRadius` in `Denied`) and `allowMineAnyMaterial` (true) (both since 0.2.0-dev.32.16).
 Edits apply within a second.
 
 ### Skill unlock cost (`SkillCost`, mod API 0.2.30)
@@ -589,6 +598,7 @@ upgrade (Creative Mode runs), character flight (Creative Mode runs)`.
 |---|---|
 | Combining, scopes, vitals, water, invulnerability, moving the character, keeping builds, `/creative` | the server (a dedicated server, or the game hosting a world) |
 | Building costs and refunds, mining damage, the Shroud timer | the server's hooks (the Shroud countdown on the HUD is the server's replicated value) |
+| Tool radii and `MineAnyMaterial` (since 0.2.0-dev.32.16) | the server's hooks; the player's game sees the edited terrain the server replicates (not sent over `kiln:rules`) |
 | "Near a building zone" (the hammer's altar hint, the cursor, the fly gate) | the server's hook; the player's game gets the result through the game's own replicated cursor |
 | The fly-mode gate | the server's hook **and** the player's game (its prediction runs the same decision) |
 | Gliding (stamina, sink, boost, steering) | the server's hooks **and** the player's game: the glide is predicted, and the same rules on both sides give the same motion |
@@ -750,7 +760,10 @@ Two more rules on the character's movement, as `PlayerRules` members, `kiln:play
   message 2, the `KILN_RULES_HOOK_FALL_SPEED` bit); until then the server holds it back for that player, who falls at the
   game's speed on both sides (no correction every step). A hosting game is both sides in one process.
 
-Both hooks go in late, as glider steering's: on the tick after the first world on which a rule set carries the rule;
+Both hooks go in late, as glider steering's: on the tick after the first world on which a rule set carries the rule
+(in a game that joined a server, on its own world's step once the server's rules carry it: since 0.2.0-dev.32.16;
+before, a joined game confirmed the fall-speed hook but never placed either, so its prediction fell at the game's
+speed and opened the glider while the server applied the rules, and the server kept putting the player back);
 until then the game's code is untouched (other loaders patch these programs' iterator calls; Kiln's sites are elsewhere
 in them). Each is one site per build, resolved on every pinned client and server build. A build without a site denies
 the rule (`EffectiveRules.Denied`: `noGliderUnavailable`, `fallSpeedUnavailable`) and `Rules.Status().NoGlider` /
@@ -762,6 +775,65 @@ client ignores it; an older server's message ends before it: the game's fall); t
 The game's own values (every player's falling gravity and top falling speed, one per player template) are movement-registry
 material; these rules scale whatever the template holds, per player, in areas and over time (an arena with slow falls, a
 protected town with no gliders).
+
+## Tool tuning
+Since 0.2.0-dev.32.16 (`native/services/rules/tuning.cpp`, the math in `tool_tuning.h`; docs/re/rules.md 4.1). Five more
+rules on what a player's tools do to terrain, as `PlayerRules` members and `kiln:playerRules` fields (`digRadius`,
+`rakeRadius`, `overgrowthRadius`, `decayRadius`, `mineAnyMaterial`) for presets and data packs:
+
+- **The radii.** Every terraforming hit of a player's tool runs the game's terraforming impact native (`TerraformImpact`)
+  with the kind of edit (`keen::TerraformingType`), a damage setup (`keen::ds::impact::DamageTerraformingSetup`: one
+  damage per hardness category) and a radius. Kiln's link on that native (owner `kiln.rules.tuning`, feature
+  `rules.tool_radius`) finds the acting player from the native's first argument and, for a player whose rules set a
+  factor, runs the game's code with a copy of the hit's arguments: the radius times the factor of its kind (Remove:
+  `DigRadius`; Flatten and FlattenHorizontal: `RakeRadius`, both radii the rake binds; OvergrowthAdd and
+  OvergrowthRemove: `OvergrowthRadius`; DecayAdd and DecayRemove: `DecayRadius`). A dig's five damages are multiplied by
+  the factor cubed (the sphere's volume), so a hit of the larger dig goes about as deep as the game's; `DigDamage`
+  still multiplies on top (kiln.rules' terrain damage hook). Add (placing terrain) is never scaled, nor is a stroke of a
+  Kiln tool family (its marker kind is no TerraformingType value; the link runs before kiln.tools'), nor an
+  explosion (no player). The game's program data is never written: the copy is the hit's own. Every argument is checked
+  by its impact type and size before it is read; a hit whose radius shares its variable with another argument, or whose
+  values do not read as the native's (a mod's own impact program, for one), runs as the game's (`ToolsSkipped`, and
+  kiln.log once per reason). The argument places are sigdb constants (`rules/terraform.arg_*`), the kinds' values and
+  the damage setup's fields are read by name through kiln.types.
+- **Protection stays intact (the reach check).** A larger hit never reaches where the game's hit at the same point could
+  not. The game decides a player's terraforming in a base, and kiln.gameplay decides its zones, by the hit's point
+  (docs/re/building.md 1.3 "Bases"). So before a scaled hit runs, Kiln takes the hit's point (the native's transform
+  argument, `rules/terraform.arg_transform`, `keen::WorldTransform.position` through kiln.types) and the larger radius,
+  and runs the hit at factor 1 (the game's own call) when the larger sphere touches a base the point is outside of
+  (BuildZoneSystem's base list, the same records and checks as the active-altar rules: `tools/area.*`,
+  `build/zone.stride`), or a Kiln zone that denies this player terraforming (kiln.gameplay's `zone_denies_sphere`;
+  without kiln.gameplay there are no Kiln zones). `SmallestWins` zones ([rule zones](rule-zones.md) among them) count
+  as they do at a point: inside a small zone that allows terraforming within a bigger one that denies it, a scaled hit
+  runs when its whole sphere lies inside the small zone, and at factor 1 when the sphere crosses the small zone's edge.
+  A hit inside a base may cross out of it into open land, not into another base. Anything the check cannot decide (no
+  point, an unreadable or changing base list, a base shape other
+  than a box, a fault) also runs at factor 1: it fails closed. Each counts in `ToolsSkipped`, and kiln.log says the
+  reason once. The base list's names resolve on every pinned server build; on client 26430625 they do not (as
+  `tools.build_area`), so `rules.tool_radius` is off there.
+- **`MineAnyMaterial`.** The game asks one function for the damage of a hit on a material, by the material's hardness
+  category (`keen::HardnessCategory`: Soft to VeryHard, and Unbreakable); a category the tool does not damage, or
+  Unbreakable, answers no damage. For a player with the rule, Kiln's terrain damage hook (`rules.dig`'s; feature
+  `rules.mine_any` needs it) asks the same function again with each softer category, hardest first, and uses the first
+  answer that deals damage (`MineAnyHits`); nothing softer dealing damage leaves the game's answer. The answer is
+  always one the game computed (the server's mining factor and the tool's class included).
+- **Combining and limits.** The radii multiply across rule sets and are held to 0.25..4
+  (`PlayerRules.ToolRadiusMinimum`, `ToolRadiusLimit`; `Problems()` names a factor outside it, so `Rules.Apply` throws
+  for it), then to the server's `maxToolRadius`; `MineAnyMaterial` is a switch (an explicit false wins), held by
+  `allowMineAnyMaterial`. kiln.rules holds the factors natively too (0, negative or not finite = the game's).
+- **Groups.** Per-player rule sets are the mechanism: a mod (Shaper for one) keeps its own per-server value and per-group
+  overrides and applies `Rules.Apply(player, new PlayerRules { DigRadius = 2 })` to each player of a group (or a
+  `RuleScope` for an area); Kiln has no notion of groups.
+- **Availability.** `Rules.ToolRadiusAvailable` and `Rules.MineAnyMaterialAvailable` (capabilities `rules.tool_radius`,
+  `rules.mine_any`). sigdb resolves both on every pinned build (the radius not on client 26430625: see the reach check); the install can still refuse (this build's impact
+  context differs from Kiln's mirror, a kiln.types name is missing, the base list's layout is not Kiln's, kiln.gameplay
+  has no `zone_denies_sphere`, `rules.dig` is off for mine-any), which lowers the
+  row with the reason in `Rules.Status().Detail`. A build without them denies the rules (`EffectiveRules.Denied`:
+  `toolRadiusUnavailable`, `mineAnyMaterialUnavailable`) and the game's tools stand. kiln.log: `tool tuning: radius on,
+  mine any on`.
+- **Server only.** Terrain edits are the server's; the player's game shows what the server replicates. The radii are not
+  sent over `kiln:rules`. Whether a joined player's game shows a larger dig at once or only when the server's edit
+  arrives has not been looked at in a real game yet.
 
 ## Character flight
 `PlayerRules.CharacterFlight` (`Off`, `Unlimited`, `BuildingArea`; JSON `"characterFlight": "Unlimited"`) lets the
@@ -1078,7 +1150,8 @@ Not rules: two guards against a broken game camera, in kiln-rules because it alr
 Kiln.Rules follows [the API contract](../modding/contract.md). `Rules`, `Creative` and `CreativeTools` are `[ServerOnly]`.
 
 - **Capabilities.** `kiln.rules` (the core's row) and its sixteen sigdb features (`rules.consume` to `rules.zone`),
-  lowered at Kiln.Rules' start (the first service tick, both sides) when kiln.rules is missing. Nothing in Kiln.Rules
+  lowered at Kiln.Rules' start (the first service tick, both sides) when kiln.rules is missing; `rules.tool_radius` and
+  `rules.mine_any` (since 0.2.0-dev.32.16) are lowered too when their hook did not go in. Nothing in Kiln.Rules
   throws for a missing table: a rule set is kept and applies where the hooks are, so it has no row of its own.
 - **Results.** `CreativeResult` implements `IKilnResult` (`Reason` is the message when it was refused, null when done).
 - **Threads.** `[TickThreadOnly]` on what checks it: `Rules.Apply`, `Rules.Of`, `Rules.Simulate`, `RuleSet.Update`,

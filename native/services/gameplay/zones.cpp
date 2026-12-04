@@ -3,9 +3,17 @@
 // Protection zones: checked synchronously inside the game's building / terraforming / spawning code (worker threads)
 // and in Pre for the intercepted events. Zone sets are immutable snapshots published with an atomic pointer; the old
 // snapshot is freed in Post of the next step, after WaitWorldJobs, when no worker can still be reading it.
+// Overlaps: a zone without KILN_GAMEPLAY_ZONE_SMALLEST_WINS denies wherever it holds. The flagged zones (since
+// 0.2.0-dev.32.16) resolve among themselves: at a position only the smallest flagged zone that contains it decides (a tie:
+// the newest), whatever its deny bits, so a small flagged zone inside a big one lifts the big one's denies (zone_rank.h).
+// The sphere check (zone_check_sphere) follows the same order: a flagged zone's deny that reaches the sphere is lifted
+// only when the whole sphere lies inside a flagged zone that ranks before it and allows the action there.
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 #include "internal.h"
+#include "zone_rank.h"
 #include "../../core/src/gate_counter.h"
 #include "services/kiln_players.h"
 
@@ -15,6 +23,7 @@ namespace {
 struct ZoneSet {
     std::vector<Zone> zones;
     uint32_t deny_union = 0;
+    uint32_t ranked_deny = 0;  // the denies of the SMALLEST_WINS zones: their overlap is resolved only for these actions
 };
 
 std::atomic<const ZoneSet*> g_current{nullptr};
@@ -48,6 +57,7 @@ void publish() {
     for (auto& z : s->zones) {
         z.allowed_mask = mask_for(z, g_last_players);
         s->deny_union |= z.deny;
+        if (z.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) s->ranked_deny |= z.deny;
     }
     const ZoneSet* old = g_current.exchange(s, std::memory_order_acq_rel);
     if (old) g_retired.push_back(old);
@@ -55,25 +65,24 @@ void publish() {
 }
 
 bool contains(const Zone& z, double x, double y, double z_) {
-    switch (z.shape) {
-    case KILN_GAMEPLAY_ZONE_SPHERE: {
-        const double dx = x - z.center.x, dy = y - z.center.y, dz = z_ - z.center.z;
-        return dx * dx + dy * dy + dz * dz <= z.radius * z.radius;
-    }
-    case KILN_GAMEPLAY_ZONE_CYLINDER: {
-        const double dx = x - z.center.x, dz = z_ - z.center.z;
-        return dx * dx + dz * dz <= z.radius * z.radius && y >= z.min.y && y <= z.max.y;
-    }
-    case KILN_GAMEPLAY_ZONE_BOX:
-        return x >= z.min.x && x <= z.max.x && y >= z.min.y && y <= z.max.y && z_ >= z.min.z && z_ <= z.max.z;
-    default:
+    return zone_rank::contains(z.shape, z.center, z.radius, z.min, z.max, x, y, z_);
+}
+
+// Whether zone `z` (which holds the position) refuses `action` to `player` there.
+bool zone_refuses(const Zone& zn, KilnEntity player, uint32_t action, uint32_t kind) {
+    if (!(zn.deny & action)) return false;
+    // a zone limited to some kinds of hosts (kiln.gameplay.protect zone_kinds) denies these three on those only
+    if (zn.kinds != KILN_GAMEPLAY_KIND_ALL && kind != KILN_GAMEPLAY_KIND_ALL && !(zn.kinds & kind) &&
+        (action & (KILN_GAMEPLAY_DENY_INTERACT | KILN_GAMEPLAY_DENY_LOOT | KILN_GAMEPLAY_DENY_TRANSFER)))
         return false;
-    }
+    return !(action != KILN_GAMEPLAY_DENY_SPAWN && player <= 64 && (zn.allowed_mask & (1ull << (player - 1))));
 }
 
 KilnResult copy_in(const KilnGameplayZone* in, Zone* z) {
     if (!in || in->size < sizeof(KilnGameplayZone)) return KILN_ERR_INVALID_ARGUMENT;
-    if (in->shape > KILN_GAMEPLAY_ZONE_BOX || (in->deny & ~KILN_GAMEPLAY_DENY_ALL2) || in->deny == 0)
+    // a SMALLEST_WINS zone may deny nothing: it still decides where it is the smallest (it lifts a bigger zone's denies)
+    const bool ranked = (in->flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) != 0;
+    if (in->shape > KILN_GAMEPLAY_ZONE_BOX || (in->deny & ~KILN_GAMEPLAY_DENY_ALL2) || (in->deny == 0 && !ranked))
         return KILN_ERR_INVALID_ARGUMENT;
     if (in->shape != KILN_GAMEPLAY_ZONE_BOX && !(in->radius > 0 && in->radius < 1e6)) return KILN_ERR_INVALID_ARGUMENT;
     if (in->shape != KILN_GAMEPLAY_ZONE_SPHERE && !(in->max.y >= in->min.y)) return KILN_ERR_INVALID_ARGUMENT;
@@ -89,6 +98,7 @@ KilnResult copy_in(const KilnGameplayZone* in, Zone* z) {
     z->max = in->max;
     z->allowed.assign(in->allowed_steam_ids, in->allowed_steam_ids + in->allowed_count);
     z->name.assign(sv(in->name).substr(0, 128));
+    z->volume = zone_rank::volume(z->shape, z->radius, z->min, z->max);
     return KILN_OK;
 }
 
@@ -101,14 +111,73 @@ uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t ac
     if (!s || !(s->deny_union & action)) return 0;
     const bool is_player = player >= 1 && player <= 1023;
     if (action != KILN_GAMEPLAY_DENY_SPAWN && !is_player) return 0;  // zones restrict players only
+    // the SMALLEST_WINS zones: only the smallest that holds the position decides, whatever its own denies (so it is
+    // looked for only when one of them denies this action at all)
+    const bool ranked = (s->ranked_deny & action) != 0;
+    const Zone* best = nullptr;
+    for (auto& zn : s->zones) {
+        if (zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) {
+            if (ranked && (!best || zone_rank::before(zn.volume, zn.id, best->volume, best->id)) && contains(zn, x, y, z))
+                best = &zn;
+            continue;
+        }
+        if (!(zn.deny & action) || !contains(zn, x, y, z)) continue;
+        if (zone_refuses(zn, player, action, kind)) return zn.id;
+    }
+    return best && zone_refuses(*best, player, action, kind) ? best->id : 0;
+}
+
+namespace {
+// The squared distance from a point to a zone's solid (0 inside).
+double distance2(const Zone& z, const KilnVec3& p) {
+    const auto out = [](double v, double lo, double hi) { return v < lo ? lo - v : v > hi ? v - hi : 0.0; };
+    switch (z.shape) {
+    case KILN_GAMEPLAY_ZONE_SPHERE: {
+        const double dx = p.x - z.center.x, dy = p.y - z.center.y, dz = p.z - z.center.z;
+        const double d = std::sqrt(dx * dx + dy * dy + dz * dz) - z.radius;
+        return d > 0 ? d * d : 0.0;
+    }
+    case KILN_GAMEPLAY_ZONE_CYLINDER: {
+        const double dx = p.x - z.center.x, dz = p.z - z.center.z;
+        const double h = std::sqrt(dx * dx + dz * dz) - z.radius, v = out(p.y, z.min.y, z.max.y);
+        return (h > 0 ? h * h : 0.0) + v * v;
+    }
+    case KILN_GAMEPLAY_ZONE_BOX: {
+        const double dx = out(p.x, z.min.x, z.max.x), dy = out(p.y, z.min.y, z.max.y), dz = out(p.z, z.min.z, z.max.z);
+        return dx * dx + dy * dy + dz * dz;
+    }
+    default:
+        return std::numeric_limits<double>::infinity();
+    }
+}
+}  // namespace
+
+uint32_t zone_check_sphere(KilnEntity player, KilnVec3 c, double radius, uint32_t action) {
+    const ZoneSet* s = g_current.load(std::memory_order_acquire);
+    if (!s || !(s->deny_union & action)) return 0;
+    const bool is_player = player >= 1 && player <= 1023;
+    if (action != KILN_GAMEPLAY_DENY_SPAWN && !is_player) return 0;  // zones restrict players only (zone_check)
+    if (!(radius > 0) || !std::isfinite(radius) || !std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z))
+        return kZoneUndecided;
+    // SMALLEST_WINS (as zone_check; work-49, 12-03): a flagged zone's deny that reaches the sphere is lifted only when the
+    // WHOLE sphere lies inside a flagged zone that ranks before it and does not refuse the action to the player. Only the
+    // best-ranked flagged zone holding the whole sphere can be that zone: it decides at every point of the sphere unless
+    // a still smaller flagged zone reaches in (checked in the loop on its own), and if it refuses, no holder lifts anything.
+    const Zone* holder = nullptr;
+    if (s->ranked_deny & action)
+        for (auto& zn : s->zones)
+            if ((zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) &&
+                (!holder || zone_rank::before(zn.volume, zn.id, holder->volume, holder->id)) &&
+                zone_rank::holds_sphere(zn.shape, zn.center, zn.radius, zn.min, zn.max, c, radius))
+                holder = &zn;
+    if (holder && zone_refuses(*holder, player, action, KILN_GAMEPLAY_KIND_ALL)) holder = nullptr;
     for (auto& zn : s->zones) {
         if (!(zn.deny & action)) continue;
-        // a zone limited to some kinds of hosts (kiln.gameplay.protect zone_kinds) denies these three on those only
-        if (zn.kinds != KILN_GAMEPLAY_KIND_ALL && kind != KILN_GAMEPLAY_KIND_ALL && !(zn.kinds & kind) &&
-            (action & (KILN_GAMEPLAY_DENY_INTERACT | KILN_GAMEPLAY_DENY_LOOT | KILN_GAMEPLAY_DENY_TRANSFER)))
-            continue;
-        if (!contains(zn, x, y, z)) continue;
+        if (distance2(zn, c) > radius * radius) continue;
         if (action != KILN_GAMEPLAY_DENY_SPAWN && player <= 64 && (zn.allowed_mask & (1ull << (player - 1)))) continue;
+        if (holder && (zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) &&
+            zone_rank::before(holder->volume, holder->id, zn.volume, zn.id))
+            continue;  // lifted: the whole sphere is in a smaller (or as big and newer) flagged zone that allows it
         return zn.id;
     }
     return 0;
@@ -172,9 +241,10 @@ KilnResult zone_add(KilnOwner owner, const KilnGameplayZone* in, uint32_t* out) 
     publish();
     if (out) *out = g_zones.back().id;
     const Zone& b = g_zones.back();
-    KG_I("zone %u '%s' added: deny 0x%x, shape %u, center (%.1f, %.1f, %.1f) r %.1f, %zu allowed player(s)%s", b.id,
+    KG_I("zone %u '%s' added: deny 0x%x, shape %u, center (%.1f, %.1f, %.1f) r %.1f, %zu allowed player(s)%s%s", b.id,
          b.name.c_str(), b.deny, b.shape, b.center.x, b.center.y, b.center.z, b.radius, b.allowed.size(),
-         (b.flags & KILN_GAMEPLAY_ZONE_ALLOW_ADMINS) ? " + admins" : "");
+         (b.flags & KILN_GAMEPLAY_ZONE_ALLOW_ADMINS) ? " + admins" : "",
+         (b.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) ? ", smallest wins" : "");
     return KILN_OK;
 }
 

@@ -141,7 +141,15 @@ _COMMON = {"ui/entity_check.perm": 0xF88, "ui/entity_check.offer_offered": 0x2D,
            "ui/entity_check.lock_item": 0x10, "ui/entity_check.dyn_used": 0x1,
            "ui/entity_check.lock_permission": 0x14, "ui/entity_check.toggle_extinguished": 0x10,
            "ui/entity_check.lock_water": 0x19, "ui/entity_check.lock_success": 0xE0,
-           "ui/entity_check.seq_tracks": 0x10, "ui/entity_check.seq_count": 0x14}
+           "ui/entity_check.seq_tracks": 0x10, "ui/entity_check.seq_count": 0x14,
+           # since 0.2.0-dev.32.16 (pr-s5-core): the lock helpers' enable flags (their own bodies), the candidate test's
+           # spark code (ui/EntityCheckSpark), the event walk's layout (ui/EntityCheckEventWalk) and the track stride
+           # (a fixed value: only the scale of ui/EntityCheckTracks' lea rcx,[rax+rax*8] / [rdx+rcx*8] holds it)
+           "ui/entity_check.buff_enable": 0x64, "ui/entity_check.daytime_enable": 0xA0,
+           "ui/entity_check.spark_out": 0x1E, "ui/entity_check.track_stride": 0x48,
+           "ui/entity_check.track_event_count": 4, "ui/entity_check.event_payload": 4,
+           "ui/entity_check.event_stride": 0xC}
+FIXED = {"ui/entity_check.track_stride"}
 # ui/entity_check.block: the raw disp8 of lea rdx,[rbp+block] (0xa0 = -0x60, 0xe0 = -0x20)
 CONSTANTS = {CSHA: {**_COMMON, "ui/entity_check.player": 0xF90, "ui/entity_check.block": 0xA0},
              SSHA: {**_COMMON, "ui/entity_check.player": 0xF90, "ui/entity_check.block": 0xA0},
@@ -153,7 +161,7 @@ CONSTANTS = {CSHA: {**_COMMON, "ui/entity_check.player": 0xF90, "ui/entity_check
 CLIENT_CONSTANTS = {"ui/entity_check.open_hud": 0x30F29E01, "ui/entity_check.open_hud_screen": 0x60}
 UNSCOPED = {"ui/EntityCheckQuery", "ui/EntityCheckCandidate", "ui/EntityCheckLock", "ui/EntityCheckBuffLock",
             "ui/EntityCheckToggleLock", "ui/EntityCheckDaytimeLock", "ui/EntityCheckPermissions",
-            "ui/EntityCheckGuidToSeq", "ui/EntityCheckOpenHud"}
+            "ui/EntityCheckGuidToSeq", "ui/EntityCheckOpenHud", "ui/EntityCheckEventWalk"}
 # The code layout of each exe (offsets from the function's start). Client 26430625 and server 26430253 carry the same
 # code; server 27054986 moved the query update's frame and added a call at the candidate test's rules' join.
 _OLD = {"query_size": 0xB4B, "cand_size": 0x9A3, "lock_size": 0x4CF, "block": -0x60, "player": 0xF90,
@@ -178,6 +186,11 @@ LAYOUT = {CSHA: dict(_OLD, event_walk=0x217680, track=0xE8B790), SSHA: dict(_OLD
           C3SHA: dict(_NEW, event_walk=0x219AF0, track=0xEABC40, daytime_slot=0x418),
           C4SHA: dict(_NEW, event_walk=0x219C20, track=0xEAC2D0, daytime_slot=0x418),
           S3SHA: dict(_NEW, event_walk=0x35450, daytime_slot=0x418)}
+# since 0.2.0-dev.32.16: the candidate test's spark refusal (+0xb2: its last rule's test, then out = {0x1e, 0, 0, 0}) and
+# the event walk (the whole function, the same bytes on every exe but one call's rel32) anchor their captures
+for _sha, _names in NAMES.items():
+    _names.update({"ui/EntityCheckSpark": _names["ui/EntityCheckCandidate"] + 0xB2,
+                   "ui/EntityCheckEventWalk": LAYOUT[_sha]["event_walk"]})
 COMPONENTS = ("InteractionOfferRuntime", "InteractionLock", "DynamicInteractionLock", "BuffContainer",
               "ServerToggleState", "DynamicIsInWaterCheck")
 HELPER_SIZES = (("ui/EntityCheckBuffLock", 0x91), ("ui/EntityCheckToggleLock", 0x22), ("ui/EntityCheckDaytimeLock", 0x92),
@@ -337,6 +350,9 @@ def cases(client, server):
                     with self.subTest(side=side, constant=name):
                         self.assertTrue(constants[name].get("ok"), constants[name])
                         self.assertEqual(constants[name]["value"], want)
+                        if name in FIXED:
+                            self.assertEqual(constants[name]["source"], "fixed")
+                            continue
                         votes = int(constants[name]["source"].split()[0])
                         self.assertEqual(votes, self.frag[side]["constants"][name]["min_votes"],
                                          "min_votes is every capture of this build's strategies")
@@ -775,6 +791,33 @@ def cases(client, server):
             self.assertEqual(self.norm("c", self.lay("c")["event_walk"], 0x1F8),
                              self.norm("s", self.lay("s")["event_walk"], 0x1F8))
 
+        def test_spark_walk_and_track_stride_anchors(self):
+            # since 0.2.0-dev.32.16: where ui.entity_check's spark code, event layout and track stride come from
+            for side in "cs":
+                self.require(side)
+                spark = self.rva(side, "ui/EntityCheckSpark")
+                code = self.code(side, spark, 0x21)
+                self.at(code, spark + 0x4, "cmp", "byte ptr [rbx + 0x30], 0")
+                self.at(code, spark + 0xA, "xor", "eax, eax")
+                self.at(code, spark + 0x18, "mov", "byte ptr [r15], 0x1e")
+                # the jump goes where the rules' refusal exit goes: the function's epilogue
+                refusal = self.code(side, self.rva(side, "ui/EntityCheckRefusal"), 0x17)
+                ref_jmp = refusal[self.rva(side, "ui/EntityCheckRefusal") + 0x12]
+                self.assertEqual(code[spark + 0x1C].operands[0].imm, ref_jmp.operands[0].imm)
+                walk = self.rva(side, "ui/EntityCheckEventWalk")
+                self.assertEqual(walk, self.lay(side)["event_walk"])
+                wc = self.code(side, walk, 0x1FC)
+                self.at(wc, walk + 0x143, "movsxd", "rax, dword ptr [rsi + 4]")
+                self.at(wc, walk + 0x14F, "lea", "rdx, [rax + 4]")
+                self.at(wc, walk + 0x1F8, "xor", "al, al")
+            # the track stride: no capture can hold it (an addressing mode's scale); the pattern of ui/EntityCheckTracks,
+            # which the feature needs, pins that very code on every build (lea rcx,[rax+rax*8]; test [rdx+rcx*8+0x41])
+            doc = self.docs["s"]
+            stride = doc["constants"]["ui/entity_check.track_stride"]
+            self.assertEqual((stride["value"], "min_votes" in stride), (0x48, False))
+            for spec in doc["symbols"]["ui/EntityCheckTracks"]["find"]:
+                self.assertTrue(spec["pattern"].endswith("41 8B C0 48 8D 0C C0 F6 44 CA 41 02"), spec["pattern"][-40:])
+
         # ---- refusals ----
 
         def test_missing_or_mutated_anchor_refuses_only_entity_check(self):
@@ -889,12 +932,16 @@ def cases(client, server):
             self.assertRegex(text, r"block\(\) const \{ return static_cast<int8_t>\(static_cast<uint8_t>\(f\[2\]\)\); \}")
             self.assertEqual(re.findall(r'"(ui/entity_check\.[a-z_]+)"', re.search(
                 r"kFieldNames\[\] = \{(.*?)\};", text, re.S).group(1))[2], "ui/entity_check.block")
-            for k, v in (("kTrackStride", 0x48), ("kEventStride", 12), ("kOpenHudType", 0x30F29E01),
-                         ("kOpenHudScreen", 0x60), ("kSparkOut", 0x1E), ("kRefusedOut", 6), ("kBuffEnable", 0x64),
-                         ("kDaytimeEnable", 0xA0)):
+            for k, v in (("kOpenHudType", 0x30F29E01), ("kOpenHudScreen", 0x60), ("kRefusedOut", 6)):
                 m = re.search(rf"\b{k} = (-?0x[0-9a-fA-F]+|-?\d+)", text)
                 self.assertTrue(m, k)
                 self.assertEqual(int(m.group(1), 0), v, k)
+            # since 0.2.0-dev.32.16 these are the build's sigdb values (kFieldNames above), not compiled in
+            for k in ("kTrackStride", "kEventStride", "kSparkOut", "kBuffEnable", "kDaytimeEnable"):
+                self.assertNotRegex(text, rf"\b{k}\b", k)
+            for n in ("buff_enable", "daytime_enable", "spark_out", "track_stride", "track_event_count",
+                      "event_payload", "event_stride"):
+                self.assertIn(f"ui/entity_check.{n}", fields)
             for name in COMPONENTS:
                 self.assertIn(f'"keen::ecs::{name}"', text)
             for label in ("ui.entity_check/QueryHook", "ui.entity_check/Geometry"):

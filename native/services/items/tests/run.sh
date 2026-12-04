@@ -89,6 +89,15 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
 else
   echo "SKIP crafting stock overlay signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
+# the code kiln.items checks before its dye and gear-option hooks: the sites' sigdb patterns and end symbols
+# (0.2.0-dev.32.16), on read-only exe copies (never run); every copy given is checked
+echo "== checked_code_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} || -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/checked_code_sigdb_test.py" ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} \
+    ${KILN_SERVER_NEW_EXE:+--exe "$KILN_SERVER_NEW_EXE"} || fail=1
+else
+  python3 -I "$here/checked_code_sigdb_test.py" || fail=1  # the source and definition checks alone
+fi
 echo "== client_stations_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/client_stations_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1

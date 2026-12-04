@@ -161,7 +161,7 @@ internal static unsafe partial class WorldTablesNative
     internal static System.Text.Json.Nodes.JsonObject? BakedDocument(string mod) => Baked.TryGetValue(mod,out var doc)?(System.Text.Json.Nodes.JsonObject)doc.DeepClone():null;
     // What define_json reports as a block's kind, by section; parts (strengths, surfaces) are kept and not reported.
     private static readonly Dictionary<string,string> BakeKinds=new(StringComparer.Ordinal) {
-        ["buildingMaterials"]="buildingMaterial",["buildingMaterialPools"]="buildingMaterialPool",["blueprints"]="blueprint",
+        ["buildingMaterials"]="buildingMaterial",["buildingMaterialPools"]="buildingMaterialPool",["blueprints"]="blueprint",["scaledShapes"]="scaledShape",
         ["toolMaterialPools"]="toolMaterialPool",["toolBrushShapes"]="terrainBrush",
         ["terrainMaterials"]="terrainMaterial",["materialTweaks"]="materialTweak",["craftingProps"]="craftingProp"};
     private static readonly HashSet<string> NotSections=new(StringComparer.Ordinal) {"format","mod","dir","clients","comment"};

@@ -44,12 +44,18 @@ constexpr double kGuardMax = 8.0;           // a larger guard distance is not be
 constexpr double kGuardFactor = 1.2;
 constexpr double kGuardFallback = 3.0;      // guardSetup.targetDistance when the template's value cannot be read
 constexpr uint32_t kReplaceMax = 3;         // a vanished waypoint is placed again this often, then the move is stuck
-// enemy01::State (sigdb/types; docs/re/creatures.md): the fight states, and Guard
-enum : uint8_t {
-    kCombat = 6, kFalling = 18, kHit = 19, kGuard = 20, kLanding = 22, kBlockProjectile = 23, kControlledByAttack = 14,
-    kCircling = 26, kStunned = 29,
+// The game's numbers the rules compare: keen::enemy01::State's fight states and Guard, keen::FactionType's PlayerAlly
+// (docs/re/creatures.md). Since 0.2.0-dev.32.16 they are read by name from the running build's own reflection
+// (kiln.types: api_orders.cpp), never compiled in, so a game update that renumbers them is followed; -1: not read.
+struct GameNames {
+    int64_t combat = -1, controlled_by_attack = -1, hit = -1, circling = -1, block_projectile = -1, stunned = -1,
+            falling = -1, landing = -1, guard = -1;  // keen::enemy01::State
+    int64_t player_ally = -1;                        // keen::FactionType
+    // Each one from value(type, name) (-1: not on this build); "" when the build has them all, else the first one it
+    // lacks as "type.name" (enemy_order and enemy_move are then off, with it). A value past a byte counts as lacking:
+    // kiln.creatures reads the state and the faction as bytes.
+    std::string read(const std::function<int64_t(const char* type, const char* name)>& value);
 };
-constexpr uint8_t kPlayerAlly = 11;  // keen::FactionType PlayerAlly
 
 using Vec = std::array<double, 3>;
 
@@ -113,6 +119,10 @@ class Orders {
 public:
     explicit Orders(Deps d) : d_(std::move(d)) {}
 
+    // The game's numbers (a complete GameNames) the next order, move and step compare: on the server world's thread,
+    // before order() and move().
+    void names(const GameNames& n) { n_ = n; }
+
     // An enemy order (checked as EMF checks it); its id (from 1, never reused), or 0 and *why. A move on the enemy ends
     // (cancelled) once the order holds.
     uint32_t order(const OrderRequest& r, std::string* why);
@@ -172,6 +182,7 @@ private:
     static void call(std::vector<Done>& done);
 
     Deps d_;
+    GameNames n_;
     mutable std::mutex m_;  // a cancel may come from another thread; callbacks run with it released
     std::vector<Order> orders_;
     std::vector<Move> moves_;

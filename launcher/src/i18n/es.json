@@ -503,6 +503,11 @@
       "ago": "hace {dur}"
     },
     "map": {
+      "labelSize": "Tamaño del texto",
+      "iconSize": "Tamaño de iconos",
+      "labelFont": "Fuente del mapa",
+      "size": {"s": "Pequeño", "m": "Mediano", "l": "Grande", "xl": "Muy grande"},
+      "font": {"original": "Original", "sans": "Sans", "system": "Sistema"},
       "chestGold": "Cofre de oro",
       "chestSilver": "Cofre de plata",
       "chestWood": "Cofre de madera",

@@ -125,10 +125,10 @@ A player without the mod is refused when joining, as for any `mod` mod. If a ser
 | Check | What it does | Needs |
 |---|---|---|
 | `python3 -m unittest discover -s tools/modelcook/tests -p test_worn.py` | Morph targets read, written and decoded again as the vertex shader reads them; attaching; steps from blocks | nothing |
-| `python3 tools/modelcook/tests/game_worn_check.py morphs` | Every model of the game with blend shapes, exported to glTF and cooked: its deltas back byte for byte | the game |
-| `python3 tools/modelcook/tests/game_worn_check.py items`, `table`, `attach` | Vanity items and their models through tools/kfc byte for byte; the blend shape table against the executable; the game's hats attached to the head | the game |
-| `python3 tools/modelcook/tests/game_worn_check.py blender` | `kiln skeleton player` into Blender, a piece made, weighted and given a shape key there, exported by Blender and cooked | the game, Blender |
-| `python3 tools/modelcook/tests/worn_render.py OUT.png MODEL.bin ...` | Cooked pieces on the game's body, male and female, at rest and posed, on the CPU | the game, Pillow |
+| `python3 tools/modelcook/tests/game_worn_check.py morphs` | Every model of the game with blend shapes, exported to glTF and cooked: its deltas back byte for byte | the game folder (`--game` or `KILN_GAME`) |
+| `python3 tools/modelcook/tests/game_worn_check.py items`, `table`, `attach` | Vanity items and their models through tools/kfc byte for byte; the blend shape table against the executable; the game's hats attached to the head | the game folder (`--game` or `KILN_GAME`) |
+| `python3 tools/modelcook/tests/game_worn_check.py blender` | `kiln skeleton player` into Blender, a piece made, weighted and given a shape key there, exported by Blender and cooked | the game folder (`--game` or `KILN_GAME`), Blender |
+| `python3 tools/modelcook/tests/worn_render.py OUT.png MODEL.bin ...` | Cooked pieces on the game's body, male and female, at rest and posed, on the CPU | the game folder (`--game` or `KILN_GAME`), Pillow |
 | `mods/tests/cosmetics-test` on a dedicated server | Registration, ids across a restart, C# and JSON the same, mistakes, per-body entries, a piece in a vanity slot giving no armour | a server |
 
 The lab test needs the sample cooked (`kiln cook mods/samples/CosmeticSample`) and its own models: build it into a folder, then `tools/modelcook/modelcook.py recipe <that folder>/assets/cook.json --update-manifest`. It checks armor with a look as well. Start the server twice: the second run checks ids and stored items.

@@ -721,6 +721,94 @@
       "confidence": "checked",
       "note": "the local player's own inventory, read through kiln.ui.snapshot; also needs ui.values.hud. Reported by Kiln.Blocks (UiWorldCaps)."
     },
+    "world.loot_chests": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.items",
+          "items.result_peek",
+          "kiln.saves",
+          "kiln.spawn"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a loot chest's fill: each planned stack given into the chest with kiln.items (Items.Give, gear level and rarity from the policy), its committed result read with Items.TryGetResult and recorded with the chest's entity data in the same save staging",
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:352"
+        }
+      ],
+      "api": [
+        "LootChests.Available",
+        "LootChests.Set",
+        "LootChests.Get",
+        "LootChests.All",
+        "LootChests.Waiting",
+        "LootChests.Clear",
+        "LootChests.RefillNow",
+        "LootChestFilledEvent"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/World/LootChests.cs:46",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:39-50",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:352",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:357",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:551",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:358"
+      ],
+      "confidence": "checked",
+      "note": "server side (a joined game reports wrong-side, no server world pending); the record is kiln.saves' entity data (scope kiln:lootchests, strict identity) and the chest is known by kiln.spawn's template and place. No game value of its own: every write is another service's API."
+    },
+    "world.loot_chests.locks": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "world.loot_chests",
+          "gameplay.objects",
+          "gameplay.intercept"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a locked loot chest held shut: a kiln.gameplay object protection denying Interact, Loot and Transfer (and Break where gameplay.build_hooks is on) to every player, admins included, while the lock is shut",
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:376"
+        },
+        {
+          "what": "a refused press pays the lock: the player's count of the lock's item (Items.Read) chooses one all-or-nothing Items.Take of the amount, applied once when its result is committed",
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:345"
+        }
+      ],
+      "api": [
+        "LootChests.LocksAvailable",
+        "LootChests.SetLocked",
+        "LootChestPolicy.Lock",
+        "LootChestUnlockedEvent",
+        "LootChestRefusedEvent"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/World/LootChests.cs:50",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:52",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:376",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:341",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:345",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:446",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:401-419",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:612"
+      ],
+      "confidence": "checked",
+      "note": "the press comes back as kiln.gameplay's InteractEvent or LootEvent, canceled with DeniedByObject naming the lock's protection (gameplay.intercept); the hint goes through Notices (ui.notices, game chat without Kiln), an optional path that is not an input."
+    },
     "world.places": {
       "kind": "managed-row",
       "sides": [
@@ -774,6 +862,62 @@
       ],
       "confidence": "checked",
       "note": "the local player's vitals, read through kiln.ui.snapshot; also needs ui.values.hud. Reported by Kiln.Blocks (UiWorldCaps)."
+    },
+    "bases.members": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "stations.read"
+        ]
+      },
+      "api": [
+        "BaseMembers.Available",
+        "BaseMembers.All",
+        "BaseMembers.Get",
+        "BaseMembers.Of",
+        "BaseMembers.Set",
+        "BaseMembers.Remove"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:400-422",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:148",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:441"
+      ],
+      "confidence": "checked",
+      "note": "Kiln's own record of a base's owner and members (no game value; the game keeps no base owner): on where the bases are read (stations.read) and Kiln's file kiln/data/kiln-bases/members.json was read; faulted while that file cannot be read. Reads and writes also need a server world's bases here (Bases.Available; a joined client has none). Reported by Kiln.Blocks (BaseMembersCore)."
+    },
+    "bases.may_build": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "stations.read",
+          "bases.members",
+          "players.records"
+        ]
+      },
+      "api": [
+        "Bases.MayBuildAvailable",
+        "Bases.MayBuild"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:400-422",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:298",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:463"
+      ],
+      "confidence": "checked",
+      "note": "answers from bases.members and the player's user group rights (players.records, PlayerPermissions.EditBase); the base at a point is Bases.At (stations.read). Decides nothing in the game by itself. Reported by Kiln.Blocks (BaseMembersCore)."
     }
   }
 }

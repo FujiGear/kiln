@@ -83,7 +83,24 @@
       "class": 1,
       "inputs": {
         "capabilities": [
-          "kiln.taming"
+          "kiln.taming",
+          "taming.native",
+          "taming.native_flow",
+          "kiln.world"
+        ],
+        "layouts": [
+          "keen::ecs::Actor@size",
+          "keen::ecs::Actor.currentAction",
+          "keen::actor::ActionSequence.triggerContext",
+          "keen::actor::ActionSequenceTriggerContext.interactionHostId",
+          "keen::ecs::GameObjectId.value",
+          "keen::ecs::GameObjectId.type",
+          "keen::ecs::InteractionOfferRuntime@size",
+          "keen::ecs::InteractionOfferRuntime.lastAcceptTime",
+          "keen::Time.value",
+          "keen::ecs::InteractionOfferRuntime.lastAcceptData",
+          "keen::ecs::InteractionAcceptData.guestId",
+          "keen::ecs::EntityId.id"
         ]
       },
       "api": [
@@ -91,11 +108,12 @@
         "NativeTamingState.TamedBy"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:238-241",
-        "managed/services/Kiln.Taming/TamingStartup.cs:60-63"
+        "managed/services/Kiln.Taming/NativeTaming.cs:581-595",
+        "managed/services/Kiln.Taming/NativeTaming.cs:726-768",
+        "managed/services/Kiln.Taming/TamingStartup.cs:57-76"
       ],
       "confidence": "checked",
-      "note": "reads who made a taming step (sigdb taming.native_flow)"
+      "note": "reads who made a taming step after taming.native and taming.native_flow pass; missing Actor or offer fields hold only this observation, not native taming or the sigdb flow probe. Layouts are cached once from kiln.types."
     },
     "taming.progress.client": {
       "kind": "managed-row",

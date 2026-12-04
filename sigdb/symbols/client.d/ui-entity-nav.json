@@ -1,0 +1,300 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln#181 (0.2.0-dev.32.16, lane nav-181): the top navigation bar of the game's NPC crafting screen (HudScreen 27: the NPC's name | Item Upgrades | Manual Crafting | Backpack | Skills) and of a crafting station's (25), static analysis of clients 26430625, 27054636, 27063612 and 27093864 (docs/re/game-ui.md \"Entity screen navigation\"). Each UI frame the screen's header calls the bar's provider u64* Tabs(u8 hud, List* out): it pushes the bar's entries (64 bytes each) into the header's list with the list's push and returns the screen's tab selection (a u64 in the UI's data: which tab the screen's content shows, 0 the crafting menu); the header draws each entry with the tab button, and its navigation scope (Q/E, LB/RB, the mouse) reads and writes the selection through the returned pointer. kiln.ui.entityscreens v3 (native/core/src/services/ui_native_entity_nav.cpp) links the provider (raw, ui.entity_screens/NavTabs): while a mod's navigation session owns the screen, it rebuilds the list after the game's provider from the game's own first entry (its look) with the mod's labels, puts the screen's own selection back on the crafting menu and hands the header Kiln's selection instead, so the game's input moves the mod's entries and the game's own entries (and their content, input and focus) are not there. It calls ui/EntityNavPush and writes only the list's count and the entries' fields named here. Every other name is a guard. Its own feature and independent anchors: a failed, missing or ambiguous name, or a value that is not its build's measured one (the qualification), turns off only ui.entity_screens.nav. Python qualification: native/services/ui/tests/ui_entity_screens_nav_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses.",
+  "symbols": {
+    "ui/EntityNavTabs": {
+      "comment": "The bar's provider u64* Tabs(u8 hud, List* out) (C 0xd24f50, 27054636 0xd3d270, 27063612 0xd3d120, 27093864 0xd3d770; .pdata function starts, size 0xbf4 / 0xc1c): a switch on the HUD screen; NPC crafting (27) pushes 4 entries (5 since 27054636), station crafting (25) 3; returns the screen's selection in the UI's data (GameUiData + 0x31e90 for 27 on 26430625), 0 without the UI's data (the header then draws no bar). kiln.ui.entityscreens' raw link (hook site); its only caller is the header (ui/EntityNavHeader). Not a fallback RVA.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 48 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 ?? 48 81 EC ?? ?? 00 00 48 8B 1D ?? ?? ?? ?? 4C 8B EA 0F 29 70 B8 0F B6 F9 4C 8B A3 D0 00 00 00"
+        }
+      ]
+    },
+    "ui/EntityNavNpcTabs": {
+      "comment": "Tabs +0x950 (C 0xd258a0; 27054636 +0x96a): the NPC crafting case (cmp dil, hud; dil = the HUD screen argument): the play data's workshop names the first entry (the NPC's name). Captures NpcCrafting as the provider compares it; kiln.ui.entityscreens requires it to be its own.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavTabs",
+            "size": 3100
+          },
+          "pattern": "40 80 FF {ui/entity_nav.npc:d8} 0F 85 ?? ?? ?? ?? 4D 85 F6 75 04 33 FF EB 04 49 8B 7E 38 8B 8F ?? ?? ?? ?? E8"
+        }
+      ]
+    },
+    "ui/EntityNavStationTabs": {
+      "comment": "Tabs +0x75e (C 0xd256ae; 27054636 +0x75e): the station crafting case. Captures StationBasedCrafting as the provider compares it; must be Kiln's.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavTabs",
+            "size": 3100
+          },
+          "pattern": "40 80 FF {ui/entity_nav.station:d8} 0F 85 ?? ?? ?? ?? 45 33 C9 41 8B F1 4D 85 F6 74 04 49 8B 76 38"
+        }
+      ]
+    },
+    "ui/EntityNavNpcLoop": {
+      "comment": "Tabs +0xadf (C 0xd25a2f; 27054636 +0xb0b): the NPC case's push of each entry (built at rsp+0x40) into the caller's list (r13 = the provider's rdx), 4 or 5 times. Guard: its callee is ui/EntityNavPush (captured: the pattern and the capture must agree).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavTabs",
+            "size": 3100
+          },
+          "pattern": "48 8D 54 24 40 49 8B CD E8 {ui/EntityNavPush:rel32} 48 FF C3 4C 8D 0D ?? ?? ?? ?? 49 BA 4F C9 28 92 AB BB BA 86 48 83 FB ?? 0F 82"
+        }
+      ]
+    },
+    "ui/EntityNavStationLoop": {
+      "comment": "Tabs +0x927 (C 0xd25877; 27054636 +0x927): the station case's push of its 3 entries into the caller's list. Guard: its callee is ui/EntityNavPush.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavTabs",
+            "size": 3100
+          },
+          "pattern": "48 8D 54 24 40 49 8B CD E8 {ui/EntityNavPush:rel32} 48 FF C7 48 83 FF 03"
+        }
+      ]
+    },
+    "ui/EntityNavPush": {
+      "comment": "The list's push bool(List* list, const Entry* e) (C 0xd6c0c0, 27054636 0xd85160, 27063612 0xd85050, 27093864 0xd856e0; whole body to the copy): count = list+count, capacity list+capacity, the grow callback list+0x18 (the header's own grows only with an allocator at list+0x20, which the header leaves 0: past its inline room of 10 the game stops on \"No allocator set in BaseDynamicArray\"); copies the 64-byte entry (data list+0, entry index << shift) and counts it. kiln.ui.entityscreens calls it (under a structured-exception guard) for each of a mod's entries, never past the list's capacity. Captures the count field, the capacity field and the entry shift.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 57 48 83 EC 20 48 8B FA 4C 8D 41 {ui/entity_nav.capacity:d8} 48 8B 51 {ui/entity_nav.count:d8} 48 8B D9 48 FF C2 48 89 54 24 30 49 3B 10 76 ?? 48 8B 41 18 48 85 C0 74 ?? 48 F7 DA 45 33 C0 FF D0 84 C0 75 ?? 33 C0 48 8B 5C 24 38 48 83 C4 20 5F C3 48 8B 4B {ui/entity_nav.count:d8} 48 8B 03 0F 10 07 48 C1 E1 {ui/entity_nav.shift:d8} 0F 11 04 01 0F 10 4F 10 0F 11 4C 01 10 0F 10 47 20 0F 11 44 01 20 0F 10 4F 30 0F 11 4C 01 30 48 FF 43 {ui/entity_nav.count:d8}"
+        }
+      ]
+    },
+    "ui/EntityNavHeader": {
+      "comment": "The screen header's call of the provider (C 0xbea7fb in the header 0xbea4c0 +0x33b; 27054636 0xbf500b, 27063612 0xbf4fab, 27093864 0xbf551b): the list at rbp+0x1c0 (inline room for 10, count 0, the grow callback), Tabs(hud = r14b, &list); a null result frees the list and draws no bar. The provider's only call (the static test counts them). Guard: the callee is ui/EntityNavTabs.",
+      "find": [
+        {
+          "pattern": "48 8D 95 C0 01 00 00 48 8D 05 ?? ?? ?? ?? 33 FF 41 0F B6 CE 48 89 85 D8 01 00 00 48 89 BD E0 01 00 00 48 89 BD C8 01 00 00 E8 {ui/EntityNavTabs:rel32} 48 8B D8 48 85 C0 75"
+        }
+      ]
+    },
+    "ui/EntityNavHeaderLoop": {
+      "comment": "Header call +0x455 (C 0xbeac50): the header's loop over the list: each 64-byte entry copied and drawn by the tab button (the style byte +1 differs per build: masked). Guard: the callee is ui/EntityNavButton.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavHeader",
+            "size": 1280
+          },
+          "pattern": "48 8B 8D C0 01 00 00 0F 10 04 19 0F 29 45 90 0F 10 4C 19 10 0F 29 4D A0 0F 10 44 19 20 0F 29 45 B0 0F 10 4C 19 30 0F 29 4D C0 45 84 E4 75 05 45 84 FF 74 04 C6 45 91 ?? 0F 57 C0 48 8D 54 24 30 48 8D 4D 90 0F 11 44 24 30 E8 {ui/EntityNavButton:rel32} 84 C0 74 ?? 40 38 7D C0"
+        }
+      ]
+    },
+    "ui/EntityNavButton": {
+      "comment": "The tab button bool(const Entry* e, ...) (C 0xce3270, 27054636 0xcfbfe0, 27063612 0xcfbe70, 27093864 0xcfc4c0; body in chained chunks): a hidden entry (byte +0 set) draws nothing (and steps the focus when navigable +0x32); else its frame id is the label's hash + dword +4. Guard of the hidden byte Kiln clears in its entries.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 48 8D AC 24 ?? ?? FF FF 48 81 EC ?? ?? 00 00 80 39 00 48 8B F2 48 8B D9 74 ?? 80 79 32 00"
+        }
+      ]
+    },
+    "ui/EntityNavButtonSelected": {
+      "comment": "Button +0x174 (C 0xce33e4): the entry's selected byte (the tab drawn as the current one). Kiln sets it on the entry of its selection only.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavButton",
+            "size": 1792
+          },
+          "pattern": "C1 E0 18 41 0B C0 44 0F B6 43 {ui/entity_nav.selected:d8} 89 85 C0 02 00 00 49 8D 81 ?? ?? ?? 00 45 84 C0 75 07"
+        }
+      ]
+    },
+    "ui/EntityNavButtonText": {
+      "comment": "Button +0x372 (C 0xce35e2): the entry's label, the game's string view {UTF-8 bytes, length, FNV-1a 64}: its bytes and length at text, its hash at text_hash (text + 16; the length is tested at +0x35a). Kiln writes its interned label there.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavButton",
+            "size": 1792
+          },
+          "pattern": "44 38 7B 14 74 09 49 81 C0 ?? ?? ?? 00 EB 07 49 81 C0 ?? ?? ?? 00 0F 10 43 {ui/entity_nav.text:d8} 48 8D 54 24 40 45 33 C9 F2 0F 10 4B {ui/entity_nav.text_hash:d8}"
+        }
+      ]
+    },
+    "ui/EntityNavButtonBadge": {
+      "comment": "Button +0x4ce (C 0xce373e): the entry's third marker byte (a badge drawn beside the label). Kiln clears it in its entries (the game's first entry may carry the NPC's).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavButton",
+            "size": 1792
+          },
+          "pattern": "F3 0F 58 3D ?? ?? ?? ?? 44 38 7B {ui/entity_nav.mark_c:d8} 0F 84 AE 00 00 00"
+        }
+      ]
+    },
+    "ui/EntityNavButtonMarks": {
+      "comment": "Button +0x5b5 (C 0xce3825): the entry's first two marker bytes (a notification mark and its kind). Kiln clears them in its entries.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNavButton",
+            "size": 1792
+          },
+          "pattern": "84 95 00 00 00 44 38 7B {ui/entity_nav.mark_b:d8} 0F 84 8B 00 00 00 44 38 7B {ui/entity_nav.mark_a:d8} 48 8D 7B {ui/entity_nav.mark_a:d8} 74 0D"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/entity_nav.npc": {
+      "min_votes": 1,
+      "comment": "HudScreenType NpcCrafting (27) as the provider compares it; must be Kiln's. Capture: NpcTabs."
+    },
+    "ui/entity_nav.station": {
+      "min_votes": 1,
+      "comment": "HudScreenType StationBasedCrafting (25) as the provider compares it; must be Kiln's. Capture: StationTabs."
+    },
+    "ui/entity_nav.count": {
+      "min_votes": 3,
+      "comment": "The list's entry count (+8). Captures: Push (3)."
+    },
+    "ui/entity_nav.shift": {
+      "min_votes": 1,
+      "comment": "An entry's size as a shift (6: 64 bytes; the push copies four 16-byte pieces). Capture: Push."
+    },
+    "ui/entity_nav.selected": {
+      "min_votes": 1,
+      "comment": "An entry's selected byte (+0x30). Capture: ButtonSelected."
+    },
+    "ui/entity_nav.text": {
+      "min_votes": 1,
+      "comment": "An entry's label, the game's string view (+0x18, 24 bytes). Capture: ButtonText."
+    },
+    "ui/entity_nav.text_hash": {
+      "min_votes": 1,
+      "comment": "The label's hash (+0x28 = text + 16). Capture: ButtonText."
+    },
+    "ui/entity_nav.mark_a": {
+      "min_votes": 2,
+      "comment": "An entry's first marker byte (+0x38). Captures: ButtonMarks (2)."
+    },
+    "ui/entity_nav.mark_b": {
+      "min_votes": 1,
+      "comment": "An entry's second marker byte (+0x39). Capture: ButtonMarks."
+    },
+    "ui/entity_nav.mark_c": {
+      "min_votes": 1,
+      "comment": "An entry's badge byte (+0x3a). Capture: ButtonBadge."
+    },
+    "ui/entity_nav.capacity": {
+      "min_votes": 1,
+      "comment": "The list's capacity (+0x10: its room; the header's list has inline room for 10 and no allocator, so it never grows). Kiln pushes only within it. Capture: Push."
+    }
+  },
+  "features": {
+    "ui.entity_screens.nav": {
+      "symbols": [
+        "ui/EntityNavTabs",
+        "ui/EntityNavNpcTabs",
+        "ui/EntityNavStationTabs",
+        "ui/EntityNavNpcLoop",
+        "ui/EntityNavStationLoop",
+        "ui/EntityNavPush",
+        "ui/EntityNavHeader",
+        "ui/EntityNavHeaderLoop",
+        "ui/EntityNavButton",
+        "ui/EntityNavButtonSelected",
+        "ui/EntityNavButtonText",
+        "ui/EntityNavButtonBadge",
+        "ui/EntityNavButtonMarks"
+      ],
+      "constants": [
+        "ui/entity_nav.npc",
+        "ui/entity_nav.station",
+        "ui/entity_nav.count",
+        "ui/entity_nav.shift",
+        "ui/entity_nav.selected",
+        "ui/entity_nav.text",
+        "ui/entity_nav.text_hash",
+        "ui/entity_nav.mark_a",
+        "ui/entity_nav.mark_b",
+        "ui/entity_nav.mark_c",
+        "ui/entity_nav.capacity"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/entity_nav.npc": 27,
+              "ui/entity_nav.station": 25,
+              "ui/entity_nav.count": 8,
+              "ui/entity_nav.shift": 6,
+              "ui/entity_nav.selected": 48,
+              "ui/entity_nav.text": 24,
+              "ui/entity_nav.text_hash": 40,
+              "ui/entity_nav.mark_a": 56,
+              "ui/entity_nav.mark_b": 57,
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/entity_nav.npc": 27,
+              "ui/entity_nav.station": 25,
+              "ui/entity_nav.count": 8,
+              "ui/entity_nav.shift": 6,
+              "ui/entity_nav.selected": 48,
+              "ui/entity_nav.text": 24,
+              "ui/entity_nav.text_hash": 40,
+              "ui/entity_nav.mark_a": 56,
+              "ui/entity_nav.mark_b": 57,
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "ui/entity_nav.npc": 27,
+              "ui/entity_nav.station": 25,
+              "ui/entity_nav.count": 8,
+              "ui/entity_nav.shift": 6,
+              "ui/entity_nav.selected": 48,
+              "ui/entity_nav.text": 24,
+              "ui/entity_nav.text_hash": 40,
+              "ui/entity_nav.mark_a": 56,
+              "ui/entity_nav.mark_b": 57,
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/entity_nav.npc": 27,
+              "ui/entity_nav.station": 25,
+              "ui/entity_nav.count": 8,
+              "ui/entity_nav.shift": 6,
+              "ui/entity_nav.selected": 48,
+              "ui/entity_nav.text": 24,
+              "ui/entity_nav.text_hash": 40,
+              "ui/entity_nav.mark_a": 56,
+              "ui/entity_nav.mark_b": 57,
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entityscreens v3 (sigdb::qualified, since 0.2.0-dev.32.16, kiln#181) overrides an entity screen's navigation bar only on one of these exact client SHAs with that build's measured values (constants, decimal), every anchor of this feature and of ui.entity_screens, ui/entity_nav.npc and .station equal to its NpcCrafting and StationBasedCrafting, an entry of at most 256 bytes and its fields inside it, text_hash = text + 16, KILN_UI_ENTITY_NAV_MAX entries within the header's list room (10 inline, no allocator: the static test checks it) and never more pushed than the list's capacity, and its raw link on ui/EntityNavTabs; ui_entity_screens_nav_sigdb_test.py checks each entry against its exe. Elsewhere only the navigation override is off (kiln.log says why); opening the screens is ui.entity_screens'. A dedicated server has no game UI: the feature is client-only and no server build lists it. Static analysis of clients 26430625, 27054636, 27063612 and 27093864; no runtime behaviour (the bar drawn, the game's input on Kiln's entries) is claimed by it."
+      }
+    }
+  }
+}

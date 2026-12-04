@@ -71,6 +71,7 @@ Voiceover.Stop();
   effort: a streamed take still loading starts at full volume) and stops the previous Kiln track (fade ≥ 250 ms).
 - **Scenes** (`SoundScene`): Music, Ui, Game (the world), Ambience, LoreVoiceover. `Play2D` uses the cue's cooked
   `playScene` (Ui/Music/Ambience; `Game` would sit at the origin, so it becomes Ui). `PlayAt`/`PlayOn` use Game.
+  Since 0.2.0-dev.32.16 these public Kiln ids translate by `keen::SoundSceneType` name at the client boundary, with one cached mapping. A missing or ambiguous scene refuses its own playback (`SoundHandle.None`, with a warning in `kiln.log`); other named scenes still play. `Sound.Info` returns null for an unnameable scene, and the corresponding `Sound.Status.Scenes` entry is 0 when it cannot be mapped. Relay messages keep Kiln's stable ids.
 - **PlayOn** follows the entity's transform every client step (`SoundSetPosition`) and stops with a 100 ms fade when
   the entity is gone. It waits for a client step (in game). `SetPosition` ends following.
 - **World end.** When the client world stops, Kiln's Game/Ambience sounds, following sounds and voice-over lines stop

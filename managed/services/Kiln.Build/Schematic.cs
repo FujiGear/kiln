@@ -69,6 +69,9 @@ public sealed class PasteOptions
     /// <summary>Record the paste as one journal entry so <see cref="Build.Undo"/> can revert it. Default true.</summary>
     public bool Journal { get; init; } = true;
 
+    /// <summary>Explicit journal group for this paste. Since 0.2.0-dev.32.16.</summary>
+    public BuildTransaction? Transaction { get; init; }
+
     /// <summary>How long the paste waits for the voxel tiles to stream in. Default 30 s.</summary>
     public TimeSpan LoadTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
@@ -342,12 +345,15 @@ public sealed class Schematic
         if (version != FormatVersion) throw new InvalidDataException($".kschem version {version} (this Kiln reads {FormatVersion})");
         var jlen = r.ReadUInt32();
         if (jlen > 64 << 20) throw new InvalidDataException("header too large");
+        if (Overruns(input, jlen)) throw new InvalidDataException("the header is longer than the data");
         var header = JsonNode.Parse(r.ReadBytes((int)jlen))!.AsObject();
         var size = header["size"]!.AsArray();
         int sx = (int)size[0]!, sy = (int)size[1]!, sz = (int)size[2]!;
         var count = (long)sx * sy * sz;
         if (sx <= 0 || sy <= 0 || sz <= 0 || count > 1 << 22) throw new InvalidDataException("bad size");
         var plen = r.ReadUInt32();
+        // a length the data cannot hold is an error, not an allocation of that size (a mod's file; 4 M cells deflate to far less)
+        if (plen > 64 << 20 || Overruns(input, plen)) throw new InvalidDataException("the cell data is longer than the data");
         var packed = r.ReadBytes((int)plen);
         var cells = new Voxel[count];
         using (var z = new DeflateStream(new MemoryStream(packed), CompressionMode.Decompress))
@@ -382,6 +388,8 @@ public sealed class Schematic
             Source = header["source"] as JsonObject is { } src ? src.DeepClone().AsObject() : null,
         };
     }
+
+    private static bool Overruns(Stream s, uint length) => s.CanSeek && length > s.Length - s.Position;
 
     // ---- world ----
 
@@ -460,7 +468,7 @@ public sealed class Schematic
     {
         var o = options ?? new PasteOptions();
         var box = new CellBox(corner.X, corner.Y, corner.Z, SizeX, SizeY, SizeZ);
-        var bo = new BuildOptions { Flags = o.Flags, Actor = o.Actor, Journal = o.Journal, Label = o.Label ?? $"paste {Name}".Trim() };
+        var bo = new BuildOptions { Flags = o.Flags, Actor = o.Actor, Journal = o.Journal, Transaction = o.Transaction, Label = o.Label ?? $"paste {Name}".Trim() };
         if (!await Build.Load(box, o.LoadTimeout)) return new PasteResult(box, Build.NotLoaded(box), 0, 0, 0, 0, []);
         if (!Build.Editing(BuildEditKind.Paste, box, bo)) return new PasteResult(box, Build.Canceled(box), 0, 0, 0, 0, []);
         var entry = o.Journal ? Kiln.Journal.Begin(BuildEditKind.Paste, bo) : null;
@@ -492,7 +500,7 @@ public sealed class Schematic
                         continue;
                     }
                     placed.Add(id);
-                    entry?.Placed.Add(id);
+                    entry?.AddPlaced(id);
                 }
                 catch (Exception e) when (e is BuildException or ArgumentException)
                 {
@@ -500,6 +508,7 @@ public sealed class Schematic
                 }
             }
         }
+        if (!o.Journal && (placed.Count > 0 || cleared > 0)) Kiln.Journal.Edited(Kiln.Journal.OwnerOf(bo));
         Build.Finish(BuildEditKind.Paste, box, bo, cells, entry);
         return new PasteResult(box, cells, placed.Count, failed, cleared, entry?.Id ?? 0, placed);
     }

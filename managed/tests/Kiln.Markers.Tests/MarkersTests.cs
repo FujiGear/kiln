@@ -59,6 +59,9 @@ public sealed class WithoutTheServiceTests() : MarkersFixture(table: false)
         // issue 162: the pin colour's row too (it never refuses a call, but it says why map pins stay white)
         Assert.False(Capabilities.Is("markers.map_color"));
         Assert.Contains("kiln.markers", Capabilities.Get("markers.map_color").ReasonText);
+        // issue 163: the player-delete guard says why, from the same row
+        Assert.False(Markers.MapDeleteAvailable);
+        Assert.Contains("kiln.markers", Markers.MapDeleteUnavailableReason);
     }
 
     [Fact]
@@ -140,6 +143,40 @@ public sealed class MarkersTests : MarkersFixture
         Assert.Equal(("m01.mod", "gate", MarkerSource.Local, EntityId.None, 7ul, 1, "Api"),
             (added.Owner, added.Id, added.Audience, added.Recipient, added.WorldEpoch, added.Affected, added.Cause));
         Assert.True(seen[0].Sequence < seen[1].Sequence && seen[1].Sequence < seen[2].Sequence);
+    }
+
+    [Fact]
+    public void A_players_map_remove_reaches_the_owner_as_PlayerDeleted_and_a_set_shows_it_again()
+    {
+        var mod = Mod("chest.mod", 77);
+        var seen = new List<MarkerChangedEvent>();
+        As(mod, () => Markers.Changed += seen.Add);
+        var chest = new MarkerSpec("chest", Gate, "Chest", new MarkerIcon(0xffe5e444));
+        Assert.True(As(mod, () => Markers.Set(chest)).Ok);
+        FakeMarkers.Dispatch();
+        FakeMarkers.PlayerDeletes(77, "chest", 42);
+        FakeMarkers.Dispatch();
+        var removed = seen[^1];
+        Assert.Equal((MarkerChangeKind.Removed, "chest.mod", "chest", "PlayerDeleted", new EntityId(42), MarkerSource.Local),
+            (removed.Kind, removed.Owner, removed.Id, removed.Cause, removed.Recipient, removed.Audience));
+        // the mod decides: nothing re-adds it, a Set again does
+        Assert.False(FakeMarkers.Records.ContainsKey((77, "chest")));
+        Assert.True(As(mod, () => Markers.Set(chest)).Ok);
+        FakeMarkers.Dispatch();
+        Assert.Equal((MarkerChangeKind.Added, "Api"), (seen[^1].Kind, seen[^1].Cause));
+    }
+
+    [Fact]
+    public void MapDeleteAvailable_reads_the_markers_map_delete_row()
+    {
+        _ = Markers.MapDeleteAvailable;  // the service's rows are reported first (with the table here, as kiln-markers' own)
+        Capabilities.Report("markers.map_delete", CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
+            "test: the game's map Remove is not measured on this game build");
+        Assert.False(Markers.MapDeleteAvailable);
+        Assert.Contains("not measured", Markers.MapDeleteUnavailableReason);
+        Capabilities.Report("markers.map_delete", CapabilityState.Available, CapabilityReason.None, null);
+        Assert.True(Markers.MapDeleteAvailable);
+        Assert.Equal("", Markers.MapDeleteUnavailableReason);
     }
 
     [Fact]

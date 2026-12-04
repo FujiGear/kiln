@@ -503,6 +503,11 @@
       "ago": "{dur} fa"
     },
     "map": {
+      "labelSize": "Dimensione del testo",
+      "iconSize": "Dimensione icone",
+      "labelFont": "Carattere del testo",
+      "size": {"s": "Piccolo", "m": "Medio", "l": "Grande", "xl": "Molto grande"},
+      "font": {"original": "Originale", "sans": "Sans", "system": "Sistema"},
       "chestGold": "Forziere d'oro",
       "chestSilver": "Forziere d'argento",
       "chestWood": "Forziere di legno",

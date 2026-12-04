@@ -41,9 +41,42 @@ internal static unsafe class TypesFake
     private static nint _detail;
     private static nuint _detailLen;
     private static TypesNative.Table* _table;
+    private static bool _game;
 
     /// <summary>Whether a Kiln.Game with layout data was found.</summary>
-    public static bool Available => _rows.Length > 0;
+    public static bool Available => _game && _rows.Length > 0;
+
+    // The types the kit's own fakes lay out, added when the Kiln.Game beside the tests does not have them: the 24-byte
+    // ImpactVariable records of the ability natives fake (AbilitiesAbi.Variable: type@8, size@12, offsetInBytes@14), which
+    // Kiln.Abilities reads by name through kiln.types since 0.2.0-dev.32.16. With no Kiln.Game they are the table's only
+    // types and the table answers as a build without a type table (no count, no list, no status): only a lookup by name
+    // finds them, so a mod's tests of ability natives read and write arguments with or without a Kiln.Game.
+    internal static readonly string[] KitTypes =
+    [
+        "keen::uint16\t4\t2\t-\t-",
+        "keen::uint32\t6\t4\t-\t-",
+        "keen::HashKey32\t18\t4\t-\t-\tvalue@0:keen::uint32",
+        "keen::ImpactVariable\t18\t24\t-\t-\ttype@8:keen::HashKey32\tsize@12:keen::uint16\toffsetInBytes@14:keen::uint16",
+    ];
+
+    // types plus each kit type it lacks (by qualified name); a kit type's hash is FNV-1a of its name
+    internal static string WithKitTypes(string types)
+    {
+        var have = new HashSet<string>(types.Split('\n').Select(l => l.Split('\t')[0].TrimEnd('\r')), StringComparer.Ordinal);
+        var text = new StringBuilder(types.TrimEnd('\r', '\n')).Append('\n');
+        foreach (var line in KitTypes)
+        {
+            var p = line.Split('\t');
+            if (have.Contains(p[0])) continue;
+            var hash = 2166136261u;
+            foreach (var b in Encoding.UTF8.GetBytes(p[0])) hash = unchecked((hash ^ b) * 16777619u);
+            p[3] = "0x" + hash.ToString("X8", CultureInfo.InvariantCulture);
+            text.Append(string.Join('\t', p)).Append('\n');
+        }
+        return text.ToString();
+    }
+
+    private const string Header = "kiln.game.types\n";
 
     public static string Source { get; private set; } = "";
 
@@ -54,13 +87,17 @@ internal static unsafe class TypesFake
     {
         try
         {
-            if (Load() && Available) KitBackend.Instance.RegisterTable(Service, Create());
+            _game = Load();
         }
         catch (Exception e) when (e is IOException or FormatException or BadImageFormatException or InvalidOperationException)
         {
-            // no usable Kiln.Game: kiln.types stays unavailable, as before
+            // no usable Kiln.Game: kiln.types answers as a build without a type table, with only the kit's own types
             Source = $"Kiln.Game's layout data could not be read: {e.Message}";
+            _game = false;
+            Reset();
+            Parse(WithKitTypes(Header), null);
         }
+        if (_rows.Length > 0) KitBackend.Instance.RegisterTable(Service, Create());
     }
 
     public static Row? Find(uint hash) => ByHash.TryGetValue(hash, out var i) ? _rows[i] : null;
@@ -151,6 +188,7 @@ internal static unsafe class TypesFake
             catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException)
             {
                 Source = "no Kiln.Game assembly beside the tests";
+                Parse(WithKitTypes(Header), null);
                 return false;
             }
         }
@@ -158,11 +196,22 @@ internal static unsafe class TypesFake
         if (types is null)
         {
             Source = "this Kiln.Game has no layout data (resource Kiln.Game.types)";
+            Parse(WithKitTypes(Header), null);
             return false;
         }
-        Parse(types, Read(game, "Kiln.Game.layouts"));
+        Parse(WithKitTypes(types), Read(game, "Kiln.Game.layouts"));
         Source = $"the layouts of {game.GetName().Name} {game.GetName().Version} ({_rows.Length} types)";
         return true;
+    }
+
+    private static void Reset()
+    {
+        _rows = [];
+        _components = [];
+        _events = [];
+        ByName.Clear();
+        ByHash.Clear();
+        ByShort.Clear();
     }
 
     private static string? Read(Assembly assembly, string resource)
@@ -316,7 +365,7 @@ internal static unsafe class TypesFake
         var size = s->Size;
         *s = default;
         s->Size = size;
-        if (!On) return FakeTables.Ok;
+        if (!On || !_game) return FakeTables.Ok;
         s->Types = 1;
         s->TypeCount = (uint)_rows.Length;
         s->ComponentCount = (uint)_components.Length;
@@ -326,10 +375,10 @@ internal static unsafe class TypesFake
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint TypeCount() => On ? (uint)_rows.Length : 0;
+    private static uint TypeCount() => On && _game ? (uint)_rows.Length : 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void* TypeAt(uint index) => On && index < _rows.Length ? Handle((int)index) : null;
+    private static void* TypeAt(uint index) => On && _game && index < _rows.Length ? Handle((int)index) : null;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void* TypeByHash(uint hash) => On && ByHash.TryGetValue(hash, out var i) ? Handle(i) : null;

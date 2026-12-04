@@ -28,6 +28,9 @@ float theme_unit_pixels();                  // pixels per UI unit of the game-lo
 // Dear ImGui's style from tokens at `scale` pixels per UI unit (push_look's; the harness draws with it too). `em`: the
 // font's height in ems (font_metrics.h; ImGui sizes by height, the design by the em), 1 when unknown.
 void theme_make_style(const KilnUiTokens& t, float scale, float em, ImGuiStyle& st);
+// ImGui's ScaleAllSizes truncates the cursor scale: below scale 1 it is 0 and the software cursor Kiln menus draw has no
+// size. Every look keeps it at least 1 (style.cpp; since 0.2.0-dev.32.16).
+void keep_cursor(ImGuiStyle& st);
 // (font_em, a font's height in ems: font_metrics.h, after imgui.h)
 // An image's nine pieces (or one stretched piece) on `d` (null: counted only); quads (may be null): how many.
 KilnResult theme_draw_nine(ImDrawList* d, const ImTextureRef& tex, float iw, float ih, const KilnUiNineSlice& s, int* quads);

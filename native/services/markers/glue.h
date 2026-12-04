@@ -10,8 +10,8 @@
 //                                                           (S7, S8, §4.4, §4.5)
 //
 // The glue owns the core's callbacks and calls each part at fixed points; a part never subscribes to the core's world
-// lifecycle or a world's Post itself. Order at a client Post: anchors_post, link_client_post, then the logical notes are
-// taken and surfaces_client_post adds its visibility notes to the same batch. Order at a server Post: anchors_post,
+// lifecycle or a world's Post itself. Order at a client Post: surfaces_apply_deletes, anchors_post, link_client_post, then
+// the logical notes are taken and surfaces_client_post adds its visibility notes to the same batch. Order at a server Post: anchors_post,
 // link_server_post, then the server's notes. On a world's STOPPING: anchors_world, link_world, surfaces_world, then the
 // store clears and the last notes go out on the stopping thread.
 #ifndef KILN_MARKERS_GLUE_H
@@ -77,6 +77,9 @@ void anchors_drop(uint64_t serial);
 void surfaces_ready();                        // on_ready: kiln.render / kiln.ui, report markers.map, .compass, .world, .nameplates
 void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes);  // client STOPPING: terminal visibility notes, an empty frame snapshot
 void surfaces_client_post(std::vector<Note>* notes);
+// The player's deletes of Kiln map rows with the game's own map Remove since the last client Post (GitHub issue 163):
+// local records go from the store, received ones through the link. At the start of a client Post, before the link.
+void surfaces_apply_deletes();
 // kiln.markers.map v2 (surfaces.cpp, lane gel-native-map): the rules on the game's own map rows and their snapshot
 KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t count);
 KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);  // admission, visibility notes (appended), the native map list, the frame snapshot
@@ -91,6 +94,9 @@ KilnResult link_unsend(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnM
 KilnResult link_clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResult* r);
 KilnResult link_suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
 void link_release_owner(KilnOwner owner);     // release_owner: the owner's sent records
+// The player's deletes of received records (GitHub issue 163; receiver.h): whether the server takes them now, and one.
+bool link_takes_deletes();
+bool link_player_delete(const std::string& ns, uint64_t remote_generation, const std::string& key, uint64_t wire_id, uint32_t player);
 extern const KilnMarkersBridgeApi kBridgeTable;
 // Whether this build's record pairs that client build with that catalog (catalog.h map_pair_query, through the core's
 // KilnApi.feature; both lower-case hex). False before kiln_plugin_main or on a core without the answer (fail closed).

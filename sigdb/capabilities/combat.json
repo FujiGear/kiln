@@ -48,6 +48,16 @@
             "speed/seq.time",
             "speed/graph.server_actor"
           ],
+          "enums": [
+            "keen::actor::ActionSequenceTrigger.Primary",
+            "keen::actor::ActionSequenceTrigger.Primary_Tap",
+            "keen::actor::ActionSequenceTrigger.Primary_Hold",
+            "keen::actor::ActionSequenceTrigger.Heavy",
+            "keen::actor::ActionSequenceTrigger.Tool",
+            "keen::actor::ActionSequenceTrigger.SpecialAbility",
+            "keen::actor::ActionSequenceTrigger.ExternalAbortAndOverride",
+            "keen::ranged_weapon::WeaponType.Bow"
+          ],
           "literals": [
             "native/services/combat/action_speed.cpp:614-615 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
           ],
@@ -61,7 +71,8 @@
         "native/services/combat/action_speed.cpp:607-621",
         "native/services/combat/action_speed.cpp:318-338"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.16 the routes' trigger and weapon type numbers come from kiln.types by name (action_speed.cpp on_ready): a missing name leaves only the actions it names at the game's timing, with a note in the status"
     },
     "combat.action_speed.client": {
       "kind": "sigdb-feature",
@@ -230,6 +241,9 @@
           "constants": [
             "speed/bow.params"
           ],
+          "enums": [
+            "keen::ranged_weapon::WeaponType.Bow"
+          ],
           "at": "native/services/combat/action_speed.cpp:332"
         }
       ],
@@ -240,7 +254,8 @@
         "native/services/combat/action_speed.cpp:631-637",
         "native/services/combat/action_speed.cpp:332"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.16 Bow comes from kiln.types by name (action_speed.cpp on_ready): without it the bow keeps the game's durations"
     },
     "combat.deaths": {
       "kind": "sigdb-feature",
@@ -257,7 +272,13 @@
         "native/services/combat/combat.cpp:2415-2418"
       ],
       "confidence": "checked",
-      "note": "walks the game's event queue blocks (evq.*) and the actor state for deaths; reads only"
+      "note": "walks the game's event queue blocks (evq.*) and the actor state for deaths; reads only. Since 0.2.0-dev.32.16 the death record's size and its dead entity id come from kiln.types at on_ready: without them only death events are off",
+      "inputs": {
+        "layouts": [
+          "keen::ecs::EntityDiedEvent@size",
+          "keen::ecs::EntityDiedEvent.deadEntityId"
+        ]
+      }
     },
     "combat.falls": {
       "kind": "sigdb-feature",
@@ -358,13 +379,35 @@
             "combat/hit.size",
             "combat/hit.kind",
             "combat/hit.flags",
-            "combat/hit.health_change"
+            "combat/hit.health_change",
+            "combat/hit.target",
+            "combat/hit.root_target",
+            "combat/hit.source",
+            "combat/hit.root_source",
+            "combat/hit.impact"
+          ],
+          "layouts": [
+            "keen::ecs::HitCandidate.targetTransform",
+            "keen::ecs::HitCandidate.sourceTransform",
+            "keen::WorldTransform@size",
+            "keen::WorldTransform.position",
+            "keen::WorldTransform.orientation",
+            "keen::WorldTransform.scale",
+            "keen::Quaternion.x",
+            "keen::Quaternion.y",
+            "keen::Quaternion.z",
+            "keen::Quaternion.w"
+          ],
+          "enums": [
+            "keen::ecs::HitEventFlags.WasKillingBlow",
+            "keen::ecs::HitEventFlags.WasHealing",
+            "keen::ecs::HitEventFlags.ForceInterrupt"
           ],
           "literals": [
-            "native/services/combat/combat.cpp:2412-2414 hit record size 0x150, kind +0x144, flags +0x98, health change +0xBC (the captures must equal these)",
-            "native/services/combat/combat_internal.h:31-37 HitOffsets: root_source +0x90, target +0x94, root_target +0xA0, source +0xA4, stamina +0xC0, aggro +0xC8, impact_id +0xD4 (uncaptured)"
+            "native/services/combat/combat.cpp:2832-2840 hit record size 0x150, kind +0x144, flags +0x98, health change +0xBC (the captures must equal these)",
+            "native/services/combat/combat_internal.h:34-40 HitOffsets: position +0x6C, normal +0x78, direction +0x84, permission source +0xA8, stamina +0xC0, aggro +0xC8, reaction +0xE0, push back +0xE2, target faction +0xF0 (uncaptured; the entity ids are captured, the transforms reflected)"
           ],
-          "at": "native/services/combat/combat.cpp:576-590"
+          "at": "native/services/combat/combat.cpp:591-605"
         }
       ],
       "api": [
@@ -372,12 +415,15 @@
         "Combat.Damage"
       ],
       "evidence": [
-        "native/services/combat/combat.cpp:2405-2414",
-        "native/services/combat/combat.cpp:2460-2472",
-        "native/services/combat/combat.cpp:576-590",
-        "native/services/combat/combat_internal.h:31-37"
+        "native/services/combat/combat.cpp:2829-2841",
+        "native/services/combat/combat.cpp:2888-2896",
+        "native/services/combat/combat.cpp:591-605",
+        "native/services/combat/combat_internal.h:29-40",
+        "native/services/combat/combat.cpp:2388-2440",
+        "native/services/combat/combat.cpp:2972-3009"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.16 the entity ids come from @combat/HitConclusion.entities (inputs of this row only); Kiln's own damage requests also need the HitCandidate transforms and HitEventFlags bits from kiln.types (read at on_ready): without them damage() refuses alone and the hooks stay on"
     },
     "combat.hold_filter": {
       "kind": "managed-row",
@@ -417,6 +463,23 @@
         "symbols": [
           "world/CurrentEntityId",
           "world/IterNext"
+        ],
+        "enums": [
+          "keen::AttachmentSlot.HandR",
+          "keen::AttachmentSlot.HandL"
+        ],
+        "layouts": [
+          "keen::ecs::CollisionEvent@size",
+          "keen::ecs::CollisionEvent.entityA",
+          "keen::ecs::CollisionEvent.entityB",
+          "keen::ecs::CollisionEvent.queryId",
+          "keen::ecs::CollisionEvent.position",
+          "keen::ecs::CollisionEvent.normal",
+          "keen::ecs::CollisionEvent.colliderFlagsB",
+          "keen::WorldTransform@size",
+          "keen::WorldTransform.position",
+          "keen::WorldTransform.orientation",
+          "keen::WorldTransform.scale"
         ]
       },
       "hooks": [
@@ -479,7 +542,7 @@
         "native/services/combat/sampler_bind.h:70-78"
       ],
       "confidence": "guess",
-      "note": "the sampler's links are listed as installed; which of them change state (the hand capture looks read-only) was not read hook by hook"
+      "note": "the sampler's links are listed as installed; which of them change state (the hand capture looks read-only) was not read hook by hook. Since 0.2.0-dev.32.16 the hand slots (AttachmentSlot HandR/HandL), the collision event and the world transform are checked by name in kiln.types at on_ready: a mismatch turns only the sampler off (the game's own sampling stays)"
     },
     "combat.pvp": {
       "kind": "sigdb-feature",
@@ -492,6 +555,9 @@
       "inputs": {
         "capabilities": [
           "kiln.abilities"
+        ],
+        "constants": [
+          "combat/pvp.var_offset"
         ]
       },
       "hooks": [
@@ -517,7 +583,7 @@
             "combat/pvp.acc_hierarchy"
           ],
           "literals": [
-            "native/services/combat/hostility.cpp:377 pvp.ctx_impact must be 0x40, pvp.root_field 4",
+            "native/services/combat/hostility.cpp:380 pvp.ctx_impact must be 0x40, pvp.root_field 4",
             "native/services/combat/hostility_core.h:33 kExpectedEnemyMask 0xF67E (the faction leaves are asked and must answer this)"
           ],
           "at": "native/services/combat/hostility.cpp:184-200"
@@ -531,7 +597,8 @@
         "native/services/combat/hostility.cpp:369-397",
         "native/services/combat/hostility.cpp:184"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.16 the impact variable's value offset comes from @combat/pvp.IsEnemy.args (the game's own isEnemy): without it these answers stay the game's"
     },
     "combat.pvp.masks": {
       "kind": "sigdb-feature",
@@ -544,6 +611,9 @@
       "inputs": {
         "features": [
           "combat.pvp"
+        ],
+        "constants": [
+          "combat/pvp.var_offset"
         ]
       },
       "hooks": [
@@ -560,7 +630,8 @@
             "combat/pvp.FilterFaction",
             "combat/pvp.HasFaction"
           ],
-          "at": "native/services/combat/hostility.cpp:184-200"
+          "at": "native/services/combat/hostility.cpp:184-200",
+          "literals": []
         }
       ],
       "api": [
@@ -640,6 +711,14 @@
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
           ],
+          "enums": [
+            "keen::FactionType.Player",
+            "keen::FactionType.AutomatedPlayer",
+            "keen::FactionType.PlayerAlly",
+            "keen::FactionType.Environment",
+            "keen::FactionType.HitAll",
+            "keen::FactionType.HitOthers"
+          ],
           "at": "native/services/combat/shelter.cpp:1-20"
         }
       ],
@@ -651,7 +730,7 @@
         "native/services/combat/shelter.cpp:155-165"
       ],
       "confidence": "checked",
-      "note": "the row says available with the hit path; aggro and buffs are parts its text names"
+      "note": "the row says available with the hit path; aggro and buffs are parts its text names; since 0.2.0-dev.32.16 the factions its rules compare come from kiln.types by name (combat.cpp on_ready): without one the shelter is off at on_ready with the names in its text and takes no hold"
     },
     "combat.shelter.buffs": {
       "kind": "sigdb-feature",
@@ -725,6 +804,11 @@
           "constants": [
             "combat/hit.health_change"
           ],
+          "enums": [
+            "keen::FactionType.Player",
+            "keen::FactionType.AutomatedPlayer",
+            "keen::FactionType.PlayerAlly"
+          ],
           "literals": [
             "native/services/combat/combat.cpp:2412-2414 hit record size 0x150, kind +0x144, flags +0x98, health change +0xBC (the captures must equal these)"
           ],
@@ -738,7 +822,8 @@
         "native/services/combat/combat.cpp:2563-2572",
         "native/services/content/villagercombat.hpp:38"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.16 the players' side factions come from kiln.types by name (combat.cpp on_ready): without one the guard is off and its row is reported again before kiln.content's boot prepare reads it"
     },
     "kiln.combat": {
       "kind": "service",

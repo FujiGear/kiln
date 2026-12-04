@@ -48,6 +48,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [npcs.md](npcs.md) | Friendly NPCs and quests in the game's own UI |
 | [npc-speech.md](npc-speech.md) | kiln.npcspeech / Kiln.Npcs: a mod's lines in the game's speech bubble over a friendly NPC (`Npcs.Say`, `Npcs.Speech` Suppress / Replace), host-decided, shown by Kiln clients (since 0.2.0-dev.31.16, mod API 0.2.23); since 0.2.0-dev.32 picks per greeting, farewells, the dialogue menu's own line, replies and talk-page topics (`Npcs.Farewells`, `MenuLine`, `MenuSay`, `Topics`) Guide: [modding/npc-dialogue.md](../modding/npc-dialogue.md). |
 | [notices.md](notices.md) | Notices: short messages on a player's screen from the server, Kiln's toast (solo, co-op host and joined Kiln players; chat for the others; since 0.2.0-dev.31.33, mod API 0.2.30) |
+| [loot-chests.md](loot-chests.md) | Loot chests (Kiln.Blocks): one chest instance filled from a policy of its own (loot table or entries, slots, gear level and rarest rarity, refill timer) and optionally locked behind an item the server takes once per unlock; kept with the chest in the world's data (since 0.2.0-dev.32.16) |
 | [survivors.md](survivors.md) | kiln.survivors: recruit roster survivors, give their summon tool, summon them into a base, assign beds (since 0.2.0-dev.31) |
 | [pacing.md](pacing.md) | kiln.pacing: where the game waits, and its task pools |
 | [player-state.md](player-state.md) | Player state and actions |
@@ -61,6 +62,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [replication.md](replication.md) | kiln.repl / Kiln.Replication: the network inspector: what the server sends each player (counters, watches on one entity, captures), read only |
 | [registry.md](registry.md) | kiln.registry / kiln.registry.live: Kiln-owned data fields, staged edits and explicit live changes with compare-before-write/revert |
 | [rules.md](rules.md) | Kiln.Rules: what players may do, and what it costs them |
+| [rule-zones.md](rule-zones.md) | Rule zones and altar classes (Kiln.Rules): areas with switchable rules (no building, no terraforming, no glider, no respawn here, visitors only), exemptions by group, the smallest zone deciding, kept with the world; a Flame Altar's class gating fast travel to it (since 0.2.0-dev.32.16) |
 | [saves.md](saves.md) | kiln.saves: save events and persistent mod data |
 | [screen.md](screen.md) | kiln.screen / ScreenEffects: full-screen effects |
 | [settings.md](settings.md) | kiln.settings: the server's game settings, live |
@@ -125,6 +127,9 @@ row above and grows its own page.
 | [items.md](items.md#from-a-joined-client-since-020-dev3213) | kiln.items.client / `ClientItems` (Kiln.Items, since 0.2.0-dev.32.13): a game client's own view of inventories (read, find, container names, positions) and the local player's item moves sent through the game's own client request path, so they work on any server; the server checks and runs each move; paced one per 100 ms |
 | [worldstate.md](worldstate.md) | worldState through the Gate (`Kiln.Gate`, experimental `KILNX032`): the running server world's live values and the actions that change them, owned by the mod that asks, journaled and reverted when it goes (since 0.2.0-dev.32) |
 | [render-textures.md](render-textures.md) | `Render.CreateTexture` / kiln.render v6 `texture_*` (Kiln.Ui, client): owner-scoped GPU textures filled by captures of the presented frame (once or repeating, budgeted), CPU read-back, `RenderDraw.ImageQuad` and `WorldDraw.Image` (an image on a plane in the world); capabilities `ui.render_texture`, `ui.world_image` (since 0.2.0-dev.32.14) |
+| [world-faces.md](world-faces.md) | `Render.CreateFaces` / kiln.render v7 `faces_*` (Kiln.Ui, client): owner-scoped batches of translucent faces in the world (`WorldFace`, `WorldFace.CellSide` for voxel sides), drawn by Kiln's overlay at every frame and tested against the game's scene depth (read at its upscaler pass), with a per-frame face budget; capabilities `ui.world_faces`, `ui.world_faces.depth` (since 0.2.0-dev.32.16) |
+| [client-build-cursor.md](client-build-cursor.md) | kiln.client.build_cursor / `BuildCursor` (Kiln.Ui, client, since 0.2.0-dev.32.16): a mod's session-scoped target (world position and surface normal) for the game's own building cursor: the hammer's shapes and held props are placed there instead of under the crosshair; the server judges the placement as always |
+| [gameplay-hammer.md](gameplay-hammer.md) | kiln.gameplay.hammer / `HammerMaterials` (Kiln.Gameplay, server, since 0.2.0-dev.32.16): a voxel material per player for the game's own hammer placements (any terrain or building material the game defines) |
 
 ### Kiln-internal pages
 

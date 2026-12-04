@@ -1,0 +1,97 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.client.build_cursor on the game client (since 0.2.0-dev.32.16; docs/kiln/services/client-build-cursor.md; docs/re/client.md, 'The building cursor's query'). The client world's program client_cursor calls the gameplay crosshair trace (client/CrosshairTrace, client-crosshair.json) and right after it the cursor query (client/CursorQuery): rcx = a result in client_cursor's own frame ([rbp + client/cursorq.result]), rdx = the camera context, r8 = the query descriptor, r9 = the trace's result. The cursor query's result is what the building cursor is made of: an optional hit {WorldPosition (3 x i64, 32.32 fixed point) at +0, the surface normal (3 x f32) at +client/cursorq.normal, the hovered voxel material (u8) at +client/cursorq.material, set (u8) at +client/cursorq.valid}. client_cursor copies the material into ClientPlayerInputData.cursorInput.hoveredVoxelMaterialId, and the cursor transform builder (the function the consumer probe sits in, called twice: primary and secondary transform) turns the hit into ClientCursor's transforms and flags, and so into cursorInput, which the server judges again (server_cursor_no_prediction). Kiln's link is the instruction right after the query's call (a 7-byte mov rcx, [rbp + disp32], relocatable): the result is complete there and nothing has read it yet. A session's target is written over it there. Found on clients 26430625, 27054636, 27063612 and 27093864 (static, capstone over read-only copies); tools/sigport/tests/test_client_build_cursor.py checks it.",
+  "symbols": {
+    "client/CursorQueryObserved": {
+      "comment": "client_cursor right after its call of the cursor query: lea r9, [rbp + crosshair.hit]; lea r8, [rbp + desc]; lea rdx, [rbp + camera]; lea rcx, [rbp + client/cursorq.result]; call client/CursorQuery; then the link's instruction, mov rcx, [rbp + disp32] (7 bytes). rbp is client_cursor's frame base, unchanged by the call (nonvolatile).",
+      "find": [
+        {
+          "pattern": "4C 8D 8D ?? ?? ?? ?? 4C 8D 45 ?? 48 8D 95 ?? ?? ?? ?? 48 8D 8D {client/cursorq.result:d32} E8 {client/CursorQuery:rel32} 48 8B 8D ?? ?? ?? ??",
+          "offset": 30
+        }
+      ]
+    },
+    "client/CursorQueryHit": {
+      "comment": "the query's store of a hit (rbx = the result): 16 bytes at +0 (x, y of the 32.32 position), 16 at +0x10 (z, then the normal's x and y), 8 at +0x20 (the normal's z, then the material byte and padding), then set = 1 at +client/cursorq.valid. One strategy per build shape (a named symbol, not a probe: a probe needs every strategy to match): client 26430625 keeps the last 8 bytes at [rsp + disp8], the later clients at [rbp + disp8].",
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/CursorQuery",
+            "size": 2304
+          },
+          "pattern": "0F 11 13 66 0F 14 C7 0F 11 43 10 F3 44 0F 11 4C 24 ?? F2 0F 10 44 24 ?? F2 0F 11 43 20 C6 43 {client/cursorq.valid:d8} 01"
+        },
+        {
+          "scope": {
+            "symbol": "client/CursorQuery",
+            "size": 2304
+          },
+          "pattern": "0F 11 13 66 0F 14 C7 0F 11 43 10 F3 44 0F 11 4D ?? F2 0F 10 45 ?? F2 0F 11 43 20 C6 43 {client/cursorq.valid:d8} 01"
+        }
+      ]
+    },
+    "@client/CursorTransform.hit": {
+      "comment": "the cursor transform builder's read of the query's result (rax = the result, its stack argument): set at +client/cursorq.valid (else no transform), the normal at +client/cursorq.normal (x and y as one 8-byte load, z at normal + 8; a normal near zero in every axis is no transform either), then the position as two 16-byte loads at +0 and +0x10. Unscoped: one match on each client.",
+      "find": [
+        {
+          "pattern": "48 8B 85 ?? ?? ?? ?? 80 78 {client/cursorq.valid:d8} 00 0F 84 ?? ?? ?? ?? F2 0F 10 40 {client/cursorq.normal:d8} 66 0F 6F 0D ?? ?? ?? ?? F3 0F 10 15 ?? ?? ?? ?? F2 0F 11 44 24 ?? 0F 54 C1 0F 2F D0 72 ?? F3 0F 10 44 24 ?? 0F 54 C1 0F 2F D0 72 ?? F3 0F 10 40 20"
+        }
+      ]
+    },
+    "client/CursorQueryMaterial": {
+      "comment": "client_cursor's copy of the hit's material into cursorInput.hoveredVoxelMaterialId (r13 = ClientPlayerInput), behind the result's set byte: both read as frame offsets (client/cursorq.valid_at, client/cursorq.material_at). Kiln checks valid_at = result + valid and takes material = material_at - result. One strategy per build shape (a named symbol, as above): client 26430625 compares with dil (0), the later clients with an immediate 0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/CursorQueryObserved",
+            "size": 256
+          },
+          "pattern": "40 38 BD {client/cursorq.valid_at:d32} 74 ?? 80 7D ?? 02 74 ?? 0F B6 85 {client/cursorq.material_at:d32} 41 88 85"
+        },
+        {
+          "scope": {
+            "symbol": "client/CursorQueryObserved",
+            "size": 256
+          },
+          "pattern": "80 BD {client/cursorq.valid_at:d32} 00 74 ?? 80 7D ?? 02 74 ?? 0F B6 85 {client/cursorq.material_at:d32} 41 88 85"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "client/cursorq.result": {
+      "comment": "the cursor query's result in client_cursor's frame (rbp + this): 0x350 on client 26430625, 0x390 on the later clients"
+    },
+    "client/cursorq.valid": {
+      "comment": "the result's set byte (0x28 on every client)"
+    },
+    "client/cursorq.normal": {
+      "comment": "the result's surface normal, 3 x f32 (0x18 on every client)"
+    },
+    "client/cursorq.valid_at": {
+      "comment": "the set byte as a frame offset, where client_cursor reads it (result + valid)"
+    },
+    "client/cursorq.material_at": {
+      "comment": "the hovered material byte as a frame offset, where client_cursor reads it (result + 0x24 on every client)"
+    }
+  },
+  "features": {
+    "client.build_cursor_query": {
+      "symbols": [
+        "client/CursorQueryObserved",
+        "client/CursorQuery",
+        "client/CursorQueryHit",
+        "@client/CursorTransform.hit",
+        "client/CursorQueryMaterial"
+      ],
+      "constants": [
+        "client/cursorq.result",
+        "client/cursorq.valid",
+        "client/cursorq.normal",
+        "client/cursorq.valid_at",
+        "client/cursorq.material_at"
+      ]
+    }
+  }
+}

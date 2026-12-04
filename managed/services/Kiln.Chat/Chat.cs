@@ -481,7 +481,44 @@ public static unsafe partial class Chat
 
     // ---- internals ----
 
+    // Since 0.2.0-dev.32.16 Kiln subscribes for its own /build in every world (Kiln.Build's BuildStartup). Until a mod asks
+    // for players' lines (a Received handler, a command of its own or a share of one of Kiln's, Diagnostics.Inject),
+    // Kiln.Chat takes only the lines that name one of these commands (or an alias); every other line goes on to the game
+    // untouched, as with no subscription. So on a server where no mod asked, Kiln's other commands (/help, /types,
+    // /component, /quests ...) stay out of the chat, as before.
+    private static readonly HashSet<string> KilnOnly = new(StringComparer.OrdinalIgnoreCase);
+    private static volatile bool _modsAsked;
+
+    /// <summary>A mod asked for players' lines: every line goes to the handlers and the commands.</summary>
     internal static bool EnsureSubscribed()
+    {
+        _modsAsked = true;
+        return Subscribe();
+    }
+
+    /// <summary>Kiln's own command <paramref name="command"/> (a registered name) takes players' lines that name it, also
+    /// where no mod asked for players' lines; other lines stay the game's until one does.</summary>
+    internal static bool EnsureSubscribedFor(string command)
+    {
+        lock (Lock) KilnOnly.Add(command);
+        return Subscribe();
+    }
+
+    /// <summary>Whether Kiln.Chat takes <paramref name="text"/>: every line once a mod asked, else only a command line
+    /// naming one of the commands given to <see cref="EnsureSubscribedFor"/>.</summary>
+    internal static bool Takes(string text)
+    {
+        if (_modsAsked) return true;
+        if (!Commands.IsCommandLine(text)) return false;
+        var rest = text.AsSpan(Commands.Prefix.Length);
+        var n = 0;
+        while (n < rest.Length && !char.IsWhiteSpace(rest[n])) n++;
+        var info = Commands.Find(rest[..n].ToString());
+        if (info is null) return false;
+        lock (Lock) return KilnOnly.Contains(info.Name);
+    }
+
+    private static bool Subscribe()
     {
         var t = T;
         if (t == null) return false;
@@ -507,6 +544,7 @@ public static unsafe partial class Chat
         try
         {
             var text = m->Text.ToString();
+            if (!Takes(text)) return 0;  // no mod asked and not a line for Kiln's own command: the game's, untouched
             // The service fills the sender from the connection record; without one only the handle is set.
             var player = m->Sender.Entity != 0 || m->Sender.Name[0] != 0 ? Convert(&m->Sender) : null;
             var message = new ChatMessage(m->Id, player, m->Sender.Connection, text, Commands.IsCommandLine(text));

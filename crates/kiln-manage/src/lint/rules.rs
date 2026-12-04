@@ -214,7 +214,7 @@ struct DefRec {
     span: Span,
 }
 
-/// Every GUID and name the mods define (Def / DefName annotations), with derived ids.
+/// Every GUID and name the mods define (Def / DefName annotations and block-made item names), with derived ids.
 struct Defs {
     guids: Vec<DefRec>,
     names: Vec<DefRec>,
@@ -224,6 +224,8 @@ struct Defs {
     by_id: HashMap<String, HashMap<u32, Vec<usize>>>,
     /// Every GUID a mod makes exist (definitions, assets.json resources, cook outputs): for "resources" references.
     resources: HashMap<String, Vec<usize>>,
+    /// The ids of the linted mods: a dotted reference that starts with one names a mod's item (`<mod-id>.<block-key>`).
+    mod_ids: HashSet<String>,
 }
 
 /// GUID namespaces that share one id space at run time.
@@ -236,7 +238,7 @@ fn guid_group(ns: &str) -> &str {
 
 impl Defs {
     fn collect(mods: &[LMod]) -> Defs {
-        let mut d = Defs { guids: vec![], names: vec![], by_name: HashMap::new(), by_guid: HashMap::new(), by_id: HashMap::new(), resources: HashMap::new() };
+        let mut d = Defs { guids: vec![], names: vec![], by_name: HashMap::new(), by_guid: HashMap::new(), by_id: HashMap::new(), resources: HashMap::new(), mod_ids: mods.iter().filter_map(|m| m.id.clone()).collect() };
         for (mi, m) in mods.iter().enumerate() {
             for f in &m.files {
                 for a in &f.annots {
@@ -278,6 +280,10 @@ impl Defs {
                     }
                 }
             }
+        }
+        for r in block_item_names(mods) {
+            d.by_name.entry(r.ns.clone()).or_default().entry(r.value.clone()).or_default().push(r.m);
+            d.names.push(r);
         }
         d
     }
@@ -354,6 +360,48 @@ impl Defs {
             }
         }
     }
+}
+
+/// The item debug names emitted by Kiln.Blocks' Compiler, Items/Draft and Tools/ToolCompiler. Display names and Was
+/// do not change these names: Was keeps the GUID, but the current block key is still the item's debug name.
+fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
+    // A terrain brush is only a part until a building tool owns it (possibly a tool in another linted mod).
+    let mut brushes = HashSet::new();
+    for m in mods {
+        let Some(id) = m.id.as_deref() else { continue };
+        for f in m.files.iter().filter(|f| f.kind == "blocks") {
+            for tool in f.root.as_ref().and_then(|r| r.get("buildingTools")).and_then(Node::as_object).into_iter().flatten() {
+                for brush in tool.value.get("brushes").and_then(Node::as_array).into_iter().flatten().filter_map(Node::as_str) {
+                    let (owner, key) = brush.split_once(':').unwrap_or((id, brush));
+                    brushes.insert((owner.to_string(), key.to_string()));
+                }
+            }
+        }
+    }
+    let mut names = Vec::new();
+    for (mi, m) in mods.iter().enumerate() {
+        let Some(id) = m.id.as_deref() else { continue };
+        // A block key defined twice is the blocks rule's KL305 (the later block replaces the earlier): one item, one finding.
+        let mut keys = HashSet::new();
+        for f in m.files.iter().filter(|f| f.kind == "blocks") {
+            let Some(root) = &f.root else { continue };
+            for section in ["spells", "weapons", "items", "wands", "armor", "stations", "props", "cosmetics", "containers", "doors", "beds", "seats", "blueprints", "hair", "beards", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes", "abilities"] {
+                for b in root.get(section).and_then(Node::as_object).into_iter().flatten() {
+                    if b.value.as_object().is_none() { continue; }
+                    if section == "terrainMaterials" && b.value.get("placeable").and_then(Node::as_bool) != Some(true) { continue; }
+                    if section == "terrainBrushes" && !brushes.contains(&(id.to_string(), b.key.clone())) { continue; }
+                    // AbilityCompiler defines an ItemBlock called "<ability>.item" only when Item is present.
+                    let suffix = if section == "abilities" {
+                        if b.value.get("item").and_then(Node::as_object).is_none() { continue; }
+                        ".item"
+                    } else { "" };
+                    if !keys.insert(b.key.clone()) { continue; }
+                    names.push(DefRec { m: mi, file: f.display.clone(), ns: "items".into(), value: format!("{id}.{}{suffix}", b.key), span: b.key_span });
+                }
+            }
+        }
+    }
+    names
 }
 
 /// KL406: a recipe makes an item that rolls its rarity or level. The game's recipe tooltip shows `rarity` and the lowest
@@ -670,7 +718,7 @@ enum Form {
     Skip,
 }
 
-fn classify(value: &str, forms: &[String], section: &str) -> (String, Form) {
+fn classify(value: &str, forms: &[String], section: &str, defs: &Defs) -> (String, Form) {
     let has = |f: &str| forms.iter().any(|x| x == f);
     let sec = section.to_string();
     if section == "languages" || has("lang") {
@@ -681,7 +729,15 @@ fn classify(value: &str, forms: &[String], section: &str) -> (String, Form) {
     }
     for (prefix, target) in [("item:", "items"), ("like:", "items"), ("template:", "templates")] {
         if let Some(rest) = value.strip_prefix(prefix) {
-            let name = rest.split('.').next().unwrap_or(rest).to_string();
+            // Block-made items have dotted names. Resolve the complete known name before reading an optional
+            // field suffix (item:<mod>.<block>.iconModel), rather than truncating it to the mod id.
+            // Unknown: a game name has no dots (item:<name>.<field>), but one under a linted mod's id is that mod's
+            // missing item, said and fixed whole rather than as the mod id.
+            let first = rest.split('.').next().unwrap_or(rest);
+            let name = defs.by_name.get(target).into_iter().flat_map(|names| names.keys())
+                .filter(|name| rest.strip_prefix(name.as_str()).is_some_and(|tail| tail.is_empty() || tail.starts_with('.')))
+                .max_by_key(|name| name.len()).map(String::as_str)
+                .unwrap_or(if defs.mod_ids.contains(first) { rest } else { first }).to_string();
             return (target.into(), if suggest::has_wild(&name) { Form::Glob(name) } else { Form::Name(name) });
         }
     }
@@ -723,7 +779,7 @@ fn refs(out: &mut Out, m: &LMod, mi: usize, f: &LFile, cat: Option<&Catalog>, de
     let deps = deps_of(m);
     for a in &f.annots {
         let Annot::Ref { section, forms, missing, value, span, pointer } = a else { continue };
-        let (section, form) = classify(value, forms, section);
+        let (section, form) = classify(value, forms, section, defs);
         let csec = cat.and_then(|c| c.section(&section));
         // local definitions of this section: which mods define it
         let local: Option<Vec<usize>> = match &form {
@@ -2062,7 +2118,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("vfx", "vfx"), ("materials", "material"), ("screenEffects", "screen effect"), ("materialTweaks", "material tweak"), ("buildingMaterials", "building material"), ("terrainMaterials", "terrain material"), ("surfaces", "surface"), ("strengths", "strength"), ("spells", "spell"), ("weapons", "weapon"), ("statuses", "status"), ("effects", "effect"), ("items", "item"), ("wands", "wand"), ("armor", "armor"), ("stations", "station"),
         ("looks", "look"), ("weaponStats", "weapon stats"), ("armorStats", "armor stats"), ("weaponClasses", "weapon class"), ("armorSlots", "armor slot"), ("armorSets", "armor set"), ("onHits", "on-hit"),
         ("cosmetics", "cosmetic"), ("wornLooks", "worn look"),
-        ("containers", "container"), ("doors", "door"), ("beds", "bed"), ("seats", "seat"), ("interactions", "interaction"), ("blueprints", "blueprint"), ("hair", "hair"), ("beards", "beard"),
+        ("containers", "container"), ("doors", "door"), ("beds", "bed"), ("seats", "seat"), ("interactions", "interaction"), ("blueprints", "blueprint"), ("scaledShapes", "scaled shape"), ("hair", "hair"), ("beards", "beard"),
         ("perks", "perk"), ("abilities", "ability"), ("talents", "talent"), ("talentTrees", "talent tree"), ("triggers", "trigger"),
         ("creatures", "creature"), ("npcs", "NPC"), ("bodies", "body"), ("animations", "animation"), ("ais", "AI"), ("behaviours", "behaviour"), ("attacks", "attack"), ("rules", "rule"),
         ("lootTables", "loot table"), ("recipes", "recipe"),

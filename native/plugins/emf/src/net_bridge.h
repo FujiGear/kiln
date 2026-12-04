@@ -31,6 +31,7 @@ struct NetClientDetours {
     NetFlushFn flush;
     NetAddFn add;
 };
-NetClientDetours net_client_test_install(NetFlushFn flush, NetSendFn send, NetAddFn add);
+// `chat_add_value`: where a consumed line's u32 result goes (sigdb emf/chat_add.value; 4 on every client Kiln has a record of)
+NetClientDetours net_client_test_install(NetFlushFn flush, NetSendFn send, NetAddFn add, size_t chat_add_value = 4);
 #endif
 } // namespace kemf

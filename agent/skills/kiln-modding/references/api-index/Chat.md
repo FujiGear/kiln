@@ -288,6 +288,7 @@ enum: Everyone, Admin, Console
 - `static Argument(string name, ArgumentType type) -> ArgumentNode` — A typed argument node; its value is `context.Get<T>(name)`.
 - `static Complete(CommandSource source, string text, int max = 50) -> CommandCompletion` — Completions for a partly typed line ("/he", "/heal Al", "/time set "): command names, subcommands, player names...
 - `static Describe(CommandSource? visibleTo = null) -> Json.Nodes.JsonArray` — Every command (visible to `visibleTo`) as JSON: name, usage lines, node, tree.
+- `static DoubledPrefixAvailable { get; } -> bool` `0.2.44` — Command names and aliases may start with one slash, making // commands with the default prefix.
 - `static Execute(CommandSource source, string line) -> CommandResult` — Runs a command line ("time set 7" or "/time set 7") as `source`.
 - `static Find(string name) -> CommandInfo?` — The command registered under `name` or one of its aliases (case-insensitive); null when there is none.
 - `static IsAdmin(CommandSource source) -> bool` — Admin rights of a source: console always; remote as declared; players through the admin check (default: their user...

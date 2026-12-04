@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "EMF 0.6.0 mod-message client chat functions. Patterns from matenm/emf-enshrouded v0.6.0 src/common/signatures.cpp (MIT, EMF contributors); checked upstream on client svn 1273043, 1285601 and 1287369. Since 0.2.0-dev.32.6 the reviewed images are the qualification of emf.net_client (data: api_net_client.cpp asks KilnApi.feature(\"qualified/emf.net_client\"), no hash list compiled in) and the GameClient's chat slot is captured (emf/gc.chat, 0xf8) from the game's own ClientOutboxFlush. Client 27054636 (9dc2f50d): ChatClientSend, ClientOutboxFlush and chat/ChatLogAdd are client 26430625's instructions (relocations aside; static, emf_net_client_sigdb_test.py). No server overlay.",
+  "comment": "EMF 0.6.0 mod-message client chat functions. Patterns from matenm/emf-enshrouded v0.6.0 src/common/signatures.cpp (MIT, EMF contributors); checked upstream on client svn 1273043, 1285601 and 1287369. Since 0.2.0-dev.32.6 the reviewed images are the qualification of emf.net_client (data: api_net_client.cpp asks KilnApi.feature(\"qualified/emf.net_client\"), no hash list compiled in) and the GameClient's chat slot is captured (emf/gc.chat, 0xf8) from the game's own ClientOutboxFlush. Client 27054636 (9dc2f50d): ChatClientSend, ClientOutboxFlush and chat/ChatLogAdd are client 26430625's instructions (relocations aside; static, emf_net_client_sigdb_test.py). Since 0.2.0-dev.32.16 where a consumed line's u32 result goes is captured too (emf/chat_add.value, 4) from ChatLogAdd's own early-out; api_net_client.cpp compiled in +4 before. No server overlay.",
   "symbols": {
     "emf/ChatClientSend": {
       "find": [
@@ -28,12 +28,28 @@
           "pattern": "48 8B F1 48 8D 95 ?? ?? ?? ?? 48 8B 89 {emf/gc.chat:d32} E8"
         }
       ]
+    },
+    "@emf/ChatLogAdd.result": {
+      "comment": "ChatLogAdd(out, chat system, kind, text, ...) +0x28: its early-out fills the result it returns: mov [rcx+value],ebp; mov rax,rcx; mov byte [rcx],0x12 (the code byte at +0, a u32 at emf/chat_add.value). api_net_client.cpp writes a consumed #!emf1 line's result the same way (code 0, u32 0). Its success path writes the same field (+0x36a: mov [r13+4],ebp; mov [r13+0],bpl) on clients 26430625 to 27093864.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "chat/ChatLogAdd",
+            "size": 64
+          },
+          "pattern": "89 69 {emf/chat_add.value:d8} 48 8B C1 C6 01 12"
+        }
+      ]
     }
   },
   "constants": {
     "emf/gc.chat": {
       "min_votes": 1,
       "comment": "GameClient: its chat system (0xf8 on clients 26430625 and 27054636). Capture: @emf/ClientOutboxFlush.chat."
+    },
+    "emf/chat_add.value": {
+      "min_votes": 1,
+      "comment": "ChatLogAdd's result: the offset of its u32 after the code byte (4 on clients 26430625, 27054636, 27063612 and 27093864). Capture: @emf/ChatLogAdd.result."
     }
   },
   "features": {
@@ -42,10 +58,12 @@
         "emf/ChatClientSend",
         "emf/ClientOutboxFlush",
         "@emf/ClientOutboxFlush.chat",
-        "chat/ChatLogAdd"
+        "chat/ChatLogAdd",
+        "@emf/ChatLogAdd.result"
       ],
       "constants": [
-        "emf/gc.chat"
+        "emf/gc.chat",
+        "emf/chat_add.value"
       ],
       "qualification": {
         "side": "client",
@@ -62,32 +80,36 @@
             "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
             "steam_build": 26430625,
             "constants": {
-              "emf/gc.chat": 248
+              "emf/gc.chat": 248,
+              "emf/chat_add.value": 4
             }
           },
           {
             "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
             "steam_build": 27054636,
             "constants": {
-              "emf/gc.chat": 248
+              "emf/gc.chat": 248,
+              "emf/chat_add.value": 4
             }
           },
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
             "constants": {
-              "emf/gc.chat": 248
+              "emf/gc.chat": 248,
+              "emf/chat_add.value": 4
             }
           },
           {
             "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
             "steam_build": 27093864,
             "constants": {
-              "emf/gc.chat": 248
+              "emf/gc.chat": 248,
+              "emf/chat_add.value": 4
             }
           }
         ],
-        "runtime_requirement": "api_net_client.cpp installs the client chat links only on these reviewed client images (the first three: EMF upstream's svn 1273043, 1285601, 1287369 list as it was compiled in; 27054636 since 0.2.0-dev.32.6, static: the three functions are 26430625's) and reads the chat system at GameClient+emf/gc.chat."
+        "runtime_requirement": "api_net_client.cpp installs the client chat links only on these reviewed client images (the first three: EMF upstream's svn 1273043, 1285601, 1287369 list as it was compiled in; 27054636 since 0.2.0-dev.32.6, static: the three functions are 26430625's) and reads the chat system at GameClient+emf/gc.chat; a consumed line's result u32 goes to +emf/chat_add.value."
       }
     }
   }

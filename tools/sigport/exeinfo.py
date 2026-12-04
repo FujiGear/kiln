@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from peimg import Image  # noqa: E402
+from loadpkl import load as restricted_load  # noqa: E402
 
 VERSION = 3
 DEFAULT_CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kiln" / "sigport"
@@ -164,8 +165,9 @@ class Exe:
     def _load_or_build(self):
         f = self.cache / f"{self.sha}.v{VERSION}.pkl" if self.cache else None
         if f and f.exists():
-            with open(f, "rb") as fh:
-                d = pickle.load(fh)
+            d = restricted_load(f)
+            if not isinstance(d, dict) or set(d) != set(self._cached):
+                raise ValueError(f"invalid sigport cache fields: {f}")
             self.__dict__.update(d)
             self._index()
             return

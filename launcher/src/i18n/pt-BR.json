@@ -503,6 +503,11 @@
       "ago": "há {dur}"
     },
     "map": {
+      "labelSize": "Tamanho do texto",
+      "iconSize": "Tamanho dos ícones",
+      "labelFont": "Fonte dos rótulos",
+      "size": {"s": "Pequeno", "m": "Médio", "l": "Grande", "xl": "Muito grande"},
+      "font": {"original": "Original", "sans": "Sans", "system": "Sistema"},
       "chestGold": "Baú de ouro",
       "chestSilver": "Baú de prata",
       "chestWood": "Baú de madeira",

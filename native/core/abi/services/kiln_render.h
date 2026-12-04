@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.render v6 (client only): per-frame drawing for mods on top of the game's picture, in screen space and at world
+ * kiln.render v7 (client only): per-frame drawing for mods on top of the game's picture, in screen space and at world
  * positions; v2 (0.2.0-dev.30.3, appended) outlines an entity's model with the game's own highlight. Registered by kiln-ui.dll next to kiln.ui (native/core/abi/services/kiln_ui.h), whose overlay frame it
  * draws into. Usage: docs/kiln/render.md. RE: docs/re/client-render.md ("The camera").
  *
@@ -57,10 +57,11 @@ extern "C" {
 #endif
 
 #define KILN_RENDER_SERVICE "kiln.render"
-#define KILN_RENDER_VERSION 6u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
+#define KILN_RENDER_VERSION 7u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
                                   (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2); v5: outline_shape
                                   and outline_shape_status, the model shape of a through-walls request (0.2.0-dev.32.13);
-                                  v6: image_quad and render textures with frame capture (0.2.0-dev.32.14) */
+                                  v6: image_quad and render textures with frame capture (0.2.0-dev.32.14); v7: world
+                                  faces tested against the scene depth (0.2.0-dev.32.16) */
 
 /* text flags */
 enum {
@@ -332,6 +333,124 @@ typedef struct KilnRenderTextureStatus {
     char detail[128];
 } KilnRenderTextureStatus; /* 168 bytes */
 
+/* ---- world faces (v7, since 0.2.0-dev.32.16) ----
+ * A face batch is a set of flat four-sided faces in the world (voxel sides, building previews, area marks), each a
+ * parallelogram with its own colour and alpha, drawn translucent by Kiln's overlay at every overlay frame while the batch
+ * lives. Unlike the drawing calls above, the faces can be tested against the game's scene depth: a face behind terrain, a
+ * wall or a character is hidden (or dimmed: occluded_alpha), one in front is drawn over the picture.
+ * Depth: the game's scene depth is read where its upscaler pass reads it (FSR 3, DLSS/DLAA or the game's third upscaler
+ * kind: sigdb feature ui.world_faces.depth, docs/kiln/render.md "World faces"). The first batch that asks for depth
+ * installs, on demand, Kiln's links on that pass (PassRecord and the render command executor): after the game's pass,
+ * kiln.render declares the depth texture with the use the game's FSR 3 branch gives it, flushes the barriers and writes a
+ * command of its own into the pass's command stream; when the game executes it, the depth is copied into a Kiln image.
+ * Nothing is installed for a player whose mods never ask. With anti-aliasing that does not upscale (no upscaler pass), on
+ * a build whose feature is off, or before the first frame there is no depth: depth_mode decides (TESTED: not drawn;
+ * TESTED_OR_PLAIN: drawn untested; PLAIN: never tested). faces_status says whether this frame had depth and why not.
+ * Drawing: in Kiln's overlay render pass, before ImGui's draw lists (under every kiln.render drawing and Kiln window),
+ * colours as the overlay writes them (like the drawing calls' colours), alpha blended, no depth written: faces of
+ * one batch are drawn in their order, batches in the frame plan's order (below).
+ * Budget per overlay frame: 131,072 faces in all. Batches are taken by priority (higher first), then the older first; a
+ * batch the budget cuts draws its first faces only (why_not BUDGET). The highest priority is drawn last (on top). A batch
+ * whose bounds are outside the view or behind the camera is skipped whole (OUT_OF_VIEW).
+ * Limits: 131,072 faces in a batch; 64 live batches and 262,144 faces per owner; 512 batches and 524,288 faces in all.
+ * Lifetime: owner-scoped like render textures. faces_release ends one, faces_clear ends an owner's and forgets them, the
+ * owner's retirement ends all of its; a batch also ends when the client world it was made in stops or another starts
+ * (one made with no world takes the next). Ended handles answer faces_info (ENDED) until the owner's faces_clear.
+ * Threads: every face function on any thread. */
+/* KilnRenderFaceBatch.flags */
+enum {
+    KILN_RENDER_FACES_HIDDEN = 1u,    /* kept but not drawn */
+    KILN_RENDER_FACES_CULL_BACK = 2u, /* a face is drawn only from its front: the side cross(edge_u, edge_v) points to */
+};
+/* KilnRenderFaceBatch.depth_mode */
+enum {
+    KILN_RENDER_DEPTH_TESTED = 0,         /* tested against the scene depth; not drawn in a frame without depth */
+    KILN_RENDER_DEPTH_TESTED_OR_PLAIN = 1,/* tested when the frame has depth, else drawn untested */
+    KILN_RENDER_DEPTH_PLAIN = 2,          /* never tested: drawn over the picture like the drawing calls */
+};
+/* KilnRenderFaceInfo.state */
+enum {
+    KILN_RENDER_FACES_LIVE = 0,        /* drawn at each overlay frame (why_not says what the last one did) */
+    KILN_RENDER_FACES_ENDED = 1,       /* terminal: released, its owner retired, the world changed */
+    KILN_RENDER_FACES_FAILED = 2,      /* terminal: refused at creation (a limit) */
+    KILN_RENDER_FACES_UNAVAILABLE = 3, /* no world faces here (a server, the overlay off): detail says why */
+};
+/* KilnRenderFaceInfo.reason and .refusal */
+enum {
+    KILN_RENDER_FACES_OK = 0,
+    KILN_RENDER_FACES_NO_BACKEND = 1,  /* a dedicated server or a process without Kiln's overlay */
+    KILN_RENDER_FACES_OVERLAY_OFF = 2, /* Kiln's overlay does not draw with Vulkan in this session */
+    KILN_RENDER_FACES_RELEASED = 3,    /* ENDED: faces_release or faces_clear */
+    KILN_RENDER_FACES_OWNER = 4,       /* ENDED: the owner retired (its mod unloaded) */
+    KILN_RENDER_FACES_WORLD = 5,       /* ENDED: the client world it was made in stopped, or another started */
+    KILN_RENDER_FACES_OWNER_LIMIT = 6, /* FAILED: the owner holds 64 live batches already */
+    KILN_RENDER_FACES_TOTAL_LIMIT = 7, /* FAILED: 512 live batches exist */
+    KILN_RENDER_FACES_FACE_LIMIT = 8,  /* FAILED (or faces_set's refusal): over 262,144 faces for the owner or 524,288 in all */
+};
+/* KilnRenderFaceInfo.why_not: what the last overlay frame did with the batch */
+enum {
+    KILN_RENDER_FACES_SHOWN_ALL = 0,         /* every face went to the GPU (back faces CULL_BACK drops count as drawn) */
+    KILN_RENDER_FACES_SHOWN_WAITING = 1,     /* no overlay frame since it was made */
+    KILN_RENDER_FACES_SHOWN_HIDDEN = 2,      /* the HIDDEN flag */
+    KILN_RENDER_FACES_SHOWN_EMPTY = 3,       /* no faces */
+    KILN_RENDER_FACES_SHOWN_OUT_OF_VIEW = 4, /* its bounds are outside the view */
+    KILN_RENDER_FACES_SHOWN_BUDGET = 5,      /* the frame's face budget cut some or all of it */
+    KILN_RENDER_FACES_SHOWN_NO_DEPTH = 6,    /* TESTED and the frame had no scene depth */
+    KILN_RENDER_FACES_SHOWN_NO_CAMERA = 7,   /* no camera this frame (feature render.camera, a menu) */
+    KILN_RENDER_FACES_SHOWN_ENDED = 8,       /* not live */
+    KILN_RENDER_FACES_SHOWN_GPU = 9,         /* its GPU buffer could not be made (memory); tried again next frame */
+};
+
+typedef struct KilnRenderFace {
+    float corner[3]; /* metres, relative to the batch's origin */
+    float edge_u[3]; /* the face is corner + a * edge_u + b * edge_v for a, b in 0..1 (metres) */
+    float edge_v[3];
+    uint32_t rgba;   /* 0xRRGGBBAA */
+} KilnRenderFace;    /* 40 bytes; every value finite, each coordinate within 65,536 m of the origin */
+
+typedef struct KilnRenderFaceBatch {
+    uint32_t size;           /* sizeof(KilnRenderFaceBatch) */
+    uint32_t flags;          /* KILN_RENDER_FACES_HIDDEN / _CULL_BACK */
+    double origin[3];        /* world metres; the faces are relative to it (finite, within 1e9 m) */
+    uint32_t depth_mode;     /* KILN_RENDER_DEPTH_* */
+    float occluded_alpha;    /* 0..1: the share of a face's alpha kept where the scene covers it (0: hidden) */
+    float depth_bias;        /* 0..1000 m a face may lie behind the scene and still count as in front */
+    float depth_bias_rel;    /* 0..1: plus this share of the face's distance (0.002: 2 mm per metre) */
+    int32_t priority;        /* the frame budget's order: higher first; also drawn later (on top) */
+    uint32_t reserved[3];    /* 0 */
+} KilnRenderFaceBatch;       /* 64 bytes */
+
+typedef struct KilnRenderFaceInfo {
+    uint32_t size;        /* set to sizeof(KilnRenderFaceInfo) before calling */
+    uint32_t state;       /* KILN_RENDER_FACES_LIVE .. _UNAVAILABLE */
+    uint32_t reason;      /* KILN_RENDER_FACES_* reason (0 while live) */
+    uint32_t refusal;     /* the last faces_set's refusal (FACE_LIMIT), 0 after one that was taken */
+    uint32_t faces;       /* faces in the batch (0 once ended) */
+    uint32_t drawn;       /* faces drawn in the last overlay frame */
+    uint32_t why_not;     /* KILN_RENDER_FACES_SHOWN_*: why fewer than all */
+    uint32_t tested;      /* 1: the last frame's faces were tested against the scene depth */
+    uint32_t version;     /* faces_set and faces_options calls taken */
+    uint32_t reserved;
+    uint64_t frame;       /* the overlay frame (kiln.ui present count) that last drew some of it; 0: none yet */
+    char detail[128];     /* why, in words, NUL-terminated; "" when nothing is wrong */
+} KilnRenderFaceInfo;     /* 176 bytes */
+
+typedef struct KilnRenderFacesStatus {
+    uint32_t size;          /* set to sizeof(KilnRenderFacesStatus) before calling */
+    uint32_t available;     /* 1: batches draw (the overlay draws with Vulkan); 0: detail says why */
+    uint32_t depth;         /* 1: the depth tap works on this build (feature ui.world_faces.depth, its checks) */
+    uint32_t depth_live;    /* 1: the last overlay frame had that frame's scene depth */
+    uint32_t batches;       /* live batches, all owners */
+    uint32_t faces;         /* faces in them */
+    uint32_t drawn;         /* faces drawn in the last overlay frame */
+    uint32_t budget;        /* faces per overlay frame (131,072) */
+    uint32_t depth_width, depth_height; /* the last depth copy's size (the game's render size) */
+    uint64_t depth_frames;  /* depth copies made */
+    uint64_t frames;        /* overlay frames that drew faces */
+    char detail[128];       /* why batches do not draw; "" when they do */
+    char depth_detail[128]; /* why the last frame had no depth (or the tap is off); "" when it had */
+} KilnRenderFacesStatus;    /* 312 bytes */
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -431,6 +550,28 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* texture_release)(KilnHandle texture);
     KilnResult(KILN_CALL* texture_clear)(KilnOwner owner);
     KilnResult(KILN_CALL* texture_status)(KilnRenderTextureStatus* out);
+    /* ---- v7 (since 0.2.0-dev.32.16; check header.size >= offsetof(KilnRenderApi, faces_status) + sizeof(void*)) ----
+     * faces_create: a face batch of `count` faces (0..131,072; faces may be NULL when 0) at batch->origin. KILN_OK with a
+     *   handle also when it is refused or there are no world faces here: faces_info says FAILED or UNAVAILABLE and why
+     *   (owner 0: Kiln's own, which never retires). KILN_ERR_INVALID_ARGUMENT: out or batch NULL, a short batch record,
+     *   an unknown flag or depth mode, reserved not 0, a value out of its range, a face with a non-finite value or one
+     *   beyond 65,536 m of the origin, count over 131,072. KILN_ERR_REVOKED: the owner is retiring.
+     * faces_set: replaces all of a live batch's faces (count 0 empties it). KILN_ERR_UNAVAILABLE: over the owner's or the
+     *   total face limit (the old faces stay; faces_info's refusal is FACE_LIMIT) or the batch is not live.
+     * faces_options: replaces a live batch's flags, origin, depth mode, bias and priority (moving or hiding it costs
+     *   no face copy). KILN_ERR_UNAVAILABLE: not live.
+     * faces_info: KILN_ERR_INVALID_ARGUMENT for a short record.
+     * faces_release: ends one (idempotent). faces_clear: ends every batch of the owner and forgets them all.
+     * faces_set, faces_options, faces_info, faces_release: KILN_ERR_NOT_FOUND for an unknown handle (or one faces_clear forgot).
+     * faces_status: counts, the budget, and why faces or depth are off; KILN_ERR_INVALID_ARGUMENT for a short record. */
+    KilnResult(KILN_CALL* faces_create)(KilnOwner owner, const KilnRenderFaceBatch* batch, const KilnRenderFace* faces,
+                                        uint32_t count, KilnHandle* out);
+    KilnResult(KILN_CALL* faces_set)(KilnHandle batch, const KilnRenderFace* faces, uint32_t count);
+    KilnResult(KILN_CALL* faces_options)(KilnHandle batch, const KilnRenderFaceBatch* options);
+    KilnResult(KILN_CALL* faces_info)(KilnHandle batch, KilnRenderFaceInfo* out);
+    KilnResult(KILN_CALL* faces_release)(KilnHandle batch);
+    KilnResult(KILN_CALL* faces_clear)(KilnOwner owner);
+    KilnResult(KILN_CALL* faces_status)(KilnRenderFacesStatus* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -447,7 +588,17 @@ static_assert(sizeof(KilnRenderShapeStatus) == 184, "KilnRenderShapeStatus is 18
 static_assert(offsetof(KilnRenderApi, outline_shape) == 160, "v5 mesh shapes are appended at 160");
 static_assert(offsetof(KilnRenderApi, outline_shape_status) == 168, "v5 ends at 176 bytes");
 static_assert(offsetof(KilnRenderApi, image_quad) == 176, "v6 image_quad and render textures are appended at 176");
-static_assert(offsetof(KilnRenderApi, texture_status) == 240 && sizeof(KilnRenderApi) == 248, "kiln.render v6 is 248 bytes");
+static_assert(offsetof(KilnRenderApi, texture_status) == 240, "kiln.render v6 ends at 248 bytes");
+static_assert(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRenderApi, faces_status) == 296 &&
+              sizeof(KilnRenderApi) == 304, "kiln.render v7 world faces are appended at 248 (304 bytes)");
+static_assert(sizeof(KilnRenderFace) == 40, "KilnRenderFace is 40 bytes");
+static_assert(offsetof(KilnRenderFaceBatch, origin) == 8 && offsetof(KilnRenderFaceBatch, depth_mode) == 32 &&
+              offsetof(KilnRenderFaceBatch, priority) == 48 && sizeof(KilnRenderFaceBatch) == 64, "KilnRenderFaceBatch is 64 bytes");
+static_assert(offsetof(KilnRenderFaceInfo, frame) == 40 && offsetof(KilnRenderFaceInfo, detail) == 48 &&
+              sizeof(KilnRenderFaceInfo) == 176, "KilnRenderFaceInfo is 176 bytes");
+static_assert(offsetof(KilnRenderFacesStatus, depth_frames) == 40 && offsetof(KilnRenderFacesStatus, detail) == 56 &&
+              offsetof(KilnRenderFacesStatus, depth_detail) == 184 && sizeof(KilnRenderFacesStatus) == 312,
+              "KilnRenderFacesStatus is 312 bytes");
 static_assert(sizeof(KilnRenderCapture) == 32, "KilnRenderCapture is 32 bytes");
 static_assert(offsetof(KilnRenderTextureInfo, captures) == 32 && offsetof(KilnRenderTextureInfo, detail) == 48 &&
               sizeof(KilnRenderTextureInfo) == 176, "KilnRenderTextureInfo is 176 bytes");

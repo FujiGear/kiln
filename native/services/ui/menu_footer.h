@@ -20,6 +20,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -114,11 +115,22 @@ inline Take take(bool ready, bool shown, int64_t mods, bool failed) {
     return ready && shown && mods >= 0 && !failed ? Take::copy : Take::original;
 }
 
-// The footer's window call (window "LegalLine"): the function's first call, at +0x4b. ui/MainMenuFooter's pattern
-// (sigdb/symbols/client.d/ui.json) starts at the function's first byte with fixed lengths and ends with this call's E8,
-// so the offset holds on every build the feature resolves on (tests/menu_footer_test.cpp reads the pattern). XHL-Core
-// 2.1.0 patches this call too: its detour turns the window's input on while its line can be clicked.
-constexpr uint32_t kWindowCallAt = 0x4b;
+// The footer's window call (window "LegalLine"), the function's first call, is the sigdb symbol
+// ui/MainMenuFooterWindowCall (since 0.2.0-dev.32.16; 0.2.0-dev.32.13 compiled in +0x4b): ui/MainMenuFooter's own
+// pattern, whose last byte is this call's E8 (tests/menu_footer_test.cpp reads both). It is no feature's input: without it
+// Kiln's copy keeps the game's window call. XHL-Core 2.1.0 patches this call too: its detour turns the window's input on
+// while its line can be clicked.
+
+// The game's text object (NativeTextLine's) in the footer's frame: `text` and `next` are the frame slots of the footer's
+// two lines (sigdb ui/footer.text, ui/footer.text_next; since 0.2.0-dev.32.16), so one object is next - text bytes. That
+// size when every field Kiln reads or writes there (8 bytes at most; frame slots too) lies inside it and Kiln's `room`
+// holds it, else 0 (the line stays off).
+inline size_t text_object_size(int64_t text, int64_t next, const int64_t* fields, size_t n, size_t room) {
+    if (next <= text || static_cast<uint64_t>(next - text) > room) return 0;
+    for (size_t i = 0; i < n; ++i)
+        if (fields[i] < text || fields[i] > next - 8) return 0;
+    return static_cast<size_t>(next - text);
+}
 
 // XHL-Core's footer state. Its detour of the build-number call (2.1.0: dinput8.dll RVA 0x596a0) reads its startup state
 // first, through a getter that is an atomic read of one int: `xor ecx,ecx; xor eax,eax; lock cmpxchg [rip+rel32],ecx;

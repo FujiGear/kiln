@@ -25,6 +25,7 @@
 #include "safetyhook.hpp"  // safetyhook::Context: the camera hook's register view
 #include "services/kiln_render.h"
 #include "render_texture.h"
+#include "faces.h"
 #include "ui.h"
 
 namespace kui {
@@ -371,8 +372,11 @@ const KilnRenderApi kTable = {
     // v6 (0.2.0-dev.32.14): image_quad, render textures and frame capture (render_texture.cpp)
     &t_image_quad, &kui::rtex::create, &kui::rtex::capture, &kui::rtex::info, &kui::rtex::image, &kui::rtex::read,
     &kui::rtex::release, &kui::rtex::clear, &kui::rtex::status,
+    // v7 (0.2.0-dev.32.16): world faces (faces.cpp, faces_depth.cpp)
+    &kui::faces::create, &kui::faces::set, &kui::faces::options, &kui::faces::info, &kui::faces::release, &kui::faces::clear,
+    &kui::faces::status,
 };
-static_assert(sizeof(kTable) == 248 && offsetof(KilnRenderApi, texture_status) == 240, "kiln.render v6: 248 bytes");
+static_assert(sizeof(kTable) == 304 && offsetof(KilnRenderApi, faces_status) == 296, "kiln.render v7: 304 bytes");
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; }
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
@@ -457,5 +461,6 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
 }
 
 const void* render_table() { return &kTable; }
+bool render_camera(krender::Camera* out) { return out && math_camera(out); }
 
 }  // namespace kui

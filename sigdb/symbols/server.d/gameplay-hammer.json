@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.gameplay.hammer (since 0.2.0-dev.32.16; docs/kiln/services/gameplay-hammer.md; docs/re/building.md, 'The hammer's material'): a per-player voxel material for the game's own hammer placements, on the authority (a dedicated server, or a host's server world in the client exe: the same code, so this file is shared). gameplay/PlaceBlueprint (gameplay.json) is the building core's placement of a hammer shape: rcx = the building op, rdx = the placement record (material item at +0x1c), r8d = the shape item. In its prologue it keeps the op in rsi for the whole body (pinned by @gameplay/PlaceBlueprint.op; tools/sigport/tests/test_gameplay_hammer.py checks on every pinned exe that nothing writes rsi between that move and the site). It finds the material item's ItemInfo (r14), then loads its placeVoxelMaterialId (movzx eax, byte [r14 + gameplay/blueprint.material_id]) and keeps it in a local the write path reads ([rbp + disp32]). Kiln's link is the instruction right after that load: xor edi, edi; mov [rbp + disp32], al (8 bytes, relocatable). There al is the material the shape's cells get; the link replaces it with the placing player's (op + gameplay/op.player) material when a mod set one. The cost was taken before (the player's own material), as Advanced Terrain Edit's Material Overlay (P16) does at the same instruction. Same bytes on clients 26430625, 27054636, 27063612, 27093864 and servers 26430253, 27054986, 27094742.",
+  "symbols": {
+    "gameplay/PlaceBlueprintMaterial": {
+      "comment": "PlaceBlueprint's load of the material item's voxel material, then the link: xor edi, edi; mov [rbp + disp32], al. rsi = the op, r14 = the material item's ItemInfo, eax = the material (0..255). Client 0x494335 on 27063612, server 0x2297f5 on 27054986.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/PlaceBlueprint",
+            "size": 4096
+          },
+          "pattern": "41 0F B6 86 {gameplay/blueprint.material_id:d32} 33 FF 88 85 ?? ?? ?? ??",
+          "offset": 8
+        }
+      ]
+    },
+    "@gameplay/PlaceBlueprint.op": {
+      "comment": "the prologue's moves of the arguments: r15 = the record (rdx), then rsi = the op (rcx), each between the saves of xmm6 and xmm7",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/PlaceBlueprint",
+            "size": 64
+          },
+          "pattern": "0F 29 70 B8 4C 8B FA 0F 29 78 A8 48 8B F1"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "gameplay/blueprint.material_id": {
+      "comment": "the offset in ItemInfo of placeVoxelMaterialId, as PlaceBlueprint loads it at the link (0x454 on 26430625 / 26430253, 0x458 on the later builds). The link reads that byte again and substitutes only when it is the al it was given."
+    }
+  },
+  "features": {
+    "gameplay.blueprint_material": {
+      "symbols": [
+        "gameplay/PlaceBlueprint",
+        "gameplay/PlaceBlueprintMaterial",
+        "@gameplay/PlaceBlueprint.op"
+      ],
+      "constants": [
+        "gameplay/op.player",
+        "gameplay/blueprint.material_id"
+      ]
+    }
+  }
+}

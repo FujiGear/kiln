@@ -177,6 +177,10 @@ public sealed class BuildOptions
     /// <summary>Shown in the journal and events ("paste outpost", "/build dig").</summary>
     public string? Label { get; init; }
 
+    /// <summary>Explicit journal group; null keeps one entry per call. Requires Journal=true and the same actor/caller.
+    /// Since 0.2.0-dev.32.16.</summary>
+    public BuildTransaction? Transaction { get; init; }
+
     /// <summary>The options a call uses when it is given none: no flags, no actor, journaled, the default load timeout and
     /// no label.</summary>
     public static BuildOptions Default { get; } = new();

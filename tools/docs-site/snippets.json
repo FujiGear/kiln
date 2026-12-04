@@ -1,6 +1,14 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["WorldPosition at"] },
+      "2": { "wrap": "members" }
+    } },
+    "docs/kiln/services/rule-zones.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method" },
+      "2": { "wrap": "members" }
+    } },
     "agent/skills/kiln-modding/references/api-pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "members" },
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId enemy"] },
@@ -51,8 +59,10 @@
       "1": { "wrap": "file" }
     } },
     "docs/kiln/ui.md": { "cover": "listed", "fences": {
-      "29": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "30": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] }
+      "26": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
+      "30": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "31": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
+      "32": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },

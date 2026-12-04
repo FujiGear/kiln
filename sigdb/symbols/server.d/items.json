@@ -137,10 +137,16 @@
       ]
     },
     "items/PideSpawn": {
-      "comment": "createPide right before it copies the override list (pointer [rbp+(int8)pide.list], count [rbp+(int8)pide.count], capacity after the count) for the spawn of the pide template; rdi = ItemInfo, rdx = ItemInfo.pidEntity (items/item.pid_entity: +0x54c on server 26430253 / client 26430625, +0x550 on server 27054986, which kiln.items needs to qualify the site before it hooks). The mid hook of KILN_ITEMS_UNLOCK / GEM_SLOT goes here",
+      "comment": "createPide right before it copies the override list (pointer [rbp+(int8)pide.list], count [rbp+(int8)pide.count], capacity after the count) for the spawn of the pide template; rdi = ItemInfo, rdx = ItemInfo.pidEntity (items/item.pid_entity: +0x54c on server 26430253 / client 26430625, +0x550 on server 27054986, which kiln.items needs to qualify the site before it hooks). The mid hook of KILN_ITEMS_UNLOCK / GEM_SLOT goes here. Since 0.2.0-dev.32.16 the pattern holds the whole sequence the hook relies on, through mov r8d,ebx; mov [rbp+0x88],rcx (it was a byte check in kiln.items)",
       "find": [
         { "scope": { "symbol": "items/CreatePide", "size": 1600 },
-          "pattern": "48 8B 4D {items/pide.list:d8} 48 8D 97 {items/item.pid_entity:d32} 48 89 8D 80 00 00 00 45 8B CC 48 8B 4D {items/pide.count:d8}" }
+          "pattern": "48 8B 4D {items/pide.list:d8} 48 8D 97 {items/item.pid_entity:d32} 48 89 8D 80 00 00 00 45 8B CC 48 8B 4D {items/pide.count:d8} 44 8B C3 48 89 8D 88 00 00 00" }
+      ]
+    },
+    "items/PideSpawnEnd": {
+      "comment": "Since 0.2.0-dev.32.16: the end of the spawn code kiln.items' mid hook at items/PideSpawn relies on (the list's pointer and count copied to [rbp+0x80] and [rbp+0x88] after the hook changed them), the last instructions of items/PideSpawn's pattern. kiln.items checks [items/PideSpawn, items/PideSpawnEnd) for another module's code before it hooks there.",
+      "find": [
+        { "scope": { "symbol": "items/PideSpawn", "size": 35 }, "pattern": "44 8B C3 48 89 8D 88 00 00 00", "offset": 10 }
       ]
     },
     "items/PideRarity": {
@@ -569,7 +575,7 @@
       ]
     },
     "items.pide_options": {
-      "symbols": ["items/CreatePide", "items/PideSpawn", "@items/CreatePide.fields", "items/PideLevelMaxIndex", "items/PideLevelIndex"],
+      "symbols": ["items/CreatePide", "items/PideSpawn", "items/PideSpawnEnd", "@items/CreatePide.fields", "items/PideLevelMaxIndex", "items/PideLevelIndex"],
       "constants": ["items/pide.list", "items/pide.count", "items/item.category", "items/item.pid_entity"]
     },
     "items.fuel": {

@@ -1,0 +1,193 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.render's world faces (0.2.0-dev.32.16, K4; native/services/ui/faces_depth.cpp, docs/kiln/render.md \"World faces\"): the game's scene depth, read where its upscaler pass reads it. PassRecord (client.d/upscale.json) gets the upscaler inputs in r8: the depth texture's 16-byte handle at +upscale/client.in.depth, the render size (two u32) at +upscale/client.in.render, the two camera planes at +upscale/client.in.near / +upscale/client.in.far (the game takes their min and max). Its FSR 3 branch declares each input's use before the dispatch: DeclareUse(pass context, &handle, kind upscale/client.fsr.input_kind, &use upscale/client.fsr.input_use) puts the texture in the state FSR samples it in (SHADER_READ_ONLY_OPTIMAL, proven for the depth by the upscaler swap's spike B0). After the game's pass, kiln.render declares the depth the same way, flushes the barriers (FlushBarriers with the DLSS branch's mask, upscale/client.flush.mask_lo/hi) and writes a command of its own into the pass context's writer the way the DLSS branch writes its command 0x2c (chunk fields upscale/client.chunk.write / end / count, the type byte at +upscale/client.cmd.type_at, which is also where the executor reads it); its CmdExecute link copies the depth into a Kiln image when that command runs. Every name here is an input of ui.world_faces.depth only. Found on client 26430625 (5d9ef2f1...); one strategy per code shape where 26430625 (r13 = the inputs) and 27054636 and later (r15) differ.",
+  "symbols": {
+    "upscale/client.FsrDepthUseCall": {
+      "comment": "the FSR branch's second DeclareUse: rdx = &[rsp+0x70], the depth handle copied from the inputs (@upscale/client.in.handles); r8b = the input kind, [rbp+0x168] = the input use (a u64, sign-extended imm32); rcx = r12, the pass context",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "0F 28 44 24 60 4C 8D 8D 68 01 00 00 0F 11 44 24 28 C6 44 24 20 03 48 8D 54 24 70 0F 10 4C 24 20 C6 44 24 38 07 41 B0 {upscale/client.fsr.input_kind:d8} 0F 10 44 24 30 49 8B CC 48 C7 85 68 01 00 00 {upscale/client.fsr.input_use:d32} 0F 29 4D C0 F2 0F 10 4C 24 40 F2 0F 11 4D E0 0F 29 45 D0 E8 {upscale/client.DeclareUse:rel32}",
+          "offset": 78
+        }
+      ]
+    },
+    "@upscale/client.in.handles": {
+      "comment": "the FSR branch's first loads (r8 = the inputs, before they move to r13/r15): colour (+0x10) to [rsp+0x60], the depth handle to [rsp+0x70]",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "41 0F 10 40 10 33 C0 4C 8D 8D 68 01 00 00 41 0F 10 48 {upscale/client.in.depth:d8} 48 8D 54 24 60 48 89 85 B0 00 00 00 0F 29 44 24 60 41 0F 10 40 30 89 85 C4 00 00 00 0F 29 4C 24 70"
+        }
+      ]
+    },
+    "@upscale/client.in.sizes": {
+      "comment": "the FSR description's sizes: the output size (+0x80) to desc.upscale, the render size to desc.render ([rbp+0xd0] = description +0x110)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "49 8B ?? 80 00 00 00 48 89 85 C8 00 00 00 49 8B ?? {upscale/client.in.render:d8} 48 89 8D E0 00 00 00 8B C8 48 89 85 D0 00 00 00 48 C1 E8 20"
+        }
+      ]
+    },
+    "@upscale/client.in.planes": {
+      "comment": "the FSR description's camera planes: one to desc.near ([rbp+0xb8] = description +0xF8), the other to desc.far ([rbp+0xbc] = +0xFC); the FOV (+0x98) between them",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "F3 41 0F 10 ?? {upscale/client.in.near:d32} F3 0F 11 85 B8 00 00 00 F3 41 0F 10 ?? 98 00 00 00 F3 0F 11 85 C0 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "F3 41 0F 10 ?? {upscale/client.in.far:d32} F3 0F 11 85 F0 00 00 00 0F 57 C0 F3 0F 11 8D BC 00 00 00"
+        }
+      ]
+    },
+    "upscale/client.DlssFlushMask": {
+      "comment": "the DLSS branch's FlushBarriers(ctx, mask): mov rdx, imm64 (low and high halves)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 1792
+          },
+          "pattern": "48 BA {upscale/client.flush.mask_lo:d32} {upscale/client.flush.mask_hi:d32} 41 0F 10 4D 20 49 8B CC 48 89 44 24 60 0F 11 44 24 68"
+        },
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "49 8B 45 10 48 BA {upscale/client.flush.mask_lo:d32} {upscale/client.flush.mask_hi:d32} 41 0F 10 4F 20 49 8B CC 48 89 44 24 60 0F 11 44 24 68",
+          "offset": 4
+        }
+      ]
+    },
+    "upscale/client.DlssChunkAdvance": {
+      "comment": "the DLSS branch's command write: room = [chunk+end] - [chunk+write], a new chunk from CmdChunkAlloc when it is short, then write += 0x40, ++[chunk+count], the type byte 0x2c at +type_at and the u16 size at +0",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 1792
+          },
+          "pattern": "49 8B 40 {upscale/client.chunk.end:d8} 49 2B 40 {upscale/client.chunk.write:d8} F3 0F 11 44 24 4C 48 83 F8 40 73 ?? 48 8B 0B E8 ?? ?? ?? ?? 48 8B 4B ?? 4C 8B C0 48 89 01 48 89 43 ?? 49 8B 50 ?? 0F 10 44 24 20 0F 10 4C 24 30 48 8D 4A 40 0F 14 F7 0F 28 BC 24 10 02 00 00 49 89 48 ?? 48 8B 43 ?? 48 8B 9C 24 60 02 00 00 48 FF 40 {upscale/client.chunk.count:d8} C6 42 {upscale/client.cmd.type_at:d8} 2C 66 C7 02 40 00"
+        },
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "F3 0F 11 44 24 4C 49 8B 40 {upscale/client.chunk.end:d8} 49 2B 40 {upscale/client.chunk.write:d8} 48 83 F8 40 73 ?? 48 8B 0B E8 ?? ?? ?? ?? 48 8B 4B ?? 4C 8B C0 48 89 01 48 89 43 ?? 49 8B 50 ?? 48 8D 4A 40 49 89 48 ?? 48 8B 43 ?? 48 FF 40 {upscale/client.chunk.count:d8} C6 42 {upscale/client.cmd.type_at:d8} 2C 0F 10 44 24 20 66 C7 02 40 00",
+          "offset": 6
+        }
+      ]
+    },
+    "@upscale/client.cmd.header": {
+      "comment": "the executor reads a command's type byte (movzx eax, byte [r9+type_at]) before comparing it with cmd.last",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.CmdExecute",
+            "size": 96
+          },
+          "pattern": "41 0F B6 41 {upscale/client.cmd.type_at:d8} 4D 8B ?? 4D 8B ?? 4C 8B ?? 48 8B F1 83 F8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "upscale/client.fsr.input_kind": {
+      "min_votes": 1
+    },
+    "upscale/client.fsr.input_use": {
+      "min_votes": 1
+    },
+    "upscale/client.in.depth": {
+      "min_votes": 1
+    },
+    "upscale/client.in.render": {
+      "min_votes": 1
+    },
+    "upscale/client.in.near": {
+      "min_votes": 1
+    },
+    "upscale/client.in.far": {
+      "min_votes": 1
+    },
+    "upscale/client.flush.mask_lo": {
+      "min_votes": 1
+    },
+    "upscale/client.flush.mask_hi": {
+      "min_votes": 1
+    },
+    "upscale/client.chunk.end": {
+      "min_votes": 1
+    },
+    "upscale/client.chunk.write": {
+      "min_votes": 1
+    },
+    "upscale/client.chunk.count": {
+      "min_votes": 1
+    },
+    "upscale/client.cmd.type_at": {
+      "min_votes": 2
+    }
+  },
+  "features": {
+    "ui.world_faces.depth": {
+      "symbols": [
+        "upscale/client.PassRecord",
+        "upscale/client.CmdExecute",
+        "upscale/client.FlushBarriers",
+        "upscale/client.CmdChunkAlloc",
+        "upscale/client.ResolveHandle",
+        "upscale/client.DeclareUse",
+        "upscale/client.FsrDepthUseCall",
+        "@upscale/client.in.handles",
+        "@upscale/client.in.sizes",
+        "@upscale/client.in.planes",
+        "upscale/client.DlssFlushMask",
+        "upscale/client.DlssChunkAdvance",
+        "@upscale/client.cmd.header"
+      ],
+      "constants": [
+        "upscale/client.cmd.last",
+        "upscale/client.ctx.writer",
+        "upscale/client.writer.chunk",
+        "upscale/client.tex.view",
+        "upscale/client.tex.width",
+        "upscale/client.tex.height",
+        "upscale/client.tex.format",
+        "upscale/client.fsr.input_kind",
+        "upscale/client.fsr.input_use",
+        "upscale/client.in.depth",
+        "upscale/client.in.render",
+        "upscale/client.in.near",
+        "upscale/client.in.far",
+        "upscale/client.flush.mask_lo",
+        "upscale/client.flush.mask_hi",
+        "upscale/client.chunk.end",
+        "upscale/client.chunk.write",
+        "upscale/client.chunk.count",
+        "upscale/client.cmd.type_at"
+      ]
+    }
+  }
+}

@@ -63,6 +63,10 @@ entities a watch, 32 watches for all mods. Dispose the watch. Test kit: `KilnHar
 Wiki [stations](https://frostdev.io/kiln/wiki/stations); page `docs/kiln/services/stations.md`.
 - `Bases.All`, `Of(entity)`, `At(position)`, `Storage(id, deposit)` (the Magic chests), `FindRoomFor`;
   `BasesChangedEvent`. A base's id is its smallest altar id: keep per-base data by altar.
+- dev.32.16+: who belongs to a base (the game keeps no owner): `BaseMembers.Get(altar)`, `Of(base)`, `All`; `Set(altar,
+  owner, members, keep)`, `Remove(altar)` (tick thread, `BaseMembershipResult`), kept by an altar id in
+  `kiln/data/kiln-bases/members.json`. `Bases.MayBuild(player, position)` = membership + the user group's `EditBase`
+  (`BaseBuildCheck.Allowed`, `Answer`, `Reason`). Rows `bases.members`, `bases.may_build`; server world only.
 - `Stations.All`, `InBase`, `Nearest(player, workshop, radius)`, `Read`, `RecipesOf`, `Plan`; actions `Fill`, `Stop`
   (`Now` or `AfterCurrentCraft`), `Resume`, `Select`, `Collect`, `CollectToBase` run the game's own transaction and answer a
   `StationResult` one step later. `StationPlayerActionEvent` (a player's button press) can be cancelled.

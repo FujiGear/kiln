@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.43): part 1 of 4
+# Native ABI rows (mod API 0.2.44): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -144,6 +144,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.narrate` @88
 - kiln_audio.h `KilnAudioApi.status_json` @96 — Diagnostics as JSON (status, live handles, the game's SoundStart threads). out_len gets the full length.
 
+## services/kiln_base_count.h — service `kiln.rules.base_count`
+### KilnBaseCountApi — 24 bytes
+- kiln_base_count.h `KilnBaseCountApi.set` @8 `0.2.44` — The altars to leave out (the whole set; 0 entities clears it).
+- kiln_base_count.h `KilnBaseCountApi.state` @16 `0.2.44` — What works now and what the last step did.
+
 ## services/kiln_base_rules.h — service `kiln.base_rules`
 ### KilnBaseRulesApi — 16 bytes
 - kiln_base_rules.h `KilnBaseRulesApi.state` @8 `0.2.17`
@@ -244,16 +249,24 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client.h `KilnClientApi.building_input_status` @64 `0.2.12`
 - kiln_client.h `KilnClientApi.building_input_cancel` @72 `0.2.12`
 
+## services/kiln_client_build_cursor.h — service `kiln.client.build_cursor`
+### KilnClientBuildCursorApi — 40 bytes
+- kiln_client_build_cursor.h `KilnClientBuildCursorApi.begin` @8 `0.2.44` — Begins the client's session for 'owner' in the live client world: *out_session (never 0).
+- kiln_client_build_cursor.h `KilnClientBuildCursorApi.set` @16 `0.2.44` — Sets or clears the target of the caller's active session.
+- kiln_client_build_cursor.h `KilnClientBuildCursorApi.end` @24 `0.2.44` — Ends the caller's active session with 'reason' (CLOSED, GAME_MENU or DEATH; another value is CLOSED).
+- kiln_client_build_cursor.h `KilnClientBuildCursorApi.status` @32 `0.2.44` — The caller's session, active or ended (the newest ended one is kept): a copy.
+
 ## services/kiln_client_crosshair.h — service `kiln.client.crosshair`
 ### KilnClientCrosshairApi — 16 bytes
 - kiln_client_crosshair.h `KilnClientCrosshairApi.get` @8 `0.2.22` — The newest sample, copied into *out (out->size >= sizeof(KilnCrosshairHit)); *out_reason (may be NULL)...
 
 ## services/kiln_client_game_input.h — service `kiln.client.game_input`
-### KilnClientGameInputApi — 40 bytes
+### KilnClientGameInputApi — 48 bytes
 - kiln_client_game_input.h `KilnClientGameInputApi.last` @8 `0.2.28` — The newest sample into *out (out->size >= sizeof(KilnGameInputSample)); *out_reason (may be NULL) says...
 - kiln_client_game_input.h `KilnClientGameInputApi.subscribe` @16 `0.2.28` — fn(sample, user) at every sample whose gate is OPEN, until unsubscribe or the owner is revoked.
 - kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
-- kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe or repeat.
+- kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe, repeat or hold.
+- kiln_client_game_input.h `KilnClientGameInputApi.hold` @40 `0.2.44` — v2: holds *hold (above) until unsubscribe(*out) or the owner is revoked.
 
 ## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
 ### KilnClientSkillInputApi — 32 bytes

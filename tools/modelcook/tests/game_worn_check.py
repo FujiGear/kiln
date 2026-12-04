@@ -32,7 +32,7 @@ from kfc.blobwrite import Encoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 from kfc.util import guid_text  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = os.environ.get("KILN_GAME")  # a game folder copy (or --game); no installed-game default
 ZERO = "00000000-0000-0000-0000-000000000000"
 
 
@@ -296,7 +296,7 @@ def write_report(a, name, doc):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=("items", "morphs", "table", "attach", "blender"))
-    ap.add_argument("--game", default=str(GAME))
+    ap.add_argument("--game", default=GAME, required=GAME is None, help="a copy of the game folder (or KILN_GAME)")
     ap.add_argument("--out")
     ap.add_argument("--limit", type=int)
     a = ap.parse_args()

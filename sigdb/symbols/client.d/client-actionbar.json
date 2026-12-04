@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The game client's action-bar selection input, for kiln.client.game_input's action-bar hold (KILN_GAME_HOLD_ACTIONBAR, Kiln.ToolInput's Hotbar; docs/re/game-input.md 'The action bar's selection'; since 0.2.0-dev.32.16). The input sample (client/InputSample, inside the local input writer, before kiln.client's observation point client/InputObserved) hands keen::ecs::ClientPlayerInput.clientOnlyPlayerInput to its client-only fill (client/ActionbarFill), which first zeroes the record's actionbarSelection (keen::ecs::SelectionInput: isAbsolute, then the signed selection) and then sets it from the game's own mapped actions: previous and next slot (the mouse wheel in the game's default preset) add up as a relative step, a slot key as an absolute slot. After the input message the client frame runs the action-bar update, which reads exactly that field (client/ActionbarSelectionRead) and, when the slot changes, writes data.actionbarSelectionAction (index and version) for the server. So a zero written at the observation point is the game's own 'no selection input this step' for every binding (wheel, slot keys, a pad). The captured offsets are checked against the build's reflection at the first use (keen::ecs::ClientPlayerInput.clientOnlyPlayerInput + keen::ecs::ClientOnlyPlayerInput.actionbarSelection). Checked on clients 26430625, 27054636, 27063612 and 27093864 by tools/sigport/tests/test_client_actionbar_input.py (read only).",
+  "symbols": {
+    "@client/InputSample.actionbar": {
+      "comment": "the input sample hands &ClientPlayerInput + cpi.actionbar_selection (r14 = the record) to the client-only fill; the same capture as the action-bar update's read; client/ActionbarFill is the input sample's client-only fill (rcx = &ClientPlayerInput.clientOnlyPlayerInput): its first stores zero actionbarSelection and inventoryStockSelection (one dword at +0), songSelection (+4) and zoomInputDelta (+6) before it reads the game's mapped actions",
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/InputSample",
+            "size": 1312
+          },
+          "pattern": "49 8D 8E {client/cpi.actionbar_selection:d32} 4C 8B 8C 24 ?? ?? ?? ?? 4C 8D 45 ?? 48 8B 95 ?? ?? ?? ?? 48 89 5C 24 ?? 48 89 7C 24 ?? ?? 89 ?? 24 ?? 48 89 44 24 ?? 48 8B 45 ?? 48 89 44 24 ?? E8 {client/ActionbarFill:rel32}"
+        }
+      ]
+    },
+    "@client/ActionbarFill.clears": {
+      "comment": "the fill's entry: eax = 0; [rcx] = eax (actionbarSelection and inventoryStockSelection), [rcx + 4] = ax (songSelection), [rcx + 6] = al (zoomInputDelta): zero is the game's own 'no selection input'",
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/ActionbarFill",
+            "size": 48
+          },
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 30 33 C0 4D 8B F9 89 01 49 8B E8 66 89 41 04 4C 8B E2 88 41 06"
+        }
+      ]
+    },
+    "client/ActionbarSelectionRead": {
+      "comment": "the action-bar update (the client frame's call after the input message, r14 = the local player's ClientPlayerInput): cmp byte [r14 + cpi.actionbar_selection], 0 (isAbsolute) picks an absolute slot (page start + selection) or a relative step (the selection, wrapped in the page), add bl, [r14 + cpi.actionbar_selection_value] (the selection). Nothing hooks it: Kiln only reads its two displacements",
+      "find": [
+        {
+          "pattern": "41 80 BE {client/cpi.actionbar_selection:d32} 00 0F B6 84 24 ?? ?? ?? ?? 44 0F B6 8C 24 ?? ?? ?? ?? 74 ?? 41 0F B6 D9 41 02 9E {client/cpi.actionbar_selection_value:d32}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "client/cpi.actionbar_selection": {
+      "comment": "ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection (keen::ecs::SelectionInput, 2 bytes: isAbsolute, selection), captured from the fill's call and the update's read (both must agree): 0x5a4 on 26430625, 0x5ac on 27054636 and later (ClientPlayerInputData grew by 8)"
+    },
+    "client/cpi.actionbar_selection_value": {
+      "comment": "its selection byte (sint8), as the update reads it: cpi.actionbar_selection + 1"
+    }
+  },
+  "features": {
+    "client.actionbar_input": {
+      "symbols": [
+        "client/InputSample",
+        "@client/InputSample.actionbar",
+        "client/ActionbarFill",
+        "@client/ActionbarFill.clears",
+        "client/ActionbarSelectionRead"
+      ],
+      "constants": [
+        "client/cpi.actionbar_selection",
+        "client/cpi.actionbar_selection_value"
+      ]
+    }
+  }
+}

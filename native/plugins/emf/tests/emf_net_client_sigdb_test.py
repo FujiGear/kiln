@@ -7,10 +7,14 @@
 Requires Capstone. No game code is run and no file is mutated. api_net_client.cpp hooks the client's ChatLogAdd and
 ClientOutboxFlush and calls ChatClientSend with the GameClient's chat system, GameClient+emf/gc.chat. Checked here:
 the names resolve once on this client; emf/gc.chat is the slot the game's own ClientOutboxFlush loads the chat system
-from before its calls (0xf8); the feature's qualification (data, sigdb::qualified; the plugin asks
-KilnApi.feature("qualified/emf.net_client")) names this exe; the plugin compiles in no SHA and no slot.
+from before its calls (0xf8); emf/chat_add.value (since 0.2.0-dev.32.16) is where ChatLogAdd's own early-out writes
+its result's u32 (4: api_net_client.cpp compiled in +4 before), and losing its capture turns off emf.net_client and
+nothing else; the feature's qualification (data, sigdb::qualified; the plugin asks
+KilnApi.feature("qualified/emf.net_client")) names this exe, with the values measured on it; the plugin compiles in
+no SHA, no slot and no result offset.
 """
 import argparse
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -50,7 +54,8 @@ def cases(client):
             with client.open("rb") as stream:
                 cls.sha = hashlib.file_digest(stream, "sha256").hexdigest()
             cls.tree = Tree(ROOT / "sigdb" / "symbols" / "client.json")
-            cls.symbols, cls.constants, cls.features = Resolver(cls.image, cls.tree.doc).run()
+            cls.full = Resolver(cls.image, cls.tree.doc)
+            cls.symbols, cls.constants, cls.features = cls.full.run()
 
         def test_pinned_image(self):
             self.assertIn(self.sha, BUILDS, "client 26430625, 27054636, 27063612 or 27093864")
@@ -69,16 +74,49 @@ def cases(client):
             self.assertEqual([(i.mnemonic, i.op_str) for i in code[5:8]],
                              [("mov", "rsi, rcx"), ("lea", "rdx, [rbp + 0x418]"), ("mov", "rcx, qword ptr [rcx + 0xf8]")])
 
+        def test_chat_add_result(self):
+            # ChatLogAdd's early-out fills the result it returns: the u32 at emf/chat_add.value, then the code byte at +0
+            self.assertEqual(self.constants["emf/chat_add.value"], {"ok": True, "value": 4, "source": "1 captures agree"})
+            add = BUILDS[self.sha]["chat/ChatLogAdd"]
+            md = Cs(CS_ARCH_X86, CS_MODE_64)
+            code = list(md.disasm(self.image.img[add + 0x28:add + 0x31], add + 0x28))
+            self.assertEqual([(i.mnemonic, i.op_str) for i in code],
+                             [("mov", "dword ptr [rcx + 4], ebp"), ("mov", "rax, rcx"), ("mov", "byte ptr [rcx], 0x12")])
+            # ... and its success path writes the same field (r13 = the result)
+            code = list(md.disasm(self.image.img[add + 0x36A:add + 0x372], add + 0x36A))
+            self.assertEqual([(i.mnemonic, i.op_str) for i in code],
+                             [("mov", "dword ptr [r13 + 4], ebp"), ("mov", "byte ptr [r13], bpl")])
+
+        def test_lost_result_capture_turns_off_net_client_only(self):
+            lost = "@emf/ChatLogAdd.result"
+            doc = copy.deepcopy(self.tree.doc)
+            doc["symbols"][lost]["find"][0]["pattern"] = "DE AD BE EF 11 22 33 44 55 66 77 88"
+            again = Resolver(self.image, doc)
+            for name, r in self.symbols.items():  # no whole-exe rescans for the unchanged names
+                if name != lost and name in doc["symbols"]:
+                    again.symbols[name], again.state[name] = r, 2
+            again.const_votes = {n: [v for v in votes if not v[1].startswith(lost + ".")]
+                                 for n, votes in copy.deepcopy(self.full.const_votes).items()}
+            again.sym_votes = copy.deepcopy(self.full.sym_votes)
+            _syms, consts, feats = again.run()
+            self.assertFalse(consts["emf/chat_add.value"]["ok"])
+            moved = sorted(n for n, on in feats.items() if on != self.features.get(n))
+            self.assertEqual(moved, [FEATURE])
+
         def test_qualification_is_data(self):
             gate = self.tree.doc["features"][FEATURE]["qualification"]
             shas = [b["exe_sha256"] for b in gate["builds"]]
             self.assertIn(self.sha, shas)
             self.assertEqual(len(shas), len(set(shas)))
+            measured = next(b for b in gate["builds"] if b["exe_sha256"] == self.sha)["constants"]
+            self.assertEqual(measured, {"emf/gc.chat": 0xF8, "emf/chat_add.value": 4})
             source = (ROOT / "native/plugins/emf/src/api_net_client.cpp").read_text(encoding="utf-8")
             self.assertEqual(re.findall(r'"([0-9a-f]{64})"', source), [], "no exe SHA in the plugin")
             self.assertIn('kstr("qualified/emf.net_client")', source)
             self.assertNotIn("gc + 0xF8", source)
             self.assertIn('kstr("emf/gc.chat")', source)
+            self.assertNotRegex(source, r"out \+ \d", "no result offset in the plugin")
+            self.assertIn('kstr("emf/chat_add.value")', source)
 
     return EmfNetClientSigdbTest
 

@@ -343,6 +343,12 @@ void setup() {
     if (!write_before) write_before = e.write;
     if (!hook_mid_before) hook_mid_before = e.hook_mid;
     e.feature_open = [](const char* n) { return open.count(n) != 0; };
+    // the HUD screens by name (kiln.types) from fake::huds: kiln.ui.screenrows' tests, which run before the navigation
+    // sessions' (they call this setup), put a reader of their own map in
+    e.hud_value = [](const char* n) -> int64_t {
+        const auto it = fake::huds.find(n);
+        return it == fake::huds.end() ? -1 : it->second;
+    };
     e.image_is = [](const char* sha) { return sha && image_sha == sha; };
     e.qualified = [](const char* f, std::string* why) { return fake_qualified(f, why); };
     e.hook_mid = [](uintptr_t t, const char* label, KilnMidFn fn) -> KilnResult {
@@ -1187,9 +1193,9 @@ void answer_head(uint32_t why, const char* reason = nullptr) {
 
 void es2_table_and_kinds() {
     setup2();
-    CHECK(T()->header.version == 2 && T()->header.size == sizeof(KilnUiEntityScreensApi) && sizeof(KilnUiEntityScreensApi) == 48 &&
-              T()->link && T()->answer,
-          "entity screens v2: version 2, 48 bytes, link and answer appended");
+    CHECK(T()->header.version >= 2 && T()->header.size == sizeof(KilnUiEntityScreensApi) &&
+              offsetof(KilnUiEntityScreensApi, answer) + sizeof(void*) == 48 && T()->link && T()->answer,
+          "entity screens v2: link and answer appended, v2's table 48 bytes (v3 appends after them)");
     prepared();
     CHECK(status_now().screens == ((1u << NPC) | (1u << STATION) | (1u << CHEST) | (1u << FACTORY) | (1u << ALTAR)),
           "entity screens v2: every kind resolved -> screens has bits 1..5 (%#x)", status_now().screens);
@@ -1653,6 +1659,96 @@ void es2_client_view() {
     ui_frame();
     CHECK(ended(e, KILN_UI_ENTITY_SCREEN_OPENED) && perms_calls.empty(),
           "entity screens v2 client view: an NPC's crafting screen (v1) does not read it");
+}
+
+// Since 0.2.0-dev.32.16 the HUD screens are the running build's by name (kiln.types keen::HudScreenType) and the client
+// view's fields its reflection's (ClientInteractionOffer.isOffered, InteractionLock.requiredItem/requiredPermission,
+// ClientInteractionLock.itemUsed): no number of Kiln's. kiln.types not loaded yet is no verdict; a build that renumbers
+// a screen gets its own number; a name or field the build lacks turns off only what needs it.
+void es_screens_by_name() {
+    setup();
+    const auto huds = fake::huds;
+    fake::huds.clear();  // kiln.types not loaded yet
+    KilnUiEntityScreenStatus s = status_now();
+    uint64_t id = 9;
+    CHECK(s.available == 0 && std::string(s.reason).find("kiln.types") != std::string::npos &&
+              ask_rc(fake::owner("mod:names"), 600, STATION, &id) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+          "entity screens: kiln.types not loaded -> unavailable with the reason, nothing hooked (%s)", s.reason);
+    fake::huds = huds;
+    CHECK(prepared() && status_now().screens == ((1u << NPC) | (1u << STATION)),
+          "entity screens: kiln.types loaded later -> available with both crafting kinds (%#x)", status_now().screens);
+
+    setup();
+    fake::huds["StationBasedCrafting"] = 33;  // a build that renumbered the station's screen
+    prepared();
+    ask(fake::owner("mod:names"), 600, STATION);
+    step();
+    update();
+    CHECK(!setter_calls.empty() && setter_calls[0].screen == 33,
+          "entity screens: the station's screen is the build's number (33), not 25 (%u)",
+          setter_calls.empty() ? 0u : unsigned(setter_calls[0].screen));
+
+    setup();
+    fake::huds["NpcCrafting"] = 40;  // the NPC window's gate compares 27 (its capture): not the build's NpcCrafting
+    prepared();
+    CHECK(status_now().screens == (1u << STATION) && fake::logged("does not agree") >= 1,
+          "entity screens: an NPC gate that compares another screen than kiln.types' NpcCrafting -> only NPC off (%#x)",
+          status_now().screens);
+
+    setup2();
+    fake::huds.erase("FlameAltar");
+    prepared();
+    CHECK(status_now().screens == ((1u << NPC) | (1u << STATION) | (1u << CHEST) | (1u << FACTORY)) &&
+              fake::logged("FlameAltar") >= 1,
+          "entity screens v2: a build without FlameAltar -> only the altar off, kiln.log names it (%#x)",
+          status_now().screens);
+
+    const uint32_t v1 = (1u << NPC) | (1u << STATION);
+    struct Case {
+        const char* name;
+        std::function<void()> make;
+    };
+    const Case cases[] = {
+        {"InteractionLock.requiredItem not described", [] { fake::type_fields.erase("keen::ecs::InteractionLock.requiredItem"); }},
+        {"ClientInteractionOffer.isOffered not described",
+         [] { fake::type_fields.erase("keen::ecs::ClientInteractionOffer.isOffered"); }},
+        {"isOffered wider than the byte Kiln reads", [] { fake::type_fields["keen::ecs::ClientInteractionOffer.isOffered"] = {8, 4}; }},
+        {"requiredPermission wider than the byte Kiln reads",
+         [] { fake::type_fields["keen::ecs::InteractionLock.requiredPermission"] = {0x14, 2}; }},
+    };
+    for (const auto& c : cases) {
+        setup2();
+        c.make();
+        prepared();
+        CHECK(status_now().screens == v1 && fake::logged("kiln.types does not describe") >= 1,
+              "entity screens v2: %s -> chests, factories and altars off, the crafting kinds on (%#x)", c.name,
+              status_now().screens);
+    }
+    // a build whose isOffered moved (+9): the view reads the build's byte, never +8
+    setup2();
+    fake::type_fields["keen::ecs::ClientInteractionOffer.isOffered"] = {9, 1};
+    prepared();
+    view_comps[{kClientOfferHash, kChest}][8] = 1;
+    view_comps[{kClientOfferHash, kChest}][9] = 0;
+    const uint64_t a = ask(fake::owner("mod:names"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_FRAMES + 2 && !result_of(a); ++i) step();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED) && setter_calls.empty(),
+          "entity screens v2: isOffered at the build's +9 (not offered there) -> NOT_OPENED NOT_OFFERED");
+    // the item-used state needs its field too: without it a lock that needs an item stays closed
+    setup2();
+    fake::type_fields.erase("keen::ecs::ClientInteractionLock.itemUsed");
+    prepared();
+    uint32_t item = 77;
+    std::memcpy(view_lock(kChest) + 0x10, &item, 4);
+    view_comp(kClientLockHash, kChest, 1)[0] = 1;
+    const uint64_t b = ask(fake::owner("mod:names"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_FRAMES + 2 && !result_of(b); ++i) step();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_LOCKED) && setter_calls.empty(),
+          "entity screens v2: no ClientInteractionLock.itemUsed in kiln.types -> a lock that needs an item stays closed");
 }
 
 // Client 27054636 (0.2.0-dev.32.6): measured too, with its own values (play.entity +0x20, the player's base byte +0x844,
@@ -2215,6 +2311,7 @@ static void native_entity_screens_tests() {
     estest::es2_hosted_cancel_world();
     estest::es2_yes_fresh();
     estest::es2_client_view();
+    estest::es_screens_by_name();
     estest::es_builds();
     estest::es_npc_window();
     estest::es_crafting_model();

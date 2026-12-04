@@ -1,6 +1,107 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.16",
+      "date": "2026-12-03",
+      "title": "Framework for building mods, /build for admins and sturdier updates",
+      "summary": "Kiln now provides the framework for building and world-editing mods: redo and large edits over several ticks, previews and see-through shapes, // commands, a building cursor that places in mid-air, any material for the hammer, bigger shapes and tool reach, base owners and members, rule zones, loot chests, buildings placed from data packs, and Flame Altars that don't count, can't be travelled to or are hidden. Hosts and admins get Kiln's /build world edits without any extra mod, mods that slow or stop falls work in a game that joined a server, Remove on a mod's map pin takes that pin off your map, and mods can put their own entries in a crafting screen's top bar. Much more of what Kiln reads from the game now comes from the game itself or from Kiln's signature data, so game updates turn off less. Mod API 0.2.44.",
+      "patch": true,
+      "features": [
+        {
+          "title": "/build without an extra mod",
+          "text": "Kiln adds /build itself: every dedicated server, and every game that hosts or plays offline, has Kiln's world edits (selection, schematics, shapes, props, undo) for hosts and admins, without a mod asking for them. Other players see no change.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "/build redo and large edits",
+          "text": "/build redo brings back your last undo without overwriting later changes. Kiln's world edits, and building tools from mods, can group several edits into one undo and run very large edits over several ticks with progress and a way to cancel; each player and each building tool has its own undo history.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "Framework for building mods",
+          "text": "Building and world-editing mods can preview terrain and block faces, show see-through shapes in the world, add WorldEdit-style // commands, use keys and the mouse wheel for their tools, aim the game's building cursor at a spot in mid-air, make hammer shapes out of any material, offer the game's shapes at up to four times their size, and widen digging, raking and growing.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Bases, rule zones and Flame Altars for mods",
+          "text": "Mods can keep a base's owner and members, give areas of a world their own rules (no building, no terraforming, no glider, no respawning, visitors only), keep players from travelling to chosen Flame Altars, leave chosen altars out of the altar limit and hide them from other players.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Loot chests and buildings from data packs",
+          "text": "Mods can turn a chest into a loot chest that refills and can be locked behind a key, and data packs can place buildings once per world, on an admin's /structure command or on an event, with no code.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Easier to read server admin map",
+          "text": "The server admin map has settings for label text size, icon size and label font.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "Mouse cursor in Kiln's menus",
+          "text": "The mouse cursor shows in Kiln's menus again when Windows' display scale times Kiln's UI size is below 100 % (invisible there since 0.2.0-dev.29.16).",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Fall mods in a joined game",
+          "text": "Mods that slow or stop falls, or forbid the glider, now work in a game that joined a server: the joined game's own falls are predicted with the mod's rules, not only applied by the server.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Remove on a mod's map pin",
+          "text": "Remove in the map's menu now removes a mod's marker pin from the player's map and leaves their own pins alone; the removal reaches the marker's owner, the mod that placed it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod entries in a crafting screen's top bar",
+          "text": "Navigation sessions let mods put their own entries in an NPC's or a station's crafting screen's top bar on game clients, for example one entry per survivor for a warehouse mod, moved through with Q/E, LB/RB or the mouse.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Sturdier after a game update",
+          "text": "Combat, health, player-vs-player, the shelter, action speed, skills, abilities, creature factions, sound scenes, path moves, biomes, taming, the altar limit, Kiln's own UI services and its dye, new-gear and crafting-stock hooks read the game's layout from the game itself or from Kiln's signature data. After a game update only what is missing turns off, and kiln.log says why.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "EMF and Shrouded Engine Tweaks support updates sooner",
+          "text": "The bundled EMF and Shrouded Engine Tweaks support find their game functions and fields through Kiln's signature data, so a game update that moves them needs a data update instead of new plugin code. EMF hit events name the weapon's item again.",
+          "area": "compat",
+          "kind": "improved"
+        },
+        {
+          "title": "Safer zip reading for EML mods",
+          "text": "Kiln reads Enshrouded Mod Loader mod zips with an updated zip library that fixes several security problems. Mod zips that loaded before still load, zips packed with 7-Zip's LZMA setting now load too, and when Kiln skips a mod zip the reason names the file and says how to fix it.",
+          "area": "compat",
+          "kind": "improved"
+        },
+        {
+          "title": "New game builds verified sooner",
+          "text": "Porting Kiln to a new game build can mark it verified with only the unproven features held, recognises signature alternatives already in its data, and proposes qualifications where the game's code is unchanged.",
+          "area": "tools",
+          "kind": "improved"
+        },
+        {
+          "title": "kiln lint knows block-made items",
+          "text": "kiln lint no longer reports items that a mod's blocks make as missing in its data packs' looks and recipes; truly missing items and undeclared dependencies are still reported.",
+          "area": "tools",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.15",
       "date": "2026-12-03",
       "title": "Altar rows, sturdier game updates and feature status",

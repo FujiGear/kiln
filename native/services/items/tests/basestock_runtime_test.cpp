@@ -67,6 +67,7 @@ void reset() {
     L.rebuild = 0x1000; L.add = 0x2000; L.stock_fn = 0x3000; L.deposit_ret = 0x4000;
     L.rebuild_size = L.add_size = L.stock_size = 0x200;
     L.view = 0x60; L.view_count = 0x68;
+    L.deposit = CallRange{0x4000 - 0x60, 0x9d};  // [stations/AreaDepositStockCall, AreaDepositStockEnd): sigdb since pr-s5-hooks
 }
 void tracked_world(int kind, uintptr_t storage) {
     auto& w = g_worlds[kind];

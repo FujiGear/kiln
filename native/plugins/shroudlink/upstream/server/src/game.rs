@@ -150,6 +150,28 @@ pub fn slot_id(entity: u32, slot: u8) -> u64 {
     entity as u64 | (slot as u64) << 32
 }
 
+/// kiln: where the inventory component fields shroudlink reads lie on this game build: `InventorySetup.isInitialized`
+/// (1 byte) and `SlotSelection.actionbarEntityIds` (two entity ids). Kiln's build reads them from kiln.types
+/// (`crate::kiln::inventory_layout`); upstream's standalone build has its own numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub setup_initialized: usize,
+    pub actionbar: usize,
+}
+
+impl Layout {
+    #[cfg(not(feature = "kiln"))]
+    // kiln-game-value: kept: upstream shroudlink's standalone build only (cfg not kiln); Kiln's build reads kiln.types keen::ecs::InventorySetup.isInitialized / keen::ecs::SlotSelection.actionbarEntityIds (pr-s5-plugins review)
+    const UPSTREAM: Layout = Layout { setup_initialized: 0x53, actionbar: 0xa0 };
+
+    fn of_build() -> Result<Layout, String> {
+        #[cfg(feature = "kiln")]
+        return crate::kiln::inventory_layout();
+        #[cfg(not(feature = "kiln"))]
+        Ok(Layout::UPSTREAM)
+    }
+}
+
 pub struct Game {
     pub deposit_into_chest: DepositIntoChestFn,
     pub move_all: Option<MoveAllFn>,
@@ -160,6 +182,7 @@ pub struct Game {
     item_info: ItemInfoFn,
     transfer: TransferFn,
     entity: EntityFn,
+    layout: Layout,
 }
 
 /// Bytes of `FUN_1401ad1c0` that contain the calls we resolve (function is 0xd20 long).
@@ -181,6 +204,7 @@ impl Game {
         if calls[0] != calls[2] || calls[1] != calls[3] || calls[4] != calls[5] {
             return Err("call layout of deposit function changed".into());
         }
+        let layout = Layout::of_build()?;
         unsafe {
             Ok(Game {
                 deposit_into_chest: std::mem::transmute::<usize, DepositIntoChestFn>(deposit),
@@ -192,6 +216,7 @@ impl Game {
                 item_info: std::mem::transmute::<usize, ItemInfoFn>(calls[10]),
                 transfer: std::mem::transmute::<usize, TransferFn>(calls[14]),
                 entity: std::mem::transmute::<usize, EntityFn>(area_calls[0]),
+                layout,
             })
         }
     }
@@ -202,7 +227,7 @@ impl Game {
         // address + size: an 8-byte buffer here once overwrote a saved register
         let mut out = [0usize; 2];
         let setup = *(self.component_by_id)(&mut out, storage, (*ctx).word(3), entity);
-        (!setup.is_null() && *setup.add(0x53) != 0).then_some(setup)
+        (!setup.is_null() && *setup.add(self.layout.setup_initialized) != 0).then_some(setup)
     }
 
     pub unsafe fn pages(&self, ctx: *mut Ctx, setup: *mut u8) -> Box<PageList> {
@@ -222,7 +247,7 @@ impl Game {
             return true;
         }
         let selection = (self.player_links)((*ctx).world(), (*ctx).word(0x1d), entity);
-        !selection.is_null() && *(selection.add(0xa0) as *const u32) != 0
+        !selection.is_null() && (*(selection.add(self.layout.actionbar) as *const [u32; 2]))[0] != 0
     }
 
     pub unsafe fn player_reserved(&self, ctx: *mut Ctx, player: u32) -> Reserved {
@@ -238,7 +263,7 @@ impl Game {
         };
         reserved.slots.extend((0..EQUIPMENT_SLOTS).filter_map(|i| slot(i * 8)));
         reserved.slots.extend(slot(0xa8));
-        reserved.pages = [*(selection.add(0xa0) as *const u32), *(selection.add(0xa4) as *const u32)];
+        reserved.pages = *(selection.add(self.layout.actionbar) as *const [u32; 2]);
         reserved
     }
 

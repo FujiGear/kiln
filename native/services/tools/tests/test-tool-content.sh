@@ -6,8 +6,8 @@
 # It needs two inputs this repository does not hold; without either it prints SKIP and exits 0:
 #   - the compiler's export: KILN_TOOL_CONTENT_FIXTURE=<file> dotnet test managed/tests/Kiln.Blocks.Tests
 #     --filter ToolCompilerContentTests writes it (pass the file, or leave KILN_TOOL_CONTENT_FIXTURE set);
-#   - an installed game: KILN_GAME (default ~/.local/share/Steam/steamapps/common/Enshrouded); KILN_CLIENT_EXE names
-#     another copy of its client exe.
+#   - a game folder copy: KILN_GAME (no default: never the installed game); KILN_CLIENT_EXE names another copy of its
+#     client exe.
 #   test-tool-content.sh OUTPUT_DIRECTORY [COMPILER_JSON]
 # Inputs extracted before (python3 -I extract_tool_content_inputs.py <repo>/tools/kfc <game folder> <client exe> <scratch>):
 #   test-tool-content.sh OUTPUT_DIRECTORY COMPILER_JSON TYPE_DB_JSON BRUSH_BIN POOL_ITEM_BIN REGISTRY_BIN SHAPE_MEDIUM_BIN SHAPE_BIG_BIN
@@ -24,9 +24,10 @@ elif (($# == 1 || $# == 2)); then
     compiler=${2:-${KILN_TOOL_CONTENT_FIXTURE-}}
     [[ -n $compiler && -f $compiler ]] ||
         skip "no compiler export (run ToolCompilerContentTests with KILN_TOOL_CONTENT_FIXTURE=<file>, then pass that file)"
-    game=${KILN_GAME-$HOME/.local/share/Steam/steamapps/common/Enshrouded}
+    game=${KILN_GAME-}
+    [[ -n $game ]] || skip "no game folder: set KILN_GAME to a copy of the game folder (no installed-game default), and KILN_CLIENT_EXE for another client exe"
     exe=${KILN_CLIENT_EXE-$game/enshrouded.exe}
-    [[ -d $game && -f $exe ]] || skip "no installed game at $game (set KILN_GAME, and KILN_CLIENT_EXE for another client exe)"
+    [[ -d $game && -f $exe ]] || skip "no game folder at $game (set KILN_GAME, and KILN_CLIENT_EXE for another client exe)"
     mkdir -p "$out/inputs"
     python3 -I "$here/extract_tool_content_inputs.py" "$here/../../../../tools/kfc" "$game" "$exe" "$out/inputs"
     types=$out/inputs/types.json; brush=$out/inputs/brush.bin; pool=$out/inputs/pool-item.bin; registry=$out/inputs/registry.bin

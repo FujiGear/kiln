@@ -170,7 +170,12 @@ int main() {
     const uint32_t health = gate.field_by_name("creatureState", "health");
     KilnGateKey stamped{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature,
                         kiln::entitystamp::spawn(true, client_spawn_time, 0)};
+    // since 0.2.0-dev.32.16 the replica is read only once on_ready found the build's NetworkHealth to be Kiln's view
     KilnResult read_rc = gate.read(svc, health, &stamped, &v);
+    check(read_rc != KILN_OK, "before on_ready's NetworkHealth check (or on a build where it differs) a joined client reads no "
+                              "replicated health (rc " + std::to_string(read_rc) + ")");
+    kc::gatebind::set_network_health(true);
+    read_rc = gate.read(svc, health, &stamped, &v);
     check(read_rc == KILN_OK && v.i == 27, "joined client reads NetworkHealth for its stamped creature (rc " + std::to_string(read_rc) + ")");
     char json[32]{};
     size_t len = 0;
@@ -198,5 +203,8 @@ int main() {
     g_entities[creature] = client_generation;
     check(gate.read(svc, health, &generation, &v) == KILN_OK && v.i == 50,
           "hosting client reads authoritative health 50 on the server tick while NetworkHealth is 27");
+    kc::gatebind::set_network_health(false);
+    check(gate.read(svc, health, &generation, &v) == KILN_OK && v.i == 50,
+          "a build whose NetworkHealth differs: the hosting client's authoritative read is unchanged");
     return finish("gate_binder_test");
 }

@@ -1,0 +1,109 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.worldtables' large shape previews (K11, since 0.2.0-dev.32.16; docs/kiln/services/worldtables.md, 'Scaled game shapes'). The client draws a shape's ghost from a preview object a pool hands out per fill: a small array of 16-bit cells with inline room (preview.inline_cap cells, preview.inline_bytes bytes), an allocator slot (a tagged pointer: alloc.tag set = it may allocate) and a bitset of the same inline room. The fill gives up (no ghost) when X*Y*Z is past the array's capacity: worldtables/PreviewSizeCheck is its imul eax,r15d (eax = X*Y, r15d = Z, rcx = the object) right before cmp rax,[rcx+preview.capacity]. Its rotation copies the cells into a stack array of the same inline room whose allocator slot (rsp+rotate.allocator) it zeroes: worldtables/PreviewRotate is the instruction after that store (rdi = the cell count). @worldtables/PreviewStorage is where the pool's constructor sets the inline storage, @worldtables/PreviewRelease the destructor that frees through the allocators (vtable slot alloc.free) and calls the array's resize, which allocates through worldtables/PreviewAllocCall (vtable slot alloc.alloc). Client 27063612: 0x523bc, 0x59b85, 0x590df, 0x4fd0f, resize 0x5a6d0, allocate 0x88cc20. Evidence: docs/re/building.md section 1.7.",
+  "symbols": {
+    "worldtables/PreviewSizeCheck": {
+      "find": [
+        {
+          "pattern": "44 8B 33 41 8B C6 41 0F AF C2 4C 89 7C 24 ?? 44 8B 7B 08 44 89 7C 24 ?? 44 89 54 24 ?? 41 0F AF C7 48 3B 41 {worldtables/preview.capacity:d8} 76 ?? 0F B7 54 24 ?? 48 8D 8E ?? ?? ?? ?? E8",
+          "offset": 29
+        }
+      ]
+    },
+    "worldtables/PreviewRotate": {
+      "find": [
+        {
+          "pattern": "48 8B 7B {worldtables/preview.count:d8} 4C 89 70 ?? 4C 89 78 ?? 33 C0 48 C7 44 24 {worldtables/rotate.allocator:d8} 00 00 00 00 48 89 4C 24 ?? 48 89 44 24 ?? 48 C7 44 24 ?? {worldtables/preview.inline_cap:d32} 48 89 54 24 ?? 48 85 FF",
+          "offset": 23
+        }
+      ]
+    },
+    "@worldtables/PreviewStorage": {
+      "find": [
+        {
+          "pattern": "41 B8 {worldtables/preview.inline_bytes:d32} 0F 11 47 ?? E8 ?? ?? ?? ?? 0F 57 C0 48 8D 43 {worldtables/preview.inline:d8} 0F 11 87 ?? ?? ?? ?? 0F 11 87 ?? ?? ?? ?? 0F 11 87 ?? ?? ?? ?? 0F 11 87 ?? ?? ?? ?? 0F 11 87 ?? ?? ?? ?? 0F 11 87 ?? ?? ?? ?? 0F 11 87 ?? ?? ?? ?? 0F 11 87 ?? ?? ?? ?? 48 89 43 {worldtables/preview.data:d8} 48 8D 05 ?? ?? ?? ?? 48 89 43 ?? 48 8D 83 {worldtables/preview.bits_inline:d32} 48 89 73 {worldtables/preview.allocator:d8} 48 89 73 {worldtables/preview.count:d8} 48 C7 43 {worldtables/preview.capacity:d8} {worldtables/preview.inline_cap:d32} 48 89 83 {worldtables/preview.bits:d32} 49 8B C6 48 89 B3 {worldtables/preview.bits_allocator:d32} 48 C7 83 {worldtables/preview.bits_capacity:d32} {worldtables/preview.bits_inline_cap:d32}"
+        }
+      ]
+    },
+    "@worldtables/PreviewRelease": {
+      "find": [
+        {
+          "pattern": "48 8B 91 {worldtables/preview.bits:d32} 48 8D B9 {worldtables/preview.bits_allocator:d32} 33 F6 48 8B D9 48 85 D2 74 ?? 48 8D 81 {worldtables/preview.bits_inline:d32} 48 3B D0 74 ?? 48 8B 0F 45 33 C0 48 8B 01 FF 50 {worldtables/alloc.free:d8} 48 89 B3 ?? ?? ?? ?? 45 33 C0 48 89 B3 {worldtables/preview.bits_capacity:d32} 33 D2 48 89 37 48 8D 4B {worldtables/preview.data:d8} E8 {worldtables/PreviewResize:rel32} 48 89 73 {worldtables/preview.allocator:d8}"
+        }
+      ]
+    },
+    "@worldtables/PreviewResizeAlloc": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "worldtables/PreviewResize",
+            "size": 448
+          },
+          "pattern": "48 8B C8 48 83 E1 FE 75 ?? 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? A8 {worldtables/alloc.tag:d8} 75 ?? 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? 45 84 C0 48 8D 14 36 41 B8 ?? ?? ?? ?? 74 ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 75 ?? 32 C0 E9 ?? ?? ?? ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {worldtables/PreviewAllocCall:rel32}"
+        }
+      ]
+    },
+    "@worldtables/PreviewAllocSlot": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "worldtables/PreviewAllocCall",
+            "size": 32
+          },
+          "pattern": "4C 8B 11 45 33 C9 88 44 24 ?? 41 FF 52 {worldtables/alloc.alloc:d8} 48 85 C0"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "worldtables/preview.capacity": { "min_votes": 2 },
+    "worldtables/preview.count": { "min_votes": 2 },
+    "worldtables/preview.data": { "min_votes": 2 },
+    "worldtables/preview.allocator": { "min_votes": 2 },
+    "worldtables/preview.inline": { "min_votes": 1 },
+    "worldtables/preview.inline_cap": { "min_votes": 2 },
+    "worldtables/preview.inline_bytes": { "min_votes": 1 },
+    "worldtables/preview.bits": { "min_votes": 2 },
+    "worldtables/preview.bits_capacity": { "min_votes": 2 },
+    "worldtables/preview.bits_allocator": { "min_votes": 2 },
+    "worldtables/preview.bits_inline": { "min_votes": 2 },
+    "worldtables/preview.bits_inline_cap": { "min_votes": 1 },
+    "worldtables/rotate.allocator": { "min_votes": 1 },
+    "worldtables/alloc.alloc": { "min_votes": 1 },
+    "worldtables/alloc.free": { "min_votes": 1 },
+    "worldtables/alloc.tag": { "min_votes": 1 }
+  },
+  "features": {
+    "worldtables.preview_layout": {
+      "symbols": [
+        "worldtables/PreviewSizeCheck",
+        "worldtables/PreviewRotate",
+        "@worldtables/PreviewStorage",
+        "@worldtables/PreviewRelease",
+        "worldtables/PreviewResize",
+        "@worldtables/PreviewResizeAlloc",
+        "worldtables/PreviewAllocCall",
+        "@worldtables/PreviewAllocSlot"
+      ],
+      "constants": [
+        "worldtables/preview.capacity",
+        "worldtables/preview.count",
+        "worldtables/preview.data",
+        "worldtables/preview.allocator",
+        "worldtables/preview.inline",
+        "worldtables/preview.inline_cap",
+        "worldtables/preview.inline_bytes",
+        "worldtables/preview.bits",
+        "worldtables/preview.bits_capacity",
+        "worldtables/preview.bits_allocator",
+        "worldtables/preview.bits_inline",
+        "worldtables/preview.bits_inline_cap",
+        "worldtables/rotate.allocator",
+        "worldtables/alloc.alloc",
+        "worldtables/alloc.free",
+        "worldtables/alloc.tag"
+      ]
+    }
+  }
+}

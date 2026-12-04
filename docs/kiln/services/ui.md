@@ -55,7 +55,10 @@ and `UiNative.TableImageState`.
   (play data `+play.target`, 0x2c50 on client 26430625: the station's entity id), else 0. Since 0.2.0-dev.30 also on the
   two other screens PlayStateUi draws with the chest-style transfer screen `0xb9d0f0`: a storage chest (22) and 41
   (CommerceProductChest), where it is the chest's entity (kiln.ui.inventory v2's `screen_view`, `GameScreen.Target`); also 0 when the constant
-  `ui/play.target` did not resolve (kiln.log says so once at start). Any thread. A factory screen runs no crafting builder, so
+  `ui/play.target` did not resolve (kiln.log says so once at start). Since 0.2.0-dev.32.16 the three screens' numbers
+  come from the build's reflection by name (`keen::HudScreenType` StorageChest, CommerceProductChest, FactoryCrafting
+  through kiln.types at start, `native/services/ui/hud_screens.h`), not from numbers in Kiln; a name the build lacks
+  leaves that screen without its target (kiln.log names it). Any thread. A factory screen runs no crafting builder, so
   `KilnUiScreen.crafting` stays 0 there; its workshop is `KilnUiScreen.interaction` (play data +0x2e48). `KilnUiScreen`
   itself does not grow: kiln.ui.values' structs embed it. A change of the target while the screen stays open counts as a
   change of the screen (subscribers are called). Kiln.Ui reports the screen as a `CraftingScreen` with `IsFactory`
@@ -375,6 +378,15 @@ game's highlight groups Group1 and Group2, which Kiln colours itself. Managed: `
 RE: [../../re/client-render.md](../../re/client-render.md#highlight-groups-outlines).
 
 ## kiln.ui.ammo: the HUD's ammunition and spell lists (0.2.0-dev.30.6)
+
+Since 0.2.0-dev.32.16 the catalog's registry/map fields, ItemInfo category/subtype routing and held-item
+pointer come from the running client's sigdb captures (`ui/ammo.catalog_*`, `ui/ammo.held_info`), not an old
+client's offsets. Missing captures hold only `ui.ammo.catalog` or `ui.ammo.context`; they do not hold tool previews,
+brush families or the rest of the UI. Without `ui.ammo.catalog` a list's context reports `KUA_REASON_CATALOG` and no
+mod rows are shown; without `ui.ammo.context` the lists are not observed, so `context` answers
+`KUA_REASON_NO_CONTEXT`. `kiln.log` names the missing reader once at start. The backpack reader checks `InventorySetup`'s reflected size and fields
+before reading its local copy. A missing or changed layout is unreadable, never proof that an item is absent;
+synthetic picks are refused and `kiln.log` names the missing layout. No API changes.
 
 `kiln.ui.ammo` is a **new v1 table** (`native/core/abi/services/kiln_ui_ammo.h`, 32 bytes), served by kiln-tools on its
 existing checked list-builder chain, client only. Managed: `Ui.AmmoList` (Kiln.Ui), page

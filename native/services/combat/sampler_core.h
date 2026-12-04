@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
@@ -178,9 +179,17 @@ private:
 };
 
 // ---- contacts ----
-// A keen::ecs::CollisionEvent (0x40 bytes, reflected on both builds: entityA +0, entityB +4, queryId +8, position
-// +0x0C, normal +0x18, colliderFlagsB +0x34): the fields the merge reads, and the whole record it appends.
-constexpr uint32_t kEventSize = 0x40;
+// Kiln's view of a keen::ecs::CollisionEvent, the records the shape cast writes and the impact's contact stream holds.
+// Since 0.2.0-dev.32.16 checked against the build's reflection at on_ready (action_speed.cpp, reflected_view.h): its size
+// and the fields the merge reads (entityA, entityB, queryId, position, normal, colliderFlagsB); a build where one differs
+// turns the sampler off.
+struct CollisionEvent {
+    uint32_t entity_a, entity_b, query_id;
+    float position[3], normal[3];
+    float sqr_distance, normalized_move_delta, overlap;
+    uint32_t collider_flags_a, collider_flags_b, material_id_a, material_id_b;
+};
+constexpr uint32_t kEventSize = sizeof(CollisionEvent);
 struct Contact {
     uint32_t impact = 0, target = 0, query = 0;
     float pos[3] = {0, 0, 0}, normal[3] = {0, 0, 0};
@@ -190,12 +199,12 @@ struct Contact {
 inline Contact contact_of(const uint8_t* rec) {
     Contact c;
     std::memcpy(c.raw, rec, kEventSize);
-    std::memcpy(&c.impact, rec + 0, 4);
-    std::memcpy(&c.target, rec + 4, 4);
-    std::memcpy(&c.query, rec + 8, 4);
-    std::memcpy(c.pos, rec + 0x0C, 12);
-    std::memcpy(c.normal, rec + 0x18, 12);
-    std::memcpy(&c.target_flags, rec + 0x34, 4);
+    std::memcpy(&c.impact, rec + offsetof(CollisionEvent, entity_a), sizeof c.impact);
+    std::memcpy(&c.target, rec + offsetof(CollisionEvent, entity_b), sizeof c.target);
+    std::memcpy(&c.query, rec + offsetof(CollisionEvent, query_id), sizeof c.query);
+    std::memcpy(c.pos, rec + offsetof(CollisionEvent, position), sizeof c.pos);
+    std::memcpy(c.normal, rec + offsetof(CollisionEvent, normal), sizeof c.normal);
+    std::memcpy(&c.target_flags, rec + offsetof(CollisionEvent, collider_flags_b), sizeof c.target_flags);
     return c;
 }
 

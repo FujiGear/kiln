@@ -335,8 +335,8 @@ count. The report's `skin` section gives the joint counts and how far vertices a
 |---|---|---|
 | `python3 -m unittest discover -s tools/modelcook/tests` | Reading, the limits, cooked data posed as the client poses it against the glTF per its specification | nothing |
 | `python3 tools/modelcook/tests/run_blender_check.py` | A creature authored and exported by Blender, cooked, posed, against Blender's own armature modifier | Blender |
-| `python3 tools/modelcook/tests/game_skin_check.py stream` | Every skinned game model's stream through the writer, against the game's bytes | the game |
-| `python3 tools/modelcook/tests/game_skin_check.py cook` | Every skinned game model exported to glTF, cooked, compared, posed by one of its clips | the game, some minutes |
+| `python3 tools/modelcook/tests/game_skin_check.py stream` | Every skinned game model's stream through the writer, against the game's bytes | the game folder (`--game` or `KILN_GAME`) |
+| `python3 tools/modelcook/tests/game_skin_check.py cook` | Every skinned game model exported to glTF, cooked, compared, posed by one of its clips | the game folder (`--game` or `KILN_GAME`), some minutes |
 | `python3 tools/modelcook/tests/skin_render.py` | Draws cooked or game models in a pose, for your eyes | Pillow |
 | `mods/tests/skincheck` on a dedicated server | The server's animation engine runs the skeleton, clip and graph; vertices skinned by its joints against the cook's numbers. Prints `skincheck: PASS` lines by itself. Servers have no models, so kiln.assets warns that the Vukah's override is skipped | a server |
 

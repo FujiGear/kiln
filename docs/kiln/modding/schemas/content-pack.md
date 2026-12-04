@@ -2,7 +2,7 @@
 
 <!-- Generated from schema/content-pack.schema.json by kiln_manage::lint::docs (cargo test -p kiln-manage --test lint with KILN_LINT_WRITE=1). Do not edit. -->
 
-kiln.content's and kiln.gamedata's data packs: rules over the game's registries (items, recipes, loot, drops, templates, arsenals, sequences, buffs, perks, skills, itemdata), typed gear values (gear, gearRules), new items / recipes and gamedata clones ("add" lists), and sections of other services (creatures). Read by native/services/content (nlohmann::json with comments allowed; trailing commas are NOT allowed). Field paths come from the game's reflection at run time, so this schema checks the document's shape; `kiln lint` checks names and paths against the game-data catalog. Docs: docs/kiln/services/content.md, gamedata.md, creatures.md.
+kiln.content's and kiln.gamedata's data packs: rules over the game's registries (items, recipes, loot, drops, templates, arsenals, sequences, buffs, perks, skills, itemdata), typed gear values (gear, gearRules), new items / recipes and gamedata clones ("add" lists), and sections of other services (creatures, structures). Read by native/services/content (nlohmann::json with comments allowed; trailing commas are NOT allowed). Field paths come from the game's reflection at run time, so this schema checks the document's shape; `kiln lint` checks names and paths against the game-data catalog. Docs: docs/kiln/services/content.md, gamedata.md, creatures.md.
 
 - Files: `**/content/*.json`
 - JSON: comments allowed, trailing commas **not allowed**
@@ -30,6 +30,7 @@ kiln.content's and kiln.gamedata's data packs: rules over the game's registries 
 | `registry` | `registry-section.schema.json` |  | Edits of Kiln registries (experimental, KILNX031): every mod's add, then alter, then final, by Kiln ids and Kiln fields (docs/kiln/modding/registries/README.md). Read by the registry stage at start, not applied with the pack's other sections; fields that apply now or at world load follow a pack's hot reload. |
 | `sequences` | [sequencesSection](#sequencessection) |  |  |
 | `skills` | [skillsSection](#skillssection) |  |  |
+| `structures` | [structuresSection](#structuressection) |  |  |
 | `templates` | [templatesSection](#templatessection) |  |  |
 
 ## arsenalsSection
@@ -385,6 +386,29 @@ keen::SkillTreeNode (costs, maxLevel, configValues, uiPosition); selectors: 0x<n
 The whole new list (1..32 stacks), or {"mul": x, "min": 1} to scale the original amounts.
 
 Type: array of [ruleStack](#rulestack) or object
+
+## structureRule
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `at` | array of number |  | [x, y, z] in world metres: the schematic's anchor cell lands on its cell. Needed for "once". min items 3 max items 3 |
+| `clearProps` | boolean |  | Building props in its box are removed first. Default `false`. |
+| `displayName` | string |  | The name players read. Default: the schematic's name, else the structure's. min length 1 |
+| `event` | string |  | The event it waits for (ignoring case), with "place": "event". min length 1 max length 128 |
+| `flags` | array of `"inBases"` \| `"respectZones"` \| `"allowAltars"` \| `"transient"` \| `"gameSave"` |  | The paste's BuildFlags. Without inBases it is not placed into a player's base. |
+| `mode` | `"replace"` \| `"merge"` |  | replace: every cell, air too; merge: only the schematic's solid cells. Default `"replace"`. |
+| `place` | `"once"` \| `"command"` \| `"event"` |  | once: once per world at "at" as soon as the world runs; command: when asked (Build.PlaceStructure, /structure place); event: when "event" is raised (Build.RaiseStructureEvent, /structure event). Default `"once"`. |
+| `repeat` | boolean |  | command and event only: placed again at every request, with no once-per-world record. Default `false`. |
+| `rotation` | `0` \| `90` \| `180` \| `270` |  | Degrees about the vertical. Default `0`. |
+| `schematic` | string |  | A file in the mod's structures/ folder, by its name (.kschem is added when missing; no path). Default: the structure's name. Pattern `^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$`. |
+
+## structuresSection
+
+kiln.build's data-pack structures (since 0.2.0-dev.32.16): schematics in the mod's structures/ folder, placed once per world at a point, on a command or on an event (Build.PlaceStructure, Build.RaiseStructureEvent, /structure). Each key is a structure's name; its id is <mod>:<name>. Docs: docs/kiln/services/build.md#structures-in-data-packs-since-020-dev3216.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `comment` | string |  | Free text, ignored. |
 
 ## templatesSection
 

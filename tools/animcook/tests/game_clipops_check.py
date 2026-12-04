@@ -32,7 +32,7 @@ from kfc.archive import Kfc, ResourceKey  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = os.environ.get("KILN_GAME")  # a game folder copy (or --game); no installed-game default
 PLAYER = "87b29df6-6518-43ef-9298-e3f85a6204b9"
 BLOCK_IDLE = "263941ec-3361-42b0-96e2-35a29f22224b"
 LABELS = ("mirror2", "reverse2", "speed2x0.5", "trimAll", "speed2", "speed0.5")
@@ -109,7 +109,7 @@ def check_clip(sk, src, slots):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--game", default=str(GAME))
+    ap.add_argument("--game", default=GAME, required=GAME is None, help="a copy of the game folder (or KILN_GAME)")
     ap.add_argument("--out", default=os.path.join(os.environ.get("KILN_OUT", str(HERE.parent.parent.parent / ".out" / "models")), "clipopscheck"))
     ap.add_argument("--clips", type=int, default=40, help="clips to check (the block idle, then clips with root motion, then with events, then others)")
     ap.add_argument("--clip", action="append", default=[], help="a clip GUID to check as well")

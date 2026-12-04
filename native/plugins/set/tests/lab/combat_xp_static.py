@@ -3,8 +3,8 @@
 """combat_xp_static.py <exe>...: the static half of enabling kiln-set's combat_xp catalog entry on a game build
 (docs/kiln/set.md "Lab tests"; the lab half is xp_probe.cpp + setxplab/). Reads the exes only, never runs them.
 
-The pattern and anchors are read from native/plugins/set/src/contracts.cpp (the xp entry), so the script checks the
-catalog as written. Per exe: TimeDateStamp (what GetGameBuild() reports and the catalog lists), every match of the
+The pattern and anchors are the catalog's as written: the xp entry's sigdb names and anchor offsets from
+native/plugins/set/src/contracts.cpp, their patterns from sigdb/symbols/server.d/set.json (since 0.2.0-dev.32.16). Per exe: TimeDateStamp (what GetGameBuild() reports and the catalog lists), every match of the
 pattern in every section (the catalog needs exactly one, in .text), the three anchors, the body up to the last anchor
 disassembled (capstone) with every rip-relative operand resolved to its section and loaded value, a leaf check (no
 call, no jump out, no memory write, no push/pop/lock), every direct reference to the entry (call/jmp/jcc rel32) in
@@ -27,18 +27,27 @@ except ImportError:
     print("needs capstone (python3 -m pip install capstone)")
     sys.exit(2)
 
-CONTRACTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "contracts.cpp")
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONTRACTS = os.path.join(HERE, "..", "..", "src", "contracts.cpp")
+SIGDB = os.path.join(HERE, "..", "..", "..", "..", "..", "sigdb", "symbols", "server.d", "set.json")
 
 
-def catalog_xp(path=CONTRACTS):
-    """contracts.cpp's combat_xp pattern (the concatenated literals of `static const char* xp`) and xpAnchors"""
+def catalog_xp(path=CONTRACTS, sigdb=SIGDB):
+    """the combat_xp entry: its function's sigdb pattern and [(anchor offset, the anchor name's pattern)]"""
+    import json
     src = open(path, encoding="utf-8").read()
-    m = re.search(r'static const char\* xp = ((?:\s*"[^"]*")+)\s*;', src)
+    names = json.load(open(sigdb, encoding="utf-8"))["symbols"]
+    m = re.search(r'"qualified/set\.combat_xp",\s*"([^"]+)",\s*xpAnchors', src)
     a = re.search(r"static const std::vector<Anchor> xpAnchors = \{(.*?)\};", src, re.S)
-    if not m or not a:
-        raise SystemExit("contracts.cpp has no xp pattern / xpAnchors")
-    pattern = " ".join("".join(re.findall(r'"([^"]*)"', m.group(1))).split())
-    anchors = [(int(o, 16), b) for o, b in re.findall(r'\{\s*(0x[0-9A-Fa-f]+)\s*,\s*"([^"]+)"\s*\}', a.group(1))]
+    if not m or not a or m.group(1) not in names:
+        raise SystemExit("contracts.cpp has no combat_xp entry / xpAnchors, or set.json lacks its name")
+    pattern = names[m.group(1)]["find"][0]["pattern"]
+    anchors = []
+    for o, size, n in re.findall(r'\{\s*(0x[0-9A-Fa-f]+)\s*,\s*(\d+)\s*,\s*"([^"]+)"\s*\}', a.group(1)):
+        text = names[n]["find"][0]["pattern"]
+        if len(text.split()) != int(size):
+            raise SystemExit(f"contracts.cpp: anchor {n} covers {size} bytes, set.json's pattern {len(text.split())}")
+        anchors.append((int(o, 16), text))
     return pattern, anchors
 
 

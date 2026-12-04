@@ -38,10 +38,14 @@ internal static class MarkersCaps
     /// pin colour check (sigdb markers.map_pin_color) on a game client; WrongSide on a dedicated server. Never refuses: when
     /// off, map pins stay white.</summary>
     public const string MapColor = "markers.map_color";
+    /// <summary>The game's own map Remove on a Kiln map marker removes that marker and raises a <c>PlayerDeleted</c>
+    /// change for its owner: markers.map and the Remove check (sigdb markers.map_delete) on a game client; on a dedicated
+    /// server, its players' deletes of sent markers come over the marker link (markers.send). Since 0.2.0-dev.32.16.</summary>
+    public const string MapDelete = "markers.map_delete";
     /// <summary>sigdb: the guards of the native map list.</summary>
     public const string ClientMap = "markers.client_map";
 
-    private static readonly string[] ServiceRows = [Local, Catalog, Map, Compass, World, Nameplates, Send, MapText, MapColor, TextStyles];
+    private static readonly string[] ServiceRows = [Local, Catalog, Map, Compass, World, Nameplates, Send, MapText, MapColor, TextStyles, MapDelete];
     private static readonly string[] Features = [ClientMap, AnchorsServer, AnchorsClient];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);

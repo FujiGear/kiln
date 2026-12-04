@@ -4,7 +4,7 @@
 
 1. Every sigdb name in chat_input_probe.cpp is gated by the history or
    completion feature. Completion-only node/cursor offsets must not gate history.
-2. With the client exe installed (KILN_CLIENT_EXE, or Steam's default folder; read as a file, never run): both
+2. With a client exe copy (KILN_CLIENT_EXE, else the wave's static 26430625 copy; read as a file, never run): both
    features resolve, broken completion captures disable only completion, and
    on 26430625 (5d9ef2f1) the verified offset values match the executable.
 """
@@ -38,9 +38,9 @@ for name in gated & set(doc['constants']):
     assert name in doc['constants'], f'{name}: listed in the feature, not declared'
 
 exe = Path(os.environ.get('KILN_CLIENT_EXE') or
-           Path.home() / '.local/share/Steam/steamapps/common/Enshrouded/enshrouded.exe')
+           '/mnt/Dongus/kiln-wave/sfi/out/binaries/client-26430625/enshrouded.exe')  # a static copy, never the installed game
 if not exe.is_file():
-    print('chat_sigdb: names gated; no client exe, resolve checks skipped')
+    print(f'chat_sigdb: names gated; no client exe at {exe} (set KILN_CLIENT_EXE to a static copy), resolve checks skipped')
     sys.exit(0)
 image = Image(exe)
 

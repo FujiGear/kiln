@@ -46,7 +46,9 @@ function that logs `"Could not create resource system! error=%s"`. Its caller (t
 `ResourceByKey`'s thin wrapper (`mov rax,[S+0x7d8]; call rax`) and `ResourceData`'s (`mov rax,[S+0x7e8]; …`) are the
 call sites that capture the slot offsets a second time (`@assets/ResourceService.wrappers`, 2 votes each) **[cap]**. The
 slot table itself captures the function rel32s and the offsets (`@assets/ResourceService.slots`) **[cap]**. The reader
-object is `*(S+8)`; its metadata is `*(reader+0x60)`; the content map is `metadata+0x48` (ShroudForge §2). On the
+object is `*(S+svc.reader)`, 8 on every build so far: `ResourceInit` stores it there (`mov [rsi+8],rdx` with rsi = S) and
+ContentSubmit hands it to the content-map accessor (`mov rcx,[r14+8]; call KfcContentMap`), where sigdb captures the slot
+(`assets/svc.reader`, an input of `assets.content`; kiln.assets reads it since 0.2.0-dev.32.16) **[dis] [cap]**; its metadata is `*(reader+0x60)`; the content map is `metadata+0x48` (ShroudForge §2). On the
 server all slots resolve to the same offsets (0x7d0/0x7d8/0x7e0/0x7e8/0x808) — the service is the same engine code.
 
 ### Handle algorithm (ShroudForge §3-4, ported, MIT)
@@ -173,7 +175,8 @@ own UI uploads the same textures into its own cache (above); Kiln does not touch
 `KfcContentMap` (captured from ContentSubmit's rel32), `AsyncIoCreate`; probes `@assets/ResourceService.slots` (the slot
 table), `@assets/ResourceService.wrappers` (the two call wrappers), `@assets/ResourceInit.io` (the AsyncIoCreate call
 site). Client overlay adds `assets/UiTexturePopulate` + `@assets/UiTexturePopulate.fields` + `@assets/UiTextureAlloc.fields`.
-Constants: `svc.by_type` 0x7d0, `svc.by_key` 0x7d8, `svc.key_of` 0x7e0, `svc.data` 0x7e8, `svc.submit` 0x808; client
+Constants: `svc.by_type` 0x7d0, `svc.by_key` 0x7d8, `svc.key_of` 0x7e0, `svc.data` 0x7e8, `svc.submit` 0x808,
+`svc.reader` 8 (ContentSubmit's reader slot); client
 `uitex.populated` 0x36c0, `uitex.resources` 0x18, `uitex.map` 0x3548, `uitex.free_count` 0x3510. Features:
 `assets.resources`, `assets.content`, `assets.ui_icons`. All resolve on server 1285601 and client 26404966 with
 `tools/sigport/sigdb_check.py` (multi-anchor: the slot functions are witnessed by both their own prologues and the

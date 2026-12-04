@@ -21,8 +21,8 @@ mkdir -p "$out/forward" "$out/set"
 # The rule field write guard and stack check (hooks.cpp), with the plugin's /EHa (native/CMakeLists.txt says why).
 "${compile[@]}" /EHa /I"$here/src" /I"$here/../../core/abi" "$here/tests/wine_rules_test.cpp" "$here/src/rules.cpp" \
   /Fo"$out/" /Fe"$out/wine_rules_test.exe" "${link[@]}" >/dev/null
-ge=$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-11-x86_64/files/bin/wine
-wine=${KILN_WINE:-$([[ -x $ge ]] && echo "$ge" || command -v wine)}
+# KILN_WINE (e.g. a GE-Proton's files/bin/wine), else the wine on PATH: no default into Steam's folders
+wine=${KILN_WINE:-$(command -v wine)}
 # powrprof=n,b: the test's own powrprof.dll files are mapped from their folders (Wine's builtin otherwise)
 export WINEPREFIX=$out/pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d;powrprof=n,b"
 # no window may reach the desktop: an unset WAYLAND_DISPLAY means the desktop's wayland-0

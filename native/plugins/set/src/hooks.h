@@ -72,9 +72,10 @@ void reserve(uintptr_t fn, const char* what);
 // live .text through kiln.hooks; 0 with err set if none, several or a bad pattern. Cached resolutions survive this
 // adapter's own patches and reloads. A pre-existing third-party patch can prevent the first match.
 uintptr_t findPattern(uintptr_t imageBase, std::string_view pattern, std::string& err);
-// Whether the bytes at `at` (inside the game image) match the pattern. Read from live memory through kiln.hooks, so a
-// patch at that address makes it differ. err is set only for a bad pattern or an address outside the image.
-bool matchAt(uintptr_t imageBase, uintptr_t at, std::string_view pattern, std::string& err);
+// Whether the live code in [at, at + size) is the exe file's bytes (kiln.hooks code_state: KILN_CODE_ORIGINAL); a Kiln
+// detour or another module's patch there is not. false with err set when kiln.hooks cannot tell. The catalog's anchors
+// (contracts.cpp), whose bytes sigdb found in the file.
+bool liveIsFile(uintptr_t at, size_t size, std::string& err);
 void restoreCode(uintptr_t start, uint8_t* copy, size_t size);  // scanner's private copy, never executable memory
 
 // Subscribes key ("<mod>/<name>") to the function at fn. A key subscribed before (an earlier Lua state) is reused when

@@ -424,7 +424,7 @@
         "native/core/abi/services/kiln_ui.h:49"
       ],
       "confidence": "guess",
-      "note": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives. Not split from its game-UI hooks (12-01): those are rows already (ui.main_menu, ui.screens, ui.popups, ui.menu_page, ui.crafting, ...; each checks its own feature in native/services/ui/game.cpp:583-611), but the overlay left over still steers the game's input from hooks sigdb does not name (the window procedure kept from the game while Kiln captures, the SetCursorPos/ClipCursor import slots, SendInput: native/services/ui/input.cpp:5-30) beside the Vulkan present hook, so an overlay row of its own would be class 3 with site hooks, which a port never proves, and the rows reading through it would stay off"
+      "note": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives. Not split from its game-UI hooks (12-01): those are rows already (ui.main_menu, ui.screens, ui.popups, ui.menu_page, ui.crafting, ...; each checks its own feature in native/services/ui/game.cpp:589-617), but the overlay left over still steers the game's input from hooks sigdb does not name (the window procedure kept from the game while Kiln captures, the SetCursorPos/ClipCursor import slots, SendInput: native/services/ui/input.cpp:5-30) beside the Vulkan present hook, so an overlay row of its own would be class 3 with site hooks, which a port never proves, and the rows reading through it would stay off"
     },
     "kiln.ui.ammo": {
       "kind": "service",
@@ -589,11 +589,11 @@
             "ui/entity_screens.workshop",
             "ui/entity_screens.target"
           ],
-          "at": "native/core/abi/services/kiln_ui_entity_screens.h:52"
+          "at": "native/core/abi/services/kiln_ui_entity_screens.h:53"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_entity_screens.h:52"
+        "native/core/abi/services/kiln_ui_entity_screens.h:53"
       ],
       "confidence": "checked",
       "note": "the client's open path of entity screens (ui.entity_screens); registered on both sides, used on a game client"
@@ -749,7 +749,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_ui_screenrows.h:83-103",
-        "native/core/src/services/ui_values_service.cpp:911"
+        "native/core/src/services/ui_values_service.cpp:942"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.GameScreenRows calls it; a native plugin may call it with its own owner. The table itself only keeps rows; every screen's own row decides whether anything is drawn."
@@ -1057,12 +1057,12 @@
         {
           "symbol": "preview/RecordHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:787"
+          "at": "native/services/ui/character_preview.cpp:808"
         },
         {
           "symbol": "preview/TeardownHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:780"
+          "at": "native/services/ui/character_preview.cpp:801"
         }
       ],
       "writes": [
@@ -1081,7 +1081,7 @@
       "evidence": [
         "native/services/ui/character_preview.cpp:174-176",
         "native/services/ui/character_preview.cpp:697-702",
-        "native/services/ui/character_preview.cpp:780-787"
+        "native/services/ui/character_preview.cpp:801-808"
       ],
       "confidence": "guess",
       "note": "a local-character preview rendered with the game's preview factory; its record and teardown hooks steer the frame"
@@ -1097,7 +1097,7 @@
         {
           "symbol": "ui/CraftingMenu",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:633"
+          "at": "native/services/ui/game.cpp:639"
         }
       ],
       "writes": [
@@ -1106,12 +1106,12 @@
           "via": [
             "ui/CraftingMenu"
           ],
-          "at": "native/services/ui/game.cpp:633"
+          "at": "native/services/ui/game.cpp:639"
         }
       ],
       "evidence": [
-        "native/services/ui/game.cpp:611",
-        "native/services/ui/game.cpp:633"
+        "native/services/ui/game.cpp:617",
+        "native/services/ui/game.cpp:639"
       ],
       "confidence": "guess",
       "note": "the crafting menu hooked (Kiln's crafting extensions); the handler was not read"
@@ -1271,7 +1271,7 @@
         "Ui.Language"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:596"
+        "native/services/ui/game.cpp:602"
       ],
       "confidence": "checked",
       "note": "the UI's current language read from the loca pool"
@@ -1287,7 +1287,7 @@
         {
           "symbol": "ui/MainMenuEntry",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:621"
+          "at": "native/services/ui/game.cpp:627"
         }
       ],
       "writes": [
@@ -1298,15 +1298,15 @@
             "ui/MainMenuSettingsA",
             "ui/MainMenuSettingsB"
           ],
-          "at": "native/services/ui/game.cpp:621"
+          "at": "native/services/ui/game.cpp:627"
         }
       ],
       "api": [
         "PageTools"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:597-598",
-        "native/services/ui/game.cpp:621"
+        "native/services/ui/game.cpp:603-604",
+        "native/services/ui/game.cpp:627"
       ],
       "confidence": "guess",
       "note": "Kiln's entry inserted into the game's main menu (the hook on MainMenuEntry steers the menu build)"
@@ -1321,11 +1321,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_footer.cpp:428"
+          "at": "native/services/ui/menu_footer.cpp:434"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_footer.cpp:428"
+        "native/services/ui/menu_footer.cpp:434"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -1378,11 +1378,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_scroll.cpp:159"
+          "at": "native/services/ui/menu_scroll.cpp:167"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_scroll.cpp:159"
+        "native/services/ui/menu_scroll.cpp:167"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -1585,7 +1585,7 @@
       ],
       "evidence": [
         "native/services/ui/render_texture.cpp:296",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:187"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:197"
       ],
       "confidence": "checked",
       "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
@@ -1603,6 +1603,38 @@
       ],
       "confidence": "guess",
       "note": "Kiln's text styles (Kiln data)"
+    },
+    "ui.tool_input": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui",
+          "kiln.ui.input",
+          "ui.screens"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the keys, mouse buttons and wheel notches a mod's tool input session names are held from the game through kiln.ui.input (see kiln.ui.input); its Hotbar and HoldActions are client.actionbar_hold's and client.game_input's holds (see those rows)",
+          "at": "managed/services/Kiln.Ui/ToolInput.cs:296-299"
+        }
+      ],
+      "api": [
+        "Kiln.ToolInput.Begin",
+        "Kiln.ToolInput.Available",
+        "Kiln.ToolInput.HotbarAvailable"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Ui/ToolInput.cs:462-471",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:133-137"
+      ],
+      "confidence": "checked",
+      "note": "Kiln.ToolInput's sessions (since 0.2.0-dev.32.16): owning key and button listeners, a non-owning wheel listener, the game's screens to end a session; no game memory of its own"
     },
     "ui.windows": {
       "kind": "service-row",
@@ -1643,7 +1675,7 @@
         "kiln_render.h image_quad"
       ],
       "evidence": [
-        "managed/services/Kiln.Ui/UiCapabilities.cs:190",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:200",
         "native/services/ui/render.cpp:350"
       ],
       "confidence": "checked",
@@ -1707,7 +1739,7 @@
       },
       "evidence": [
         "native/services/ui/outline.cpp:650",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:143"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:153"
       ],
       "confidence": "guess",
       "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"
@@ -1745,6 +1777,108 @@
       ],
       "confidence": "checked",
       "note": "Kiln's upscaler swapped into the game's FSR 3 pass (record and dispatch sites)"
+    },
+    "ui.world_faces": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "api": [
+        "Render.CreateFaces",
+        "WorldFaceBatch.SetFaces",
+        "kiln_render.h faces_create"
+      ],
+      "evidence": [
+        "native/services/ui/faces.cpp:95",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:213"
+      ],
+      "confidence": "checked",
+      "note": "world faces (0.2.0-dev.32.16): translucent faces drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook); nothing of the game's memory, functions or hooks. Tested against the scene depth only through ui.world_faces.depth, without which they draw untested or not at all as each batch's depth mode says. Unavailable on a server or with the overlay off"
+    },
+    "ui.world_faces.depth": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.world_faces"
+        ],
+        "constants": [
+          "upscale/client.in.depth",
+          "upscale/client.in.render",
+          "upscale/client.in.near",
+          "upscale/client.in.far",
+          "upscale/client.tex.view",
+          "upscale/client.tex.width",
+          "upscale/client.tex.height",
+          "upscale/client.tex.format"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "upscale/client.PassRecord",
+          "mode": "steer",
+          "at": "native/services/ui/faces_depth.cpp:281"
+        },
+        {
+          "symbol": "upscale/client.CmdExecute",
+          "mode": "steer",
+          "at": "native/services/ui/faces_depth.cpp:277"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the upscaler inputs' depth declared for a shader read and the barriers flushed (the game's own tracker), then a 32-byte command of Kiln's written into the pass's command chunk (a new chunk from the game's allocator when full); Kiln's executor link takes that command and records a compute copy of the depth into Kiln's image in the frame's command buffer",
+          "via": [
+            "upscale/client.PassRecord",
+            "upscale/client.DeclareUse",
+            "upscale/client.FlushBarriers",
+            "upscale/client.CmdChunkAlloc",
+            "upscale/client.CmdExecute",
+            "upscale/client.ResolveHandle"
+          ],
+          "constants": [
+            "upscale/client.fsr.input_kind",
+            "upscale/client.fsr.input_use",
+            "upscale/client.flush.mask_lo",
+            "upscale/client.flush.mask_hi",
+            "upscale/client.ctx.writer",
+            "upscale/client.writer.chunk",
+            "upscale/client.chunk.write",
+            "upscale/client.chunk.end",
+            "upscale/client.chunk.count",
+            "upscale/client.cmd.type_at",
+            "upscale/client.cmd.last"
+          ],
+          "at": "native/services/ui/faces_depth.cpp:120"
+        }
+      ],
+      "api": [
+        "Render.FaceDepthAvailable",
+        "WorldFaceDepth.Tested",
+        "kiln_render.h faces_create (depth_mode)"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/world-faces.json:154",
+        "native/services/ui/faces_depth.cpp:179-189",
+        "native/services/ui/faces.cpp:98",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:215",
+        "tools/sigport/tests/test_world_faces_depth.py:150-180"
+      ],
+      "confidence": "checked",
+      "note": "the game's scene depth for world faces, read where its upscaler pass reads it (FSR 3, DLSS/DLAA or the game's third kind; no pass with anti-aliasing that does not upscale). The links go in only when a batch asks for depth; the service lowers the row when its layout check, a link or the tap fails (a fault stops the tap for the session)"
     }
   }
 }

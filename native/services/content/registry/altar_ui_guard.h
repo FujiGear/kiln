@@ -12,14 +12,17 @@ void arm(const KilnApi* api, KilnOwner owner);
 
 // The fill's operands describe the two neighboring UI array fields and the
 // fixed vector inside each base info. Check their relationships before using them.
+// `allocator` (sigdb limits/ui.allocator, since 0.2.0-dev.32.16) is relative to the list, as the list's own grow
+// callback reads it: the word after grow, and inside the base info's stride.
 struct Layout {
-    int64_t array, count, stride, list;
+    int64_t array, count, stride, list, allocator;
 
     bool valid(int64_t used, int64_t capacity, int64_t grow) const {
         return array > 0 && array <= 0x1000000 - 40 && array % 8 == 0 && count == array + 8 &&
                list >= 0 && list <= 0x7f - 24 && list % 8 == 0 &&
                used == list + 8 && capacity == list + 16 && grow == list + 24 &&
-               stride >= list + 40 && stride <= 0x10000 && stride % 8 == 0;
+               allocator > 0 && allocator <= 0x7f && list + allocator == grow + 8 &&
+               stride >= list + allocator + 8 && stride <= 0x10000 && stride % 8 == 0;
     }
 };
 
@@ -37,8 +40,7 @@ inline uintptr_t checked_base(const Layout& layout, uintptr_t ui, uintptr_t base
     // kiln-game-value: sigdb limits/ui.capacity: Layout::valid requires the build's capacity == list + 16 before arming
     const auto capacity = *reinterpret_cast<const uint64_t*>(list + 16);
     if (used < capacity) return base;
-    // kiln-game-value: sigdb limits/ui.grow: the fixed vector's word after grow (list + 24), inside the 40 bytes Layout::valid requires (stride >= list + 40)
-    const auto allocator = *reinterpret_cast<const uintptr_t*>(list + 32);
+    const auto allocator = *reinterpret_cast<const uintptr_t*>(list + layout.allocator);
     return (allocator & ~uintptr_t{1}) == 0 ? count : base;
 }
 

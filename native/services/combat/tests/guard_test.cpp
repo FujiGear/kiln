@@ -21,6 +21,16 @@ static int g_fail = 0, g_checks = 0;
 
 constexpr uint32_t kGunther = 2022, kVukah = 2023, kPlayer = 1, kSkeleton = 2100, kHannah = 2024;
 constexpr uint8_t kVukahFaction = 3;
+// keen::FactionType's players' side as all 7 builds reflect it; since 0.2.0-dev.32.16 the DLL reads it by name (combat.cpp
+// on_ready, factions.h); the host test sets it as the builds have it
+constexpr uint8_t kFactionPlayer = 7, kFactionAutomatedPlayer = 8, kFactionPlayerAlly = 11;
+
+static kc::Factions reflected_factions() {
+    kc::Factions f;
+    f.player = kFactionPlayer, f.automated_player = kFactionAutomatedPlayer, f.player_ally = kFactionPlayerAlly;
+    f.environment = 0, f.hit_all = 1, f.hit_others = 9;
+    return f;
+}
 
 static Facts on_villager(int32_t health, int32_t change, uint8_t mode, uint32_t flags) {
     Facts f;
@@ -97,6 +107,33 @@ static void hits_by_him() {
     CHECK(decide(f, &c) == Verdict::DropByVillager);
     f.change = -40, f.attacker_mode = kFighting;
     CHECK(decide(f, &c) == Verdict::Pass);
+}
+
+// Since 0.2.0-dev.32.16 the players' side is the build's, by name. Without it the guard is off (combat.cpp: its row says
+// which names are missing) and the rule here tells nothing by faction: a player id still is the players' side.
+static void factions_by_name() {
+    int32_t c = 0;
+    Facts f;
+    f.attacker_villager = true, f.change = -40, f.target = kSkeleton, f.target_faction_known = true, f.target_faction = kFactionPlayerAlly;
+    CHECK(decide(f, &c) == Verdict::DropByVillager);
+    kc::game_factions() = kc::Factions{};
+    CHECK(!kc::game_factions().players_known());
+    for (int x = 0; x < 256; ++x) CHECK(!player_side(static_cast<uint8_t>(x)));
+    CHECK(decide(f, &c) == Verdict::Pass);
+    f.target = kPlayer;
+    CHECK(decide(f, &c) == Verdict::DropByVillager);
+    CHECK(kc::factions_missing(kc::game_factions(), true) ==
+          "keen::FactionType has no Player, AutomatedPlayer, PlayerAlly on this build (kiln.types)");
+    // a build that renumbers the enum: the rule follows the names
+    kc::Factions moved = reflected_factions();
+    moved.player_ally = 12;
+    kc::game_factions() = moved;
+    f.target = kSkeleton, f.target_faction = 12;
+    CHECK(decide(f, &c) == Verdict::DropByVillager);
+    f.target_faction = kFactionPlayerAlly;
+    CHECK(decide(f, &c) == Verdict::Pass);
+    kc::game_factions() = reflected_factions();
+    CHECK(decide(f, &c) == Verdict::DropByVillager);
 }
 
 static void backstop() {
@@ -177,11 +214,13 @@ static void threads() {
 }
 
 int main() {
+    kc::game_factions() = reflected_factions();
     hits_on_him();
     hits_by_him();
     records();
     floors();
     backstop();
+    factions_by_name();
     threads();
     if (g_fail) {
         std::printf("guard-test: %d of %d checks FAILED\n", g_fail, g_checks);

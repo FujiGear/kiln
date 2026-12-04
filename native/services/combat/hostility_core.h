@@ -231,10 +231,14 @@ private:
 struct Vars {
     const uint32_t* args = nullptr;
     uint32_t argc = 0;
-    const uint8_t* layout = nullptr;  // ImpactVariable[layout_count], 24 bytes each, u16 offset at +0x0e
+    const uint8_t* layout = nullptr;  // ImpactVariable[layout_count], 24 bytes each (kiln_abilities.h)
     uint64_t layout_count = 0;
     uint8_t* data = nullptr;
     uint64_t data_size = 0;
+    // ImpactVariable.offsetInBytes (a u16 in the entry): since 0.2.0-dev.32.16 the build's own, captured from isEnemy's
+    // argument read (sigdb combat/pvp.var_offset; the same pattern pins the 24-byte entry). -1: not captured, and no
+    // variable is read (every native then runs as the game's).
+    int64_t var_offset = -1;
 
     uint32_t arg(uint32_t i) const { return i < argc && args ? args[i] : 0; }
     bool connected(uint32_t i) const { return arg(i) != 0; }
@@ -242,11 +246,11 @@ struct Vars {
     // or out of bounds.
     uint8_t* var(uint32_t i, uint32_t size) const {
         const uint32_t h = arg(i);
-        if (!h || !layout || !data) return nullptr;
+        if (!h || !layout || !data || var_offset < 0 || var_offset > 24 - 2) return nullptr;
         const uint32_t idx = h & 0xFFFFu;  // the interpreter's own index (movzx of the low word)
         if (idx >= layout_count) return nullptr;
         uint16_t off;
-        std::memcpy(&off, layout + static_cast<size_t>(idx) * 24 + 0x0e, 2);
+        std::memcpy(&off, layout + static_cast<size_t>(idx) * 24 + static_cast<size_t>(var_offset), 2);
         if (static_cast<uint64_t>(off) + size > data_size) return nullptr;
         return data + off;
     }

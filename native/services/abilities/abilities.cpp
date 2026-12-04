@@ -31,6 +31,7 @@
 #include "kiln_api.h"
 #include "impact_watch.h"
 #include "item_use.h"
+#include "sequence_layout.h"
 #include "nlohmann/json.hpp"
 #include "kiln_hook.hpp"
 #include "natives_core.h"
@@ -2751,17 +2752,25 @@ KilnResult KILN_CALL t_attr_add(KilnEntity e, uint32_t component_hash, uint32_t 
     return attr_add(reg, comp, attr, delta) ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
+sequence::State g_actor_state;
+sequence::Hold g_actor_hold;
+
 KilnResult KILN_CALL t_sequence_state(KilnEntity e, uint32_t* seq, int64_t* time, uint32_t* call) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     if (!g_world.load()) return KILN_ERR_UNAVAILABLE;
+    if (!g_actor_state.ok()) return KILN_ERR_UNAVAILABLE;
     uint64_t size = 0;
     auto* a = static_cast<const uint8_t*>(component(g_world.load(), kActor, e, &size));
-    if (!a || size < static_cast<uint64_t>(Engine::actor_sequence) + 0x18) return KILN_ERR_NOT_FOUND;
-    uint8_t rid[0x18];
-    if (!read_bytes(a + Engine::actor_sequence, rid, sizeof rid)) return KILN_ERR_INTERNAL;
-    if (seq) std::memcpy(seq, rid, 4);
-    if (time) std::memcpy(time, rid + 8, 8);
-    if (call) *call = rid[0x14];
+    if (!a || size < g_actor_state.minimum) return KILN_ERR_NOT_FOUND;
+    uint32_t sequence = 0;
+    int64_t at = 0;
+    uint8_t index = 0;
+    if (!read_bytes(a + g_actor_state.seq, &sequence, sizeof sequence) ||
+        !read_bytes(a + g_actor_state.time, &at, sizeof at) || !read_bytes(a + g_actor_state.call, &index, sizeof index))
+        return KILN_ERR_INTERNAL;
+    if (seq) *seq = sequence;
+    if (time) *time = at;
+    if (call) *call = index;
     return KILN_OK;
 }
 
@@ -2789,7 +2798,6 @@ std::unordered_map<uint32_t, KilnAssetKey> g_sequence_keys;  // tick thread: seq
 constexpr uint32_t kSeqFlagHold = 0x10000;  // sequence_play: trigger | flag (Kiln extension, see Kiln.Abilities)
 constexpr uint32_t kEvKeepAlive = 0xc6b36da5u, kEvLoop = 0xb52eef3fu;  // keen::actor::KeepAliveEvent / LoopEvent
 static_assert(fnv1a("keen::actor::KeepAliveEvent") == kEvKeepAlive && fnv1a("keen::actor::LoopEvent") == kEvLoop);
-constexpr int64_t kActSub = 0x170, kActTime = 0x180, kActPlay = 0x1b1, kActSetStates = 0xbd0, kActSize = 0xc20;
 constexpr int64_t kStepNs = 40'000'000;                         // one server step (25 Hz)
 constexpr int64_t kLookNs = 2 * kStepNs, kReleaseNs = kStepNs * 3 / 2;
 
@@ -2932,20 +2940,20 @@ std::shared_ptr<const HoldSeq> hold_spec(uint32_t sequence) {
 }
 
 void holds_pre(uintptr_t world) {
-    if (g_seq_holds.empty()) return;
+    if (g_seq_holds.empty() || !g_actor_hold.ok()) return;
     for (auto it = g_seq_holds.begin(); it != g_seq_holds.end();) {
         SeqHold& h = *it;
         uint64_t size = 0;
         auto* a = static_cast<uint8_t*>(component(world, kActor, h.entity, &size));
-        bool keep = a && size >= static_cast<uint64_t>(kActSize);
+        bool keep = a && size >= g_actor_hold.id.minimum;
         uint32_t seq = 0;
         int64_t time = 0, cur = 0;
         uint8_t play = 0, sub = 0;
         uint64_t set = 0;
         if (keep)
-            keep = read_bytes(a + Engine::actor_sequence, &seq, 4) && read_bytes(a + Engine::actor_sequence + 8, &time, 8) &&
-                   read_bytes(a + kActPlay, &play, 1) && read_bytes(a + kActSub, &sub, 1) &&
-                   read_bytes(a + kActTime, &cur, 8) && read_bytes(a + kActSetStates, &set, 8);
+            keep = read_bytes(a + g_actor_hold.id.seq, &seq, sizeof seq) && read_bytes(a + g_actor_hold.id.time, &time, sizeof time) &&
+                   read_bytes(a + g_actor_hold.play, &play, sizeof play) && read_bytes(a + g_actor_hold.sub, &sub, sizeof sub) &&
+                   read_bytes(a + g_actor_hold.time, &cur, sizeof cur) && read_bytes(a + g_actor_hold.set, &set, sizeof set);
         const bool ours = keep && seq == h.sequence && time == h.time && (play & 1);
         if (keep && !h.started) {
             if (ours) h.started = true;
@@ -2967,7 +2975,7 @@ void holds_pre(uintptr_t world) {
             }
             const uint64_t add = need & ~set, rel = h.ours & ~need;
             const uint64_t next = (set | add) & ~rel;
-            if (next != set && write_bytes(a + kActSetStates, &next, 8)) {
+            if (next != set && write_bytes(a + g_actor_hold.set, &next, sizeof next)) {
                 h.ours = (h.ours | add) & ~rel;
                 c_hold_bits.fetch_add(static_cast<uint64_t>(__builtin_popcountll(add)));
             }
@@ -2990,6 +2998,7 @@ KilnResult KILN_CALL t_sequence_play(KilnEntity e, uint32_t sequence, uint32_t t
     if ((trigger != KILN_SEQUENCE_TRIGGER_EXTERNAL && trigger != KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE) ||
         (flags & ~kSeqFlagHold))
         return KILN_ERR_INVALID_ARGUMENT;
+    if ((flags & kSeqFlagHold) && !g_actor_hold.ok()) return KILN_ERR_UNAVAILABLE;
     if (!sequence_key(sequence) && !g_sequence_keys.empty()) return KILN_ERR_NOT_FOUND;
     uint64_t size = 0;
     void* ai = component(g_world.load(), kActorInput, e, &size);
@@ -3305,6 +3314,14 @@ void KILN_CALL on_ready(void*) {
         g_have_sequences = false;
         logw("kiln.abilities: sequences are off: this game build's reflection has no PlayerInputType.Count (or kiln.types "
              "is not loaded), the value TriggerSequence takes for no input");
+    }
+    const auto* types = kiln::game_enum::types(g_api);
+    g_actor_state = sequence::resolve_state(types);
+    if (!g_actor_state.ok()) logw("kiln.abilities: sequence state reads are off: %s", g_actor_state.why);
+    // Only held playback needs these fields. Plain sequence triggers and all other abilities stay as they were.
+    if (g_have_sequences) {
+        g_actor_hold = sequence::resolve_hold(types);
+        if (!g_actor_hold.ok()) logw("kiln.abilities: held sequences are off: %s", g_actor_hold.why);
     }
     g_world_api = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof KILN_WORLD_SERVICE - 1}, 4));
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(KilnStr{KILN_SPAWN_SERVICE, sizeof KILN_SPAWN_SERVICE - 1}, 1));

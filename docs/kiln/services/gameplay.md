@@ -7,6 +7,14 @@ terraforming code consults. Native table `native/core/abi/services/kiln_gameplay
 (`managed/services/Kiln.Gameplay/`), evidence `docs/re/gameplay.md`, sample `mods/samples/Claims`, test
 `mods/tests/gameplay-test`.
 
+Since 0.2.0-dev.32.16, pending craft, interaction, loot, pickup and interaction-result payloads use their named
+fields and sizes from this build's reflection. A missing field stops only the event kind that reads or writes it;
+other kinds and the building, spawning and teleport features keep their existing gates. Cancellation of an interaction
+or loot request also requires the reflected decline payload to fit in the original record. Injected craft, interaction
+and loot requests check their own payload before emission; a missing timestamp, or a request event that no longer
+derives from `GameEvent` (whose timestamp Kiln writes), affects injection, not observation.
+The per-job buffer and delivery-queue contracts are unchanged.
+
 ## Using it from a mod
 
 Reference `Kiln.Gameplay` (`Private="false" ExcludeAssets="runtime"`) and subscribe:
@@ -106,6 +114,23 @@ var zone = Gameplay.Protect(new ProtectionZone
   `Loot` and `Transfer` denies cover, so a zone can make a base's doors private and leave its chests open. The other
   denies ignore it. `GameplayActions.Transfer` and `.Altar` are zone denies too (below); `GameplayActions.All` keeps its
   value (0x7F) and so does not include them.
+
+### Overlapping zones: `ZoneOverlap` (since 0.2.0-dev.32.16)
+
+A zone denies wherever it holds, whatever the zones around it say (`ZoneOverlap.Combine`, the default and every zone
+before 0.2.0-dev.32.16). A zone with `Overlap = ZoneOverlap.SmallestWins` takes part in one decision with every other
+`SmallestWins` zone, of any mod: where several hold a position, only the one with the smallest volume decides there
+(of two the same size, the newer one), with its own denies and allowed players. Such a zone may deny nothing
+(`GameplayActions.None`): inside a bigger `SmallestWins` zone it then lifts that zone's denies (an open market square in
+a protected town). `Combine` zones still deny inside it. The volume is the shape's own (a sphere's 4/3 pi r³, a
+cylinder's pi r² times its height, a box's three sides), so a sphere and a box compare as they look. An update keeps a
+zone's age. Capability `gameplay.zone_overlap` (`service-older` with a kiln-gameplay.dll older than 0.2.0-dev.32.16:
+`Gameplay.Protect` then throws `KilnUnavailableException` for a `SmallestWins` zone). The decision runs in kiln.gameplay's
+own zone check, so the game's building code, terraforming, interaction, loot, crafting and item moves all see it alike.
+A check over a sphere (kiln.rules' tool radius, see below) follows the same order: a `SmallestWins` zone's deny that
+reaches the sphere is lifted only when the whole sphere lies inside one `SmallestWins` zone that ranks before it and
+allows the player there; any part of the sphere outside such a zone keeps the deny. [Rule zones](rule-zones.md) are
+built on it.
 
 ## What is interacted with: `InteractionKinds` (since mod API 0.2.30)
 
@@ -226,7 +251,15 @@ Since 0.2.0-dev.31.33 (mod API 0.2.30): event kinds `KILN_GAMEPLAY_TRANSFER` (14
 
 C table (v1): `subscribe(owner, kinds_mask, fn, user)` (callback per event with a verdict; kind 0 = per-step interest
 poll), `unsubscribe`, `zone_add/update/remove`, `zone_denies`, `inject`, `watch`, `status`, `recipe`,
-`workshop_recipes`. See the header for each event's fields.
+`workshop_recipes`. See the header for each event's fields. Since 0.2.0-dev.32.16 the table ends with
+`zone_denies_sphere(player, center, radius, action, out_zone)` (check `header.size`): whether any zone denying `action`
+to the player overlaps a sphere (touching counts; a radius that is not a finite positive number answers true with no
+zone). `SmallestWins` zones count as in `zone_denies`, for the whole sphere: such a zone's deny is lifted only when the
+whole sphere lies inside a `SmallestWins` zone that ranks before it (smaller; of two the same size, the newer) and does
+not deny the action to the player (its allowed players, the host among them for rule zones); a sphere that crosses that
+zone's edge is denied. Plain zones deny wherever they reach. It reads the same published zone snapshot as the hooks, so
+it may be called on the tick thread or from a game worker thread inside the step. kiln.rules' tool radius uses it so a
+larger hit never reaches into a zone.
 
 ## Cost
 
@@ -308,6 +341,7 @@ Kiln.Gameplay follows [the API contract](../modding/contract.md). Server side on
   `Gameplay.Enable()`, or a subscription to one of Kiln.Gameplay's events. A handler of every event (`KilnEvent`,
   `CancelableEvent`) is not a use, so a server whose mods never use Kiln.Gameplay has no listener, as before dev.27.
 - Not changed: `IsDenied` and `Offers.TryAdd` keep their `out` reasons; no result record exists in this service.
+- Since 0.2.0-dev.32.16, an offer's identity read resolves `InteractionOfferRuntime.defaultSequence.value` and `defaultVerbId.value` once through `kiln.types`. Missing or invalid fields refuse that identity read and log the reason, without holding unrelated component reads or the gameplay service.
 
 ## Walk-over pickups (since 0.2.0-dev.29)
 `ItemPickingUpEvent`: the game's walk-over pickup (an item it gives a player standing on it) is held at the entry of

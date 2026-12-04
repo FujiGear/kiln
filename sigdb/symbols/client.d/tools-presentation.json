@@ -187,6 +187,77 @@
           "pattern": "48 69 C8 {ui/ammo.group_stride:d32} 46 89 8C 19 {ui/ammo.pending_item:d32} 8B 82 98 00 00 00 42 89 84 19 {ui/ammo.pending_version:d32} C3"
         }
       ]
+    },
+    "@ui/AmmoCatalogAccess": {
+      "comment": "Since 0.2.0-dev.32.16: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "tools/MaterialSelector",
+            "size": 2758
+          },
+          "pattern": "48 8B 53 {ui/ammo.catalog_registry:d8} 41 8B 0E E8 ?? ?? ?? ?? 4C 8B F8"
+        },
+        {
+          "scope": {
+            "symbol": "tools/MaterialSelector",
+            "size": 2758
+          },
+          "pattern": "41 0F B6 97 {ui/ammo.catalog_category:d32} 83 EA {ui/ammo.catalog_category_base:d8} 0F 84 ?? ?? ?? ?? 83 EA {ui/ammo.catalog_category_delta:d8} 74 ??"
+        },
+        {
+          "scope": {
+            "symbol": "tools/MaterialSelector",
+            "size": 2758
+          },
+          "pattern": "41 0F B6 8F {ui/ammo.catalog_subtype:d32} 83 E9 {ui/ammo.catalog_subtype_first:d8} 74 ?? 83 E9 {ui/ammo.catalog_subtype_delta:d8} 74 ??"
+        }
+      ]
+    },
+    "@ui/AmmoCatalogMap": {
+      "comment": "Since 0.2.0-dev.32.16: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AmmoItemLookup",
+            "size": 40
+          },
+          "pattern": "48 8D 4A {ui/ammo.catalog_map:d8} 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 85 C0"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AmmoItemMap",
+            "size": 144
+          },
+          "pattern": "83 79 {ui/ammo.catalog_count:d8} 00 4C 8B C9 48 8B 59 {ui/ammo.catalog_capacity:d8} 74 ?? 44 8B 1A 48 8D 43 FF 48 8B 79 {ui/ammo.catalog_bits:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AmmoItemMap",
+            "size": 144
+          },
+          "pattern": "4D 8B 51 {ui/ammo.catalog_keys:d8} 45 39 1C 82"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AmmoItemMap",
+            "size": 144
+          },
+          "pattern": "49 8B 49 {ui/ammo.catalog_values:d8} 48 8B 5C 24 08 48 8B 7C 24 10 48 8D 04 C1"
+        }
+      ]
+    },
+    "@ui/AmmoHeldInfo": {
+      "comment": "Since 0.2.0-dev.32.16: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AmmoFinalizer",
+            "size": 1424
+          },
+          "pattern": "49 8B 49 {ui/ammo.held_info:d8} 4D 8B F0 48 8B DA 48 85 C9"
+        }
+      ]
     }
   },
   "constants": {
@@ -219,7 +290,21 @@
     },
     "ui/ammo.pending_version": {
       "min_votes": 1
-    }
+    },
+    "ui/ammo.catalog_registry": {},
+    "ui/ammo.catalog_map": {},
+    "ui/ammo.catalog_capacity": {},
+    "ui/ammo.catalog_count": {},
+    "ui/ammo.catalog_bits": {},
+    "ui/ammo.catalog_keys": {},
+    "ui/ammo.catalog_values": {},
+    "ui/ammo.catalog_category": {},
+    "ui/ammo.catalog_subtype": {},
+    "ui/ammo.held_info": {},
+    "ui/ammo.catalog_category_base": {},
+    "ui/ammo.catalog_category_delta": {},
+    "ui/ammo.catalog_subtype_first": {},
+    "ui/ammo.catalog_subtype_delta": {}
   },
   "features": {
     "tools.material_picker": {
@@ -438,6 +523,35 @@
         "ui/ammo.groups",
         "ui/ammo.cycle_count",
         "ui/ammo.reveal_time"
+      ]
+    },
+    "ui.ammo.catalog": {
+      "symbols": [
+        "@ui/AmmoCatalogAccess",
+        "@ui/AmmoCatalogMap"
+      ],
+      "constants": [
+        "ui/ammo.catalog_registry",
+        "ui/ammo.catalog_map",
+        "ui/ammo.catalog_capacity",
+        "ui/ammo.catalog_count",
+        "ui/ammo.catalog_bits",
+        "ui/ammo.catalog_keys",
+        "ui/ammo.catalog_values",
+        "ui/ammo.catalog_category",
+        "ui/ammo.catalog_subtype",
+        "ui/ammo.catalog_category_base",
+        "ui/ammo.catalog_category_delta",
+        "ui/ammo.catalog_subtype_first",
+        "ui/ammo.catalog_subtype_delta"
+      ]
+    },
+    "ui.ammo.context": {
+      "symbols": [
+        "@ui/AmmoHeldInfo"
+      ],
+      "constants": [
+        "ui/ammo.held_info"
       ]
     }
   }

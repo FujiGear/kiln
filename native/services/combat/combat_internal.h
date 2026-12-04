@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "hold_filter.h"
 #include "kiln_api.h"
 
 namespace kc {
@@ -26,32 +27,42 @@ constexpr uint32_t kAttrHealth = 0x8EB84995u;
 constexpr uint32_t kAttrHealthMax = 0xDC8358BEu;
 
 // HitCandidate (keen::ecs::HitCandidate, 0x150 B on svn 1285601; the first 0xF8 B are the HitEvent). Offsets that the
-// code depends on are captured (kind, flags, healthChange, size); the rest are from EMF's layout, re-read in
-// applyHitToEntity / the conclusion (docs/re/combat.md).
-struct HitOffsets {
+// code depends on are captured (kind, flags, healthChange, size and, since 0.2.0-dev.32.16, the entity ids of HitFields:
+// hold_filter.h); the rest are from EMF's layout, re-read in applyHitToEntity / the conclusion (docs/re/combat.md).
+// Kiln's damage requests take the record's two transforms from the build's reflection (reflected_hit.h DamageLayout).
+struct HitOffsets : HitFields {
     int64_t size = 0x150, kind = 0x144, flags = 0x98, health_change = 0xBC;
-    static constexpr int64_t target_transform = 0x08, position = 0x6C, normal = 0x78, direction = 0x84,
-                             root_source = 0x90, target = 0x94, root_target = 0xA0, source = 0xA4,
-                             permission_source = 0xA8, stamina_change = 0xC0, aggro = 0xC8, impact_id = 0xD4,
+    static constexpr int64_t position = 0x6C, normal = 0x78, direction = 0x84,
+                             permission_source = 0xA8, stamina_change = 0xC0, aggro = 0xC8,
                              weapon_category = 0xD8, damage_types = 0xDC, attack_category = 0xDF, reaction = 0xE0,
-                             push_back = 0xE2, target_faction = 0xF0, source_transform = 0x108, mana_cost = 0x140,
+                             push_back = 0xE2, target_faction = 0xF0, mana_cost = 0x140,
                              send_hit_event = 0x14C, ignore_consecutive = 0x14D;
 };
 extern HitOffsets H;
 constexpr size_t kMaxHit = 0x200;
 
-constexpr uint32_t kFlagBlocked = 0x1, kFlagParried = 0x2, kFlagKillingBlow = 0x2000, kFlagHealing = 0x4000,
-                   kFlagForceInterrupt = 0x800000;
+// The keen::ecs::HitEventFlags bits Kiln sets or tests (since 0.2.0-dev.32.16 by name from the build's reflection at
+// on_ready: WasKillingBlow, WasHealing, ForceInterrupt; 0 = the name is not on this build). reflected_hit.h hit_bits.
+struct HitBits {
+    uint32_t killing_blow = 0, healing = 0, force_interrupt = 0;
+};
+extern HitBits HB;
 
+// Kiln's view of keen::WorldTransform (the game's GetEntityTransform result; keen::ecs::CurrentTransform holds one).
+// Since 0.2.0-dev.32.16 its layout is checked against the build's reflection at on_ready (reflected_hit.h
+// check_transform_layout): size, position, orientation (x, y, z, w) and scale; on a mismatch transform() answers
+// nothing (E.transform_ok), so damage requests and event positions refuse instead of misreading.
+struct Quat {
+    float x, y, z, w;
+};
 #pragma pack(push, 8)
-struct WorldTransform {  // keen::ecs::CurrentTransform, 56 bytes
+struct WorldTransform {
     int64_t pos[3];      // 32.32 fixed point metres
-    float rot[4];
+    Quat rot;
     float scale[3];
     uint32_t pad;
 };
 #pragma pack(pop)
-static_assert(sizeof(WorldTransform) == 56);
 
 struct Slice {
     void* ptr;
@@ -61,7 +72,7 @@ struct AttrFindResult {
     uint8_t err;
     uint8_t pad[3];
     uint32_t zero;
-    const uint8_t* info;  // +0 u32 rootId, +0xC u16 slot
+    const uint8_t* info;  // +0 u32 rootId, + Engine::attr_slot u16 index into the component's values
 };
 
 using AttrFindFn = void*(__fastcall*)(AttrFindResult* out, uint32_t id, const void* registry);
@@ -87,6 +98,14 @@ struct Engine {
     // (state | on) & ~off (an override layer), otherwise from state alone. -1 = unresolved: the raw bits are used.
     int64_t actor_flags = -1, actor_on = -1, actor_off = -1;
     int64_t evq_first = -1, evq_blocks = -1, evq_count = -1, evq_next = -1, evq_shift = -1;  // event-in queue
+    // keen::ecs::EntityDiedEvent: the queue's record size and deadEntityId (kiln.types at on_ready, since 0.2.0-dev.32.16;
+    // reflected_hit.h died_layout). -1: no death is read.
+    int64_t died_rec = -1, died_entity = -1;
+    // The AttributeComponent and the attribute descriptor as the game's add-to-attribute reads them (sigdb
+    // @combat/AttrAdd.layout, since 0.2.0-dev.32.16; inputs of combat.health): the descriptor's u16 index at
+    // info + attr_slot; the component's u16 storage offset at + attr_storage, its flags byte (bit 0 initialised) at
+    // + attr_flags, its value count (u8) at + attr_count; attr_min = the bytes that covers. -1: no attribute is read.
+    int64_t attr_slot = -1, attr_storage = -1, attr_flags = -1, attr_count = -1, attr_min = -1;
     // fall_damage_infliction mid points (docs/re/combat.md "Fall damage"): the per-entity pct test and the flip store
     uintptr_t fall_check = 0, fall_store = 0;
     int64_t fall_frame = 0;   // rbp-relative slot of the DynamicFallDamage pointer (signed)
@@ -95,6 +114,9 @@ struct Engine {
     uintptr_t regen_add = 0, attr_record = 0;
     using CurrentEntityFn = uint32_t*(__fastcall*)(void* program_ctx, uint32_t* out);
     CurrentEntityFn current_entity = nullptr;
+    // WorldTransform matches the build's reflection (reflected_hit.h check_transform_layout at on_ready): transform() reads
+    // nothing until then, nor ever on a build where it differs
+    bool transform_ok = false;
 };
 extern Engine E;
 

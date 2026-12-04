@@ -2,6 +2,17 @@
   "format": 1,
   "area": "build",
   "capabilities": {
+    "build.surface": {
+      "kind": "managed-row",
+      "sides": ["client", "server"],
+      "producer": "Kiln.Build",
+      "class": 1,
+      "inputs": { "capabilities": ["kiln.build", "build.read"] },
+      "api": ["Build.SurfaceAvailable", "Build.Surface", "Build.SurfaceAsync"],
+      "evidence": ["managed/services/Kiln.Build/Surface.cs:186-200", "managed/services/Kiln.Build/Build.cs:61-62"],
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.16; server-authoritative read-only cell-cube extraction using Build.Read and Build.Load, no new symbols or writes; hosted clients use the same server reader"
+    },
     "build.base_limits": {
       "kind": "managed-row",
       "sides": [
@@ -23,7 +34,7 @@
         "Build.BaseLimits"
       ],
       "evidence": [
-        "managed/services/Kiln.Build/Build.cs:56-57",
+        "managed/services/Kiln.Build/Build.cs:59-60",
         "managed/services/Kiln.Build/BaseLimits.cs:64-94"
       ],
       "confidence": "checked",
@@ -626,6 +637,50 @@
       "confidence": "checked",
       "note": "reads the voxel grid through the game's own read/ready functions (checked equal to sigdb's); ecs::VoxelGrid singleton by name. world.global_task / world.resources are optional (task-thread geometry)"
     },
+    "build.structures": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Build",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.build",
+          "build.write",
+          "build.persist",
+          "kiln.saves",
+          "kiln.gamedata"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a data pack's schematic pasted as its mod: voxel cells and building props through Build.PlaceOnce / Schematic.Paste (journaled, BuildEditingEvent first); the game-side write paths and their layouts are kiln.build's (build.write, build.items, build.persist)",
+          "at": "managed/services/Kiln.Build/Structures.cs:449"
+        },
+        {
+          "what": "the once-per-world record in the pack's mod's WorldData (kiln.saves), through Build.PlaceOnce and Build.ForgetPlaced",
+          "at": "managed/services/Kiln.Build/Structures.cs:449"
+        }
+      ],
+      "api": [
+        "Build.StructuresAvailable",
+        "Build.Structures",
+        "Build.PlaceStructure",
+        "Build.RaiseStructureEvent",
+        "Build.ForgetStructure"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Structures.cs:206-213",
+        "managed/services/Kiln.Build/Structures.cs:296-314",
+        "managed/services/Kiln.Build/Structures.cs:350-360",
+        "managed/services/Kiln.Build/Structures.cs:423-450",
+        "managed/services/Kiln.Content/GameData.cs:106"
+      ],
+      "confidence": "checked",
+      "note": "managed only (since 0.2.0-dev.32.16): the \"structures\" pack section comes through kiln.gamedata's section dispatch (Content.RegisterSection); every game write goes through kiln.build's own API, so the proof of the write paths lives on build.write / build.items / build.persist; kiln.spawn (Spawn.WorldRunning) is read when present to wait for a running world, not required. Adds no sigdb name."
+    },
     "build.voxel_grid_tasks": {
       "kind": "service-row",
       "sides": [
@@ -842,6 +897,73 @@
       ],
       "confidence": "checked",
       "note": "registered only when build.read resolves (server); persist hook, voxel writes, prop spawns, break_box and the task-thread gate all hang off this table"
+    },
+    "build.transactions": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Build",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.build",
+          "build.read",
+          "build.write"
+        ]
+      },
+      "writes": [
+        {
+          "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
+          "at": "managed/services/Kiln.Build/Journal.cs:193"
+        }
+      ],
+      "api": [
+        "Build.TransactionsAvailable",
+        "Build.BeginTransaction",
+        "Build.Redo"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Build.cs:55-56",
+        "managed/services/Kiln.Build/Jobs.cs:209",
+        "managed/services/Kiln.Build/Journal.cs:193"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values."
+    },
+    "build.jobs": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Build",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.build",
+          "build.read",
+          "build.write"
+        ]
+      },
+      "writes": [
+        {
+          "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
+          "at": "managed/services/Kiln.Build/Journal.cs:193"
+        }
+      ],
+      "api": [
+        "Build.JobsAvailable",
+        "Build.StartJob"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Build.cs:55-56",
+        "managed/services/Kiln.Build/Jobs.cs:209",
+        "managed/services/Kiln.Build/Journal.cs:193"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values."
     }
   }
 }

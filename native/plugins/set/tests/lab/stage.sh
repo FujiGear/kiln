@@ -17,16 +17,17 @@ dll=${2:?$usage}
 [[ -f $lab/enshrouded_server.exe || -f $lab/enshrouded.exe ]] || { echo "no game in $lab" >&2; exit 2; }
 [[ -f $lab/kiln/plugins/kiln-set.dll ]] || { echo "no kiln/plugins/kiln-set.dll in $lab: deploy Kiln first" >&2; exit 2; }
 [[ -f $dll ]] || { echo "no $dll" >&2; exit 2; }
-# The probe scans for the catalog's own pattern: refuse a probe whose copy differs from contracts.cpp's.
-python3 -I - "$here/../../src/contracts.cpp" "$here/xp_probe.cpp" <<'EOF'
-import re, sys
+# The probe scans for the catalog's own pattern: refuse a probe whose copy differs from the catalog's (since
+# 0.2.0-dev.32.16 the sigdb name set/CombatXp in sigdb/symbols/server.d/set.json, no longer bytes in contracts.cpp).
+python3 -I - "$here/../../../../../sigdb/symbols/server.d/set.json" "$here/xp_probe.cpp" <<'EOF'
+import json, re, sys
 def literal(path, decl):
     m = re.search(decl + r'\s*=\s*((?:\s*"[^"]*")+)\s*;', open(path, encoding="utf-8").read())
     return " ".join("".join(re.findall(r'"([^"]*)"', m.group(1))).split()) if m else None
-a = literal(sys.argv[1], r"static const char\* xp")
+a = " ".join(json.load(open(sys.argv[1], encoding="utf-8"))["symbols"]["set/CombatXp"]["find"][0]["pattern"].split())
 b = literal(sys.argv[2], r"constexpr char kPattern\[\]")
 if not a or a != b:
-    sys.exit(f"xp_probe.cpp's pattern is not contracts.cpp's combat_xp pattern:\n  {b}\n  {a}")
+    sys.exit(f"xp_probe.cpp's pattern is not the catalog's combat_xp pattern (sigdb set/CombatXp):\n  {b}\n  {a}")
 EOF
 install -m 644 "$dll" "$lab/kiln/plugins/kiln-set-labprobe.dll"
 mkdir -p "$lab/kiln/control"

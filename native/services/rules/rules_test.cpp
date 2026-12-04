@@ -17,9 +17,17 @@ bool same(const KilnRulesPlayer& a, const KilnRulesPlayer& b) { return std::memc
 }
 
 int main() {
-    check(sizeof(KilnRulesPlayer) == 76 && offsetof(KilnRulesPlayer, fall_speed) == 68 &&
-          offsetof(KilnRulesPlayer, active_altar_placement) == 72,
+    check(offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72,
           "ABI appends scoped placement after the earlier 72-byte layout");
+    check(sizeof(KilnRulesPlayer) == 92 && offsetof(KilnRulesPlayer, dig_radius) == 76 &&
+              offsetof(KilnRulesPlayer, rake_radius) == 80 && offsetof(KilnRulesPlayer, overgrowth_radius) == 84 &&
+              offsetof(KilnRulesPlayer, decay_radius) == 88,
+          "ABI appends the four tool radius factors after the 76-byte layout (0.2.0-dev.32.16)");
+    check(sizeof(KilnRulesStatus) == 280 && offsetof(KilnRulesStatus, tools_scaled) == 256 &&
+              offsetof(KilnRulesStatus, tools_skipped) == 264 && offsetof(KilnRulesStatus, mine_any) == 272,
+          "the status appends the tool tuning counters after the 256-byte layout");
+    check(KILN_RULES_MINE_ANY == 0x400000u && KILN_RULES_HOOK_TOOL_RADIUS == 0x4000000u && KILN_RULES_HOOK_MINE_ANY == 0x8000000u,
+          "the tool tuning flag and hook bits take the next free bits");
     KilnRulesPlayer input = kDefault, out;
     input.size = 24;
     input.glide_sink = 0;
@@ -63,6 +71,48 @@ int main() {
         }
         check(all, "the fall speed is held natively: not finite or negative = the game's (1), at most 10, 0 = no falling");
         store(g_local, nullptr);
+    }
+    {  // since 0.2.0-dev.32.16: the tool radius factors (92 bytes) and MINE_ANY; an older caller keeps the game's radii
+        KilnRulesPlayer older = kDefault;
+        older.dig_radius = older.rake_radius = older.overgrowth_radius = older.decay_radius = 0;
+        for (uint32_t size : {24u, 72u, 76u, 79u, 83u, 87u, 91u}) {
+            older.size = size;
+            const bool ok = read_in(&older, &out);
+            const bool kept = out.dig_radius == (size >= 80 ? 0.0f : 1.0f) && out.rake_radius == (size >= 84 ? 0.0f : 1.0f) &&
+                              out.overgrowth_radius == (size >= 88 ? 0.0f : 1.0f) && out.decay_radius == 1.0f;
+            check(ok && kept, "an ABI input without a whole radius field keeps the game's radius (1)");
+        }
+        check(is_default(kDefault) && kDefault.dig_radius == 1 && kDefault.rake_radius == 1 && kDefault.overgrowth_radius == 1 &&
+                  kDefault.decay_radius == 1,
+              "the default rules use the game's radii");
+        auto t = kDefault;
+        t.rake_radius = 2;
+        check(!is_default(t), "a radius other than 1 is a rule");
+        t = kDefault;
+        t.flags = KILN_RULES_MINE_ANY;
+        check(!is_default(t), "MINE_ANY alone is a rule");
+        const float given[] = {NAN, INFINITY, -1.0f, 0.0f, 0.1f, 2.5f, 9.0f};
+        const float kept[] = {1.0f, 1.0f, 1.0f, 1.0f, 0.25f, 2.5f, 4.0f};
+        bool all = true;
+        for (int i = 0; i < 7; ++i) {
+            t = kDefault;
+            t.dig_radius = t.rake_radius = t.overgrowth_radius = t.decay_radius = given[i];
+            store(g_players[5], &t);
+            load(g_players[5], &out);
+            all = all && out.dig_radius == kept[i] && out.rake_radius == kept[i] && out.overgrowth_radius == kept[i] &&
+                  out.decay_radius == kept[i];
+        }
+        check(all, "the radii are held natively: not finite or not above 0 = the game's (1), else 0.25..4");
+        check(kiln_rules_bridge::any_tool_radius(), "a live radius rule is seen lock-free");
+        store(g_players[5], nullptr);
+        check(!kiln_rules_bridge::any_tool_radius(), "and forgotten when the rule ends");
+        t = kDefault;
+        t.decay_radius = 3;
+        store(g_players[6], &t);
+        store(g_players[6], &t);  // the same rule again does not count twice
+        t.decay_radius = 1;
+        store(g_players[6], &t);
+        check(!kiln_rules_bridge::any_tool_radius(), "the live count follows changes, not stores");
     }
     {
         auto scoped = kDefault;

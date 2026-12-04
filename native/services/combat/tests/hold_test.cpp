@@ -3,6 +3,7 @@
 // filter holds, the entities each shape of hit names (what its event reports: hit_entities), and that the table only
 // grew at its end. The shapes are the ones of managed/tests/Kiln.Contract.Tests/CombatHitShapeTests.cs.
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -21,14 +22,22 @@ static int g_fail = 0;
         }                                                                    \
     } while (0)
 
+// The entity fields as the build gives them (since 0.2.0-dev.32.16 sigdb's captures, never compiled in). The test's own
+// layout, not a game's: the filter reads where the fields say, so any layout inside the record does.
+constexpr HitFields kF = [] {
+    HitFields f;
+    f.target = 0x14, f.root_target = 0x28, f.source = 0x3C, f.root_source = 0x08, f.impact = 0x50;
+    return f;
+}();
+
 struct Rec {
     uint8_t b[0x200] = {};
     Rec(uint32_t target, uint32_t root_target, uint32_t source, uint32_t root_source, uint32_t impact = 0) {
-        std::memcpy(b + 0x94, &target, 4);       // HitOffsets::target
-        std::memcpy(b + 0xA0, &root_target, 4);  // root_target
-        std::memcpy(b + 0xA4, &source, 4);       // source
-        std::memcpy(b + 0x90, &root_source, 4);  // root_source
-        std::memcpy(b + 0xD4, &impact, 4);       // impact_id
+        std::memcpy(b + kF.target, &target, 4);
+        std::memcpy(b + kF.root_target, &root_target, 4);
+        std::memcpy(b + kF.source, &source, 4);
+        std::memcpy(b + kF.root_source, &root_source, 4);
+        std::memcpy(b + kF.impact, &impact, 4);
     }
 };
 
@@ -66,54 +75,71 @@ static void repeats() {
     constexpr int64_t kIgnore = 0x14D;  // HitOffsets::ignore_consecutive
     tick.b[kIgnore] = next.b[kIgnore] = other.b[kIgnore] = weak.b[kIgnore] = 1;
     auto none = [](uint32_t, uint32_t) { return false; };
-    CHECK(!consecutive_repeat(next.b, kIgnore, none));
+    CHECK(!consecutive_repeat(next.b, kF, kIgnore, none));
     PendingImpacts held;
     CHECK(held.empty());
-    held.add(swing.b, kIgnore);  // not repeatable: never counts
+    held.add(swing.b, kF, kIgnore);  // not repeatable: never counts
     CHECK(held.empty());
-    held.add(tick.b, kIgnore);  // the zone's tick, held for EntityHurtEvent
+    held.add(tick.b, kF, kIgnore);  // the zone's tick, held for EntityHurtEvent
     auto pending = [&](uint32_t imp, uint32_t e) { return held.contains(imp, e); };
-    CHECK(consecutive_repeat(next.b, kIgnore, pending));    // the zone's next call on the doll: a repeat
-    CHECK(!consecutive_repeat(other.b, kIgnore, pending));  // another target of the zone: no repeat
+    CHECK(consecutive_repeat(next.b, kF, kIgnore, pending));    // the zone's next call on the doll: a repeat
+    CHECK(!consecutive_repeat(other.b, kF, kIgnore, pending));  // another target of the zone: no repeat
     PendingImpacts w;
-    w.add(weak.b, kIgnore);  // a weak spot's hit counts for its creature (the root target) too
+    w.add(weak.b, kF, kIgnore);  // a weak spot's hit counts for its creature (the root target) too
     CHECK(w.contains(0xABC, kOther) && w.contains(0xABC, kWeakSpot) && !w.contains(0xDEF, kOther));
     std::printf("repeats: done\n");
 }
 
+// The fields are read only once every one of them is inside the record (combat.cpp's resolve(), damage_core.h's land):
+// a lost capture leaves them -1, and nothing is read through them (combat.hits stays off with sigdb's reason).
+static void fields() {
+    const HitFields unset;
+    CHECK(!unset.fits(0x150));
+    CHECK(kF.fits(0x54) && !kF.fits(0x53));  // the last byte of the last id inside the record, and one past it
+    HitFields lost = kF;
+    lost.impact = -1;  // one capture missing is enough
+    CHECK(!lost.fits(0x200));
+    HitFields far = kF;
+    far.source = INT64_MAX;  // no overflow on a wild offset
+    CHECK(!far.fits(0x200));
+    CHECK(!kF.fits(0) && !kF.fits(-1));
+    std::printf("fields: done\n");
+}
+
 int main() {
+    fields();
     repeats();
     HoldFilter f;
     const Rec doll(100, 100, 7, 7), weakspot(101, 100, 7, 7), other(200, 200, 7, 7), byDoll(200, 200, 100, 100), nothing(0, 0, 0, 0);
     // off (the default, and count 0): every hit is held
-    CHECK(f.all() && f.wants(doll.b) && f.wants(other.b) && f.wants(nothing.b));
+    CHECK(f.all() && f.wants(doll.b, kF) && f.wants(other.b, kF) && f.wants(nothing.b, kF));
     // one watched doll: its hits (also on a weak spot of it, and the hits it deals), nothing else
     const uint32_t one[] = {100};
     CHECK(f.set(one, 1));                 // another filter than before
     CHECK(!f.set(one, 1));                // the same again: nothing changed (it is pushed at every added subscription)
     CHECK(!f.all() && f.size() == 1);
-    CHECK(f.wants(doll.b));
-    CHECK(f.wants(weakspot.b));
-    CHECK(f.wants(byDoll.b));
-    CHECK(!f.wants(other.b));
-    CHECK(!f.wants(nothing.b));
+    CHECK(f.wants(doll.b, kF));
+    CHECK(f.wants(weakspot.b, kF));
+    CHECK(f.wants(byDoll.b, kF));
+    CHECK(!f.wants(other.b, kF));
+    CHECK(!f.wants(nothing.b, kF));
     // duplicates and 0 are dropped; several entities
     const uint32_t many[] = {300, 0, 200, 300};
     CHECK(f.set(many, 4));
-    CHECK(f.size() == 2 && f.wants(other.b) && !f.wants(doll.b));
+    CHECK(f.size() == 2 && f.wants(other.b, kF) && !f.wants(doll.b, kF));
     const uint32_t same[] = {200, 300};
     CHECK(!f.set(same, 2));               // the same entities in another order, without the duplicates
     // back to every hit
     CHECK(f.set(nullptr, 0));
     CHECK(!f.set(nullptr, 0));
-    CHECK(f.all() && f.wants(other.b));
+    CHECK(f.all() && f.wants(other.b, kF));
 
     // Every shape of hit: the entities its event reports, and the hold agrees with them for every watched entity. A hit
     // is about an entity when the entity is its target, the part hit, its attacker or its source; the doll's own attack
     // on the player is about the doll (Target the player, Attacker the doll), which is what the owner's check got.
     const uint32_t watched[] = {kDoll, kPlayer, kOther, kWeakSpot, kSwing, kClaw, kArrow, kArea, 99999};
     for (const Shape& s : kShapes) {
-        const HitEntities e = hit_entities(s.rec.b);
+        const HitEntities e = hit_entities(s.rec.b, kF);
         const bool same = e.target == s.want.target && e.part == s.want.part && e.attacker == s.want.attacker &&
                           e.source == s.want.source;
         if (!same) {
@@ -124,10 +150,10 @@ int main() {
         for (const uint32_t w : watched) {
             HoldFilter one_entity;
             one_entity.set(&w, 1);
-            if (one_entity.wants(s.rec.b) != names(s.want, w)) {
+            if (one_entity.wants(s.rec.b, kF) != names(s.want, w)) {
                 ++g_fail;
                 std::printf("FAIL %s: watching %u the hold says %d, the event names it: %d\n", s.name, w,
-                            one_entity.wants(s.rec.b), names(s.want, w));
+                            one_entity.wants(s.rec.b, kF), names(s.want, w));
             }
         }
     }
@@ -136,9 +162,9 @@ int main() {
     {
         HoldFilter d;
         d.set(&kDoll, 1);
-        CHECK(d.wants(kShapes[0].rec.b) && d.wants(kShapes[1].rec.b) && d.wants(kShapes[2].rec.b));
-        CHECK(hit_entities(kShapes[2].rec.b).target == kPlayer && hit_entities(kShapes[2].rec.b).attacker == kDoll);
-        CHECK(!d.wants(kShapes[7].rec.b) && !d.wants(kShapes[8].rec.b));
+        CHECK(d.wants(kShapes[0].rec.b, kF) && d.wants(kShapes[1].rec.b, kF) && d.wants(kShapes[2].rec.b, kF));
+        CHECK(hit_entities(kShapes[2].rec.b, kF).target == kPlayer && hit_entities(kShapes[2].rec.b, kF).attacker == kDoll);
+        CHECK(!d.wants(kShapes[7].rec.b, kF) && !d.wants(kShapes[8].rec.b, kF));
     }
 
     // One impact's merge group is held whole (Codex review, dev.27): a handler watches only a weak spot W of creature R;
@@ -152,18 +178,18 @@ int main() {
             again(kR, kR, kSwing, kPlayer, kOtherImpact), elsewhere(kOther, kOther, kSwing, kPlayer, kSwingImpact);
         HoldFilter w;
         w.set(&kW, 1);
-        CHECK(w.wants(onW.b) && !w.wants(onR.b));  // the records alone: only the weak spot's names W
-        CHECK(hit_group(onW.b) == hit_group(onR.b) && hit_group(onR.b) != hit_group(again.b) &&
-              hit_group(onR.b) != hit_group(elsewhere.b));
+        CHECK(w.wants(onW.b, kF) && !w.wants(onR.b, kF));  // the records alone: only the weak spot's names W
+        CHECK(hit_group(onW.b, kF) == hit_group(onR.b, kF) && hit_group(onR.b, kF) != hit_group(again.b, kF) &&
+              hit_group(onR.b, kF) != hit_group(elsewhere.b, kF));
         const std::vector<const uint8_t*> step = {onR.b, elsewhere.b, onW.b, again.b};
-        const std::vector<bool> held = w.hold(step);
+        const std::vector<bool> held = w.hold(step, kF);
         CHECK(held.size() == 4);
         CHECK(held[0] && held[2]);    // the whole group of the swing on R, the body's record too
         CHECK(!held[1] && !held[3]);  // another impact on R and the same impact on another creature apply at once
         HoldFilter off;               // no filter: every record, as before
-        const std::vector<bool> all = off.hold(step);
+        const std::vector<bool> all = off.hold(step, kF);
         CHECK(all.size() == 4 && all[0] && all[1] && all[2] && all[3]);
-        CHECK(w.hold({}).empty());
+        CHECK(w.hold({}, kF).empty());
     }
 
     // the table grew at its end only: v2's last function, then hold_filter

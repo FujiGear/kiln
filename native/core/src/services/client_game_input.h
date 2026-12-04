@@ -55,7 +55,16 @@ struct Layout {
     uint32_t held;     // the play state's held item id (client/play.held_item)
     uint32_t step;     // the client world's step counter (client/input.step)
     uint32_t period;   // the client world's step period, keen::Time (client/world.period)
+    // ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection (keen::ecs::SelectionInput, 2 bytes), the action bar's
+    // selection input KILN_GAME_HOLD_ACTIONBAR zeroes (sigdb client.actionbar_input, checked against the reflection at the
+    // first use: actionbar_layout); 0 = not on this build (only that hold is refused)
+    uint32_t actionbar;
 };
+// The action-bar hold's offset: the sigdb capture of the selection (`selection`) and of its value byte (`value`, the
+// writer's second read), checked against the build's reflection (`reflected`: clientOnlyPlayerInput + actionbarSelection,
+// `size` its type's size, `record` the ClientPlayerInput's size). The offset, or 0 with *why set.
+uint32_t actionbar_layout(int64_t selection, int64_t value, uint64_t reflected, uint32_t size, uint32_t record,
+                          const char** why);
 // The masks from the bit numbers (docs: kiln_client_game_input.h, "The actions"). False: a number above 63.
 bool make_layout(const Bits& bits, Layout* out);
 // The bit numbers of the build's keen::ecs::PlayerInputType by name (kiln.types, `types` null: not loaded;
@@ -161,6 +170,9 @@ KilnResult last(const Env& env, KilnGameInputSample* out, uint32_t* out_reason);
 KilnResult subscribe(const Env& env, KilnOwner owner, KilnGameInputFn fn, void* user, KilnHandle* out);
 KilnResult repeat(const Env& env, KilnOwner owner, uint32_t action, uint32_t interval_ms, KilnGameInputCondFn cond,
                   void* user, KilnHandle* out);
+// v2: a hold (kiln_client_game_input.h "Holds"). ACTIONBAR needs the action-bar offset (Layout.actionbar) once bound;
+// before the first use it is refused while actionbar_usable() says no.
+KilnResult hold(const Env& env, KilnOwner owner, const KilnGameInputHold* hold, KilnHandle* out);
 KilnResult unsubscribe(KilnHandle handle);
 void owner_gone(KilnOwner owner);  // a revoked owner: its subscriptions end
 
@@ -175,6 +187,12 @@ using Installer = Install (*)(Layout* layout, const char** why);
 void set_installer(Installer install);  // nullptr: none; clears install_failed()
 void unbound_reason(const char* why);   // usable()'s reason while there is neither installer nor binding (static string)
 bool usable(const char** why, bool* installed);
+// The action-bar hold (row client.actionbar_hold): game input usable and the action-bar offset ready (sigdb, before the
+// first use) or checked (after it). The service sets the reason before the first use (actionbar_unbound: nullptr = ready
+// here); the first use's reflection check may turn it off (the installer's Layout.actionbar 0, actionbar_refused).
+bool actionbar_usable(const char** why);
+void actionbar_unbound(const char* why);  // static string; nullptr: the sigdb part is ready (checked at the first use)
+void actionbar_refused(const char* why);  // static string: the first use's check failed (installer, under its mutex)
 bool install_failed();
 uint64_t generation();  // grows at every change of usable()'s answer (kiln.caps' row client.game_input)
 
@@ -186,12 +204,14 @@ struct Stats {
     uint64_t faults;      // guarded reads or writes that faulted
     uint64_t sub_faults;  // subscribers or conditions that faulted (removed)
     uint64_t installs;    // installer calls that returned
+    uint64_t actionbar;   // samples whose action-bar selection input a hold zeroed (it held something)
 };
 Stats stats();
 
 // Host tests.
 void set_clock_for_tests(int64_t (*ns)());  // nullptr: the steady clock
-void reset_for_tests();  // no samples, gate UNKNOWN, no subscriptions, unbound (default reason), no installer, zero stats
+void reset_for_tests();  // no samples, gate UNKNOWN, no subscriptions, unbound (default reason), no installer, zero stats,
+                         // the action-bar hold's reason back to its default
 uint32_t subscriptions_for_tests();
 
 }  // namespace kiln::game_input

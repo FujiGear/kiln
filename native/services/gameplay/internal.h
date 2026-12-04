@@ -13,6 +13,7 @@
 #include "kiln_api.h"
 #include "craft_phase.h"
 #include "services/kiln_gameplay.h"
+#include "event_layout.h"
 
 namespace kiln::gate { class UseCounter; }
 
@@ -104,8 +105,6 @@ struct EventIds {
     uint32_t craft_request, accept_offer, loot, pickup, accepted, declined, teleport, teleport_count;
 };
 extern EventIds H;
-constexpr uint32_t kCraftSize = 0x38, kAcceptSize = 0x18, kLootSize = 0x80, kPickupSize = 0x30, kAcceptedSize = 0x18,
-                   kDeclinedSize = 0x0C;
 
 // ---- world ----
 uintptr_t world();               // 0 before the first step
@@ -147,9 +146,16 @@ struct Zone {
     std::string name;
     uint64_t allowed_mask = 0;  // player entities 1..64 allowed now (bit e-1)
     uint32_t kinds = KILN_GAMEPLAY_KIND_ALL;  // the hosts its INTERACT / LOOT / TRANSFER denies cover (kiln.gameplay.protect)
+    double volume = 0;  // m^3, for KILN_GAMEPLAY_ZONE_SMALLEST_WINS (zone_rank.h; since 0.2.0-dev.32.16)
 };
 // any thread; 0 = allowed. `kind`: the host's KILN_GAMEPLAY_KIND_* for INTERACT / LOOT / TRANSFER (ALL = not known / any)
 uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t action, uint32_t kind = KILN_GAMEPLAY_KIND_ALL);
+// since 0.2.0-dev.32.16: the first zone denying `action` to `player` that overlaps the sphere (touching counts); 0 = none;
+// kZoneUndecided when the radius is not a finite positive number. A SMALLEST_WINS zone's deny is lifted only when the
+// whole sphere lies inside a flagged zone that ranks before it (zone_rank::before) and does not refuse the action to the
+// player; plain zones deny wherever they reach. Same threads as zone_check.
+constexpr uint32_t kZoneUndecided = 0xffffffffu;
+uint32_t zone_check_sphere(KilnEntity player, KilnVec3 center, double radius, uint32_t action);
 KilnResult zone_set_kinds(uint32_t id, uint32_t kinds);  // tick thread
 KilnOwner zone_owner(uint32_t id);  // any thread (the published snapshot); 0 = no such zone
 // ---- the Gate (gameplay.cpp; lane G9, docs/kiln/services/worldstate.md) ----
@@ -180,6 +186,7 @@ void protect_pre();       // Pre, before discard_pre (a refused Destroy of anoth
 void protect_post();      // free snapshots no worker can read any more
 void protect_world_reset();
 KilnResult protect_register(KilnOwner owner);
+KilnResult hammer_register(KilnOwner owner);  // hammer.cpp: kiln.gameplay.hammer (since 0.2.0-dev.32.16)
 
 // ---- pending events (intercept.cpp) ----
 void intercept_pre();     // walk the pending buffers

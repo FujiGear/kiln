@@ -81,6 +81,10 @@ internal static unsafe class UiCaps
         // lowered by kiln-core where it cannot be (another build, a refused hook, a fault)
         if (UiEntityScreens.T == null)
             ServiceCaps.LowerOff(Ui.EntityScreensCapability, CapabilityReason.ServiceOlder, UiEntityScreens.NoService);
+        // Ui.OpenEntityScreenSession (0.2.0-dev.32.16, kiln#181): kiln.ui.entityscreens v3; the row itself is the sigdb
+        // feature, lowered by kiln-core where the bar cannot be (another build, a refused link, a fault)
+        if (UiEntityScreens.T3 == null)
+            ServiceCaps.LowerOff(Ui.EntityScreenNavCapability, CapabilityReason.ServiceOlder, UiEntityNav.NoService);
         // Ui.GameHints / Ui.GameCompass (0.2.0-dev.32.13): kiln-core's kiln.ui.gamehud; the rows themselves are the sigdb
         // features, lowered by kiln-core where the bar's hooks or the compass's layout cannot be (another build, a refused hook)
         GameHudNative.ReportRows();
@@ -106,9 +110,11 @@ internal static unsafe class UiCaps
                 RenderNative.Available ? CapabilityReason.ServiceOlder : CapabilityReason.ServiceMissing,
                 RenderNative.Available ? "kiln.render has no text_styled (older than 0.2.0-dev.32.2)" : "kiln.render is not here");
         ReportThroughWalls();
+        ReportToolInput();
         ReportMeshSilhouettes();
         ReportCharacterPreview();
         ReportRenderTextures();
+        ReportWorldFaces();
     }
 
     /// <summary>ui.world_outline.through_walls (0.2.0-dev.30.5): Kiln.Ui's own row for OutlineOptions.ThroughWalls. Kiln.Ui draws
@@ -127,6 +133,15 @@ internal static unsafe class UiCaps
         if (!Capabilities.Is("render.camera"))
             return (false, CapabilityReason.ServiceOlder, $"the camera is not known: {Capabilities.Why("render.camera")}");
         return (true, CapabilityReason.None, "");
+    }
+
+    /// <summary>ui.tool_input (Kiln.ToolInput, 0.2.0-dev.32.16): kiln.ui.input (presses a session owns), the game's screens
+    /// (a menu ends a session) and a game client. Hotbar and HoldActions need kiln-core's client.actionbar_hold and
+    /// client.game_input as well; ToolInput.Begin names those rows itself.</summary>
+    private static void ReportToolInput()
+    {
+        var (ok, reason, why) = ToolInput.State();
+        Capabilities.Report(ToolInput.Capability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
     private static void ReportThroughWalls()
@@ -194,6 +209,27 @@ internal static unsafe class UiCaps
         if (ok && UiNative.T->Status != null && UiNative.DrawingOffReason is { } drawingOff)
             (ok, reason, why) = (false, CapabilityReason.Faulted, drawingOff);
         Capabilities.Report(Kiln.Render.WorldImageCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+    }
+
+    // ui.world_faces and ui.world_faces.depth (0.2.0-dev.32.16): kiln.render v7's tail with Kiln's overlay. kiln-ui reports
+    // ui.world_faces natively too (pending until its overlay draws with Vulkan on the game's device, unavailable with the
+    // reason otherwise) and lowers the depth's sigdb feature when its layout check, a link or the tap fails; the worst
+    // report is shown. Here: the row without the table, and the feature lowered when the table is missing.
+    internal static (bool Ok, CapabilityReason Reason, string Why) WorldFacesState()
+    {
+        if (UiNative.T == null) return (false, CapabilityReason.ServiceMissing, "kiln.ui (Kiln's overlay) is not here");
+        if (!RenderNative.Available) return (false, CapabilityReason.ServiceMissing, "kiln.render is not here");
+        if (!RenderNative.HasFaces)
+            return (false, CapabilityReason.ServiceOlder, "kiln.render has no world faces (older than 0.2.0-dev.32.16)");
+        return (true, CapabilityReason.None, "");
+    }
+
+    private static void ReportWorldFaces()
+    {
+        var (ok, reason, why) = WorldFacesState();
+        Capabilities.Report(Kiln.Render.FacesCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+        if (!ok && Capabilities.Is(Kiln.Render.FaceDepthCapability))  // sigdb has it on, but nothing here can use it
+            ServiceCaps.LowerOff(Kiln.Render.FaceDepthCapability, reason, why);
     }
 
     // kiln.ui's screen answers "unavailable" exactly when the game-UI integration is off (feature or frame hook)

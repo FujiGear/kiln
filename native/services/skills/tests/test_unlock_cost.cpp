@@ -106,6 +106,7 @@ void setup() {
     api.log = &fake_log;
     api.service = &fake_service;
     g_api = &api;
+    g_reset_layout = {2316, 0, 4, 0x804, 256};  // this fixture's reflected native-list shape (no kiln.types service)
     CHECK(h_is.install(&api, 1, reinterpret_cast<uintptr_t>(&game_is), reinterpret_cast<void*>(&hk_is), "IsUnlocked"));
     CHECK(h_set.install(&api, 1, reinterpret_cast<uintptr_t>(&game_set), reinterpret_cast<void*>(&hk_set), "NodeSet"));
     CHECK(h_reach.install(&api, 1, reinterpret_cast<uintptr_t>(&game_reach), reinterpret_cast<void*>(&hk_reach), "Reachable"));

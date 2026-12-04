@@ -5,8 +5,10 @@
 #include "rules.cpp"
 #include "falls.cpp"
 
+#include <atomic>
 #include <cstdlib>
 #include <string>
+#include <thread>
 
 namespace {
 int failures = 0, lookups = 0;
@@ -243,6 +245,31 @@ int main() {
     kiln::test::fail_all = false;
     set_rule(3, nullptr);
     set_rule(4, nullptr);
+
+    // since 0.2.0-dev.32.16 two world ticks may ask (the server world's, and a joined game's client world's): whichever
+    // asks first places each hook, once, also when both ask at the same moment
+    {
+        int twice = 0;
+        set_rule(3, &noglider);  // one rule: one install per round (the stub's counter is not atomic)
+        for (int round = 0; round < 200; ++round) {
+            off.clear();
+            fl::install(&api, 0, true, off);
+            const int before = kiln::test::attempts;
+            std::atomic<int> waiting{2};
+            auto tick = [&] {
+                waiting.fetch_sub(1);
+                while (waiting.load() != 0) {
+                }
+                fl::tick();
+            };
+            std::thread a(tick), b(tick);
+            a.join();
+            b.join();
+            if (kiln::test::attempts - before != 1 || !fl::active(KILN_RULES_HOOK_NO_GLIDER)) ++twice;
+        }
+        check(twice == 0, "two world ticks at once: the late hook is placed exactly once (200 rounds)");
+        set_rule(3, nullptr);
+    }
     std::printf("falls hook: %d failure(s)\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

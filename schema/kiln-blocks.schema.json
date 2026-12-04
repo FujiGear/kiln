@@ -173,6 +173,7 @@
     "seats": {"type": "object", "description": "Seats: the game's sitting, comfort of the chair category.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/seat"}},
     "interactions": {"type": "object", "description": "Parts: what happens when a player uses a placed thing. Use one by name in onInteract.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/interaction"}},
     "blueprints": {"type": "object", "description": "New shapes for the game's building materials, half a metre a cell: a table each game merges at its start, so needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/blueprint"}},
+    "scaledShapes": {"type": "object", "description": "The game's own shapes at 2, 3 or 4 times their size, each a hammer entry of its own: a table each game merges at its start, so needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/scaledShape"}},
     "hair": {"type": "object", "description": "Hair styles: worn looks on the head. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/hair"}},
     "beards": {"type": "object", "description": "Beards: worn looks on the jaw. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/beard"}},
     "lootTables": {"type": "object", "description": "Tables of what drops, rolled by Kiln: a creature's drops name one, and so does code (LootTableHandle.Roll/Drop/Give). Server only.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/lootTable"}},
@@ -2389,6 +2390,45 @@
           "minimum": 1,
           "maximum": 9999,
           "description": "Obsolete and not used: a placement takes one block of the chosen material per cell it fills, as the game's own shapes do."
+        },
+        "recipe": {
+          "$ref": "#/$defs/recipe"
+        },
+        "was": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scaledShape": {
+      "type": "object",
+      "required": [
+        "of",
+        "scale"
+      ],
+      "description": "One of the game's building or terrain shapes at 2, 3 or 4 times its size each way, as a hammer entry of its own, taking the materials the game's shape takes. Its box stays within 32 cells a side and 4,096 cells.",
+      "properties": {
+        "of": {
+          "type": "string",
+          "pattern": "^game:[a-z0-9_.-]+(~[0-9a-f]{8,32})?$",
+          "description": "The game shape's Kiln id: game: and its debug name in lower case (WorldTables.GameShapes lists them), e.g. game:blueprint_voxel_block_wall_straight_4m."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 4,
+          "description": "How many times bigger each way."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name in the build menu. Omitted: the game shape's name and the scale (Wall ×2)."
+        },
+        "description": {
+          "type": "string"
+        },
+        "tweak": {
+          "$ref": "#/$defs/tweak"
         },
         "recipe": {
           "$ref": "#/$defs/recipe"

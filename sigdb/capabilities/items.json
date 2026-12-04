@@ -14,9 +14,11 @@
         "capabilities": [
           "singletons"
         ],
-        "literals": [
-          "native/services/combat/engine.cpp:29 AttributeComponent header: flags bit 0 at +6, values offset u16 at +4, count u8 at +7",
-          "native/services/combat/engine.cpp:36 attribute descriptor's value index u16 at +0xC"
+        "constants": [
+          "combat/attr.desc_slot",
+          "combat/attr.storage",
+          "combat/attr.flags",
+          "combat/attr.count"
         ]
       },
       "writes": [
@@ -28,11 +30,15 @@
             "GetComponent"
           ],
           "literals": [
-            "native/services/combat/combat_internal.h:25 kAttrHealth 0x8EB84995, kAttrHealthMax 0xDC8358BE (attribute ids)",
-            "native/services/combat/engine.cpp:29 AttributeComponent header offsets (+4 values, +6 flags, +7 count) read to compute the delta",
-            "native/services/combat/engine.cpp:36 descriptor value index at +0xC"
+            "native/services/combat/combat_internal.h:26-27 kAttrHealth 0x8EB84995, kAttrHealthMax 0xDC8358BE (attribute ids)"
           ],
-          "at": "native/services/combat/engine.cpp:64"
+          "at": "native/services/combat/engine.cpp:64",
+          "constants": [
+            "combat/attr.desc_slot",
+            "combat/attr.storage",
+            "combat/attr.flags",
+            "combat/attr.count"
+          ]
         }
       ],
       "api": [
@@ -44,10 +50,10 @@
         "native/services/combat/combat.cpp:2407",
         "native/services/combat/combat.cpp:1929-1955",
         "native/services/combat/engine.cpp:27-71",
-        "native/services/combat/combat_internal.h:25-26"
+        "native/services/combat/combat_internal.h:26-27"
       ],
       "confidence": "checked",
-      "note": "class 3, not 4: the write goes through the game's AttrAdd; the compiled header offsets only read the current value that sizes the delta. Lives in items.json only because the skeleton counted its symbol refs; its code is kiln.combat's."
+      "note": "class 3, not 4: the write goes through the game's AttrAdd. Since 0.2.0-dev.32.16 the AttributeComponent header offsets and the descriptor's value index come from @combat/AttrAdd.layout (the game's own attribute add); they only read the current value that sizes the delta, and without them this row is off. Lives in items.json only because the skeleton counted its symbol refs; its code is kiln.combat's."
     },
     "crafting.build_sources": {
       "kind": "sigdb-feature",
@@ -79,7 +85,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1585"
+          "at": "native/services/rules/rules.cpp:1586"
         }
       ],
       "writes": [
@@ -440,7 +446,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1585"
+          "at": "native/services/rules/rules.cpp:1586"
         }
       ],
       "writes": [
@@ -550,7 +556,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1585"
+          "at": "native/services/rules/rules.cpp:1586"
         }
       ],
       "writes": [
@@ -598,7 +604,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1585"
+          "at": "native/services/rules/rules.cpp:1586"
         }
       ],
       "writes": [
@@ -3630,7 +3636,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1585"
+          "at": "native/services/rules/rules.cpp:1586"
         },
         {
           "symbol": "rules/RecipePayAlt",
@@ -3662,8 +3668,8 @@
         "sigdb/symbols/server.d/rules.json:386",
         "native/services/rules/creative.cpp:314-325",
         "native/services/rules/creative.cpp:175-200",
-        "native/services/rules/rules.cpp:843-844",
-        "native/services/rules/rules.cpp:1582-1588"
+        "native/services/rules/rules.cpp:844-845",
+        "native/services/rules/rules.cpp:1583-1589"
       ],
       "confidence": "checked",
       "note": "Producer kiln.rules (creative.cpp binds it); the InventoryPay hook it shares also carries kiln.items' crafting sources. api: free crafting through Kiln.Rules' player flags (member name not traced)."
@@ -3860,7 +3866,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1585"
+          "at": "native/services/rules/rules.cpp:1586"
         }
       ],
       "writes": [
@@ -3904,7 +3910,7 @@
         "native/services/items/stations.cpp:5985-6013",
         "native/services/items/stations.cpp:1120-1210",
         "native/services/items/stations.cpp:6499-6502",
-        "native/services/rules/rules.cpp:843-852",
+        "native/services/rules/rules.cpp:844-853",
         "managed/services/Kiln.Blocks/World/Stations/StationsOutputs.cs:22"
       ],
       "confidence": "checked"
@@ -3945,7 +3951,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1585"
+          "at": "native/services/rules/rules.cpp:1586"
         }
       ],
       "writes": [
@@ -3984,7 +3990,7 @@
         "native/services/items/stations.cpp:1653-1760",
         "native/services/items/stations.cpp:1591-1640",
         "native/services/rules/creative.cpp:207",
-        "native/services/rules/rules.cpp:853-855",
+        "native/services/rules/rules.cpp:854-856",
         "managed/services/Kiln.Blocks/World/Stations/StationsOutputs.cs:26"
       ],
       "confidence": "checked",

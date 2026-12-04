@@ -78,14 +78,21 @@ internal static class ServiceTick
          ("Kiln.Blocks", "Kiln.ServerUiStartup"),
          // dev.31 (npc-speech, Marshall/Ryrin's request): the channel kiln:npcspeech, there before anyone joins
          ("Kiln.Blocks", "Kiln.NpcSpeechStartup"),
+         // 0.2.0-dev.32.16 (Shaper K12): bases.members and bases.may_build there before any mod asks
+         ("Kiln.Blocks", "Kiln.BaseMembersStartup"),
          // 0.2.0-dev.31.33 (Living Legends): the channel kiln:notice, there before anyone joins
          ("Kiln.Blocks", "Kiln.NoticeStartup"),
          // 0.2.0-dev.32.3 (Living Legends, PR #47 review): the game's places read off the tick thread as soon as a world is there
          ("Kiln.Blocks", "Kiln.PlacesStartup"),
+         // 0.2.0-dev.32.16 (Shaper K7): loot chests' records taken up as soon as kiln.saves runs, whichever mod started it
+         ("Kiln.Blocks", "Kiln.LootChestsStartup"),
          // dev.32 (MAP, GitHub issue 154): the channel kiln:map (map actions) before anyone joins, and Kiln.Map's rows
          ("Kiln.Map", "Kiln.MapStartup"),
          // 0.2.0-dev.32.3 (Living Legends #52): villagers.combat from the start, kept in step (its other rows wait for a use)
-         ("Kiln.Creatures", "Kiln.VillagerCombatStartup")];
+         ("Kiln.Creatures", "Kiln.VillagerCombatStartup"),
+         // 0.2.0-dev.32.16: Kiln.Build's transaction and job rows from the start (Shaper K2), and /build in every Kiln world
+         // for hosts and admins without a mod asking for it (owner 12-03); its other rows still start at its first use
+         ("Kiln.Build", "Kiln.BuildStartup")];
 
     /// <summary>Of <see cref="AutoStart"/>, the services the host starts right before the mods load (their OnLoad runs
     /// before the first service tick): rows a mod reads in OnLoad and that depend on no mod. Kiln.World's

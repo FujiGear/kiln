@@ -140,6 +140,7 @@ Each candidate is classified. Only EML mods run; everything else is logged and l
 | `mod.json` with `dll`/`main`/`emf`/`emfMin`/`emf_api` | skipped | an EMF mod |
 | `extended.mod.json` whose `launcher` is not `"EML"` | skipped | a ShroudForge package (ShroudForge's runtime runs it) |
 | an unknown capability, a bad semver | skipped | not an EML manifest |
+| a `.zip` with an unsafe path (absolute, `..`, a backslash or colon), a link, a password, a compression method Kiln cannot read (anything but Stored, Deflate, Deflate64, BZip2, LZMA, XZ and Zstandard: EML 0.2.0's methods, and LZMA, which it could not decode in 7-Zip's LZMA zips), more than 50,000 entries or more than 512 MiB unpacked | skipped | names the entry and what to do, e.g. `zip entry "mod.json" uses Ppmd compression, which Kiln cannot read: zip the mod again with Deflate (the usual setting)` |
 | `enabled: false` in the profile | disabled | |
 | a drop-in whose package is an EML mod the profile has off (the player's own folder of it) | disabled | `<id> is off in the profile: your own folder <path> is skipped this start; Kiln leaves its files as they are` (0.2.0-dev.31.12; before, it ran beside the profile's `disabled` row) |
 
@@ -222,7 +223,9 @@ This is EML's own runner (`mod_loader::lua::run`), on the listed mods:
   `OPEN_REPARSE_POINT` does not prevent following Unix links; a by-name attributes query catches directory links,
   but Unix file symlinks are invisible to Win32 and must be excluded by the installer. This follows the
   [engine path policy](engines/README.md#when-the-other-loader-is-installed-too).
-  Zip classification uses the same SF/EMF/Flame exclusions as folders, with entry and uncompressed-size limits.
+  Zip classification uses the same SF/EMF/Flame exclusions as folders, with entry and uncompressed-size limits; the
+  loader applies the same zip check (paths, links, passwords, methods, limits) when it opens the zip. Zip entries are
+  read in memory, never extracted, so names Windows keeps for devices (`aux.lua`) are fine inside a zip.
 
 It fails soft:
 - **A mod whose entry module cannot be read is switched off before the run.** EML needs `src/mod.lua` only after its

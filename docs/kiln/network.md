@@ -439,6 +439,41 @@ game's login failure, back to the main menu and a rejoin afterwards (client buil
 paragraph, and docs/re/network.md "Runtime"). Lab results and the client checks still to run are in docs/re/network.md,
 "Vanilla clients on a Kiln server".
 
+## Entity holds
+`NetEntityHolds` (since 0.2.0-dev.32.16; capability `net.entity_hold`; server side, tick thread) keeps one entity out
+of chosen players' games: the server does not send it, nor its child entities (up to 8 levels down), to any player's
+game except the host's own and those of the players the hold names, with Kiln or without. Players who join later are
+held from it too. It is the per-entity, per-player form of the withholding above, on the same hook on the game's
+replication queue (sigdb feature `net.withhold`).
+
+| Member | What |
+|---|---|
+| `NetEntityHolds.Available` | `net.entity_hold`: kiln.net has kiln.net.holds (a process that serves a world) and its queue hook is in |
+| `NetEntityHolds.Hold(entity, seenBy)` | holds `entity` back from every player's game but the host's and `seenBy`'s (player entities; null or empty: nobody's). Replaces this mod's earlier hold of it. `NetHoldResult`: `Ok`, or not with the `Reason` (1024 entities are held already; kiln.net refused it) |
+| `NetEntityHolds.Release(entity)` | lets this mod's hold go; true when it held it |
+| `NetEntityHolds.IsHeld(entity)` | some mod holds it |
+
+How it works: when the game queues the entity for a player (it comes into the player's range, or it changes), kiln.net
+keeps it back if the entity or a parent is held from that player's slot, and remembers it. Once nothing holds it from
+that slot any more (`Release`, or a new hold that names the player), what was kept goes out from that player's own
+replication job, as for withheld templates. Several mods may hold one entity: a player sees it only when every mod that
+holds it names that player. A mod's holds go when it unloads; all of them when the server world stops (entity ids are
+the world's, and are reused: release a hold when its entity is destroyed).
+
+Limits:
+- A game that already has the entity when the hold begins keeps its copy until the entity leaves that player's range or
+  the player joins again: a hold stops what is sent, it sends no removal. Hold an entity when it is made, or before
+  players come near it.
+- At most 1024 entities are held at once, each hold naming at most 64 players.
+- While any hold keeps something from a player, each entity the game queues for that player is looked up with its
+  parents (at most 9 lookups). Not measured on a busy server yet.
+- Not run in a game or a lab yet (host tests: native/services/net/tests/holds_test.cpp, managed
+  Kiln.Network.Tests/EntityHoldsTests.cs). Evidence: docs/re/network.md "Entity holds".
+
+Native plugins: `kiln.net.holds` v1 (`kiln_net_holds.h`: `hold`, `release`, `status`), the table `NetEntityHolds`
+uses; it holds one set per entity, so a plugin that shares entities with mods should go through Kiln.Network. Kiln uses
+it for `AltarClass.Hidden` (docs/kiln/services/rule-zones.md "Altar classes").
+
 ## Admission
 Since 0.2.0-dev.28 one internal class, `NetAdmission` (`managed/services/Kiln.Network/Admission.cs`), is the only code
 that sets kiln.net's gate, lets a held peer into the world or refuses a joining one. Kiln's own services register

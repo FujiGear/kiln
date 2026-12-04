@@ -14,6 +14,7 @@ The native helper is built on first use (tools/soundcook/native/build.sh, needs 
 """
 import json
 import math
+import os
 import random
 import shutil
 import struct
@@ -39,8 +40,8 @@ from sndcook import pcm as P, recipe, res as R  # noqa: E402
 from sndcook.native import Native, NativeError  # noqa: E402
 
 NATIVE = Native.find(log=lambda m: None)
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
-HAVE_CLIENT = (GAME / "enshrouded.kfc").exists() and (GAME / "enshrouded.exe").exists()
+GAME = Path(os.environ["KILN_TEST_GAME"]) if os.environ.get("KILN_TEST_GAME") else None  # a game folder copy; no installed-game default
+HAVE_CLIENT = GAME is not None and (GAME / "enshrouded.kfc").exists() and (GAME / "enshrouded.exe").exists()
 SAMPLE = REPO / "mods" / "samples" / "SoundSample"
 NS = "11111111-2222-4333-8444-555555555555"
 
@@ -540,7 +541,7 @@ class OverrideTests(unittest.TestCase):
             recipe.run(self.path, g, NATIVE, log=lambda m: None)
 
 
-@unittest.skipUnless(HAVE_CLIENT, "Enshrouded client not installed")
+@unittest.skipUnless(HAVE_CLIENT, "no client folder copy: set KILN_TEST_GAME")
 class GameTests(unittest.TestCase):
     """Against the installed client, read only. Nothing from the game is written outside the temp dir."""
 

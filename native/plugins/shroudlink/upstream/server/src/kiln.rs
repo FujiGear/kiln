@@ -68,6 +68,8 @@ impl KilnStr {
 type Fp = *const c_void;
 /// `KilnApi.constant`: a layout constant of Kiln's sigdb for the running game build (kiln_api.h)
 type ConstantFn = unsafe extern "C" fn(KilnStr, *mut i64) -> i32;
+/// `KilnApi.symbol`: the absolute address of a sigdb symbol for the running game build (kiln_api.h)
+type SymbolFn = unsafe extern "C" fn(KilnStr, *mut usize) -> i32;
 
 #[repr(C)]
 pub struct KilnApi {
@@ -86,7 +88,7 @@ pub struct KilnApi {
     on_tick_thread: Fp,
     tick_info: Fp,
     subscribe_log: Fp,
-    symbol: Fp,
+    symbol: Option<SymbolFn>,
     constant: Option<ConstantFn>,
     service: Option<unsafe extern "C" fn(KilnStr, u32) -> *const c_void>,
     register_service: Fp,
@@ -235,7 +237,8 @@ struct KilnTypeField {
     offset: u64,
 }
 
-#[derive(Clone, Copy)]
+/// A reflected field: its type's size, its offset in that type and its own size (kiln.types).
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct ItemFlagsLayout {
     size: u32,
     offset: u64,
@@ -243,9 +246,14 @@ struct ItemFlagsLayout {
 }
 
 unsafe fn item_flags_layout(types: *const KilnTypesApi) -> Option<ItemFlagsLayout> {
+    field_layout(types, "keen::ItemInfo", "flags")
+}
+
+/// kiln: a reflected field of this game build (kiln.types): its type's size, its offset and its own size.
+unsafe fn field_layout(types: *const KilnTypesApi, type_name: &str, field_name: &str) -> Option<ItemFlagsLayout> {
     if !service_usable(types.cast(), std::mem::size_of::<KilnTypesApi>()) { return None; }
     let (by_name, info, field) = ((*types).type_by_name?, (*types).type_info?, (*types).type_field?);
-    let item = by_name(KilnStr::lit("keen::ItemInfo"));
+    let item = by_name(KilnStr::of(type_name));
     if item.is_null() { return None; }
     let mut item_info: KilnTypeInfo = std::mem::zeroed();
     item_info.size = std::mem::size_of::<KilnTypeInfo>() as u32;
@@ -253,7 +261,7 @@ unsafe fn item_flags_layout(types: *const KilnTypesApi) -> Option<ItemFlagsLayou
     for index in 0..item_info.field_count {
         let mut f: KilnTypeField = std::mem::zeroed();
         if field(item, index, &mut f) != KILN_OK { return None; }
-        if f.name.text() != "flags" { continue; }
+        if f.name.text() != field_name { continue; }
         if f.type_.is_null() { return None; }
         let mut field_info: KilnTypeInfo = std::mem::zeroed();
         field_info.size = std::mem::size_of::<KilnTypeInfo>() as u32;
@@ -261,6 +269,42 @@ unsafe fn item_flags_layout(types: *const KilnTypesApi) -> Option<ItemFlagsLayou
         return Some(ItemFlagsLayout { size: item_info.type_size, offset: f.offset, width: field_info.type_size });
     }
     None
+}
+
+pub(crate) const INVENTORY_SETUP: &str = "keen::ecs::InventorySetup";
+pub(crate) const SLOT_SELECTION: &str = "keen::ecs::SlotSelection";
+
+/// kiln: where game.rs reads `InventorySetup.isInitialized` and `SlotSelection.actionbarEntityIds` on this game build
+/// (kiln.types v1, checked service prefix). Missing, of another size or outside its type: an error (the inventory
+/// feature is off with it), never a guessed offset.
+pub(crate) fn inventory_layout() -> Result<crate::game::Layout, String> {
+    let a = api();
+    let types = unsafe { a.and_then(|a| a.service).map(|service| service(KilnStr::lit("kiln.types"), 1).cast::<KilnTypesApi>()) };
+    inventory_layout_from(|t, f| unsafe { types.and_then(|types| field_layout(types, t, f)) })
+}
+
+fn inventory_layout_from(field: impl Fn(&str, &str) -> Option<ItemFlagsLayout>) -> Result<crate::game::Layout, String> {
+    let fits = |f: &ItemFlagsLayout, width: u32| f.width == width && f.offset.checked_add(width as u64).is_some_and(|end| end <= f.size as u64);
+    let setup = field(INVENTORY_SETUP, "isInitialized").filter(|f| fits(f, 1))
+        .ok_or_else(|| format!("kiln.types has no 1-byte {INVENTORY_SETUP}.isInitialized on this game build"))?;
+    let bar = field(SLOT_SELECTION, "actionbarEntityIds").filter(|f| fits(f, 8))
+        .ok_or_else(|| format!("kiln.types has no 8-byte {SLOT_SELECTION}.actionbarEntityIds (two entity ids) on this game build"))?;
+    Ok(crate::game::Layout { setup_initialized: setup.offset as usize, actionbar: bar.offset as usize })
+}
+
+/// kiln: the address of a sigdb symbol on this game build (Kiln's sigdb resolves `name` once, against the game file).
+pub(crate) fn symbol(name: &str) -> Result<usize, String> {
+    unsafe { symbol_from(api().and_then(|a| a.symbol), name) }
+}
+
+unsafe fn symbol_from(symbol: Option<SymbolFn>, name: &str) -> Result<usize, String> {
+    let Some(symbol) = symbol else { return Err("this Kiln core has no symbol lookup".into()) };
+    let mut at = 0usize;
+    let rc = symbol(KilnStr::of(name), &mut at);
+    if rc != KILN_OK || at == 0 {
+        return Err(format!("Kiln's sigdb has no {name} on this game build"));
+    }
+    Ok(at)
 }
 
 /// The byte offset of `keen::ItemInfo.flags` on this game build, from Kiln's sigdb and checked against its reflection.
@@ -971,6 +1015,49 @@ mod tests {
         }
         assert!(unsafe { item_flags_from(Some(flags_27054986), Some(ItemFlagsLayout { size: 0x5df, offset: 0x5dc, width: 4 })) }.is_err());
         assert!(unsafe { item_flags_from(Some(flags_27054986), Some(ItemFlagsLayout { size: 0x828, offset: 0x5dc, width: 1 })) }.is_err());
+    }
+
+    unsafe extern "C" fn symbol_init_ctx(name: KilnStr, out: *mut usize) -> i32 {
+        if name.text() != "shroudlink/init_ctx" { return KILN_ERR_NOT_FOUND; }
+        *out = 0x1_4003_fb40;
+        KILN_OK
+    }
+    unsafe extern "C" fn symbol_null(_: KilnStr, out: *mut usize) -> i32 {
+        *out = 0;
+        KILN_OK
+    }
+
+    #[test]
+    fn inventory_fields_come_from_kiln_types_per_build() {
+        // every build Kiln has a record of: InventorySetup (84 bytes) isInitialized +0x53, SlotSelection (216 bytes)
+        // actionbarEntityIds +0xa0 (StaticArray<EntityId,2>)
+        let reflected = |t: &str, f: &str| match (t, f) {
+            (INVENTORY_SETUP, "isInitialized") => Some(ItemFlagsLayout { size: 84, offset: 0x53, width: 1 }),
+            (SLOT_SELECTION, "actionbarEntityIds") => Some(ItemFlagsLayout { size: 216, offset: 0xa0, width: 8 }),
+            _ => None,
+        };
+        assert_eq!(inventory_layout_from(reflected), Ok(crate::game::Layout { setup_initialized: 0x53, actionbar: 0xa0 }));
+        // a build that moved them: its own offsets
+        let moved = |t: &str, f: &str| reflected(t, f).map(|l| ItemFlagsLayout { size: l.size + 8, offset: l.offset + 4, ..l });
+        assert_eq!(inventory_layout_from(moved), Ok(crate::game::Layout { setup_initialized: 0x57, actionbar: 0xa4 }));
+        // missing, another size or outside its type: off with the reason, never a guessed offset
+        let missing = inventory_layout_from(|t, f| reflected(t, f).filter(|_| f != "isInitialized")).unwrap_err();
+        assert!(missing.contains("keen::ecs::InventorySetup.isInitialized"), "{missing}");
+        let missing = inventory_layout_from(|t, f| reflected(t, f).filter(|_| t != SLOT_SELECTION)).unwrap_err();
+        assert!(missing.contains("keen::ecs::SlotSelection.actionbarEntityIds"), "{missing}");
+        assert!(inventory_layout_from(|t, f| reflected(t, f).map(|l| ItemFlagsLayout { width: l.width * 2, ..l })).is_err());
+        assert!(inventory_layout_from(|t, f| reflected(t, f).map(|l| ItemFlagsLayout { size: l.offset as u32, ..l })).is_err());
+        assert!(inventory_layout_from(|t, f| reflected(t, f).map(|l| ItemFlagsLayout { offset: u64::MAX, ..l })).is_err());
+        assert!(inventory_layout_from(|_, _| None).is_err());
+    }
+
+    #[test]
+    fn symbols_come_from_kiln_s_sigdb_and_a_missing_one_is_an_error_naming_it() {
+        assert_eq!(unsafe { symbol_from(Some(symbol_init_ctx), "shroudlink/init_ctx") }, Ok(0x1_4003_fb40));
+        assert_eq!(unsafe { symbol_from(Some(symbol_init_ctx), "shroudlink/take_items") },
+                   Err("Kiln's sigdb has no shroudlink/take_items on this game build".to_string()));
+        assert!(unsafe { symbol_from(Some(symbol_null), "shroudlink/init_ctx") }.is_err());
+        assert!(unsafe { symbol_from(None, "shroudlink/init_ctx") }.is_err());
     }
 
     #[test]

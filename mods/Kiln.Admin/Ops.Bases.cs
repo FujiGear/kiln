@@ -189,11 +189,27 @@ internal interface IBaseWorld
     IReadOnlyDictionary<uint, JsonObject>? AltarFacts() => null;
 }
 
+/// <summary>Kiln's base members (Kiln.BaseMembers, since 0.2.0-dev.32.16) as Kiln.Admin writes them: by an altar id, an owner
+/// of 0 and members, not kept in Kiln's file (bases.json is the record). Tests use a fake.</summary>
+internal interface IBaseMembers
+{
+    /// <summary>The store works here now (<c>bases.members</c> on, a server world's bases read).</summary>
+    bool Available { get; }
+    /// <summary>The mod id Kiln.Admin's own writes carry (<c>BaseMembership.By</c>).</summary>
+    string Self { get; }
+    (ulong Owner, IReadOnlyList<ulong> Members, bool Kept, string By)? Get(string altar);
+    /// <summary>Writes the altar's members (no owner, not kept by Kiln). Null when done, else why not.</summary>
+    string? Set(string altar, IReadOnlyList<ulong> members);
+    /// <summary>Takes the altar's members away (none there counts as done). Null when done, else why not.</summary>
+    string? Remove(string altar);
+}
+
 /// <summary>Keeps a protection zone on each protected base's box (spec 1.5): made, moved when the base changes
 /// (<c>BasesChangedEvent</c>, and a check every few seconds since the first rebuild after a start posts nothing),
 /// updated when the team's members change, removed when protection is turned off or the base is gone. Records the founder
-/// of each altar placed while it runs.</summary>
-internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore teams, Func<long> unixMs, Logger log)
+/// of each altar placed while it runs. Gives each base's owners to Kiln's base members (<paramref name="members"/>), so other
+/// mods see them (<c>Bases.MayBuild</c>).</summary>
+internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore teams, Func<long> unixMs, Logger log, IBaseMembers? members = null)
 {
     public const int EverySteps = 125;  // ~5 s
     /// <summary>The placement nearest a new altar, this close and this recent, is its founder's.</summary>
@@ -204,6 +220,11 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     private readonly List<(ulong SteamId, WorldPosition At, long Ms)> _placed = [];
     private HashSet<string>? _knownAltars;
     private IReadOnlyList<BaseInfo> _bases = [];
+    // the members given to Kiln's base members, by altar, and the last refusal said in the log for each
+    private readonly Dictionary<string, ulong[]> _given = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _refused = new(StringComparer.OrdinalIgnoreCase);
+    // the altars whose members another mod wrote (left as they are), and which mod, as said in the log
+    private readonly Dictionary<string, string> _others = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<BaseInfo> Bases => _bases;
     public bool Read { get; private set; }
@@ -228,6 +249,7 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     /// <summary>Reads the bases and brings every zone in line. Returns false when the bases could not be read.</summary>
     public bool Sync()
     {
+        GiveMembers();
         IReadOnlyList<BaseInfo>? bases;
         try
         {
@@ -285,12 +307,74 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     {
         var (deny, kinds) = r.Protect.Zone();
         if (deny == GameplayActions.None) return null;
-        var allowed = (r.Team is { } t ? teams.MembersOf(t) : []).Concat(r.Players).Distinct().Order().ToArray();
+        var allowed = Owners(r);
         return new ProtectionZone
         {
             Name = "base " + (world.NameOf(b) ?? r.Altar), Shape = ZoneShape.Box, Min = b.Min, Max = b.Max, Deny = deny, Kinds = kinds,
             AllowedSteamIds = allowed, AllowAdmins = r.Protect.AllowAdmins,
         };
+    }
+
+    /// <summary>The players a base's record names: its team's members, or its players (the zone lets them in).</summary>
+    public ulong[] Owners(BaseRecord r) => (r.Team is { } t ? teams.MembersOf(t) : []).Concat(r.Players).Distinct().Order().ToArray();
+
+    /// <summary>Gives each base's owners (<see cref="Owners"/>) to Kiln's base members by the record's altar, when they changed
+    /// (and once after each start: Kiln does not keep them, bases.json does). A base with none has its members taken away.
+    /// Kiln.Admin writes only where there is no membership or the one there is its own: one another mod wrote (before this
+    /// start or since) is never replaced or taken away; that is logged once per altar. A founder grants nothing here
+    /// either. Waits while the members are off here; a refusal is logged once and tried again at the next check.</summary>
+    private void GiveMembers()
+    {
+        if (members is null || !members.Available) return;
+        var want = new Dictionary<string, ulong[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in store.All)
+            if (Owners(r) is { Length: > 0 } owners) want[r.Altar] = owners;
+        foreach (var (altar, owners) in want)
+        {
+            var now = members.Get(altar);
+            if (now is { } other && !Ours(other))
+            {
+                Others(altar, other.By);
+                _given.Remove(altar);
+                continue;
+            }
+            _others.Remove(altar);
+            if (now is not null && _given.TryGetValue(altar, out var had) && had.SequenceEqual(owners)) continue;
+            if (Refused(altar, members.Set(altar, owners))) continue;
+            _given[altar] = owners;
+        }
+        foreach (var altar in _given.Keys.Where(a => !want.ContainsKey(a)).ToList())
+        {
+            // only its own is taken away; another mod's (written since) is left as it is
+            if (members.Get(altar) is { } now && Ours(now) && Refused(altar, members.Remove(altar))) continue;
+            _given.Remove(altar);
+        }
+        foreach (var altar in _others.Keys.Where(a => !want.ContainsKey(a)).ToList()) _others.Remove(altar);
+    }
+
+    // Kiln.Admin's own: written by it (By) and not kept by Kiln (it never asks Kiln to keep one)
+    private bool Ours((ulong Owner, IReadOnlyList<ulong> Members, bool Kept, string By) m) =>
+        !m.Kept && string.Equals(m.By, members!.Self, StringComparison.Ordinal);
+
+    private void Others(string altar, string by)
+    {
+        if (_others.TryGetValue(altar, out var said) && said == by) return;
+        _others[altar] = by;
+        log.Info($"kiln-admin: base of altar {altar}: its owners were not given to Kiln's base members: the mod {by} wrote that " +
+                 "base's members, and another mod's are never replaced (left as they are)");
+    }
+
+    private bool Refused(string altar, string? why)
+    {
+        if (why is null)
+        {
+            _refused.Remove(altar);
+            return false;
+        }
+        if (!_refused.TryGetValue(altar, out var said) || said != why)
+            log.Warn($"kiln-admin: base of altar {altar}: its owners were not given to Kiln's base members ({why}); tried again at the next check");
+        _refused[altar] = why;
+        return true;
     }
 
     public void Dispose()
@@ -392,13 +476,59 @@ internal static partial class Ops
         public IReadOnlyDictionary<uint, JsonObject>? AltarFacts() => AltarFactsNow();
     }
 
-    internal static BaseProtector RegisterBases(Bridge bridge, Logger log, TeamStore teams, IBaseWorld? world = null, Func<long>? unixMs = null)
+    /// <summary>Kiln.BaseMembers: Kiln.Admin's writes are not kept by Kiln (keep: false), bases.json is their record.</summary>
+    private sealed class GameBaseMembers : IBaseMembers
+    {
+        public bool Available => Kiln.BaseMembers.Available;
+
+        // what Kiln writes as By for Kiln.Admin: its mod id, as seen on its own last write (the mod's context names it)
+        public string Self { get; private set; } = "kiln-admin";
+
+        public (ulong Owner, IReadOnlyList<ulong> Members, bool Kept, string By)? Get(string altar)
+        {
+            try
+            {
+                return Kiln.BaseMembers.Get(Altar(altar)) is { } m ? (m.Owner, m.Members, m.Kept, m.By) : null;
+            }
+            catch (KilnUnavailableException)
+            {
+                return null;
+            }
+        }
+
+        public string? Set(string altar, IReadOnlyList<ulong> members) => Write(() =>
+        {
+            var r = Kiln.BaseMembers.Set(Altar(altar), 0, members, keep: false);
+            if (r is { Ok: true, Membership: { } m }) Self = m.By;
+            return r;
+        });
+
+        public string? Remove(string altar) => Write(() => Kiln.BaseMembers.Remove(Altar(altar)), noneIsDone: true);
+
+        private static BaseId Altar(string altar) => new(Guid.Parse(altar));
+
+        private static string? Write(Func<BaseMembershipResult> write, bool noneIsDone = false)
+        {
+            try
+            {
+                var r = write();
+                return r.Ok || (noneIsDone && r.Refusal == BaseMembershipRefusal.NotFound) ? null : r.Reason ?? r.Refusal.ToString();
+            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+            {
+                return e.Message;
+            }
+        }
+    }
+
+    internal static BaseProtector RegisterBases(Bridge bridge, Logger log, TeamStore teams, IBaseWorld? world = null, Func<long>? unixMs = null,
+        IBaseMembers? members = null)
     {
         world ??= new GameBaseWorld();
         unixMs ??= () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var store = new BaseStore(Path.Combine(DataDirectory, "bases.json"));
         store.Load(log);
-        var guard = new BaseProtector(world, store, teams, unixMs, log);
+        var guard = new BaseProtector(world, store, teams, unixMs, log, members ?? new GameBaseMembers());
         BaseGuard = guard;
         BaseBoxOfAltar = altar => guard.BaseOfAltar(altar) is { } b ? (b.Min, b.Max) : null;
         var knownTeams = teams.All.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);

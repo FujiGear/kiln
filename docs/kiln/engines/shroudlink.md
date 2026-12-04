@@ -25,14 +25,17 @@ shroudlink. Kiln adds:
   `shroudlink_hooks.txt` in the server folder are kept as shroudlink's bug reports expect.
 - **status**: `kiln/state/shroudlink.json` (each mod DLL with `loaded`/`skipped` and the reason, the features that are
   on, and why any is off, the EML hand-over).
-- **chaining onto other hooks**: shroudlink finds its 14 game functions by byte pattern. When Kiln (or another mod)
-  already hooked one, the pattern is matched against the code in the exe file and shroudlink's detour chains onto the
-  existing one. On build 26430253 this is the game-event dispatcher, which Kiln.Gameplay hooks
-  (`kiln: found in the exe file (already hooked in memory): +0x6c2300`).
+- **chaining onto other hooks**: shroudlink's 14 game functions (its hook points) come from Kiln's sigdb, as
+  `shroudlink/<name>` (since 0.2.0-dev.32.16; `sigdb/symbols/server.d/shroudlink.json` holds shroudlink's own
+  signatures, so sigport carries them across game updates). Sigdb matches them against the code in the exe file, so
+  when Kiln (or another mod) already hooked one, shroudlink's detour chains onto the existing one. On build 26430253
+  this is the game-event dispatcher, which Kiln.Gameplay hooks.
 - **per game build**: `ItemInfo.flags` (the `HasPIDE` bit give/remove check) comes from Kiln's sigdb for the running
-  build (`items/item.flags`: +0x5d8 on server 26430253, +0x5dc on server 27054986), and a hook point whose function a
-  game update reordered has a checked alternative signature (`init_ctx` on 27054986). Without either the feature turns
-  off with the reason in `shroudlink.json` and `shroudlink_hooks.txt`; nothing reads a guessed offset.
+  build (`items/item.flags`: +0x5d8 on server 26430253, +0x5dc on server 27054986), and so does every hook point
+  (`init_ctx` on 27054986 through the alternative signature Kiln checked). Quick stack's inventory reads
+  (`InventorySetup.isInitialized`, `SlotSelection.actionbarEntityIds`) come from kiln.types. A hook point the running build's sigdb does
+  not resolve turns off its own feature, with the reason (`<name>: Kiln's sigdb has no shroudlink/<name> on this game
+  build`) in `shroudlink.json` and `shroudlink_hooks.txt`; nothing reads a guessed offset.
 - **no mods, no hooks**: without any shroudlink mod DLL the core does not start.
 
 The core starts from `on_ready`, on its own thread, as its `DllMain` does when loaded as `steam_api64.dll`.

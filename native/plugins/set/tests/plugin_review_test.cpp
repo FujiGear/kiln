@@ -31,13 +31,20 @@ int sessionOffs = 0; void sessionOff(std::filesystem::path) { ++sessionOffs; }
 void configure(std::filesystem::path, std::filesystem::path, void (*)(const char*)) {} void bind(const KilnUiApi*, KilnOwner) {}
 const Api* service() { static const Api api{}; return &api; }
 }
-namespace hk { void setLog(Log) {} }
+namespace hk {
+void setLog(Log) {}
+int liveChecks = 0;  // the anchors' live check plugin.cpp hands the catalog check (kiln.hooks' code_state in the DLL)
+bool liveIsFile(uintptr_t, size_t, std::string& err) { ++liveChecks; err = "no kiln.hooks in this test"; return false; }
+}
 namespace contracts {
 int checks = 0;
+int liveHandedOver = 0;  // check() was given plugin.cpp's live check, and it reaches hk::liveIsFile
 const std::vector<Entry>& catalog() { static const std::vector<Entry> none; return none; }
 int qualified = 0;  // entries the fake core's records qualify (its KilnApi has no feature: none)
-std::vector<Status> check(uintptr_t, const Qualified& q, const std::vector<Entry>&, bool) {
+std::vector<Status> check(const Resolve&, const Live& live, const Qualified& q, const std::vector<Entry>&, bool) {
     ++checks;
+    std::string err;
+    if (live && !live(0x140001000, 4, err) && err == "no kiln.hooks in this test") ++liveHandedOver;
     qualified += q && q("qualified/set.combat_xp");
     return {};
 }
@@ -458,6 +465,7 @@ int main(int argc, char** argv) {
     loader_test::on_walk = {};
     check(g_running && g_modules.due(), "on_ready preserves a load during its startup scan");
     check(contracts::checks > 0 && contracts::qualified == 0 && rt::tested_builds == 0 && overlay_reason == "Dedicated server: No overlay", "on_ready checks the rule catalog and reports the overlay feature");
+    check(contracts::liveHandedOver == contracts::checks && hk::liveChecks == contracts::checks, "the catalog check gets the anchors' live check (kiln.hooks code_state)");
     {
         const int alive = alive_shutdowns;
         on_unload(nullptr);

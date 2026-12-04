@@ -602,6 +602,10 @@
       "inputs": {
         "literals": [
           "native/services/tools/hooks/presentation.cpp:160 held ItemInfo read at access + 0x78"
+        ],
+        "layouts": [
+          "keen::ecs::SlotSelection.actionbarSlotSelection",
+          "keen::ActionbarSlotSelection.index"
         ]
       },
       "hooks": [
@@ -750,6 +754,23 @@
       "inputs": {
         "capabilities": [
           "tools.material_picker"
+        ],
+        "features": [
+          "ui.ammo.catalog",
+          "ui.ammo.context"
+        ],
+        "layouts": [
+          "keen::ecs::InventorySetup@size",
+          "keen::ecs::InventorySetup.linksEntities",
+          "keen::ecs::InventorySetup.linksCategories",
+          "keen::ecs::InventorySetup.inventoryFlags",
+          "keen::ecs::InventorySetup.genericSlotCount",
+          "keen::ecs::InventorySetup.availableSlotCount",
+          "keen::ecs::InventorySetup.isInitialized"
+        ],
+        "enums": [
+          "keen::InventoryCategory.Generic",
+          "keen::InventoryCategory.Virtual"
         ]
       },
       "hooks": [
@@ -780,7 +801,6 @@
           ],
           "literals": [
             "native/services/tools/presentation.h:172 SelectorGroup 0x648 bytes, SelectorRow 24, selected at +0x628, has_selected at +0x630 (presentation.h:173)",
-            "native/services/tools/ammo_runtime.inl:162 item registry at access + 0x50, its map at +0x38 (capacity +0x10, count +0x54, occupied +8, keys +0x28, values +0x40; ItemInfo category +0xcc, subtype +0xcd)",
             "native/services/tools/ammo_runtime.inl:183 active group byte at groups + 0x2bf8",
             "native/services/tools/ammo_runtime.inl:343 component hashes 0xc24df82a (setup) and 0xb19528a9 (stacks)"
           ],
@@ -798,7 +818,7 @@
         "native/services/tools/hooks/presentation.cpp:452"
       ],
       "confidence": "checked",
-      "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
+      "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair; the shared selector qualification does not depend on the catalog or held-context reader captures. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
     },
     "ui.ammo.pick": {
       "kind": "sigdb-feature",
@@ -810,6 +830,23 @@
       "inputs": {
         "capabilities": [
           "tools.material_picker"
+        ],
+        "features": [
+          "ui.ammo.catalog",
+          "ui.ammo.context"
+        ],
+        "layouts": [
+          "keen::ecs::InventorySetup@size",
+          "keen::ecs::InventorySetup.linksEntities",
+          "keen::ecs::InventorySetup.linksCategories",
+          "keen::ecs::InventorySetup.inventoryFlags",
+          "keen::ecs::InventorySetup.genericSlotCount",
+          "keen::ecs::InventorySetup.availableSlotCount",
+          "keen::ecs::InventorySetup.isInitialized"
+        ],
+        "enums": [
+          "keen::InventoryCategory.Generic",
+          "keen::InventoryCategory.Virtual"
         ]
       },
       "hooks": [
@@ -840,7 +877,6 @@
           ],
           "literals": [
             "native/services/tools/presentation.h:172 SelectorGroup 0x648 bytes, SelectorRow 24, selected at +0x628, has_selected at +0x630 (presentation.h:173)",
-            "native/services/tools/ammo_runtime.inl:162 item registry at access + 0x50, its map at +0x38 (capacity +0x10, count +0x54, occupied +8, keys +0x28, values +0x40; ItemInfo category +0xcc, subtype +0xcd)",
             "native/services/tools/ammo_runtime.inl:183 active group byte at groups + 0x2bf8",
             "native/services/tools/ammo_runtime.inl:343 component hashes 0xc24df82a (setup) and 0xb19528a9 (stacks)"
           ],
@@ -858,7 +894,57 @@
         "native/services/tools/hooks/presentation.cpp:452"
       ],
       "confidence": "checked",
-      "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
+      "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair; the shared selector qualification does not depend on the catalog or held-context reader captures. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
+    },
+    "ui.ammo.catalog": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.tools",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "ui/ammo.catalog_registry",
+          "ui/ammo.catalog_map",
+          "ui/ammo.catalog_capacity",
+          "ui/ammo.catalog_count",
+          "ui/ammo.catalog_bits",
+          "ui/ammo.catalog_keys",
+          "ui/ammo.catalog_values",
+          "ui/ammo.catalog_category",
+          "ui/ammo.catalog_subtype",
+          "ui/ammo.catalog_category_base",
+          "ui/ammo.catalog_category_delta",
+          "ui/ammo.catalog_subtype_first",
+          "ui/ammo.catalog_subtype_delta"
+        ]
+      },
+      "evidence": [
+        "native/services/tools/catalog_layout.h:1",
+        "native/services/tools/ammo_runtime.inl:201"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.16. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
+    },
+    "ui.ammo.context": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.tools",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "ui/ammo.held_info"
+        ]
+      },
+      "evidence": [
+        "native/services/tools/catalog_layout.h:1",
+        "native/services/tools/ammo_runtime.inl:282"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.16. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
     }
   }
 }

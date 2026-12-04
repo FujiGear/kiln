@@ -40,6 +40,7 @@ Call it from mod code on the tick thread, on the server side (a dedicated server
 null off the map. It reads the game's biome map (`keen::BiomeMapResource` `509feadb…`, 1280 x 1280 cells of 8 m, the
 same bytes on the server and the client: docs/re/build.md) once per game session through kiln.assets, and only looks a
 cell up after that (any thread; height does not matter). `Biomes.Extent` is the map's corner, cells and cell size.
+Since 0.2.0-dev.32.16, each raw cell is translated through the running game's `keen::Biome` names with a cached mapping, keeping the public `Biome` numbers stable. An unnameable or ambiguous cell throws `KilnUnavailableException` with the reason for that answer only: other named cells, the map and its extent remain available.
 Capability `terrain.biome_map` (pending until the first call; off with the reason when kiln.assets cannot read the map
 or it has another shape). A read only: changing biomes (`terrain.biomes`) is not built. The game's region names (the
 map's labels, a dungeon's name) are not biomes: `Places.At(position)` answers those (since 0.2.0-dev.31.35, Kiln.Blocks:

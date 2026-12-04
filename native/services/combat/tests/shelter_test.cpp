@@ -28,6 +28,16 @@ static int g_fail = 0, g_checks = 0;
 constexpr uint32_t kAlice = 1, kBob = 2, kVukah = 2023, kArrow = 2900, kBarrel = 2901, kWolf = 2050, kGunther = 2022, kProp = 3000,
                    kTrap = 3001, kSpitter = 3002, kAcid = 3003;
 constexpr uint8_t kVukahFaction = 3, kHitAll = 1, kEnvironment = 0, kHitOthers = 9, kSkeleton = 10, kModFaction = 20;
+// keen::FactionType's players' side as all 7 builds reflect it; since 0.2.0-dev.32.16 the DLL reads every faction the rules
+// compare by name (combat.cpp on_ready, factions.h); the host test sets them as the builds have them
+constexpr uint8_t kFactionPlayer = 7, kFactionAutomatedPlayer = 8, kFactionPlayerAlly = 11;
+
+static kc::Factions reflected_factions() {
+    kc::Factions f;
+    f.player = kFactionPlayer, f.automated_player = kFactionAutomatedPlayer, f.player_ally = kFactionPlayerAlly;
+    f.environment = kEnvironment, f.hit_all = kHitAll, f.hit_others = kHitOthers;
+    return f;
+}
 constexpr uint64_t kAdmin = 77, kOther = 78;
 
 static HitFacts hit(uint32_t target, uint32_t attacker, uint32_t source, int32_t change, bool known, uint8_t faction) {
@@ -370,6 +380,41 @@ static void aggro_decisions() {
     CHECK(!p.any() && p.kept);
 }
 
+// Since 0.2.0-dev.32.16 the factions are the build's, by name. One the build lacks: no rule can tell an enemy from the
+// players' side, so the rules drop nothing and clear no aggro (shelter.cpp also takes no hold then, with the names).
+static void factions_by_name() {
+    Holds h;
+    uint64_t id = 0;
+    h.add(kAdmin, kAlice, &id);
+    const Bits& b = h.bits();
+    const HitFacts swing = hit(kAlice, kVukah, kVukah, -30, true, kVukahFaction);
+    const AggroView fight = enemy(kVukahFaction, kAlice, {kAlice});
+    CHECK(factions_known() && drops(swing, b) && plan(fight, b).any());
+    // nothing read: every hit lands, no aggro is cleared, nothing is the players' side or a hazard
+    kc::game_factions() = kc::Factions{};
+    CHECK(!factions_known() && !drops(swing, b) && !plan(fight, b).any());
+    for (int f = 0; f < 256; ++f) CHECK(!player_side(static_cast<uint8_t>(f)) && !hazard_faction(static_cast<uint8_t>(f)));
+    CHECK(kc::factions_missing(kc::game_factions()) ==
+          "keen::FactionType has no Player, AutomatedPlayer, PlayerAlly, Environment, HitAll, HitOthers on this build (kiln.types)");
+    // one name lost (HitOthers) is enough: a trap's hit could otherwise be taken for a creature's
+    kc::Factions lost = reflected_factions();
+    lost.hit_others = -1;
+    kc::game_factions() = lost;
+    CHECK(!factions_known() && !drops(swing, b) && !drops(hit(kAlice, kTrap, kTrap, -40, true, kHitOthers), b) && !plan(fight, b).any());
+    CHECK(kc::factions_missing(lost) == "keen::FactionType has no HitOthers on this build (kiln.types)");
+    CHECK(kc::factions_missing(lost, true).empty());  // the players' side is all there
+    // a build that renumbers the enum: the rules follow the names
+    kc::Factions moved = reflected_factions();
+    moved.player_ally = kVukahFaction, moved.hit_all = kSkeleton;
+    kc::game_factions() = moved;
+    CHECK(factions_known() && !drops(swing, b) && !plan(fight, b).any());  // 3 is the players' ally on that build
+    CHECK(drops(hit(kAlice, kWolf, kWolf, -30, true, kFactionPlayerAlly), b));  // 11 is a creature faction there
+    CHECK(needs_brain(hit(kAlice, kTrap, kTrap, -40, true, kSkeleton), b) && !drops(hit(kAlice, kTrap, kTrap, -40, true, kSkeleton), b));
+    kc::game_factions() = reflected_factions();
+    CHECK(factions_known() && drops(swing, b) && plan(fight, b).any());
+    h.release(id);
+}
+
 static void texts() {
     CHECK(aggro_why(true, true, false).empty());
     CHECK(aggro_why(true, true, false, "").empty());
@@ -383,6 +428,8 @@ static void texts() {
     CHECK(row_text(true, 1, "", "no abilities") == "hits: true; aggro: true; buffs: false (no abilities)");
     CHECK(row_text(true, -1, "").find("aggro: decided once a server world runs; buffs: true") != std::string::npos);
     CHECK(row_text(false, 1, "").find("combat.hits") != std::string::npos);
+    CHECK(row_text(false, 0, "", "", "keen::FactionType has no HitOthers on this build (kiln.types)") ==
+          "the shelter is off: keen::FactionType has no HitOthers on this build (kiln.types)");
     CHECK(buffs_why(true, true, true, true).empty());
     CHECK(buffs_why(false, true, true, true).find("combat.shelter.buffs") != std::string::npos);
     CHECK(buffs_why(true, false, true, true).find("arguments") != std::string::npos);
@@ -425,12 +472,14 @@ static void threads() {
 }
 
 int main() {
+    kc::game_factions() = reflected_factions();
     holds();
     hits_on_a_sheltered_player();
     buffs_on_a_sheltered_player();
     aggro();
     claims();
     aggro_decisions();
+    factions_by_name();
     texts();
     threads();
     if (g_fail) {

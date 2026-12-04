@@ -30,7 +30,27 @@ bool actor_gliding(void* actor);  // the Actor is gliding (its HangGliding state
 // Exact live counts, lock-free: some snapshot carries KILN_RULES_NO_GLIDER / a fall_speed other than 1 now.
 bool any_no_glider();
 bool any_fall_speed();
+bool any_tool_radius();  // some snapshot carries a tool radius other than 1 now (tuning.cpp's fast path)
 }  // namespace kiln_rules_bridge
+
+struct KilnTypesApi;
+namespace kiln_rules_tuning {
+// Tool tuning (tuning.cpp, tool_tuning.h; features rules.tool_radius and rules.mine_any; docs/re/rules.md 4.1). Called
+// from on_ready (kiln.types loads after kiln.rules): resolves the build's names and, for the radius, links TerraformImpact
+// under its own owner (kiln.rules.tuning), ordered before kiln.tools, kiln.gameplay and kiln.rules. `dig`: rules.dig's
+// hooks are in (mine any answers inside its terrain damage hook). Returns the KILN_RULES_HOOK_TOOL_RADIUS /
+// KILN_RULES_HOOK_MINE_ANY bits that are on; `off` says why one is not.
+uint32_t install(const KilnApi* api, const KilnTypesApi* types, bool dig, std::string& off);
+// Mine any, for rules.cpp's terrain damage hook (a player whose rules carry KILN_RULES_MINE_ANY): `r` is the game's
+// answer for `hardness`. When it refused the material (an error) or the tool deals it no damage, ask(ctx, h) asks the
+// game again for each softer category, hardest first, and the first answer with damage is returned; with none, the
+// game's own answer is asked for again and returned. Mine any off (no names on this build): `r` as it is.
+uint8_t* mine_any(uint8_t* r, uint8_t hardness, uint8_t* (*ask)(void* ctx, uint8_t hardness), void* ctx);
+uint64_t scaled();
+uint64_t skipped();
+uint64_t mines();
+uint64_t faults();
+}  // namespace kiln_rules_tuning
 
 namespace kiln_rules_creative {
 // True when Creative Mode (the Flame mod "creative") runs in this process (kiln.flame; logged once, stays true).

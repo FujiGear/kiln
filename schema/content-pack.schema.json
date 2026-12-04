@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "content-pack.schema.json",
   "title": "Kiln data pack (content/*.json), format 1",
-  "description": "kiln.content's and kiln.gamedata's data packs: rules over the game's registries (items, recipes, loot, drops, templates, arsenals, sequences, buffs, perks, skills, itemdata), typed gear values (gear, gearRules), new items / recipes and gamedata clones (\"add\" lists), and sections of other services (creatures). Read by native/services/content (nlohmann::json with comments allowed; trailing commas are NOT allowed). Field paths come from the game's reflection at run time, so this schema checks the document's shape; `kiln lint` checks names and paths against the game-data catalog. Docs: docs/kiln/services/content.md, gamedata.md, creatures.md.",
+  "description": "kiln.content's and kiln.gamedata's data packs: rules over the game's registries (items, recipes, loot, drops, templates, arsenals, sequences, buffs, perks, skills, itemdata), typed gear values (gear, gearRules), new items / recipes and gamedata clones (\"add\" lists), and sections of other services (creatures, structures). Read by native/services/content (nlohmann::json with comments allowed; trailing commas are NOT allowed). Field paths come from the game's reflection at run time, so this schema checks the document's shape; `kiln lint` checks names and paths against the game-data catalog. Docs: docs/kiln/services/content.md, gamedata.md, creatures.md.",
   "type": "object",
   "x-kiln-docs": "docs/kiln/services/content.md#data-packs",
   "properties": {
@@ -27,7 +27,8 @@
       "description": "Edits of Kiln registries (experimental, KILNX031): every mod's add, then alter, then final, by Kiln ids and Kiln fields (docs/kiln/modding/registries/README.md). Read by the registry stage at start, not applied with the pack's other sections; fields that apply now or at world load follow a pack's hot reload."
     },
     "gearRules": { "$ref": "#/$defs/gearRules" },
-    "abilities": { "description": "Reserved for Kiln.Abilities (a known section name; no service reads it yet).", "x-kiln-docs": "docs/kiln/services/gamedata.md#pack-sections-of-other-services" }
+    "abilities": { "description": "Reserved for Kiln.Abilities (a known section name; no service reads it yet).", "x-kiln-docs": "docs/kiln/services/gamedata.md#pack-sections-of-other-services" },
+    "structures": { "$ref": "#/$defs/structuresSection" }
   },
   "patternProperties": { "^@": { "description": "Keys starting with @ are skipped (the content sync's @fields, @definitions)." } },
   "additionalProperties": true,
@@ -864,6 +865,37 @@
       },
       "x-kiln-unknownKeys": "warning",
       "x-kiln-unknownKeysMessage": "unknown key in the creatures section (ignored)"
+    },
+    "structuresSection": {
+      "type": "object",
+      "description": "kiln.build's data-pack structures (since 0.2.0-dev.32.16): schematics in the mod's structures/ folder, placed once per world at a point, on a command or on an event (Build.PlaceStructure, Build.RaiseStructureEvent, /structure). Each key is a structure's name; its id is <mod>:<name>. Docs: docs/kiln/services/build.md#structures-in-data-packs-since-020-dev3216.",
+      "x-kiln-docs": "docs/kiln/services/build.md#structures-in-data-packs-since-020-dev3216",
+      "properties": { "comment": { "type": "string", "description": "Free text, ignored." } },
+      "patternProperties": { "^@": {} },
+      "propertyNames": { "pattern": "^(@.*|[A-Za-z0-9_.-]{1,64})$", "x-kiln-message": "a structure's name has letters, digits, '-', '_' and '.' (at most 64)" },
+      "additionalProperties": { "$ref": "#/$defs/structureRule" }
+    },
+    "structureRule": {
+      "type": "object",
+      "properties": {
+        "comment": {},
+        "schematic": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$", "description": "A file in the mod's structures/ folder, by its name (.kschem is added when missing; no path). Default: the structure's name." },
+        "place": { "enum": ["once", "command", "event"], "default": "once", "description": "once: once per world at \"at\" as soon as the world runs; command: when asked (Build.PlaceStructure, /structure place); event: when \"event\" is raised (Build.RaiseStructureEvent, /structure event)." },
+        "at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "[x, y, z] in world metres: the schematic's anchor cell lands on its cell. Needed for \"once\"." },
+        "rotation": { "enum": [0, 90, 180, 270], "default": 0, "description": "Degrees about the vertical." },
+        "mode": { "enum": ["replace", "merge"], "default": "replace", "description": "replace: every cell, air too; merge: only the schematic's solid cells." },
+        "clearProps": { "type": "boolean", "default": false, "description": "Building props in its box are removed first." },
+        "flags": { "type": "array", "uniqueItems": true, "items": { "enum": ["inBases", "respectZones", "allowAltars", "transient", "gameSave"] }, "description": "The paste's BuildFlags. Without inBases it is not placed into a player's base." },
+        "event": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The event it waits for (ignoring case), with \"place\": \"event\"." },
+        "repeat": { "type": "boolean", "default": false, "description": "command and event only: placed again at every request, with no once-per-world record." },
+        "displayName": { "type": "string", "minLength": 1, "description": "The name players read. Default: the schematic's name, else the structure's." }
+      },
+      "allOf": [
+        { "if": { "properties": { "place": { "const": "once" } } }, "then": { "required": ["at"] } },
+        { "if": { "properties": { "place": { "const": "event" } }, "required": ["place"] }, "then": { "required": ["event"] } }
+      ],
+      "x-kiln-unknownKeys": "warning",
+      "x-kiln-unknownKeysMessage": "unknown key in a structure (ignored)"
     }
   }
 }

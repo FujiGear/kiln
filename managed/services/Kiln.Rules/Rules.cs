@@ -24,6 +24,25 @@ public static unsafe class Rules
     /// <summary>True when the native kiln.rules service is loaded (its hooks may still be off: see <see cref="Status"/>).</summary>
     public static bool Available => RulesNative.T != null;
 
+    /// <summary>The capability of the tool radius rules (<see cref="PlayerRules.DigRadius"/>, <see cref="PlayerRules.RakeRadius"/>,
+    /// <see cref="PlayerRules.OvergrowthRadius"/>, <see cref="PlayerRules.DecayRadius"/>): kiln.rules' link on the game's
+    /// terraforming. Since 0.2.0-dev.32.16.</summary>
+    public const string ToolRadiusCapability = "rules.tool_radius";
+
+    /// <summary>The capability of <see cref="PlayerRules.MineAnyMaterial"/>: inside kiln.rules' terrain damage hook (with
+    /// <see cref="PlayerRules.DigDamage"/>'s). Since 0.2.0-dev.32.16.</summary>
+    public const string MineAnyMaterialCapability = "rules.mine_any";
+
+    /// <summary>True when this build scales the radius of a player's terraforming (the capability
+    /// <see cref="ToolRadiusCapability"/>). Without it, a rule set's tool radii are denied (<c>toolRadiusUnavailable</c> in
+    /// <see cref="EffectiveRules.Denied"/>) and the game's radii stand. Since 0.2.0-dev.32.16.</summary>
+    public static bool ToolRadiusAvailable => Capabilities.Is(ToolRadiusCapability);
+
+    /// <summary>True when this build can let a player's tools break any material (the capability
+    /// <see cref="MineAnyMaterialCapability"/>). Without it, <see cref="PlayerRules.MineAnyMaterial"/> is denied
+    /// (<c>mineAnyMaterialUnavailable</c>). Since 0.2.0-dev.32.16.</summary>
+    public static bool MineAnyMaterialAvailable => Capabilities.Is(MineAnyMaterialCapability);
+
     /// <summary>Applies <paramref name="rules"/> to <paramref name="scope"/> until the returned handle is disposed, the
     /// calling mod unloads, <paramref name="duration"/> runs out, or (for a single player) the player leaves.</summary>
     /// <exception cref="ArgumentException">A value is out of range (named in the message).</exception>
@@ -118,6 +137,8 @@ public static unsafe class Rules
             ActiveAltarPlacement = (s.Hooks & RulesNative.HookActiveAltarPlacement) != 0,
             ActiveAltarRemoval = (s.Hooks & RulesNative.HookActiveAltarRemoval) != 0,
             NoGlider = (s.Hooks & RulesNative.HookNoGlider) != 0, FallSpeed = (s.Hooks & RulesNative.HookFallSpeed) != 0,
+            ToolRadius = (s.Hooks & RulesNative.HookToolRadius) != 0, MineAnyMaterial = (s.Hooks & RulesNative.HookMineAny) != 0,
+            ToolsScaled = s.ToolsScaled, ToolsSkipped = s.ToolsSkipped, MineAnyHits = s.MineAny,
             MapReveal = (s.Hooks & RulesNative.HookMap) != 0,
             CraftButtons = (s.Hooks & RulesNative.HookCraftUi) != 0,
             CraftsFree = RulesCrafting.Counters.Crafts, ConsumablesKept = RulesCrafting.Counters.Kept,
@@ -284,6 +305,25 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
     /// 0.2.0-dev.32.12.</summary>
     public bool FallSpeed { get; init; }
 
+    /// <summary>The terraforming link of the tool radius rules (<see cref="PlayerRules.DigRadius"/> and the others;
+    /// TerraformImpact) is installed. Since 0.2.0-dev.32.16.</summary>
+    public bool ToolRadius { get; init; }
+
+    /// <summary><see cref="PlayerRules.MineAnyMaterial"/> works on this build (inside <see cref="Mining"/>'s terrain damage
+    /// hook). Since 0.2.0-dev.32.16.</summary>
+    public bool MineAnyMaterial { get; init; }
+
+    /// <summary>Terraforming hits whose radius (and a dig's damage) a tool radius rule scaled so far. Since 0.2.0-dev.32.16.</summary>
+    public ulong ToolsScaled { get; init; }
+
+    /// <summary>Terraforming hits of a player with a tool radius rule left as the game's: their arguments did not read as
+    /// the game's terraforming does (a mod's own impact program, for one), or the larger hit would reach a base its point
+    /// is outside of or a Kiln zone that denies the player terraforming, or that could not be checked. Since 0.2.0-dev.32.16.</summary>
+    public ulong ToolsSkipped { get; init; }
+
+    /// <summary>Materials <see cref="PlayerRules.MineAnyMaterial"/> made a hit damage so far. Since 0.2.0-dev.32.16.</summary>
+    public ulong MineAnyHits { get; init; }
+
     /// <summary>The native bounds check for <see cref="PlayerRules.ActiveAltarPlacement"/> is installed.</summary>
     public bool ActiveAltarPlacement { get; init; }
 
@@ -398,6 +438,16 @@ public sealed class RulesPolicy
     [Comment("The highest dig damage multiplier any rule may give (1000 = one hit breaks anything breakable)."), Range(1, 1000000)]
     public double MaxDigDamage { get; set; } = 1000;
 
+    /// <summary>The largest tool radius factor any rule may give (<see cref="PlayerRules.DigRadius"/>,
+    /// <see cref="PlayerRules.RakeRadius"/>, <see cref="PlayerRules.OvergrowthRadius"/>, <see cref="PlayerRules.DecayRadius"/>),
+    /// 1 to 4 (1 turns larger radii off; smaller ones stay). Default 4. Since 0.2.0-dev.32.16.</summary>
+    [Comment("The largest tool radius factor rules may give, 1..4 (x the game's dig, rake, overgrowth and decay radius; 1 = no larger radii)."), Range(1, 4)]
+    public double MaxToolRadius { get; set; } = PlayerRules.ToolRadiusLimit;
+
+    /// <summary>A player's tools may break any material (<see cref="PlayerRules.MineAnyMaterial"/>). Default true. Since 0.2.0-dev.32.16.</summary>
+    [Comment("A player's tools may break any material, unbreakable ones included (MineAnyMaterial).")]
+    public bool AllowMineAnyMaterial { get; set; } = true;
+
     /// <summary>The highest health floor any rule may keep, 0 to 1 (1 is full). Default 1.</summary>
     [Comment("The highest health floor any rule may keep (1 = full)."), Range(0, 1)]
     public double MaxHealthFloor { get; set; } = 1;
@@ -468,5 +518,5 @@ public sealed class RulesPolicy
         MaxManaFloor, AllowWater, AllowFreezeShroudTimer, MaxShroudFloor, AllowUnlimitedGliding, AllowGlideBoost, MaxGlideSpeed,
         AllowNoFallDamage, AllowFreeCrafting, AllowKeepConsumables, AllowCharacterFlight, AllowGlideSteer, MaxGlideSteerAngle,
         AllowNoClip, MinSkillCost, AllowIgnoreTooFarAway, AllowIgnoreAreaOccupied, AllowIgnoreSurfaceAngle, AllowIgnoreTerrainMaterial,
-        AllowBuildInWater, AllowActiveAltarPlacement, AllowIgnoreActiveAltarRemovalInhibitors);
+        AllowBuildInWater, AllowActiveAltarPlacement, AllowIgnoreActiveAltarRemovalInhibitors, MaxToolRadius, AllowMineAnyMaterial);
 }

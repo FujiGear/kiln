@@ -3,10 +3,12 @@
 // The items catalog (engine.cpp) and gear writes (gear.cpp) read it there. 0x674 on server 26430253 / client 26430625;
 // server 27054986 grew the struct's middle by 4 (sequences +1348 -> +1352 ... itemLevelRange +1652 -> +1656), so the
 // 0x674 compiled in before read itemTargetingSetup there. Fake kiln.types: tests/fake_types.h.
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
 #include "../item_info.h"
+#include "../qualified_code.h"
 #include "fake_types.h"
 
 namespace {
@@ -36,18 +38,38 @@ int main() {
     fake_types::current = &wrong;
     t = fake_types::api(&wrong);
     check(kitems::item_info::level_range(&t) == -1, "a field that is not 8 bytes: unknown, never read as a range");
-    // createPide's spawn site as kiln.items qualifies it before hooking (items/PideSpawn): lea rdx,[rdi+ItemInfo.pidEntity]
-    // is +0x54c on 26430253 / client 26430625 and +0x550 on 27054986 (the struct's middle grew by 4 before it); a site
-    // pinned at 0x54c kept gear options at creation (items.pide_options, gems.sockets) off on 27054986
-    const uint8_t s26[] = {0x48, 0x8b, 0x4d, 0x98, 0x48, 0x8d, 0x97, 0x4c, 0x05, 0x00, 0x00, 0x48, 0x89, 0x8d, 0x80, 0x00, 0x00, 0x00,
-                           0x45, 0x8b, 0xcc, 0x48, 0x8b, 0x4d, 0xa0, 0x44, 0x8b, 0xc3, 0x48, 0x89, 0x8d, 0x88, 0x00, 0x00, 0x00};
-    uint8_t s27[sizeof s26];
-    std::memcpy(s27, s26, sizeof s26);
-    s27[7] = 0x50;  // server 27054986 0x1b5091
-    const auto a = kitems::item_info::pide_spawn_code(-104, -96, 0x54c);  // pide.list / pide.count are d8 captures, sign-extended
-    const auto b = kitems::item_info::pide_spawn_code(-104, -96, 0x550);
-    check(a.size() == sizeof s26 && std::memcmp(a.data(), s26, sizeof s26) == 0, "26430253 / client 26430625: createPide's spawn site with pidEntity +0x54c");
-    check(b.size() == sizeof s27 && std::memcmp(b.data(), s27, sizeof s27) == 0, "27054986: createPide's spawn site with pidEntity +0x550");
+    // createPide's spawn site (items/PideSpawn): since 0.2.0-dev.32.16 its sigdb pattern holds the whole sequence the mid
+    // hook relies on (mov rcx,[rbp+pide.list] .. mov [rbp+0x88],rcx; pidEntity +0x54c on 26430253 / client 26430625,
+    // +0x550 on 27054986, captured), and items/PideSpawnEnd closes it: kiln.items only asks kiln.hooks whether another
+    // module changed [items/PideSpawn, items/PideSpawnEnd) before it hooks (qualified_range)
+    static uintptr_t asked_at = 0;
+    static size_t asked_size = 0;
+    static uint32_t live = KILN_CODE_ORIGINAL;
+    KilnHooksApi hooks{};
+    hooks.header = {sizeof hooks, 2};
+    hooks.code_state = [](uintptr_t at, size_t size, uint32_t* state, uint64_t* generation) -> KilnResult {
+        asked_at = at, asked_size = size, *state = live, *generation = 1;
+        return KILN_OK;
+    };
+    const uintptr_t site = 0x1401b5091;
+    check(kitems::qualified_range(&hooks, site, site + 35) && asked_at == site && asked_size == 35,
+          "the spawn site's range [items/PideSpawn, items/PideSpawnEnd) is asked, whole");
+    live = KILN_CODE_MANAGED;
+    check(kitems::qualified_range(&hooks, site, site + 35), "a kiln.hooks detour there is Kiln's own: qualified");
+    for (uint32_t bad : {KILN_CODE_FOREIGN, KILN_CODE_UNKNOWN}) {
+        live = bad;
+        check(!kitems::qualified_range(&hooks, site, site + 35), "another module's code or unreadable bytes there: refused");
+    }
+    live = KILN_CODE_ORIGINAL;
+    asked_size = 0;
+    check(!kitems::qualified_range(&hooks, site, site) && !kitems::qualified_range(&hooks, site, site - 1) &&
+              !kitems::qualified_range(&hooks, 0, 35) && !kitems::qualified_range(&hooks, site, 0) &&
+              !kitems::qualified_range(&hooks, site, site + KILN_HOOKS_CODE_RANGE_MAX + 1) && asked_size == 0,
+          "an end that is not after the site (a lost or moved items/PideSpawnEnd) or a range over the limit: refused unasked");
+    check(!kitems::qualified_range(nullptr, site, site + 35), "without kiln.hooks: refused");
+    KilnHooksApi old_hooks = hooks;
+    old_hooks.header.size = offsetof(KilnHooksApi, code_state);
+    check(!kitems::qualified_range(&old_hooks, site, site + 35), "a kiln.hooks table without code_state: refused");
     std::printf("item info: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

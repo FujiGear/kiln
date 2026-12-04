@@ -18,6 +18,7 @@ inline unsigned long GetCurrentProcessId() { return 4242; }
 #include "../src/sfi_release_policy.cpp"  // the release policy's rows gates.cpp adds
 #include "../src/config.cpp"
 #include "../src/services/caps.cpp"
+#include "../src/services/client_build_cursor.cpp"  // the building cursor row asks it whether its producer is ready or bound
 #include "../src/services/client_building_input.cpp"  // the building input row asks it whether its producer is bound
 #include "../src/services/client_crosshair.cpp"  // the crosshair row asks it whether its producer is ready or bound
 #include "../src/services/client_game_input.cpp"  // the game input row asks it whether its hooks are ready or in
@@ -171,6 +172,7 @@ KILN_SERVICE(fakeclient, "kiln.client", 1, &kFakeTable, &init_yes);
 KILN_SERVICE(fakecrosshair, "kiln.client.crosshair", 1, &kFakeTable, &init_yes);
 KILN_SERVICE(fakegameinput, "kiln.client.game_input", 1, &kFakeTable, &init_yes);
 KILN_SERVICE(fakeskillinput, "kiln.client.skill_input", 1, &kFakeTable, &init_yes);
+KILN_SERVICE(fakebuildcursor, "kiln.client.build_cursor", 1, &kFakeTable, &init_yes);
 
 namespace {
 namespace caps = kiln::caps;
@@ -833,6 +835,69 @@ void core_rows(const std::filesystem::path& dir) {
         kiln::test_image.side = side;
         reset();
     }
+    // client.actionbar_hold (v2): client.game_input, and sigdb client.actionbar_input readied by the service, checked
+    // against the reflection at the first use; it follows the same producer generation, and only it turns off
+    {
+        namespace gi = kiln::game_input;
+        const uint32_t side = kiln::test_image.side;
+        kiln::test_image.side = KILN_SIDE_CLIENT;
+        gi::reset_for_tests();
+        caps::core_rows(true, true, "");
+        const char* why = nullptr;
+        gi::usable(&why, nullptr);
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_SYMBOL_MISSING) && get("client.actionbar_hold").text == why &&
+                  get("client.actionbar_hold").source == "core",
+              "action bar: no game input on this build: game input's reason (%s)", get("client.actionbar_hold").text.c_str());
+        gi::set_installer(+[](gi::Layout* l, const char**) { l->actionbar = 0x5ac; return gi::Install::Bound; });
+        CHECK(is("client.game_input", A, 0) && is("client.actionbar_hold", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.actionbar_hold").text.find("client.actionbar_input") != std::string::npos,
+              "action bar: game input ready, no sigdb client.actionbar_input: only the hold is off (%s)",
+              get("client.actionbar_hold").text.c_str());
+        gi::actionbar_unbound(nullptr);
+        CHECK(is("client.actionbar_hold", A, 0) &&
+                  get("client.actionbar_hold").text.find("at the first use") != std::string::npos,
+              "action bar: its sigdb part ready: available, checked at the first use (%s)",
+              get("client.actionbar_hold").text.c_str());
+        KilnGameInputSample sample{};
+        sample.size = sizeof sample;
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.actionbar_hold", A, 0) &&
+                  get("client.actionbar_hold").text.find("checked and held") != std::string::npos,
+              "action bar: installed with its offset: the row follows (%s)", get("client.actionbar_hold").text.c_str());
+        gi::reset_for_tests();
+        gi::actionbar_unbound(nullptr);
+        gi::set_installer(+[](gi::Layout* l, const char**) {
+            l->actionbar = 0;
+            gi::actionbar_refused("the capture is not the reflection (a test)");
+            return gi::Install::Bound;
+        });
+        caps::core_rows(true, true, "");
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.game_input", A, 0) && is("client.actionbar_hold", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.actionbar_hold").text == "the capture is not the reflection (a test)",
+              "action bar: the first use's check refuses: only the hold is off, with its reason (%s)",
+              get("client.actionbar_hold").text.c_str());
+        gi::reset_for_tests();
+        gi::actionbar_unbound(nullptr);
+        gi::set_installer(+[](gi::Layout*, const char** w) { *w = "the test install failed"; return gi::Install::Failed; });
+        caps::core_rows(true, true, "");
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_FAULTED) &&
+                  get("client.actionbar_hold").text == "the test install failed",
+              "action bar: a failed game input install: faulted (%s)", get("client.actionbar_hold").text.c_str());
+        kiln_service_fakegameinput.available = false;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_SERVICE_MISSING), "action bar: kiln.client.game_input missing");
+        kiln_service_fakegameinput.available = true;
+        caps::core_rows(false, false, "test idle");
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_POLICY), "action bar: safe idle says policy");
+        kiln::test_image.side = KILN_SIDE_SERVER;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_WRONG_SIDE), "action bar: a dedicated server says wrong side");
+        gi::reset_for_tests();
+        kiln::test_image.side = side;
+        reset();
+    }
     // kiln.client.skill_input: the client only, its service running, this build's path proven (ready, hooked at the first
     // request) or in; a failed first install is faulted; the producer's reason is the row's text while unproven
     {
@@ -881,6 +946,68 @@ void core_rows(const std::filesystem::path& dir) {
         caps::core_rows(true, true, "");
         CHECK(is("client.skill_input", U, KILN_CAP_REASON_WRONG_SIDE), "skill input: a dedicated server says wrong side");
         si::reset_for_tests();
+        kiln::test_image.side = side;
+        reset();
+        caps::core_rows(true, true, "");
+    }
+    // kiln.client.build_cursor: the client only, its service running, its producer ready (hooked at the first begin) or
+    // bound; a failed first install is faulted; the producer's reason is the row's text while unbound
+    {
+        namespace bc = kiln::build_cursor;
+        const uint32_t side = kiln::test_image.side;
+        kiln::test_image.side = KILN_SIDE_CLIENT;
+        bc::reset_for_tests();
+        caps::core_rows(true, true, "");
+        const char* why = nullptr;
+        bc::usable(&why, nullptr);
+        CHECK(is("client.build_cursor", U, KILN_CAP_REASON_SYMBOL_MISSING) && get("client.build_cursor").text == why &&
+                  get("client.build_cursor").source == "core",
+              "build cursor: no verified query on this build: unavailable, symbol-missing, with the producer's reason (%s)",
+              get("client.build_cursor").text.c_str());
+        bc::set_installer(+[](bc::Layout* l, const char**) {
+            bc::make_layout(0x390, 0x28, 0x18, 0x3b8, 0x3b4, l);
+            return bc::Install::Bound;
+        });
+        CHECK(is("client.build_cursor", A, 0) &&
+                  get("client.build_cursor").text.find("hooked at the first begin") != std::string::npos,
+              "build cursor: a ready producer reads available, hooked at the first begin, without a rebuild (%s)",
+              get("client.build_cursor").text.c_str());
+        bc::session_live(3);
+        uint64_t session = 0;
+        CHECK(bc::begin({true, true, true, 3}, 7, &session) == KILN_OK && session, "build cursor: the first begin installs");
+        CHECK(is("client.build_cursor", A, 0) && get("client.build_cursor").text == "the building cursor's query is hooked",
+              "build cursor: hooked after the rows were built: the row follows (%s)", get("client.build_cursor").text.c_str());
+        bc::reset_for_tests();
+        bc::set_installer(+[](bc::Layout*, const char** w) { *w = "the test install failed"; return bc::Install::Failed; });
+        caps::core_rows(true, true, "");
+        bc::session_live(3);
+        CHECK(bc::begin({true, true, true, 3}, 7, &session) == KILN_ERR_UNAVAILABLE,
+              "build cursor: a failed first install refuses the begin");
+        CHECK(is("client.build_cursor", U, KILN_CAP_REASON_FAULTED) && get("client.build_cursor").text == "the test install failed",
+              "build cursor: a failed first install: unavailable, faulted, with its reason (%s)",
+              get("client.build_cursor").text.c_str());
+        bc::reset_for_tests();
+        bc::set_installer(+[](bc::Layout*, const char**) { return bc::Install::Bound; });
+        kiln_service_fakebuildcursor.available = false;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.build_cursor", U, KILN_CAP_REASON_SERVICE_MISSING),
+              "build cursor: kiln.client.build_cursor missing refuses");
+        kiln_service_fakebuildcursor.available = true;
+        caps::core_rows(false, false, "test idle");
+        CHECK(is("client.build_cursor", U, KILN_CAP_REASON_POLICY) &&
+                  get("client.build_cursor").text == "not started in safe idle: test idle",
+              "build cursor: safe idle says policy");
+        kiln::test_image.side = KILN_SIDE_SERVER;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.build_cursor", U, KILN_CAP_REASON_WRONG_SIDE), "build cursor: a dedicated server says wrong side");
+        kiln::test_image.side = KILN_SIDE_CLIENT;
+        bc::reset_for_tests();
+        bc::unbound_reason("held by the client gate until its guided client checks pass");
+        caps::core_rows(true, true, "");
+        CHECK(is("client.build_cursor", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.build_cursor").text == "held by the client gate until its guided client checks pass",
+              "build cursor: unbound, the row says the binder's reason");
+        bc::reset_for_tests();
         kiln::test_image.side = side;
         reset();
         caps::core_rows(true, true, "");

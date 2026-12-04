@@ -12,9 +12,11 @@
 // On Kiln: the same source. kiln-emf's own relay program for HitEvent on the server world (api_events.cpp, the one
 // on_event uses: a kiln.world SYSTEM program, HOST_ONLY) copies the step's HitEvents, and after the step, on the tick
 // thread, each one becomes an EmfHit (hits_model.cpp) with health_after from kiln.combat's health() and weapon_item
-// from the weapon entity's ItemState. The relay is registered at on_ready only when an EMF mod is loaded, and its
-// gate keeps it from reading the game's queue while no on_hit callback is switched on: a game with EMF mods that never
-// ask for hits pays one call per server step, a game without EMF mods nothing (kiln-emf registers nothing then).
+// from the weapon entity's ItemState: its itemId where kiln.types says (EMF reads offsetof(ecs::ItemState, itemId), +8
+// on every build Kiln has a record of; kiln-emf read +4 before, the slot index of containedInSlotId). The relay is
+// registered at on_ready only when an EMF mod is loaded, and its gate keeps it from reading the game's queue while no
+// on_hit callback is switched on: a game with EMF mods that never ask for hits pays one call per server step, a game
+// without EMF mods nothing (kiln-emf registers nothing then).
 // on_hit may be called at any time (EMF: "so a mod or a Lua script can ask for hits at any time"): before on_ready a
 // registration is kept, and after it a callback joins the running relay.
 // What Kiln does not give (docs/kiln/emf-parity.md, and once in the mod's log at its first on_hit): fall, shroud, cold
@@ -24,6 +26,7 @@
 
 #include "emf_internal.h"
 #include "hits_model.h"
+#include "kiln_game_enum.hpp"
 
 namespace kemf {
 
@@ -34,7 +37,6 @@ hits::Observers g_observers;
 std::atomic<int> g_relay{0};
 std::mutex g_why_mutex;
 std::string g_off_why;
-constexpr uint32_t kItemStateSize = 20;  // keen::ecs::ItemState {containedInSlotId +0, itemId +4, ...}
 
 constexpr const char* kGapNote =
     "on_hit: hits of the server world arrive after its step, as on EMF; on Kiln entity hits only (fall, shroud, cold and "
@@ -100,12 +102,35 @@ int32_t health_of(uint32_t entity) {
     return S.combat->health(entity, &h) == KILN_OK ? h.current : -1;
 }
 
+// Where this game build keeps keen::ecs::ItemState.itemId (kiln.types, never a compiled-in offset): true with its offset
+// and the reflected ItemState size, else false with why not.
+bool item_id_layout(uint64_t* at, uint32_t* type_bytes, std::string* why) {
+    static constexpr const char* kType = "keen::ecs::ItemState";
+    const KilnTypesApi* types = kiln::game_enum::types(g_api);
+    if (!types) return *why = "kiln.types is not available", false;
+    uint32_t bytes = 0;
+    *type_bytes = kiln::game_enum::type_size(types, kType);
+    if (!kiln::game_enum::field(types, kType, "itemId", at, &bytes) || bytes != 4 || !*type_bytes || *at > *type_bytes ||
+        *type_bytes - *at < bytes)
+        return *why = "this game build has no 4-byte keen::ecs::ItemState.itemId (kiln.types)", false;
+    return true;
+}
+
+// The weapon entity's ItemState.itemId (EMF's hit_env_weapon_item); 0 = none, or not known on this build (kiln.log says
+// why once).
 uint32_t weapon_item_of(EmfWorld* w, uint32_t pide) {
     if (!pide) return 0;
+    uint64_t at = 0;
+    uint32_t type_bytes = 0;
+    if (std::string why; !item_id_layout(&at, &type_bytes, &why)) {
+        static std::once_flag said;
+        std::call_once(said, [&why] { logf(KILN_LOG_WARN, "on_hit: weapon_item is 0: %s", why.c_str()); });
+        return 0;
+    }
     uint64_t size = 0;
     const void* p = component_of(w, fnv1a("keen::ecs::ItemState"), pide, &size);
     uint32_t item = 0;
-    if (!p || size < kItemStateSize || !seh_read_u32(reinterpret_cast<uintptr_t>(p) + 4, &item)) return 0;
+    if (!p || size < type_bytes || !seh_read_u32(reinterpret_cast<uintptr_t>(p) + at, &item)) return 0;
     return item;
 }
 

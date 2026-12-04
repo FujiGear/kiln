@@ -386,6 +386,73 @@ public static unsafe class GameInput
         }
     }
 
+    /// <summary>The row of kiln.client.game_input's action-bar hold (v2, since 0.2.0-dev.32.16): Kiln.ToolInput's Hotbar.</summary>
+    internal const string ActionbarCapability = "client.actionbar_hold";
+
+    /// <summary>kiln.client.game_input's hold (v2, since 0.2.0-dev.32.16) for <paramref name="mod"/>: at every open sample the
+    /// game's action-bar selection input is zeroed (<paramref name="actionBar"/>) and the actions of
+    /// <paramref name="release"/> are released, after every OnSample handler and Repeat, until the returned handle is disposed
+    /// or the mod unloads (the native side ends a revoked owner's holds). Null with <paramref name="why"/> when it cannot be
+    /// held here. Kiln.ToolInput's game side (Kiln.Ui); any thread.</summary>
+    internal static IDisposable? Hold(ModContext mod, bool actionBar, IEnumerable<GameAction> release, out string? why)
+    {
+        uint mask = 0;
+        foreach (var a in release)
+        {
+            var bit = GameInputNative.Bit(a);
+            if (bit == 0) throw new ArgumentOutOfRangeException(nameof(release), a, "not a GameAction");
+            mask |= bit;
+        }
+        why = null;
+        Rows.Ensure();
+        var t = GameInputNative.Members;
+        if (t == null || !GameInputNative.HasHold(t))
+        {
+            why = t == null ? "kiln.client.game_input is not here" : "kiln.client.game_input has no hold (a Kiln before 0.2.0-dev.32.16)";
+            return null;
+        }
+        if (!Capabilities.Is(Capability))
+        {
+            why = $"{Capability}: {Capabilities.Get(Capability).ReasonText}";
+            return null;
+        }
+        if (actionBar && !Capabilities.Is(ActionbarCapability))
+        {
+            why = $"{ActionbarCapability}: {Capabilities.Get(ActionbarCapability).ReasonText}";
+            return null;
+        }
+        var spec = new GameInputNative.HoldSpec
+        {
+            Size = (uint)sizeof(GameInputNative.HoldSpec),
+            Flags = actionBar ? GameInputNative.HoldActionbar : 0u,
+            Release = mask,
+        };
+        ulong handle = 0;
+        var rc = t->Hold(mod.Owner, &spec, &handle);
+        if (rc == GameInputNative.Ok && handle != 0) return new HoldHandle(handle);
+        why = rc switch
+        {
+            GameInputNative.Revoked => $"mod '{mod.Info.Id}' is unloading",
+            GameInputNative.BufferTooSmall => $"{GameInputNative.MaxSubscriptions} game input subscriptions already",
+            GameInputNative.Unavailable => $"kiln.client.game_input answered unavailable ({(actionBar ? ActionbarCapability : Capability)}: " +
+                $"{Capabilities.Get(actionBar ? ActionbarCapability : Capability).ReasonText})",
+            _ => $"kiln.client.game_input's hold answered {rc}",
+        };
+        return null;
+    }
+
+    private sealed class HoldHandle(ulong handle) : IDisposable
+    {
+        private ulong _handle = handle;
+
+        public void Dispose()
+        {
+            var h = Interlocked.Exchange(ref _handle, 0);
+            var t = GameInputNative.Members;
+            if (h != 0 && t != null) t->Unsubscribe(h);  // NOT_FOUND after the owner's revocation: already ended
+        }
+    }
+
     private static void ReportRows()
     {
         if (GameInputNative.Members != null || Capabilities.TryGetRow(Capability, out _)) return;  // the core's row stands
@@ -395,14 +462,16 @@ public static unsafe class GameInput
     }
 }
 
-/// <summary>kiln.client.game_input v1 (native/core/abi/services/kiln_client_game_input.h). Byte-exact with the header:
-/// Kiln.Api.Tests' GameInputTests check every size and offset.</summary>
+/// <summary>kiln.client.game_input v2 (native/core/abi/services/kiln_client_game_input.h; v1 since 0.2.0-dev.31.30, v2's hold
+/// since 0.2.0-dev.32.16). Byte-exact with the header: Kiln.Api.Tests' GameInputTests check every size and offset.</summary>
 internal static unsafe class GameInputNative
 {
     public const string Service = "kiln.client.game_input";
     public const int Ok = 0, Unavailable = 3, BufferTooSmall = 5, Revoked = 6, NotFound = 2;
     public const uint ReasonNone = 0, ReasonNoSample = 1, ReasonStale = 2;
     public const uint FlagBowDrawn = 1;
+    public const uint HoldActionbar = 1;  // KILN_GAME_HOLD_ACTIONBAR
+    public const int V1Size = 40;         // the table up to unsubscribe (v1)
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
     public const int ActionCount = 6;
@@ -420,7 +489,14 @@ internal static unsafe class GameInputNative
         public ulong Digital, Sequence, AgeNs;
     }
 
-    /// <summary>KilnClientGameInputApi (40 bytes).</summary>
+    /// <summary>KilnGameInputHold (16 bytes, v2).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct HoldSpec
+    {
+        public uint Size, Flags, Release, Reserved;
+    }
+
+    /// <summary>KilnClientGameInputApi (48 bytes; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -429,7 +505,11 @@ internal static unsafe class GameInputNative
         public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<Sample*, void*, void>, void*, ulong*, int> Subscribe;
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, delegate* unmanaged[Cdecl]<Sample*, void*, byte>, void*, ulong*, int> Repeat;
         public delegate* unmanaged[Cdecl]<ulong, int> Unsubscribe;
+        public delegate* unmanaged[Cdecl]<ulong, HoldSpec*, ulong*, int> Hold;  // v2: read only when HasHold
     }
+
+    /// <summary>The table has v2's hold (its header covers the whole <see cref="Table"/>).</summary>
+    public static bool HasHold(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) && t->Hold != null;
 
     private sealed record Found(IKilnBackend Backend, nint Table);
     private static volatile Found? _found;
@@ -447,13 +527,13 @@ internal static unsafe class GameInputNative
         }
     }
 
-    /// <summary>The table when it has every v1 member, else null.</summary>
+    /// <summary>The table when it has every v1 member, else null (v2's <see cref="Table.Hold"/>: <see cref="HasHold"/>).</summary>
     public static Table* Members
     {
         get
         {
             var h = Header;
-            return h != null && h->Size >= (uint)sizeof(Table) ? (Table*)h : null;
+            return h != null && h->Size >= V1Size ? (Table*)h : null;
         }
     }
 }

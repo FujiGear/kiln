@@ -278,6 +278,12 @@ enum {
 
 enum {
     KILN_GAMEPLAY_ZONE_ALLOW_ADMINS = 0x01u, /* players with the game's admin bit are allowed */
+    /* since 0.2.0-dev.32.16 (kiln.gameplay.protect status ranked_zones = 1): the zone takes part in "smallest wins". Of
+     * the flagged zones that contain a position, only the one with the smallest volume decides there (a tie: the newest,
+     * the higher id), whatever its deny bits: a flagged zone inside a bigger one lifts the bigger one's denies, and a
+     * flagged zone may deny nothing (deny 0). Zones without the flag still deny wherever they hold, as before. A table
+     * without this support (ranked_zones 0) ignores the bit: ask before relying on it. */
+    KILN_GAMEPLAY_ZONE_SMALLEST_WINS = 0x02u,
 };
 
 typedef struct KilnGameplayZone {
@@ -439,13 +445,27 @@ typedef struct KilnGameplayApi {
      * Without this announcement by the first world (or a legacy status probe), all groups are requested for
      * legacy-host/native-only compatibility. The first-world fallback batches once; ordinary late demand is paced. */
     KilnResult(KILN_CALL* request_hooks)(KilnOwner owner, uint32_t groups);
+
+    /* --- added later in v1 (since 0.2.0-dev.32.16): check header.size --- */
+    /* Would `action` (one KILN_GAMEPLAY_DENY_* bit) by `player` be denied anywhere in the sphere (center, radius in
+     * metres)? True with *out_zone = the first zone that denies it to the player and overlaps the sphere (touching
+     * counts). A radius that is not a finite positive number cannot be checked: true, *out_zone = 0. The same zones,
+     * allowed players and player list as zone_denies. KILN_GAMEPLAY_ZONE_SMALLEST_WINS as in zone_denies: a flagged
+     * zone's deny is lifted only when the WHOLE sphere lies inside a flagged zone that ranks before it (smaller; a tie:
+     * newer) and does not deny the action to the player; any part outside keeps the deny. Plain zones deny wherever they
+     * reach. Reads the published zone snapshot: the tick thread, or a game worker thread inside the step (the game's own
+     * code paths, as Kiln's hooks), never from another thread. kiln.rules' tool radius asks it so a larger hit never
+     * reaches into a zone the hit's point is outside of. */
+    bool(KILN_CALL* zone_denies_sphere)(KilnEntity player, KilnVec3 center, double radius, uint32_t action,
+                                        uint32_t* out_zone);
 } KilnGameplayApi;
 #ifdef __cplusplus
 static_assert(sizeof(KilnGameplayEvent) == 0xC8 && offsetof(KilnGameplayEvent, host_kind) == 0xC0);
 static_assert(KILN_GAMEPLAY_HOOK_HOST_READY==0u);
 static_assert(offsetof(KilnGameplayApi, request_build)==128);
 static_assert(offsetof(KilnGameplayApi, request_hooks)==136);
-static_assert(sizeof(KilnGameplayApi)==144);
+static_assert(offsetof(KilnGameplayApi, zone_denies_sphere)==144);
+static_assert(sizeof(KilnGameplayApi)==152);
 static_assert(sizeof(KilnGameplayHookStatus)==520);
 static_assert(offsetof(KilnGameplayStatus, hook_groups)==648);
 static_assert(sizeof(KilnGameplayStatus)==2728);

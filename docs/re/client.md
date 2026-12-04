@@ -411,3 +411,43 @@ the binary, and where it differs it says so.
   client step's program phase may use job threads; the copy is lock-free for that reason); the entity semantics of row
   `+0x04` for every collider kind (from the physics row writer and XHL's use); whether the material flag is ever set
   for a non-voxel collider in practice.
+
+## The building cursor's query (kiln.client.build_cursor, since 0.2.0-dev.32.16)
+Where the building cursor's hit comes from, for `kiln.client.build_cursor`
+([services/client-build-cursor.md](../kiln/services/client-build-cursor.md)). Static only (python capstone on read-only
+copies of clients 26430625, 27054636, 27063612 and 27093864; the sigdb feature `client.build_cursor_query`,
+`sigdb/symbols/client.d/client-build-cursor.json`; checked by `tools/sigport/tests/test_client_build_cursor.py` on each).
+Not yet observed in a running client.
+
+- **The query:** right after the gameplay crosshair trace (above), `client_cursor` calls its cursor query
+  (`client/CursorQuery`: `0x2905c0` on 26430625, `0x292a60` on 27054636 and 27063612, `0x292b90` on 27093864; the
+  "terrain query" of the trace's notes) with `rcx` = a result in its own frame (`lea rcx, [rbp + 0x350]` on 26430625,
+  `[rbp + 0x390]` on the later clients: `client/cursorq.result`), `rdx` = the camera context, `r8` = the trace's
+  descriptor and `r9` = the trace's result. One call site on each build.
+- **The result** is an optional hit, the same layout on every reviewed client:
+
+  | Result | Meaning |
+  |---|---|
+  | `+0x00` i64[3] | the position, world metres in 32.32 fixed point (x, y up, z): a `WorldPosition` |
+  | `+0x18` f32[3] | the surface normal (`client/cursorq.normal`) |
+  | `+0x24` u8 | the hovered voxel material (`client/cursorq.material_at` - result) |
+  | `+0x28` u8 | set: 1 for a hit (`client/cursorq.valid`) |
+
+  The query's hit store (`client/CursorQueryHit`, `rbx` = the result) writes 16 bytes at `+0`, 16 at `+0x10`, 8 at
+  `+0x20`, then the set byte; the miss leaves the set byte 0.
+- **What reads it:** `client_cursor` copies the material into `ClientPlayerInputData.cursorInput.hoveredVoxelMaterialId`
+  behind the set byte (`client/CursorQueryMaterial`, both read as frame offsets: `client/cursorq.valid_at`,
+  `client/cursorq.material_at`). The cursor transform builder (`@client/CursorTransform.hit`, called twice: the primary
+  and the secondary transform) takes the result as a stack argument: no set byte, no transform; then the normal (a normal
+  near zero in every axis is no transform either), then the position. Its transforms and flags make `ClientCursor`, and
+  so the ghost and `cursorInput`, which the server judges again (`server_cursor_no_prediction`: reach, zones, occupied
+  space, permissions).
+- **Where Kiln writes:** the instruction after the query's call (`client/CursorQueryObserved`: `0x29562b` on 26430625,
+  `0x297da6` on 27054636 and 27063612, `0x297ed6` on 27093864): `mov rcx, [rbp + disp32]`, 7 bytes, no rip-relative
+  operand, no branch into it (relocatable by a mid hook). The result is complete there and nothing has read it yet; `rbp`
+  is `client_cursor`'s frame (nonvolatile across the call). With a session's target Kiln writes the position, the
+  normal, material 0 and set 1 over the result. Nothing else of the game changes.
+- **Not verified without a live game:** how the ghost and the game's own verdicts ("too far", "not enough free
+  space", surface angle, terrain material) look for a target in the air; what the server answers to a target past the
+  player's reach without a Kiln.Rules waiver (it is the server's ordinary rule); whether a terrain tool that also reads
+  the cursor acts at the target (the hammer, props and placeables are the intended users).

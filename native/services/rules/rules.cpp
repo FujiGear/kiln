@@ -51,6 +51,7 @@
 #include "services/kiln_rules.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told each rule a set changes (G8)
 #ifndef KILN_RULES_HOST_TEST
+#include "base_count.h"  // kiln.rules.base_count: altars left out of the game's count (since 0.2.0-dev.32.16)
 #include "creative.h"
 #include "game_bits.h"
 #include "kiln_call_site.hpp"
@@ -64,12 +65,14 @@
 #include "glide_math.h"
 #include "glide_steer_math.h"
 #include "material_scaling.h"
+#include "tool_tuning.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 76 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+static_assert(sizeof(KilnRulesPlayer) == 92 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
               offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64 &&
-              offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72);
-static_assert(sizeof(KilnRulesStatus) == 256 && offsetof(KilnRulesStatus, detail) == 64 &&
-              offsetof(KilnRulesStatus, zone_forced) == 224);
+              offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72 &&
+              offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88);
+static_assert(sizeof(KilnRulesStatus) == 280 && offsetof(KilnRulesStatus, detail) == 64 &&
+              offsetof(KilnRulesStatus, zone_forced) == 224 && offsetof(KilnRulesStatus, tools_scaled) == 256);
 
 namespace {
 
@@ -92,7 +95,7 @@ void logf(int level, const char* fmt, ...) {
 // ============================================================================================= rules ===========
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                   0.0f, 0.0f, 0.0f, 1.0f, 0};
+                                   0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -116,6 +119,7 @@ std::atomic<uint32_t> g_noclip_slots{0};  // NoClip's exact live count, as chara
 std::atomic<uint32_t> g_noglider_slots{0};  // NO_GLIDER's and a fall_speed other than 1: exact live counts (falls.cpp)
 std::atomic<uint32_t> g_fall_slots{0};
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
+std::atomic<uint32_t> g_tune_slots{0};   // live snapshots with a tool radius other than 1 (tool tuning's fast path)
 
 constexpr float kMaxGlideSink = 10.0f;
 constexpr float kMaxGlideAccel = 100.0f;
@@ -127,7 +131,7 @@ bool is_default(const KilnRulesPlayer& r) {
            r.glide_sink == 1.0f && (r.player_compass_distance == 0.0f || r.player_compass_distance == 200.0f) &&
            (r.player_nameplate_distance == 0.0f || r.player_nameplate_distance == 70.0f) &&
            (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f) && r.fall_speed == 1.0f &&
-           r.active_altar_placement == 0;
+           r.active_altar_placement == 0 && !kiln_tool_tuning::any_radius(r);
 }
 
 // A caller's struct, any accepted size, as the current one (the fields an older caller does not know keep defaults).
@@ -142,6 +146,10 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, player_near_distance) + sizeof(float)) out->player_near_distance = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, fall_speed) + sizeof(float)) out->fall_speed = 1.0f;
     if (r->size < offsetof(KilnRulesPlayer, active_altar_placement) + sizeof(uint32_t)) out->active_altar_placement = 0;
+    if (r->size < offsetof(KilnRulesPlayer, dig_radius) + sizeof(float)) out->dig_radius = 1.0f;
+    if (r->size < offsetof(KilnRulesPlayer, rake_radius) + sizeof(float)) out->rake_radius = 1.0f;
+    if (r->size < offsetof(KilnRulesPlayer, overgrowth_radius) + sizeof(float)) out->overgrowth_radius = 1.0f;
+    if (r->size < offsetof(KilnRulesPlayer, decay_radius) + sizeof(float)) out->decay_radius = 1.0f;
     // Normalize before set_rules decides whether a non-player entity needs one of its limited extra slots.
     out->active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     out->size = sizeof *out;
@@ -169,6 +177,10 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     d.player_near_distance = clean(d.player_near_distance, 0.0f);
     d.fall_speed = kiln_fall::clean(d.fall_speed);
     d.active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
+    d.dig_radius = kiln_tool_tuning::clean(d.dig_radius);
+    d.rake_radius = kiln_tool_tuning::clean(d.rake_radius);
+    d.overgrowth_radius = kiln_tool_tuning::clean(d.overgrowth_radius);
+    d.decay_radius = kiln_tool_tuning::clean(d.decay_radius);
     g_flags_seen.fetch_or(d.flags, std::memory_order_relaxed);
     std::lock_guard lock(s.mu);
     const bool was_flight = (s.value.flags & KILN_RULES_CHARACTER_FLIGHT) != 0;
@@ -182,17 +194,20 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     };
     const bool was_altar = scoped(s.value), now_altar = scoped(d);
     const bool was_fall = s.value.fall_speed != 1.0f, now_fall = d.fall_speed != 1.0f;
+    const bool was_tune = kiln_tool_tuning::any_radius(s.value), now_tune = kiln_tool_tuning::any_radius(d);
     if (now_flight && !was_flight) g_flight_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_noclip && !was_noclip) g_noclip_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_noglider && !was_noglider) g_noglider_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_fall && !was_fall) g_fall_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_altar && !was_altar) g_altar_slots.fetch_add(1, std::memory_order_relaxed);
+    if (now_tune && !was_tune) g_tune_slots.fetch_add(1, std::memory_order_relaxed);
     s.value = d;
     if (was_altar && !now_altar) g_altar_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_flight && !now_flight) g_flight_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_noclip && !now_noclip) g_noclip_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_noglider && !now_noglider) g_noglider_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_fall && !now_fall) g_fall_slots.fetch_sub(1, std::memory_order_relaxed);
+    if (was_tune && !now_tune) g_tune_slots.fetch_sub(1, std::memory_order_relaxed);
 }
 
 bool load(const Slot& s, KilnRulesPlayer* out) {
@@ -932,22 +947,37 @@ uint8_t* __fastcall hk_terraform(uint8_t* out, void** args, int64_t* ctx) {
     return r;
 }
 
+struct DamageCall {
+    uint8_t* out;
+    void* settings;
+    void* setup;
+    uint8_t cls;
+};
+uint8_t* ask_damage(void* c, uint8_t hardness) {
+    const auto* a = static_cast<const DamageCall*>(c);
+    return h_damage.call<uint8_t*>(a->out, a->settings, a->setup, hardness, a->cls);
+}
+
 uint8_t* __fastcall hk_damage(uint8_t* out, void* settings, void* setup, uint8_t hardness, uint8_t cls) {
     uint8_t* r = h_damage.call<uint8_t*>(out, settings, setup, hardness, cls);
     const uint32_t p = t_digger;
     if (!p || !r) return r;
     KilnRulesPlayer s;
     if (!player_rules(p, &s)) return r;
+    // MINE_ANY: a material the game refused for its hardness, or that the tool deals no damage, is asked again with the
+    // softer categories (tuning.cpp)
+    if (s.flags & KILN_RULES_MINE_ANY) {
+        DamageCall call{out, settings, setup, cls};
+        r = kiln_rules_tuning::mine_any(r, hardness, &ask_damage, &call);
+        if (!r) return r;
+    }
+    float d = 0.0f;
     const float m = s.dig_damage;
-    // {u8 error; u32; float damage}: only a computed, non-zero damage changes (zero damage and "unbreakable" stay so)
-    if (m != 1.0f && r[0] == 0) {
-        float d;
-        std::memcpy(&d, r + 8, 4);
-        if (d > 0.0f) {
-            d *= m;
-            std::memcpy(r + 8, &d, 4);
-            S.digs.fetch_add(1, std::memory_order_relaxed);
-        }
+    // only a computed, non-zero damage changes (zero damage and "unbreakable" stay so)
+    if (m != 1.0f && kiln_tool_tuning::dealt(r, &d) && d > 0.0f) {
+        d *= m;
+        std::memcpy(r + 8, &d, 4);
+        S.digs.fetch_add(1, std::memory_order_relaxed);
     }
     return r;
 }
@@ -1253,13 +1283,10 @@ void resolve_build_programs() {
          static_cast<unsigned long long>(f[2] ? f[2] - base : 0), static_cast<unsigned long long>(f[3] ? f[3] - base : 0));
 }
 
-void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
-    if (kiln_rules_steer::tick() < 0) {
-        g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
-        std::lock_guard lock(g_detail_mu);
-        g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
-                                                      : g_detail + ", glider steering (hook failed)";
-    }
+// NoGlider's and FallSpeed's late hooks (falls.cpp): placed on the tick after the first world on which a rule set carries
+// the rule. Run by the server world's tick, and by a joined game's client world tick (no server world steps there, and its
+// prediction needs the hooks for the rules the server sent).
+void place_falls() {
     if (const uint32_t failed = kiln_rules_falls::tick()) {
         g_hooks &= ~failed;
         const char* what = failed == KILN_RULES_HOOK_NO_GLIDER ? "no glider (hook failed)"
@@ -1268,10 +1295,27 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
         std::lock_guard lock(g_detail_mu);
         g_detail = g_detail == "every hook installed" ? std::string("off on this build: ") + what : g_detail + ", " + what;
     }
+}
+
+void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
+    if (kiln_rules_steer::tick() < 0) {
+        g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
+        std::lock_guard lock(g_detail_mu);
+        g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
+                                                      : g_detail + ", glider steering (hook failed)";
+    }
+    place_falls();
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
     if (g_client_guards && t && t->step % 30 == 0) refresh_player_from_server();
+}
+
+// since 0.2.0-dev.32.16: a joined game's client world tick (a hosting game's server world tick runs on_pre instead)
+void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
+    KilnSessionInfo session{};
+    session.size = sizeof session;
+    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) place_falls();
 }
 
 void clear_all() {
@@ -1425,11 +1469,15 @@ void fill_status(KilnRulesStatus* out) {
     out->costs_scaled = S.costs.load();
     out->refunds_scaled = S.refunds.load();
     out->digs_scaled = S.digs.load();
-    out->faults = S.faults.load() + kiln_rules_steer::faults() + kiln_rules_cursor::faults() + kiln_rules_falls::faults();
+    out->faults = S.faults.load() + kiln_rules_steer::faults() + kiln_rules_cursor::faults() + kiln_rules_falls::faults() +
+                  kiln_rules_tuning::faults();
     out->zone_forced = S.zone.load();
     out->shroud_held = S.shroud.load();
     out->glide_changed = S.glide.load();
     out->glide_steered = kiln_rules_steer::steered();
+    out->tools_scaled = kiln_rules_tuning::scaled();
+    out->tools_skipped = kiln_rules_tuning::skipped();
+    out->mine_any = kiln_rules_tuning::mines();
     std::lock_guard lock(g_detail_mu);
     std::snprintf(out->detail, sizeof out->detail, "%s", g_detail.c_str());
 }
@@ -1698,6 +1746,13 @@ void KILN_CALL on_ready(void*) {
         LOGW("this game build's reflection has no %s: what needs it stays off (the rest works)", missing.c_str());
     LOGI("game enums from this build: PlayerInputType Jump %d, Sprint %d, Sneak %d; CursorFlag InsideWater 0x%x, no "
          "permission 0x%x", i.jump, i.sprint, i.sneak, kiln_rules_bits::g_cursor.in_water, kiln_rules_bits::g_cursor.no_permission);
+    // since 0.2.0-dev.32.16: tool tuning (tuning.cpp), with this build's names
+    std::string tune_off;
+    g_hooks |= kiln_rules_tuning::install(g_api, types, (hooks & KILN_RULES_HOOK_DIG) != 0, tune_off);
+    if (!tune_off.empty()) {
+        std::lock_guard lock(g_detail_mu);
+        g_detail = g_detail == "every hook installed" ? "off on this build: " + tune_off : g_detail + ", " + tune_off;
+    }
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1711,6 +1766,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
+    if (api->side() == KILN_SIDE_CLIENT) api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
+    kiln_rules_base_count::publish(api, owner);  // its own table; state() says what is off
     // Published even with every hook off: set/get work, status() says what is off.
     return api->register_service(owner, KilnStr{KILN_RULES_SERVICE, std::strlen(KILN_RULES_SERVICE)}, &kTable);
 }
@@ -1740,6 +1797,7 @@ int extra_slot(uint32_t entity) {
 }
 bool any_no_glider() { return g_noglider_slots.load(std::memory_order_relaxed) != 0; }
 bool any_fall_speed() { return g_fall_slots.load(std::memory_order_relaxed) != 0; }
+bool any_tool_radius() { return g_tune_slots.load(std::memory_order_relaxed) != 0; }
 #ifndef KILN_RULES_HOST_TEST
 bool any_altar_rules() { return g_altar_slots.load(std::memory_order_relaxed) != 0; }
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_of(cursor_ctx, out); }

@@ -18,6 +18,38 @@ namespace Kiln;
 /// </remarks>
 public static unsafe partial class Markers
 {
+    /// <summary>The game's own map Remove is seen on Kiln's map markers here (capability <c>markers.map_delete</c>). On a
+    /// game client: the map's context menu offers Remove for a marker whose icon is a custom-pin type (a player-pin icon,
+    /// such as <c>icon_chest</c>); on a Kiln marker it removes that marker and nothing else, and <see cref="Changed"/>
+    /// raises a <see cref="MarkerChangeKind.Removed"/> change with <see cref="MarkerChangedEvent.Cause"/>
+    /// <c>PlayerDeleted</c> and <see cref="MarkerChangedEvent.Recipient"/> the player, for the marker's owner to decide:
+    /// nothing re-adds it (<see cref="Set"/> again shows it again). A server's marker goes for that player alone and the
+    /// server's mod is told, when the server takes its players' deletes. On a dedicated server: its players' deletes of
+    /// sent markers arrive (from each player whose own client sees them; <see cref="Send"/> to that player, or
+    /// <see cref="Unsend"/> of that player's layer, shows one again; a broadcast send does not). Off: the game's Remove is
+    /// not seen and the marker stays. Since 0.2.0-dev.32.16.</summary>
+    [AnyThread, CapabilityGuard("markers.map_delete")]
+    public static bool MapDeleteAvailable
+    {
+        get
+        {
+            MarkersCaps.Rows.Ensure();
+            return Capabilities.Is(MarkersCaps.MapDelete);
+        }
+    }
+
+    /// <summary>Why <see cref="MapDeleteAvailable"/> is false here (the capability row's reason), or "" when it is true.
+    /// Since 0.2.0-dev.32.16.</summary>
+    [AnyThread]
+    public static string MapDeleteUnavailableReason
+    {
+        get
+        {
+            MarkersCaps.Rows.Ensure();
+            return Capabilities.Is(MarkersCaps.MapDelete) ? "" : Capabilities.Why(MarkersCaps.MapDelete);
+        }
+    }
+
     /// <summary>Sets the calling mod's local marker of <see cref="MarkerSpec.Id"/> (adds it or replaces its value).
     /// Setting an identical value again is <c>Ok</c> with <see cref="MarkerResult.Affected"/> 0 and raises no event. A
     /// change raises <see cref="Changed"/> at the next client step.</summary>

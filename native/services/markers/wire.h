@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.markers wire schemas 1/2 (v1: dossier chapter 04 §4.4): the codecs of the eleven messages of channel "kiln:markers" version 1.
+// kiln.markers wire schemas 1/2 (v1: dossier chapter 04 §4.4): the codecs of the twelve messages of channel "kiln:markers" version 1.
 // Pure: no state, no clock, no allocation beyond the decoded values. Every read is bounds-checked against the message; a
 // decode fails (false and a reason) on a short or long body, a count or length over its limit, or text that is not strict
 // UTF-8 without control characters. The meaning of the values (identifier grammar, ranges, reasons) is checked by
@@ -10,7 +10,9 @@
 // Epochs and nonces are session tokens in .NET Guid.ToByteArray order. str16 is a u16 BYTE length and that many bytes of
 // strict UTF-8 with no NUL or control character. Message ids (NetChannel's message id) and directions:
 //   0 HELLO C->S, 1 WELCOME S->C, 2 CATALOG C->S, 3 SNAP_BEGIN S->C, 4 SNAP_CHUNK S->C, 5 SNAP_END S->C, 6 DELTA S->C,
-//   7 POSE S->C, 8 ACK C->S, 9 RESYNC C->S, 10 HEARTBEAT S->C.
+//   7 POSE S->C, 8 ACK C->S, 9 RESYNC C->S, 10 HEARTBEAT S->C, 11 MAP_DELETE C->S (since 0.2.0-dev.32.16: the player removed
+//   a received record with the game's own map Remove; sent only when the server's WELCOME accepted kCapMapDelete, so a
+//   server without it never sees the id). MAP_DELETE: str16 namespace, u64 publisher generation, str16 key, u64 wire id.
 // Schema 2 appends u32 text_style + u8 show_icon inside each RECORD; schema 1 defaults to 0 / 1.
 // The server selects 2 only for peers announcing markersSchema >= 2; otherwise the bytes stay v1.
 // A DELTA operation is a u8 op: 0 = upsert (a RECORD follows), 1 = remove (a u64 wire id follows).
@@ -41,15 +43,16 @@ constexpr size_t kTextBytes = 128;         // marker text, catalog names, ACK re
 
 enum Message : uint32_t {
     kHello = 0, kWelcome = 1, kCatalog = 2, kSnapBegin = 3, kSnapChunk = 4, kSnapEnd = 5, kDelta = 6, kPose = 7,
-    kAck = 8, kResync = 9, kHeartbeat = 10,
+    kAck = 8, kResync = 9, kHeartbeat = 10, kMapDelete = 11,
 };
-constexpr uint32_t kMessages = 11;
-// Client to server: HELLO, CATALOG, ACK, RESYNC. Everything else goes server to client.
-constexpr bool to_server(uint32_t m) { return m == kHello || m == kCatalog || m == kAck || m == kResync; }
+constexpr uint32_t kMessages = 12;
+// Client to server: HELLO, CATALOG, ACK, RESYNC, MAP_DELETE. Everything else goes server to client.
+constexpr bool to_server(uint32_t m) { return m == kHello || m == kCatalog || m == kAck || m == kResync || m == kMapDelete; }
 constexpr bool to_client(uint32_t m) { return m < kMessages && !to_server(m); }
 
-// HELLO capability bits. Compass means Kiln's drawn compass strip, never the game's own.
-enum Capability : uint32_t { kCapMap = 1, kCapCompass = 2, kCapWorld = 4, kCapMapText = 8, kCapFollowPoses = 16 };
+// HELLO capability bits. Compass means Kiln's drawn compass strip, never the game's own. MapDelete (since 0.2.0-dev.32.16):
+// the client may send MAP_DELETE; a server that accepts it takes its player's deletes (it needs the map).
+enum Capability : uint32_t { kCapMap = 1, kCapCompass = 2, kCapWorld = 4, kCapMapText = 8, kCapFollowPoses = 16, kCapMapDelete = 32 };
 
 // ACK status
 enum AckStatus : uint8_t { kAckAccepted = 0, kAckFull = 1, kAckUnsupported = 2, kAckBadBaseline = 3 };
@@ -158,6 +161,14 @@ struct Resync {
     uint8_t reason = 0;
 };
 
+// MAP_DELETE: the record the player removed, as the client was sent it (its wire id names the incarnation)
+struct MapDelete {
+    std::string ns;
+    uint64_t publisher_generation = 0;
+    std::string key;
+    uint64_t wire_id = 0;
+};
+
 // RESYNC reasons (informational)
 enum ResyncReason : uint8_t { kResyncGap = 1, kResyncStaging = 2, kResyncHeartbeat = 3, kResyncOverflow = 4, kResyncPose = 5 };
 
@@ -228,6 +239,7 @@ std::vector<uint8_t> encode_pose(const Header& h, const std::vector<Pose>& poses
 std::vector<uint8_t> encode_ack(const Header& h, const Ack& m);
 std::vector<uint8_t> encode_resync(const Header& h, const Resync& m);
 std::vector<uint8_t> encode_heartbeat(const Header& h);
+std::vector<uint8_t> encode_map_delete(const Header& h, const MapDelete& m);
 
 bool decode_header(const uint8_t* p, size_t n, Header* h, const char** why);
 bool decode_hello(const uint8_t* p, size_t n, Header* h, Hello* m, const char** why);
@@ -241,6 +253,8 @@ bool decode_pose(const uint8_t* p, size_t n, Header* h, std::vector<Pose>* poses
 bool decode_ack(const uint8_t* p, size_t n, Header* h, Ack* m, const char** why);
 bool decode_resync(const uint8_t* p, size_t n, Header* h, Resync* m, const char** why);
 bool decode_heartbeat(const uint8_t* p, size_t n, Header* h, const char** why);
+// namespace and key 1 to 64 bytes, a nonzero wire id (the identifier grammar is the server's check)
+bool decode_map_delete(const uint8_t* p, size_t n, Header* h, MapDelete* m, const char** why);
 
 // schema 1 or negotiated schema 2, flags 0
 bool check_header(const Header& h);

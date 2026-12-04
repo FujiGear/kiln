@@ -9,6 +9,7 @@ namespace Kiln;
 
 /// <summary>The game's biomes (<c>keen::Biome</c>), as its biome map names them. The regions players know take their
 /// look from these; a region's own name is the map's label, not this. Since mod API 0.2.30.</summary>
+// kiln-game-value: not a game value: stable Kiln ids; Biomes names each raw cell through keen::Biome on the running build.
 public enum Biome : byte
 {
     /// <summary>No biome painted (the game's Default).</summary>
@@ -46,6 +47,12 @@ public static class Biomes
     private static BiomeMap? _map;
     private static string? _why;
     private static long _retryAt;
+    private static readonly ReflectedEnum<Biome> Names = new("keen::Biome", sizeof(byte));
+
+    // Test seam for parser-only fixtures; the production mapping is cached once per backend.
+    internal static Func<byte, (Biome? Biome, string Why)> NameOf = Name;
+    private static (Biome? Biome, string Why) Name(byte raw) =>
+        Names.TryFrom(raw, out var biome, out var why) ? (biome, "") : (null, why);
 
     /// <summary>Test seam: the resource's bytes (null: not there).</summary>
     internal static Func<byte[]?> Read = static () => Assets.ReadResource(new AssetKey(MapGuid, MapType));
@@ -56,8 +63,14 @@ public static class Biomes
     /// or it is not the shape this version reads.</exception>
     [AnyThread]
     [RequiresCapability(Capability)]
-    public static Biome? At(WorldPosition position) =>
-        (Map() ?? throw ServiceCaps.Unavailable(Capability, _why ?? "the game's biome map could not be read")).At(position.X, position.Z);
+    public static Biome? At(WorldPosition position)
+    {
+        var map = Map() ?? throw ServiceCaps.Unavailable(Capability, _why ?? "the game's biome map could not be read");
+        if (map.RawAt(position.X, position.Z) is not { } raw) return null;
+        var named = NameOf(raw);
+        // One unnameable cell refuses this answer, not other cells or the resource's capability.
+        return named.Biome ?? throw new KilnUnavailableException(Capability, named.Why);
+    }
 
     /// <summary>True when <see cref="At"/> can answer here (the map is read, or can be). Any thread.</summary>
     [AnyThread]
@@ -159,12 +172,12 @@ internal sealed class BiomeMap
     }
 
     /// <summary>The cell of a point (X, Z): column along X, row along Z, from the origin; null outside.</summary>
-    public Biome? At(double x, double z)
+    public byte? RawAt(double x, double z)
     {
         if (!double.IsFinite(x) || !double.IsFinite(z)) return null;
         var col = Math.Floor((x - OriginX) / Scale);
         var row = Math.Floor((z - OriginZ) / Scale);
         if (col < 0 || row < 0 || col >= Width || row >= Height) return null;
-        return (Biome)Cells[(int)row * Width + (int)col];
+        return Cells[(int)row * Width + (int)col];
     }
 }

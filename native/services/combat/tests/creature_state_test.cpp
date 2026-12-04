@@ -606,9 +606,11 @@ void test_entity_ref_keys() {
     const uint64_t t2 = put_key(f, m, "health", ekey(5000, ws), 1);
     f.turn();
     f.turn();
-    check(res(*f.g, t2).outcome == KILN_GATE_DROPPED && has(res(*f.g, t2).reason, "gate:stale_key") && f.game.ents[5000].health == 100,
+    // one read: the Gate keeps a final result for two reads, and check()'s arguments may be evaluated in either order
+    const KilnGateResult r2 = res(*f.g, t2);
+    check(r2.outcome == KILN_GATE_DROPPED && has(r2.reason, "gate:stale_key") && f.game.ents[5000].health == 100,
           std::string("the old ref of a reused id: DROPPED gate:stale_key, and neither it nor its min hold touch the new creature (") +
-              res(*f.g, t2).reason + ", health " + std::to_string(f.game.ents[5000].health) + ")");
+              r2.reason + ", health " + std::to_string(f.game.ents[5000].health) + ")");
     // the player: the ref of the session in the slot applies; once the slot's next session plays (same entity id, same
     // generation) the old ref is stale and leaves the new player alone
     const uint64_t t3 = put_key(f, m, "health", ekey(16, bs), 250);
@@ -618,8 +620,9 @@ void test_entity_ref_keys() {
     const uint64_t t4 = put_key(f, m, "health", ekey(16, bs), 1);
     const uint64_t t5 = put_key(f, m, "attributes.stamina", ekey(16, f.game.ents[16].stamp), 77);
     f.turn();
-    check(res(*f.g, t4).outcome == KILN_GATE_DROPPED && has(res(*f.g, t4).reason, "gate:stale_key") && f.game.ents[16].health == 100,
-          std::string("a reused slot's old ref: DROPPED gate:stale_key, the new player untouched (") + res(*f.g, t4).reason + ")");
+    const KilnGateResult r4 = res(*f.g, t4);
+    check(r4.outcome == KILN_GATE_DROPPED && has(r4.reason, "gate:stale_key") && f.game.ents[16].health == 100,
+          std::string("a reused slot's old ref: DROPPED gate:stale_key, the new player untouched (") + r4.reason + ")");
     check(res(*f.g, t5).outcome == KILN_GATE_APPLIED && f.game.ents[16].attr[KILN_ATTR_STAMINA] == 77, "the new session's ref applies (stamina 77)");
     // without a stamp source (a build whose kiln.spawn / kiln.players is not there) a stamped key names nothing: never guessed
     Fixture n;

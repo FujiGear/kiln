@@ -130,6 +130,7 @@ struct Hit {
 HitLayout hit_layout() {
     HitLayout L;
     L.size = 0x150, L.kind = 0x144, L.flags = 0x98, L.health_change = 0xBC, L.ignore_consecutive = 0x14D;
+    L.target = 0x94, L.root_target = 0xA0, L.source = 0xA4, L.root_source = 0x90, L.impact = 0xD4;  // sigdb's captures
     L.blocked = 0x1, L.crit = 0x8, L.immune = 0x200, L.backstab = 0x20, L.visceral = 0x10;
     return L;
 }
@@ -141,9 +142,9 @@ struct List {
         size_t i = 0;
         for (const Hit& h : hits) {
             uint8_t* r = rec(i++);
-            put_field<uint32_t>(r, kc::kHitTarget, h.target);
-            put_field<uint32_t>(r, kc::kHitRootTarget, h.root);
-            put_field<uint32_t>(r, kc::kHitImpact, h.impact);
+            put_field<uint32_t>(r, L.target, h.target);
+            put_field<uint32_t>(r, L.root_target, h.root);
+            put_field<uint32_t>(r, L.impact, h.impact);
             put_field<int32_t>(r, L.health_change, h.hc);
             put_field<uint32_t>(r, L.flags, h.flags);
             r[L.ignore_consecutive] = h.repeatable;
@@ -375,7 +376,7 @@ void test_land_repeats_and_groups() {
     two = {a, b};
     g_set_amount = -10;
     CHECK(land(weak.b.data(), weak.count(), weak.L, already, two, &d, &direct, c) == 1);
-    CHECK(field<uint32_t>(weak.rec(0), kc::kHitTarget) == 2002);
+    CHECK(field<uint32_t>(weak.rec(0), weak.L.target) == 2002);
     CHECK((weak.flags(0) & weak.L.crit) != 0);
 }
 
@@ -469,18 +470,26 @@ void test_repeat_rule() {
     g_hit_set.clear();
     List l{Hit{.repeatable = 1}, Hit{.repeatable = 0}, Hit{.target = 5, .root = 6, .repeatable = 1}};
     const int64_t off = l.L.ignore_consecutive;
-    CHECK(!kc::consecutive_repeat(l.rec(0), off, already));
+    CHECK(!kc::consecutive_repeat(l.rec(0), l.L, off, already));
     g_hit_set.insert({0xABC, 2000});
-    CHECK(kc::consecutive_repeat(l.rec(0), off, already));
-    CHECK(!kc::consecutive_repeat(l.rec(1), off, already));  // no ignoreConsecutive: never a repeat
+    CHECK(kc::consecutive_repeat(l.rec(0), l.L, off, already));
+    CHECK(!kc::consecutive_repeat(l.rec(1), l.L, off, already));  // no ignoreConsecutive: never a repeat
     g_hit_set.insert({0xABC, 6});
-    CHECK(kc::consecutive_repeat(l.rec(2), off, already));   // the root target already hit
+    CHECK(kc::consecutive_repeat(l.rec(2), l.L, off, already));   // the root target already hit
     // a layout not set (no crit bit from kiln.types, no record size): land reads nothing
     Counters c;
     const Dispatch d{&dispatcher, nullptr};
     std::vector<KilnDamageHit> parts{blizzard_parts(true)};
     HitLayout none;
     CHECK(land(l.b.data(), l.count(), none, already, parts, &d, &direct, c) == 0 && c.repeats == 0);
+    // every other field set but one entity capture lost (since 0.2.0-dev.32.16 the entity fields are sigdb's): still nothing
+    HitLayout lost = hit_layout();
+    lost.root_source = -1;
+    CHECK(land(l.b.data(), l.count(), lost, already, parts, &d, &direct, c) == 0 && c.repeats == 0);
+    // or one outside the record
+    HitLayout outside = hit_layout();
+    outside.impact = outside.size - 3;
+    CHECK(land(l.b.data(), l.count(), outside, already, parts, &d, &direct, c) == 0 && c.repeats == 0);
 }
 
 }  // namespace

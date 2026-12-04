@@ -57,6 +57,12 @@ internal static class TamingCaps
         // who made a step: the game's own state names the petting player while the step happens (the accepted offer, the
         // player's interaction host; sigdb taming.native_flow locates the flow and the layouts read; docs/re/taming.md 9)
         var native = Capabilities.Get(NativeTaming.Capability);
+        // The feature's own refusal wins over a later layout refusal.
+        if (native.State == CapabilityState.Available && NativeTamingRuntime.DynamicLayout().Why is { } dynamicWhy)
+        {
+            ServiceCaps.Report(NativeTaming.Capability, CapabilityState.Unavailable, CapabilityReason.SymbolMissing, dynamicWhy);
+            native = Capabilities.Get(NativeTaming.Capability);
+        }
         var flow = Capabilities.Get("taming.native_flow");
         if (native.State != CapabilityState.Available)
             ServiceCaps.Report(NativeObserve, CapabilityState.Unavailable, native.Reason == CapabilityReason.None ? CapabilityReason.ServiceMissing : native.Reason,
@@ -64,6 +70,8 @@ internal static class TamingCaps
         else if (flow.State != CapabilityState.Available)
             ServiceCaps.Report(NativeObserve, CapabilityState.Unavailable, flow.Reason == CapabilityReason.None ? CapabilityReason.SymbolMissing : flow.Reason,
                 $"needs the sigdb feature taming.native_flow (the natural flow and the layouts it reads on this build): {flow.ReasonText}");
+        else if ((NativeTamingRuntime.ActorLayout().Why ?? NativeTamingRuntime.OfferLayout().Why) is { } observeWhy)
+            ServiceCaps.Report(NativeObserve, CapabilityState.Unavailable, CapabilityReason.SymbolMissing, observeWhy);
         else ServiceCaps.Report(NativeObserve, CapabilityState.Available);
     }
 }

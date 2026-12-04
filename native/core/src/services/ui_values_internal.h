@@ -33,6 +33,7 @@
 #include "services/kiln_ui_inventory.h"
 #include "services/kiln_ui_item_detail.h"
 #include "services/kiln_ui_slots.h"
+#include "services/kiln_ui_snapshot.h"
 #include "services/kiln_ui_tints.h"
 #include "services/kiln_ui_chest.h"
 #include "services/kiln_map.h"
@@ -180,9 +181,17 @@ struct Env {
     uintptr_t (*template_component)(uintptr_t world, uint32_t hash, uint32_t entity) = nullptr;
     uintptr_t (*singleton)(uintptr_t world, const char* name) = nullptr;
     bool (*call_permissions)(uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) = nullptr;
+    // v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.16, kiln#181): the game's tab-list push fn(list, entry) under a
+    // structured-exception guard, *rax its return (the pushed entry, 0: not pushed); false = it faulted. A navigation
+    // session's event callback under a structured-exception guard: false = it faulted.
+    bool (*call_entity_nav_push)(uintptr_t fn, uintptr_t list, const void* entry, uint64_t* rax) = nullptr;
+    bool (*call_entity_nav_event)(KilnUiEntityNavEventFn fn, const KilnUiEntityNavEvent* event, void* user) = nullptr;
     // ---- kiln.map v2 (ui_map.cpp, 0.2.0-dev.32.11, GitHub issue 178) ----
     // keen::HudScreenType's value of `name` on the running build (kiln.types by name); -1 = not there (no kiln.types).
     int64_t (*hud_value)(const char* name) = nullptr;
+    // An own field of the game's struct `type` by name on the running build (kiln.types): its offset and its type's size;
+    // false = not there (no kiln.types, no such type or field). kiln.ui.entityscreens' client view (0.2.0-dev.32.16).
+    bool (*type_field)(const char* type, const char* field, uint64_t* offset, uint32_t* size) = nullptr;
     // The game's toggleHudScreen fn(ctx, type) under a structured-exception guard; false = it faulted.
     bool (*call_map_toggle)(uintptr_t fn, uintptr_t ctx, uint8_t type) = nullptr;
     // A map request's done callback under a structured-exception guard: false = it faulted.
@@ -256,6 +265,29 @@ const KilnUiEntityScreensApi* entity_screens_table();
 void entity_screens_boot();                         // init: the row off where it cannot be (a build not measured)
 void entity_screens_owner_retired(KilnOwner owner);  // its requests go without a call
 void entity_screens_reset_for_tests();
+// What a navigation session (v3) needs of the open path (ui_native_entity_screens.cpp): it is on or scheduled (else why
+// not), the kinds request() takes (after a yes from entity_screens_ensure), it went off for the session (and why), Kiln's
+// HudScreenType of a kind (0: none), and request() for a session's switch (told at the ask: entity_nav_asked).
+bool entity_screens_ensure(std::string* why);
+uint32_t entity_screens_kinds();
+bool entity_screens_off(std::string* why);
+uint8_t entity_screen_hud(uint32_t kind);
+KilnResult entity_screens_request_for(KilnOwner owner, KilnEntity target, uint32_t screen, KilnUiEntityScreenDoneFn done,
+                                      void* user, uint64_t* id, uint64_t nav);
+// kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.16, kiln#181): a mod's navigation session over an NPC's
+// or a station's crafting screen (the table's nav_* members).
+KilnResult KILN_CALL entity_nav_status(KilnUiEntityNavStatus* out);
+KilnResult KILN_CALL entity_nav_begin(KilnOwner owner, KilnEntity target, uint32_t screen, const KilnUiEntityNav* nav,
+                                      KilnUiEntityNavEventFn events, void* user, uint64_t* session);
+KilnResult KILN_CALL entity_nav_set(KilnOwner owner, uint64_t session, const KilnUiEntityNav* nav);
+KilnResult KILN_CALL entity_nav_switch(KilnOwner owner, uint64_t session, KilnEntity target, uint32_t screen,
+                                       KilnUiEntityScreenDoneFn done, void* user, uint64_t* id);
+KilnResult KILN_CALL entity_nav_end(KilnOwner owner, uint64_t session);
+void entity_nav_update(uintptr_t play);  // the player-UI update's merge point (after the open path's own work)
+void entity_nav_asked(uint64_t session, uint32_t target, uint32_t kind);  // a session's switch was asked (open path lock held)
+void entity_nav_boot();  // init: the row off where it cannot be (a server is not; a client build not measured)
+void entity_nav_owner_retired(KilnOwner owner);  // its session ends without a call
+void entity_nav_reset_for_tests();
 Env& env();
 void logf(int level, const char* fmt, ...);
 
@@ -395,7 +427,11 @@ bool game_read(uintptr_t at, T* out) {
 }
 
 // ---- the item view (ui_values_bars.cpp) ----
-inline constexpr size_t kViewBytes = 0x48;  // the ItemView prefix (ui/view.stride); a detail record's first 0x48 bytes
+// The ItemView prefix Kiln copies (a detail record's first bytes): a buffer size, checked where the layout is loaded
+// against the build's sigdb ui/view.stride (pinned by @ui/ViewFill.fields' pattern), which refuses a build whose views
+// differ (load_view_layout, ui_values_sources.cpp src_install_locked).
+// kiln-game-value: sigdb ui/view.stride (checked where loaded: every reader refuses a build whose stride differs)
+inline constexpr size_t kViewBytes = 0x48;
 struct ViewLayout {                         // offsets inside the prefix (sigdb ui/view.*)
     int64_t page = 0, index = 0, item = 0, count = 0, pide = 0, durability = 0, durability_max = 0, fuel = 0,
             fuel_max = 0, level = 0, rarity = 0;
@@ -417,10 +453,10 @@ uint32_t units_per_charge(uintptr_t play);  // max(1, the water charge amount) t
 // providers run. Everything is borrowed for the call and holds no game pointer: copy what you keep. Tagged with the
 // client world's session and step (kiln.client) and GetTickCount64 milliseconds. Not called without a local player or
 // when the update's capture was ambiguous. The observer must not fault (it is core code; no SEH guard).
-struct StageRow {  // the layout of chapter 09's KilnUiInventoryRow
+struct StageRow {  // the layout of chapter 09's KilnUiInventoryRow (Kiln's own ABI, kiln_ui_snapshot.h)
     uint32_t holder, inventory_page, slot_index, item, count, pide;
 };
-static_assert(sizeof(StageRow) == 24);
+static_assert(sizeof(StageRow) == sizeof(KilnUiInventoryRow) && offsetof(StageRow, pide) == offsetof(KilnUiInventoryRow, pide));
 inline constexpr uint32_t kStageRowsMax = 512;  // rows carried; rows_total says when there were more
 enum : uint32_t {
     kStageVitals = 1,     // health / stamina / mana and their maxima are the game's
@@ -489,8 +525,10 @@ struct CallScope {
 // One detail occurrence: ItemDetail's own record, copied while ItemDetail runs on this thread (ui_values_lines.cpp
 // keeps the innermost on a thread-local stack; a nested detail gets its own).
 inline constexpr uint32_t kNativeLines = 16;
-// KilnUiLine flags of a native line (KUI_LINE_* in the public header since 0.2.0-dev.29.19)
-inline constexpr uint32_t kLineColorMask = 0x0f, kLineSmall = 0x10, kLineAfterStats = 0x100, kLineFlagsKnown = 0x11f;
+// KilnUiLine flags of a native line: Kiln's own ABI, the public header's KUI_LINE_* (since 0.2.0-dev.29.19)
+inline constexpr uint32_t kLineColorMask = KUI_LINE_COLOR_MASK, kLineSmall = KUI_LINE_SMALL,
+                          kLineAfterStats = KUI_LINE_AFTER_STATS,
+                          kLineFlagsKnown = KUI_LINE_COLOR_MASK | KUI_LINE_SMALL | KUI_LINE_AFTER_STATS;
 // KilnUiLineColor, then two probe-only sources (the stats block's buff icon tints, Q6 of the client session)
 inline constexpr uint32_t kColorDefault = 0, kColorPositive = 1, kColorNegative = 2, kColorCommon = 3,
                           kColorUncommon = 4, kColorRare = 5, kColorEpic = 6, kColorLegendary = 7, kColorUnique = 8,

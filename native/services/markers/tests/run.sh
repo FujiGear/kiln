@@ -68,7 +68,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   "$src/guard.cpp" -o "$out/anchors_test"
 "$out/anchors_test"
 
-# Wire v1 (S7): byte-exact golden frames of the eleven messages and a RECORD, strict reads, a record's meaning.
+# Wire v1 (S7): byte-exact golden frames of the twelve messages and a RECORD, strict reads, a record's meaning.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/wire_test.cpp" "$src/wire.cpp" "$src/text.cpp" -o "$out/wire_test"
 "$out/wire_test"
@@ -111,5 +111,12 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/pins_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
 else
   echo "SKIP personal-pin signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
+# issue 163: the map's Remove site (its no-exe checks always; the per-build ones on KILN_CLIENT_EXE)
+echo "== map_delete_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
+  python3 -I "$here/map_delete_sigdb_test.py" "$KILN_CLIENT_EXE" || fail=1
+else
+  python3 -I "$here/map_delete_sigdb_test.py" --no-exe || fail=1
 fi
 exit "$fail"

@@ -359,11 +359,19 @@ def cases(client, server):
             self.assertFalse(qualified(self.image, self.doc, overlay_sha), "identical code in another PE does not qualify")
 
         def test_no_other_capability_depends_on_these_anchors(self):
+            # Another feature may list one of these names only when its own code reads it (sigport.md's S5 scope rule):
+            # then losing the name holds ui.entity_screens and that reader, nothing else. map.open (kiln.map v2,
+            # 0.2.0-dev.32.11, map-control.json) calls the game's toggleHudScreen that ui/EntityScreenClose captures.
+            readers = {"map.open": ({"ui/EntityScreenToggle"}, ROOT / "native/core/src/services/ui_map.cpp")}
             mine = set(NAMES) | set(CAPTURED) | set(CONSTANTS)
             for name, definition in self.tree.doc["features"].items():
                 if name != FEATURE:
                     with self.subTest(feature=name):
-                        self.assertFalse((set(definition.get("symbols", [])) | set(definition.get("constants", []))) & mine)
+                        used = (set(definition.get("symbols", [])) | set(definition.get("constants", []))) & mine
+                        shared, source = readers.get(name, (set(), None))
+                        self.assertEqual(used, shared)
+                        for n in shared:
+                            self.assertIn(f'"{n}"', source.read_text(), f"{name} lists {n} but its code does not read it")
 
         def test_zero_server_resolution(self):
             self.assertNotIn(FEATURE, self.server_tree.doc["features"])
@@ -665,11 +673,20 @@ def cases(client, server):
             self.assertIn('"ui.entity_screens/PlayerUiMerge"', source)
             self.assertIn('"ui.entity_screens"', source)
             self.assertEqual(re.findall(r'\{"(ui/entity_screens\.[a-z_]+)", (0x[0-9a-f]+)\}', source), [])
-            screens = dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source))
-            v1 = {"kHudNone": "0", "kHudNoUi": str(HUD_NO_UI), "kHudStationCrafting": str(HUD_STATION),
-                  "kHudNpcCrafting": str(HUD_NPC)}
-            self.assertEqual({k: v for k, v in screens.items() if k in v1}, v1)
-            self.assertEqual(set(screens) - set(v1), {"kHudStorageChest", "kHudFactory", "kHudFlameAltar", "kHudInGame"})
+            # since 0.2.0-dev.32.16 the HUD screens are the build's by name (kiln.types keen::HudScreenType): only the
+            # play data's empty byte and the setter's back (both pinned by ui/EntityScreenSetter's pattern) are numbers
+            self.assertEqual(dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source)), {"kHudNone": "0", "kHudInGame": "1"})
+            self.assertIn('kHudNoUiName = "NoUi"', source)
+            names = re.findall(r'"([A-Za-z]+)"', re.search(r"kHudNames\[\] = \{([^}]*)\}", source).group(1))
+            self.assertEqual(names, ["NpcCrafting", "StationBasedCrafting", "StorageChest", "FactoryCrafting", "FlameAltar"])
+            # on this build the reflection names exactly the numbers the game's code uses (decoded by the tests above)
+            dump = ROOT / "sigdb/types/client" / f"{self.sha}.json"
+            if dump.is_file():
+                types = json.loads(dump.read_text())["types"]
+                hud = next(t for t in types if isinstance(t, dict) and t.get("qualifiedName") == "keen::HudScreenType")
+                values = {v["name"]: v["value"] for v in hud["values"]}
+                self.assertEqual((values["NoUi"], values["StationBasedCrafting"], values["NpcCrafting"],
+                                  values["FactoryCrafting"], values["InGame"]), (HUD_NO_UI, HUD_STATION, HUD_NPC, HUD_FACTORY, 1))
             header = (ROOT / "native/core/abi/services/kiln_ui_entity_screens.h").read_text(encoding="utf-8")
             self.assertFalse(re.findall(r"0x[0-9a-fA-F]{4,}", header), "the public header carries no game address")
 

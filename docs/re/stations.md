@@ -1510,10 +1510,13 @@ out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x1
   The guard goes in before the post-hook.
 - **Stand-down.** Before the hooks go in, and every 256 steps while they are in, kiln.hooks' code-state check covers
   RebuildBaseStock and AddToBaseStock (whole functions), BaseStockForPlayer (Unified Tweaks Live hooks inside it, C
-  `0x46fb65`) and the deposit's call (from the view's lea, the return - 0x60, `0x9d` bytes: the pattern's own range). The
+  `0x46fb65`) and the deposit's call (from the view's lea, the return - 0x60, `0x9d` bytes: the pattern's own range; since
+  0.2.0-dev.32.16 the sigdb symbols `stations/AreaDepositStockCall` and `stations/AreaDepositStockEnd`). The
   functions' lengths come from the loaded image's own .pdata at resolve (the primary RUNTIME_FUNCTION and the contiguous
   fragments chained to it: `0x18b`, `0x174`, `0x174` on both pinned builds); a missing entry, an extent shorter than the
-  function's sigdb patterns reach (`0xde`, `0x14a`, `0xbc`), or a deposit range outside one function stands the overlay
+  function's sigdb patterns reach (`0xde`, `0x14a`, `0xbc` on all seven builds; since 0.2.0-dev.32.16 the symbols
+  `stations/RebuildBaseStockReach`, `AddToBaseStockReach` and `BaseStockForPlayerReach`, where the farthest pattern ends,
+  instead of lengths in kiln-items), or a deposit range outside one function stands the overlay
   down with the reason (since 0.2.0-dev.32.3 follow-up A; step 1 had the three lengths fixed). Another module's bytes in
   RebuildBaseStock or AddToBaseStock (Cross-Base Storage rewriting the lists) stand the overlay down with the capability row's
   reason, and no value applies. **Follow-up B** (research 4.3): the guard's own dependencies apart. Another module's bytes in
@@ -1526,7 +1529,9 @@ out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x1
   (both links in stand-down, only the guard in removals-only mode). Until then the guard must stay active for those tails;
   kiln.hooks retains the physical detours and continuations, as for every revoked link. The host
   `tests/basestock_runtime_test.cpp` exercises this cleanup across both worlds and a stop without another frame.
-- **sigdb** (`server.d/stations.json`, the client uses it unchanged): `stations/AddToBaseStock`, `@stations/AddToBaseStock.fields`,
+- **sigdb** (`server.d/stations.json`, the client uses it unchanged): `stations/AddToBaseStock`, `@stations/AddToBaseStock.entry`
+  (since 0.2.0-dev.32.16: its own pattern scoped to its start, because `@stations/RebuildBaseStock.calls` captures the
+  function and a capture alone resolves the symbol), `@stations/AddToBaseStock.fields`,
   `@stations/RebuildBaseStock.calls`, `stations/AreaDepositStockRet` (constants `stations/deposit.view` 0x60,
   `stations/deposit.view_count` 0x68), `@stations/TemplateComponentMap` (`stations/registry.tpl_components` 0x30). The new
   patterns write the shared offsets as fixed bytes and capture no shared name, so a changed build disables this feature alone;

@@ -302,10 +302,21 @@
         {
           "what": "a held sequence (sequence_play's hold flag): while it plays, each Pre sets the bits of the actor's setStateMask its KeepAlive/Loop events need and takes back only Kiln's own bits",
           "literals": [
-            "native/services/abilities/abilities.cpp:2792 Actor playbackContext subSequenceId +0x170, currentTime +0x180, state +0x1b1, setStateMask +0xbd0, Actor size 0xc20",
-            "native/services/abilities/engine.h:151 Actor.sequenceRuntimeId +0xc08 (its sequence id and trigger time)"
+            "native/services/abilities/abilities.cpp:2842 the held-sequence resource parser still uses its compiled ActorSequenceResource/subsequence/event blob format; actor playback and runtime-id offsets now come from sequence_layout.h"
           ],
-          "at": "native/services/abilities/abilities.cpp:2934-2978"
+          "at": "native/services/abilities/abilities.cpp:2934-2978",
+          "layouts": [
+            "keen::ecs::BaseActor@size",
+            "keen::ecs::Actor.currentAction",
+            "keen::ecs::BaseActor.sequenceRuntimeId",
+            "keen::actor::ActionSequence.playbackContext",
+            "keen::actor::ActionSequencePlaybackContext.subSequenceId",
+            "keen::actor::ActionSequencePlaybackContext.currentTime",
+            "keen::actor::ActionSequencePlaybackContext.state",
+            "keen::actor::ActionSequencePlaybackContext.setStateMask",
+            "keen::actor::SequenceRuntimeId.sequenceId",
+            "keen::actor::SequenceRuntimeId.triggerTime"
+          ]
         }
       ],
       "api": [
@@ -318,7 +329,7 @@
         "native/services/abilities/abilities.cpp:3303-3308"
       ],
       "confidence": "checked",
-      "note": "g_have_sequences (this feature, GetComponent, world.storage, and PlayerInputType.Count from kiln.types) gates sequence_play, so it gates the hold too. A hold needs a sequence whose events kiln.assets can read (resource_read); without kiln.assets there is no hold, the trigger still works."
+      "note": "g_have_sequences (this feature, GetComponent, world.storage, and PlayerInputType.Count from kiln.types) gates sequence_play, so it gates the hold too. A hold needs a sequence whose events kiln.assets can read (resource_read); without kiln.assets there is no hold, the trigger still works. Since 0.2.0-dev.32.16, only the hold option checks the reflected playback layout, after its own feature check. Missing playback fields do not disable ordinary triggers or any other ability. The state reader checks callIndex separately; the hold never requires it."
     },
     "emf.attributes": {
       "kind": "sigdb-feature",
