@@ -262,6 +262,17 @@ ShroudForge, SET, Greeneye, Flame, XHL and the other loaders' mods.
   goes on.
 - **Seeing and removing them.** Settings, **Library** lists every kept version with its size and the settings kept with
   it; **Remove** takes one out (you can no longer roll back to it). **Clean up** never removes a kept version.
+- **Remove replaced versions** (since 0.2.0-dev.32.17). Settings, Mods & profiles, Library, **Remove replaced
+  versions**, off by default: when an update or an import replaces a mod in a profile (a dropped file or folder, an
+  install or update from Nexus Mods, a mod found in the game folder added to the loaded profile, a Library-only drop put
+  into a profile), the version it replaced leaves your Library once nothing uses it, by the same rule as **Clean up**:
+  no profile (any of them, not just the loaded one) and no game's profile file lists it, and it is not kept for a roll
+  back. **Earlier versions to keep** means what it did: the version an update keeps for a roll back stays, and goes
+  when a later update pushes it out of the kept ones. "Use <version>", a roll back and an Undo remove nothing. While the
+  game runs, it still uses the old version, so the old version stays and the update's message says so (Clean up
+  removes it later). A version Kiln could not remove (a game running from another folder, a file in use) stays, the
+  update's message says why, `launcher.log` has a line, and the update goes on. The update's toast says when the old
+  version left your Library; its **Undo** then leaves the mod at the new version (the old one is gone).
 - **What is kept.** The mod's own files are the Library entry as you imported it. The settings are the files of its
   copy in the game folder that were not as Kiln put them there (changed or added since) and are settings files (`txt`,
   `ini`, `cfg`, `json`, `toml`, `yaml`, `yml`: the same list Kiln uses when it carries a mod's settings to its new

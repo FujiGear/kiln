@@ -1277,9 +1277,21 @@ Deactivate: move `profile.json` to `kiln/backups/profile-<ts>.json`, clear `[pro
    and the task fails; the library keeps what it imported.
 7. `missing`: what the added Kiln mods (non-optional `dependencies`, not `kiln`) and native mods (`requires`) need and
    the profile lacks (enabled, any version).
+8. (0.2.0-dev.32.17) With `removeReplacedVersions` on in `settings.json` (`kiln_manage::replaced`), after step 6: the
+   versions the add replaced (an entry of the same id in another version or build), and the kept versions step 6 pushed
+   out of the ones `keepVersions` keeps, are removed from the Library when Clean up's rule (`library_unused`) allows it
+   (no profile, saved pre-beta profile or known game's profile file lists the version, and no roll back keeps it), the
+   way Clean up removes them (`library_remove_many`'s checks). `removedFromLibrary: AddedMod[]` lists what went;
+   `notRemoved: {entry: AddedMod, reason}[]` what could not (a game or a server that may read it running, a file in
+   use), each also one sentence in `notices`; the add never fails for it. While the game runs (`running`), nothing is
+   removed: each version left that no roll back keeps is in `notRemoved` ("The game is running."). The launcher logs both
+   lists to `launcher.log`. Off (the default), both lists are empty. The same holds for `library_add_to_profile`,
+   `found_add` into the active profile and `nexus_download` / `nexus_link_install` (their `add`).
 Undo is `profile_revert(profileId, changes)`: each changed entry goes back (removed when it was new), newest first; an
-entry changed since is left alone; then `profile.json` is written again where the profile is active. An entry that goes
-back to another version is kept the same way (dev.29), and a kept version that comes back gets its settings back.
+entry changed since is left alone, and so is one whose version before is no longer in the Library (0.2.0-dev.32.17:
+removed by step 8 or by Clean up; the profile never names a version the Library lacks); then `profile.json` is written
+again where the profile is active. An entry that goes back to another version is kept the same way (dev.29), and a kept
+version that comes back gets its settings back.
 `profile_ensure_default(gameId)` is step 2 and 5 alone (Play runs it after it installed Kiln; it also turns the
 remembered profile back on, so a reinstall brings the player's profile back before any drop).
 
@@ -1707,7 +1719,10 @@ that may still run although its mod is off; [app.md](app.md) "Notices about mod 
 number (dev.29, default 1, 0 to 5: "Earlier versions to keep", how many of a mod's earlier versions an update keeps for a
 roll back with their settings; `app_settings_set` refuses more than 5 and trims what is kept to the new count; a
 launcher before dev.29 drops the field when it saves its settings, and dev.29 then keeps 1; [catalog.md](catalog.md)
-"Rolling back an update"), language?: string (dev.29: the launcher's language, "system" or absent = the system's,
+"Rolling back an update"), removeReplacedVersions: boolean (0.2.0-dev.32.17, default false: "Remove replaced versions";
+an add that replaces a mod's version removes the version it left from the Library once Clean up's rule allows it,
+`kiln_manage::replaced`, section 7 "Add a mod"; a launcher before 0.2.0-dev.32.17 drops the field when it saves its
+settings, which turns it off), language?: string (dev.29: the launcher's language, "system" or absent = the system's,
 else a tag such as "zh-CN"; [translating.md](../translating.md)), preview?: string[] (dev.29: previews of unfinished
 features by name, set by hand with the launcher closed and kept by every save; none is used in 0.2.0-dev.29.18 (the
 upscaler files are out of preview); left out while empty), steamcmdPath?: string (0.2.0-dev.31.31: Settings > Game & Kiln >
