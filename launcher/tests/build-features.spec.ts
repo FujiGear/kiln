@@ -141,10 +141,10 @@ test("server: normal client features alone keep the verified headline", async ({
 test("client: missing client services still count as gaps, not normal server features", async ({ page }) => {
   const panel = await open(page, "client", { ...dedicated, boot: { ...dedicated.boot, side: "client" },
     capabilities: { ...dedicated.capabilities, side: "client" } });
-  await expect(panel).toContainText("7 features off");
-  const off = panel.locator("summary").filter({ hasText: "7 features off" });
+  await expect(panel).toContainText("6 features off");
+  const off = panel.locator("summary").filter({ hasText: "6 features off" });
   await off.click();
-  await expect(panel.locator("details[open]").getByRole("listitem")).toHaveCount(7);
+  await expect(panel.locator("details[open]").getByRole("listitem")).toHaveCount(6);
   await expect(panel.locator("details[open]")).toContainText("kiln.ui.values");
 });
 
@@ -186,6 +186,26 @@ test("server: restart never shows the previous run, and starting/steady own one 
   await expect(page.locator(".k-sstats")).toBeVisible();
   await expect(panel).toHaveCount(1);
   await expect(panel).toContainText("3 features off");
+});
+
+// Kiln 0.2.0-dev.32.17: boot.json's bootStarted is the boot's start to the millisecond and both files carry the boot's id,
+// so a start in the same second as the restart click is shown, and the previous run's report of that second is not.
+test("server: a start in the same second as the restart resolves by its millisecond boot start", async ({ page }) => {
+  const panel = await open(page, "server", dedicated);
+  await expect(panel).toContainText("3 features off");
+  const startedAt = Date.now();
+  await restartFlow(page, startedAt, "done");
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  const second = new Date(Math.floor(startedAt / 1000) * 1000).toISOString();
+  const bootId = "5f0c2e9a41b7d3e86a1f4c0b9d2e7a35";
+  const boot = { ...dedicated.boot, started: second, written: second, bootId };
+  const capabilities = { ...dedicated.capabilities, written: second, bootId };
+  await setFixture(page, { ...dedicated, boot: { ...boot, bootStarted: new Date(startedAt - 1).toISOString() }, capabilities });
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  await setFixture(page, { ...dedicated, boot: { ...boot, bootStarted: new Date(startedAt + 1).toISOString() }, capabilities });
+  // a report with the boot id has the side data: its service-missing client services are gaps, wrong-side rows are not
+  await expect(panel).toContainText("6 features off");
+  await expect(panel).toHaveCount(1);
 });
 
 // The owner's two blocks (2026-12-03, Kiln 32.15): with Kilnwarden on the server, "Open web panel" and the panel were

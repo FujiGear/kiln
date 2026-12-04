@@ -89,7 +89,7 @@
       {
         "name": "ui.confirm",
         "state": "unavailable",
-        "reason": "service-older",
+        "reason": "wrong-side",
         "reasonText": "kiln.ui.confirm is not here: a dedicated server, or a kiln-core older than 0.2.0-dev.32.2",
         "source": "host"
       },

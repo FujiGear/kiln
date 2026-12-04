@@ -128,7 +128,7 @@ test("the client's missing UI services and symbols remain real gaps; wrong-side 
   const caps = { ...serverCaps, side: "client" as const };
   const boot = { ...serverBoot, side: "client" as const };
   expect(partialMode(boot, caps).off?.map((r) => r.name)).toEqual([
-    "terrain.carve", "kiln.ui", "kiln.ui.values", "ui.values.detail", "ui.confirm", "kiln.ui.entitycheck", "ui.real_gap",
+    "terrain.carve", "kiln.ui", "kiln.ui.values", "ui.values.detail", "kiln.ui.entitycheck", "ui.real_gap",
   ]);
   const row = { name: "replication.loopback", state: "unavailable", reason: "wrong-side", reasonText: "the loopback harness runs on lab servers", source: "host" };
   const v = partialMode(boot, { ...caps, capabilities: [row] });
@@ -208,21 +208,76 @@ test("second-resolution boot times are conservative at a subsecond restart bound
     .toMatchObject({ off: null, live: true });
 });
 
-test("legacy service-older fallbacks are exact strings still emitted by Kiln", () => {
-  const cases = [
-    ["UiConfirm.cs", "kiln.ui.confirm is not here: a dedicated server, or a kiln-core older than 0.2.0-dev.32.2"],
-    ["UiEntityScreens.cs", "kiln.ui.entityscreens is not here: a dedicated server, or a kiln-core older than 0.2.0-dev.32.2"],
-    ["GameHud.cs", "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)"],
-    ["GameScreenRows.cs", "kiln.ui.screenrows is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.15)"],
-    ...["item_detail", "chest", "tints"].map((name) => ["UiCapabilities.cs", `kiln.ui.${name} is not available`]),
-  ];
-  for (const [file, reasonText] of cases) {
-    const source = readFileSync(new URL(`../../managed/services/Kiln.Ui/${file}`, import.meta.url), "utf8");
-    expect(source).toContain(`"${reasonText}"`);
+// The managed wrappers' service-older texts only lower a sigdb row a dedicated server does not have, so no server report
+// ever carried them (none in 238 server reports, 0.2.0-dev.31.15 to 32.13): on a server they are gaps like any other.
+test("service-older rows are gaps on a server, whatever their text", () => {
+  for (const reasonText of ["kiln.ui.confirm is not here: a dedicated server, or a kiln-core older than 0.2.0-dev.32.2",
+    "kiln.ui.chest is not available"]) {
     const row = { name: "ui.test", state: "unavailable", reason: "service-older", reasonText, source: "host" };
-    expect(serverView([row]).otherSide).toEqual([row]);
-    expect(serverView([{ ...row, reasonText: reasonText + " changed" }]).off).toHaveLength(1);
+    expect(serverView([row])).toMatchObject({ off: [row], otherSide: [] });
   }
+});
+
+// Kiln 0.2.0-dev.32.17 writes one random id per boot into boot.json and capabilities.json, and bootStarted to the ms.
+const id = "5f0c2e9a41b7d3e86a1f4c0b9d2e7a35";
+const newBoot = { ...serverBoot, kiln: "0.2.0-dev.32.17", bootId: id, bootStarted: "2026-12-03T15:59:55.906Z" } as BootJson;
+const newCaps = { ...serverCaps, kiln: "0.2.0-dev.32.17", bootId: id, bootStarted: "2026-12-03T15:59:55.906Z" } as CapabilitiesJson;
+
+test("a report pairs with its boot by the boot id, whatever the seconds say", () => {
+  // the report written in an earlier second than the boot record (the core writes it during boot): same id, same run
+  expect(partialMode(newBoot, { ...newCaps, written: "2026-12-03T15:59:58Z" }).off?.length).toBe(6);
+  // another run's report of the same pid and second: another id, never paired
+  expect(partialMode(newBoot, { ...newCaps, bootId: "0".repeat(32) }).off).toBeNull();
+  // one file with an id and one without are not proven to be one run, either way round
+  expect(partialMode(newBoot, { ...newCaps, bootId: undefined }).off).toBeNull();
+  expect(partialMode({ ...newBoot, bootId: undefined }, newCaps).off).toBeNull();
+  expect(partialMode({ ...newBoot, bootId: "" }, { ...newCaps, bootId: "" }).off?.length).toBe(3);  // empty: an older report
+  // without ids (older Kiln) the second rule stays: a report older than the boot record is not this run's
+  expect(partialMode(serverBoot, { ...serverCaps, written: "2026-12-03T15:59:59Z" }).off).toBeNull();
+  expect(partialMode(serverBoot, serverCaps).off?.length).toBe(3);
+});
+
+test("a report with a boot id counts only wrong-side rows as the other side", () => {
+  const v = partialMode(newBoot, newCaps);
+  // service-missing client services are gaps in a report that has the side data (the core says wrong-side for them)
+  expect(v.off?.map((r) => r.name)).toEqual(["terrain.carve", "kiln.ui", "kiln.ui.values", "ui.values.detail", "kiln.ui.entitycheck", "ui.real_gap"]);
+  expect(v.otherSide.map((r) => r.name)).toEqual(["client.crosshair", "assets.textures", "ui.confirm"]);
+  const rows = [
+    { name: "kiln.ui", state: "unavailable", reason: "wrong-side", reasonText: "kiln-ui.dll serves the game client only (its manifest): not started on a dedicated server", source: "core" },
+    { name: "camera.local", state: "unavailable", reason: "wrong-side", reasonText: "no camera.local_* row is on: the local camera of a game client", source: "kiln" },
+    { name: "ui.text_styles", state: "unavailable", reason: "wrong-side", reasonText: "needs kiln.render: kiln.render comes from kiln-ui.dll, which serves the game client only: not here on a dedicated server", source: "kiln" },
+  ];
+  expect(partialMode(newBoot, { ...newCaps, capabilities: rows })).toMatchObject({ state: "verified", off: [], otherSide: rows });
+});
+
+test("older Kiln's client-only services: exactly the ones it reports on a dedicated server", () => {
+  for (const name of ["kiln.ui", "kiln.ui.theme", "kiln.ui.screenrows", "kiln.map", "kiln.render", "kiln.preview", "kiln.vfx",
+    "kiln.audio", "kiln.screen", "kiln.npcspeech", "kiln.steamguard"]) {
+    const row = { name, state: "unavailable", reason: "service-missing", reasonText: `${name} is not here (Kiln.Api needs v1)`, source: "kiln" };
+    expect(serverView([row]).otherSide, name).toEqual([row]);
+    expect(partialMode(newBoot, { ...newCaps, capabilities: [row] }).off, name).toEqual([row]);  // not for a new report
+  }
+  for (const name of ["kiln.ui.tick", "kiln.ui.input", "kiln.ui.widgets", "kiln.ui.chrome", "kiln.ui.blocks", "kiln.labbot", "kiln.camera"]) {
+    const row = { name, state: "unavailable", reason: "service-missing", reasonText: `${name} is not here (Kiln.Api needs v1)`, source: "kiln" };
+    expect(serverView([row]).off, name).toEqual([row]);
+  }
+  const needs = { name: "vfx.budget", state: "unavailable", reason: "service-missing",
+    reasonText: "needs kiln.vfx: kiln-vfx.dll skipped: kiln_plugin_main returned 3 (unavailable); kiln.log says why", source: "kiln" };
+  expect(serverView([needs]).otherSide).toEqual([needs]);
+  expect(partialMode(newBoot, { ...newCaps, capabilities: [needs] }).off).toEqual([needs]);
+});
+
+test("a millisecond boot start resolves a start in the same second as the restart", () => {
+  const startedAfter = Date.parse("2026-12-03T16:00:00.250Z");
+  const boot = { ...newBoot, started: "2026-12-03T16:00:00Z", written: "2026-12-03T16:00:02Z", bootStarted: "2026-12-03T16:00:00.400Z" };
+  const status = { state: "running" as const, pid: serverBoot.pid, boot, capabilities: { ...newCaps, written: "2026-12-03T16:00:03Z" } };
+  // no bootMs: the second rule alone could not tell this start from one before the click
+  expect(partialModes.serverPartialMode({ ...status, boot: { ...boot, bootStarted: undefined, bootId: undefined },
+    capabilities: { ...status.capabilities, bootId: undefined } }, { startedAfter }).off).toBeNull();
+  expect(partialModes.serverPartialMode(status, { startedAfter }).off?.length).toBe(6);
+  // the previous run started in the same second, before the click: never shown
+  expect(partialModes.serverPartialMode({ ...status, boot: { ...boot, bootStarted: "2026-12-03T16:00:00.100Z" } }, { startedAfter }).off).toBeNull();
+  expect(partialModes.serverPartialMode({ ...status, boot: { ...boot, bootStarted: "2026-12-03T16:00:00.250Z" } }, { startedAfter }).off?.length).toBe(6);
 });
 
 test("unavailable session rows and missing reports are not silently treated as normal", () => {
