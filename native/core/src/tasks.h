@@ -146,11 +146,17 @@ public:
     KilnResult snapshot_leases(KilnLeaseSnapshot* rows, uint32_t capacity, uint32_t* count) const;
     void edge(uint64_t session, uint64_t edge);
     void end_session(uint64_t session);
-    void edge(uint32_t world, uint64_t session, uint64_t edge);  // per world (Model::edge)
+    // A world's Post edge, on its tick thread: never waits for a lock another thread may hold for long (0.2.0-dev.32.17,
+    // a 2.1 s watchdog sweep froze both worlds' Post). The edge goes to Model::post_edge (applied now when the model is
+    // free, else by the model's next holder). Workers wait on an atomic generation, published and notified without
+    // taking the pool mutex or depending on a later edge or maintenance turn.
+    void edge(uint32_t world, uint64_t session, uint64_t edge);
     void end_session(uint32_t world, uint64_t session);
 
     // A watchdog sweep against the platform clock: one report per task over its age, with owner and name, delivered
-    // to `fn` outside every lock. Gated on the model's real state, so a cancelled or finished task never reports.
+    // to `fn` outside every lock. Gated on the model's real state, so a cancelled or finished task never reports. The
+    // pool mutex is held only to copy and to mark (never with the model's mutex or the stats' writer flag), so a slow
+    // sweep never holds up a tick thread's Post edge (0.2.0-dev.32.17).
     void run_watchdog(WatchFn fn, void* user);
     // The maintenance thread sweeps every watchdog_interval_ns and hands each new report to `fn` (outside every lock,
     // on the maintenance thread). nullptr stops it.
@@ -191,6 +197,7 @@ public:
     enum class Point : uint32_t {
         MetaPrepared,        // inside submit, everything allocated, before publication (a test may throw here)
         SubmitPublished,     // inside submit, after the model published, before it returns (under the pool mutex)
+        WatchStatesRead,     // watchdog model reads complete, before the pool's recheck (outside every lock)
         MaintenanceStopped,  // inside shutdown, after the maintenance thread was joined, before the workers are
     };
     void set_test_hook(std::function<void(Point)> hook);

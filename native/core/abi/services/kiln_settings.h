@@ -56,7 +56,7 @@ enum {
 typedef struct KilnSettingValue {
     uint32_t kind;     /* KILN_SETTING_*; on input 0 = take the setting's kind (integer or number, see set) */
     uint32_t reserved;
-    int64_t integer;   /* BOOL, INT, ENUM, DURATION (FLOAT: the value truncated)                               */
+    int64_t integer;   /* BOOL, INT, ENUM, DURATION (FLOAT: truncated, saturated to int64 limits)               */
     double number;     /* FLOAT (the others: the integer as a double)                                          */
 } KilnSettingValue;
 

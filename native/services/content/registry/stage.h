@@ -92,6 +92,11 @@ struct Env {
     // first registry read finds it ready instead of decoding the game's data on the caller's thread (dev.32 J1b). Unset: warm()
     // does nothing and the first use prepares the base, as before.
     std::function<void(std::function<void()> fn)> post_work;
+    // The calling thread steps a world (kiln.content: KilnApi.on_world_thread of any kind: the server's tick thread, the
+    // client's main thread). With post_work set, a resolved or base read there never prepares the deferred base or waits for
+    // its preparation (0.2.0-dev.32.17: a 15.8 s wait on the tick at load on a slow drive): it is refused (UNAVAILABLE) and the
+    // preparation is posted (warm). Unset: no thread is one (every reader prepares or waits, as before).
+    std::function<bool()> on_world_thread;
     // review of J1d: asks the view service to build its catalog on Kiln's worker, at the end of a start whose order names a mod that
     // reads registry views, so a first view call from the tick (an edit through a view, in Registries.Change) finds it built. Unset:
     // nothing (the first call builds it).
@@ -278,8 +283,14 @@ class Runner {
     // first call, finish() when Kiln.Host's order names a mod that reads registry views ("views": true) whose base the stage
     // could not read (such a mod makes the stage decode it at resources-ready, as a registry user does). Nothing when
     // the base is not deferred, already prepared or being prepared, or the start cannot prepare it; during the live handoff
-    // the job waits for the handoff to end (review of J1b). Any thread.
+    // the job waits for the handoff to end (review of J1b). A failed job permits a new attempt after a one-second backoff,
+    // requested by a later read (no waiting or decoding on that reader's world thread). Any thread.
     void warm();
+    // The deferred base is not prepared yet (and can be: a worker to prepare it, no failed start or preparation), so a resolved
+    // or base read on a world's thread is refused now (kiln.registry status flag KILN_REGISTRY_STATUS_PREPARING, 0.2.0-dev.32.17).
+    // It stays set until the base is ready or its preparation failed; a start that needs no registry values keeps its base
+    // deferred until the first read asks for it. Any thread.
+    bool preparing() const;
     Phase phase() const { return phase_.load(); }
     uint64_t generation() const;
     struct Counts {
@@ -299,6 +310,8 @@ class Runner {
     };
     bool field_info(const std::string& qualified, FieldInfo* out);
     // view 0 base, 1 stage (inside the caller's callback only), 2 resolved. Results: KILN_OK, NOT_FOUND, UNAVAILABLE, WRONG_THREAD.
+    // Base and resolved after the stage, on a world's thread (Env.on_world_thread) before the deferred base is ready: UNAVAILABLE
+    // at once, the preparation posted (preparing()); any other thread prepares it or waits for it. select alike.
     // Codex R4-02: limit, the bytes the value's text may take (a registry view batch's: what its answer has left); longer:
     // KILN_ERR_BUFFER_TOO_SMALL, the value measured (text_size) before any of its text is made.
     KilnResult read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out,
@@ -318,6 +331,7 @@ class Runner {
    private:
     void prune_plans();  // at the end of a successful start (finish): the plans no start needs any more (registry-fixes item 6)
     bool prepare_live(LiveData* out, std::string* why);
+    bool live_for_read(std::string* why);  // read/select: prepare_live, never waited for on a world's thread
     void notify_ready(const std::vector<uint64_t>& handles, Phase phase, uint64_t generation);
     struct Impl;
     std::unique_ptr<Impl> d_;

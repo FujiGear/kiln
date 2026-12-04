@@ -7,8 +7,10 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <limits>
 
 #include "nlohmann/json.hpp"
+#include "services/kiln_registry.h"
 
 namespace kset {
 
@@ -121,6 +123,15 @@ void effective_range(uint32_t kind, double cat_min, double cat_max, const Regist
     else *hi = *lo;
 }
 
+int64_t float_integer(double value) {
+    if (!std::isfinite(value)) return 0;
+    constexpr int64_t lo = std::numeric_limits<int64_t>::min(), hi = std::numeric_limits<int64_t>::max();
+    if (value <= static_cast<double>(lo)) return lo;
+    // double(hi) rounds to 2^63, which is not representable by int64.
+    if (value >= static_cast<double>(hi)) return hi;
+    return static_cast<int64_t>(value);
+}
+
 bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_signed, const KilnSettingValue& in, KilnSettingValue* out,
               std::string* why) {
     *out = KilnSettingValue{};
@@ -134,7 +145,7 @@ bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_si
                    false;
         if (std::fabs(x) > static_cast<double>(FLT_MAX)) return *why = name + ": " + num(x) + " is beyond what the game's float32 holds", false;
         out->number = x;
-        out->integer = static_cast<int64_t>(x);
+        out->integer = float_integer(x);
         return true;
     }
     int64_t i = in.integer;
@@ -406,6 +417,19 @@ bool plausible_number(uint32_t kind, double kept_min, double kept_max, double ma
                    static_cast<double>(v.integer) <= std::fmax(864000000000000.0, std::fmax(max, kept_max));
         default: return true;
     }
+}
+
+BoundsStep registry_bounds_step(bool status_ok, uint32_t phase, uint32_t flags, bool asked) {
+    if (!status_ok) return BoundsStep::Skip;
+    if (phase < KILN_REGISTRY_PHASE_START) return BoundsStep::Wait;  // the stage has not ended yet
+    if (asked && (flags & KILN_REGISTRY_STATUS_PREPARING)) return BoundsStep::Wait;  // still being prepared: no read until it clears
+    return BoundsStep::Read;
+}
+
+bool wait_for_prepared(bool refused, bool status_ok, uint32_t /*flags*/, bool /*asked*/) {
+    // `refused` counts only fields whose mapping is available (or could not be checked). PREPARING clearing can
+    // mean failure, not readiness: keep those pending so recovery cannot freeze the readme's defaults in place.
+    return refused && status_ok;
 }
 
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi) {

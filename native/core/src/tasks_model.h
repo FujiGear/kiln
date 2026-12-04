@@ -200,6 +200,15 @@ public:
     // one world never releases or cancels a task waiting on another. The forms above are world SERVER.
     void edge(uint32_t world, uint64_t session, uint64_t edge);
     void end_session(uint32_t world, uint64_t session);
+    // edge() for a world's tick thread, which never waits for the model mutex (0.2.0-dev.32.17: a 2.1 s watchdog sweep
+    // that held it stalled both worlds' Post): the edge is published for the mutex's next holder and applied now only
+    // when the mutex is free. Every member that takes the mutex applies a published edge first, so nothing reads the
+    // model without it, and a free worker's dequeue sees what it released. Two edges of one world before the next holder
+    // keep the later one (it releases all the earlier one would). An edge of a newer session than one still published
+    // waits for the mutex, so the older one is applied first; the core never posts one so (a world's STOPPING, or its
+    // next STARTED, ends the old session through end_session first). An edge of an older session than one still
+    // published changes nothing, as edge() would. True: applied now (or already covered); false: published.
+    bool post_edge(uint32_t world, uint64_t session, uint64_t edge);
 
     // ---- executor ----
     // The next work for a free worker of `slot`, round-robin across owners, under the caps; marks it running.
@@ -215,6 +224,14 @@ public:
     // Diagnostics (the watchdog): a record's state by handle alone, also after its owner was retired, for as long as
     // the record is outstanding; None once released or unknown. Not an owner-scoped public lookup.
     State diag_state(KilnHandle task) const;
+    // A pinned record for the watchdog's last recheck under the pool mutex, without taking the model mutex.
+    // State is published atomically at each model transition; the record remains alive after release/retire.
+    struct Diagnostic {
+        std::shared_ptr<Record> record;
+        State state() const;
+        bool cancel_requested() const;
+    };
+    Diagnostic diagnostic(KilnHandle task) const;
     std::string owner_name(KilnOwner owner) const;  // the bounded copy, also after retire ("" when unknown)
 
     // Test seam: called (outside the model mutex) at the points below; nullptr in production.
@@ -241,6 +258,8 @@ private:
     void leave_ring_if_done(Owner& o);
     // AFTER_STEP tasks (and released continuations) of `world` captured in a session older than `session`
     void cancel_waiting_before(uint32_t world, uint64_t session);
+    void edge_locked(uint32_t world, uint64_t session, uint64_t edge);  // mutex held: edge()
+    void apply_posted_locked();                                          // mutex held: the edges post_edge published
     void release_continuation(Owner& o, const std::shared_ptr<Record>& r);
     void place_after(Owner& o, const std::shared_ptr<Record>& r, uint32_t world, uint64_t session, uint64_t edge);
     std::shared_ptr<Record> find_lease(KilnHandle task) const;
@@ -263,6 +282,15 @@ private:
         uint64_t ended = 0;
     };
     Line lines_[kWorldLines];
+    // One world's edge published by post_edge and not applied yet. `busy` is held only to copy these three fields (by
+    // the posting tick thread and by the mutex holder that applies them), never across anything else.
+    struct Posted {
+        std::atomic_flag busy = ATOMIC_FLAG_INIT;
+        bool set = false;
+        uint64_t session = 0, edge = 0;
+    };
+    Posted posted_[kWorldLines];
+    std::atomic<bool> any_posted_{false};  // set after a slot is written, cleared before the slots are read
     bool closing_ = false;    // the process exit closed root admission for good (seal_all)
     std::size_t ready_ = 0, ready_max_ = 0, running_ = 0;
     uint32_t long_running_ = 0;

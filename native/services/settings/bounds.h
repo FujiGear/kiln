@@ -58,6 +58,10 @@ std::vector<std::string> overridden_widenings(const std::string& report);
 // (game_min/game_max, else min/max); otherwise what the game keeps at this start (min/max).
 void effective_range(uint32_t kind, double cat_min, double cat_max, const RegistryBound* b, double* lo, double* hi, bool game = false);
 
+// FLOAT's auxiliary integer: truncate when representable, saturate outside int64, 0 for non-finite input. Never
+// restrict the actual float value: the game's float32 holds much more than int64 can mirror.
+int64_t float_integer(double value);
+
 // What a setting of `kind` can store, without a range: a number for a number (a finite one that a float32 holds, for a factor:
 // enshrouded_server.json and the registry's bounds are JSON, which has no NaN or infinity), a whole number for a whole number
 // or a duration (one that fits the field's `width` bytes, signed or not, for KILN_SETTING_INT; any 64-bit nanosecond count
@@ -160,6 +164,22 @@ std::vector<SetLayer> emf_layers(const Store& store, const std::vector<std::stri
 // reach their type's own limit it would let any float through). Durations in ns. Kinds other than FLOAT and DURATION: true (the caller checks switches and
 // options).
 bool plausible_number(uint32_t kind, double kept_min, double kept_max, double max, const KilnSettingValue& v);
+
+// What kiln.settings does about the registry's difficulty bounds at a step (apply_registry_bounds: on the tick thread, at each
+// step until it read them). Since 0.2.0-dev.32.17 it never waits there for the registry's values (kiln_registry.h
+// KILN_REGISTRY_STATUS_PREPARING: a read on the tick is refused while they are prepared on Kiln's worker, and that refused read
+// is what asks for them). `status_ok`: kiln.registry's status answered; `phase`, `flags`: its KilnRegistryStatus; `asked`: an
+// earlier step's read was refused while they were being prepared.
+enum class BoundsStep {
+    Wait,  // ask again at a later step: the stage has not ended, or the values asked for are still being prepared
+    Read,  // read the bounds now (the readme's and the schema's ranges stand until they are read)
+    Skip,  // the registry cannot say (no status): the readme's ranges stand for good
+};
+BoundsStep registry_bounds_step(bool status_ok, uint32_t phase, uint32_t flags, bool asked);
+// After a step's reads: true when a mapped field answered UNAVAILABLE and the registry still answers status. A failed
+// preparation also clears PREPARING: that is not proof that a mapped field's defaults are final. Unmapped fields do
+// not count as `refused`; settings checks field_info so they never keep a start waiting for preparation.
+bool wait_for_prepared(bool refused, bool status_ok, uint32_t flags, bool asked);
 
 // A field's range in kiln.registry's schema_json ({"registries": {"difficulty": {"fields": {"<field>": {"min", "max"}}}}}).
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi);

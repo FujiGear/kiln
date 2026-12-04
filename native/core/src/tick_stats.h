@@ -9,6 +9,10 @@
 // [{hook, handlerMs, calls, mods:[{id, ms}]}]. This is time in hook handlers (mods' and Kiln's code), not the game's own
 // function: structured/typed continuations and nested handlers are excluded. Raw hooks are not measured. Old keys
 // and their formatting are unchanged. Normal steps only snapshot counters; names and sorting are slow-step work.
+// Since 0.2.0-dev.32.17, worst.hostSlow is optional, after slowHooks: {"name":"<handler>","ms":N}, the managed host's
+// slowest handler in that step (a Kiln service tick handler, a queued event, a part of Kiln.Host's own step or
+// "mod <id>"'s Pre) when it took at least 50 ms; the host names it through kiln.internal.tickstats.host
+// (tickstats_internal.h). A fixed-size copy: the step allocates nothing for it.
 // Each part is {max, total, over50}: its longest call, the sum over the window, and the calls longer than 50 ms. The fields
 // before "subs" keep their names and meanings. The tick thread only adds numbers into slots sized when the subscriber lists
 // change (Part::add, beat); owner names are looked up and the line is formatted when it is written, once a minute. Pure, so
@@ -132,6 +136,29 @@ struct OwnerMs {
     float ms = 0;
 };
 
+// The managed host's slowest handler in one step (worst.hostSlow, since 0.2.0-dev.32.17): fixed size, so keeping it
+// allocates nothing. ms 0: none.
+inline constexpr size_t kHostSlowName = 64;  // with its terminating 0
+struct HostSlow {
+    float ms = 0;
+    uint32_t len = 0;
+    char name[kHostSlowName] = {};
+};
+
+// A handler of `ms` replaces a faster one (and only that). A name longer than kHostSlowName - 1 bytes is cut at a
+// UTF-8 character boundary; a null name, or a time that is not a positive number, is ignored.
+inline void note(HostSlow& h, const char* name, size_t len, float ms) {
+    if (!name || !(ms > h.ms) || !std::isfinite(ms)) return;
+    if (len >= kHostSlowName) {
+        len = kHostSlowName - 1;
+        while (len > 0 && (static_cast<unsigned char>(name[len]) & 0xC0) == 0x80) --len;
+    }
+    for (size_t i = 0; i < len; ++i) h.name[i] = name[i];
+    h.name[len] = 0;
+    h.len = static_cast<uint32_t>(len);
+    h.ms = ms;
+}
+
 // The window's worst step: the one with the longest Pre + step + Post.
 struct Worst {
     float total = -1;  // -1: no step yet
@@ -139,6 +166,7 @@ struct Worst {
     unsigned hour = 0, minute = 0, second = 0, milli = 0;
     std::vector<OwnerMs> pre_subs, post_subs;  // reserved for the lists (reserve): copying these allocates nothing
     std::vector<kiln::hooks::timing::SlowHook> slow_hooks;  // only a slow step resolves hook/mod strings
+    HostSlow host_slow;  // since 0.2.0-dev.32.17: the managed host's slowest handler in that step
 };
 
 inline void reserve(Worst& w, const Subs& s) {
@@ -153,6 +181,7 @@ inline void reset(Worst& w) {
     w.pre_subs.clear();  // keeps the capacity
     w.post_subs.clear();
     w.slow_hooks.clear();
+    w.host_slow = HostSlow{};
 }
 
 // This step's times (ms) beat the window's worst: keeps them and every subscriber's time of this step. True when they did
@@ -206,6 +235,7 @@ struct Line {
     unsigned worst_hour = 0, worst_minute = 0, worst_second = 0, worst_milli = 0;
     std::vector<NamedMs> worst_post_subs, worst_pre_subs;  // worst_pre_subs: the kPreTop longest in that step
     std::vector<kiln::hooks::timing::SlowHook> slow_hooks;  // appended inside worst, absent when empty
+    HostSlow worst_host_slow;  // since 0.2.0-dev.32.17: inside worst after slowHooks, absent when ms is 0
     // Issue #49: the kiln.tasks window, appended after every older field. Absent (has_tasks false)
     // when the task pool does not exist, so a line without a pool keeps its old shape byte for byte.
     bool has_tasks = false;
@@ -466,6 +496,11 @@ inline std::string format(const Line& l) {
                 out += "]}";
             }
             out += ']';
+        }
+        if (l.worst_host_slow.ms > 0) {
+            out += ",\"hostSlow\":{\"name\":\"";
+            detail::escape(out, std::string(l.worst_host_slow.name, std::min<size_t>(l.worst_host_slow.len, kHostSlowName - 1)));
+            appendf(out, "\",\"ms\":%.3f}", fin(l.worst_host_slow.ms));
         }
         out += '}';
     }

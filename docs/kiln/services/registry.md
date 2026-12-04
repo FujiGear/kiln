@@ -111,6 +111,21 @@ writes, and their copied documents are evaluated once during deferred preparatio
 writer attribution. First-use decoding/preparation can cost more than a later commit; use ModLoad when that work should
 happen before a world. An unmapped or unproven field is refused, never inferred from a similar game field.
 
+### Deferred preparation and the worlds' threads
+
+Since 0.2.0-dev.32.17 a `read` or `select` on a world's thread never waits for that preparation (before, kiln-settings'
+first step waited 15.8 s for it on a player's slow drive). While the base is not prepared, such a call starts it on
+kiln.content's base worker (`Runner::warm`) and returns `KILN_ERR_UNAVAILABLE` at once; a later step reads the value. Off the worlds' threads `read` and `select` prepare the base and wait, as
+before. `status` sets `KILN_REGISTRY_STATUS_PREPARING` (`1u << 1`, since 0.2.0-dev.32.17) while a deferred base is
+neither prepared nor failed, so a caller can wait for it without asking again each step. The flag clears when an
+attempt succeeds or fails. A later world-thread read can retry a failed attempt on the worker, with a one-second
+backoff; reads on other threads can still prepare the base themselves. A cleared flag alone is not proof that every
+field can be read: use the result code and `field_info` to distinguish an unmapped field from a failed preparation.
+kiln-settings keeps mapped bounds pending through failures and applies them once they read successfully; unmapped
+fields keep their readme bounds. The live back-end's begin/commit/read path
+(`kiln.registry.live`, Kiln.Host's runtime passes) is unchanged: Kiln.Host flags the mods that use it, so their base is
+decoded at resources-ready, before a world.
+
 ### Entry points and worlds
 
 | Entry point | Inputs and lifetime |
@@ -205,9 +220,10 @@ reason, in Kiln words, into the buffer. Any thread: an advanced read decodes the
 lock. The catalog (every struct type kiln.types lists that kiln.assets has resources of) is built once per process at the first
 call after the stage; an advanced view's entries are listed when first needed (about 0.2 s for thousands of entries on the
 lab's server; the service lock is not held meanwhile, so no other call waits but one for the same view; a stable view's first
-read waits for the registry's base: the stage decodes it at resources-ready for a mod Kiln.Host flags as a view reader, `"views":
+read needs the registry's base: the stage decodes it at resources-ready for a mod Kiln.Host flags as a view reader, `"views":
 true` in the order, else `Runner::warm` prepares it on kiln.content's base worker from the view service's first call; the
-preparation runs outside the runner's lock, so no other registry call waits for it) and again when its type's resources change, and a
+preparation runs outside the runner's lock, so no other registry call waits for it, and since 0.2.0-dev.32.17 a read on a
+world's thread meanwhile returns `UNAVAILABLE` instead of waiting) and again when its type's resources change, and a
 call keeps the listing it started on. Code: `registry/views.{h,cpp}` (names, the alias table, values; plain data), `registry/view_service.{h,cpp}` (the
 service and the C table over an env), `registry/view_types.cpp` (the reflection as plain types), `registry/view_table.cpp`
 (the env over the game). Mod-facing: [registries/views.md](../modding/registries/views.md).

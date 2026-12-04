@@ -120,6 +120,8 @@ uintptr_t g_live_instance = 0, g_block = 0;
 std::vector<uint8_t> g_initial, g_last;
 uint64_t g_step = 0, g_next_try = 0;
 bool g_bounds_pending = true;  // the registry's difficulty bounds not read yet (apply_registry_bounds)
+bool g_bounds_asked = false;   // a read of them was refused while the registry prepared its values: waits for that (dev.32.17)
+bool g_schema_ranges = false;  // the schema's ranges of the bound fields are applied (at the first read, they need no values)
 std::string g_last_init_error;
 std::set<std::string> g_said_outside;  // settings kiln.log already named a mod's value outside the game's range for
 
@@ -191,7 +193,7 @@ KilnSettingValue decode(const Setting& s, const uint8_t* p) {
             float f;
             std::memcpy(&f, p, 4);
             v.number = f;
-            v.integer = std::isfinite(f) ? static_cast<int64_t>(f) : 0;
+            v.integer = float_integer(f);
             return v;
         }
         case KILN_SETTING_DURATION: std::memcpy(&v.integer, p, 8); break;
@@ -347,10 +349,13 @@ void build_catalog(const Reflected& R) {
 // kiln.settings' layers for mods' values; what the game keeps: with them), else the registry's resolved value (the game's data).
 // Restart fields: final once the registry's stage ended (START), so this runs once per process; before START it is tried again
 // at a later step. Without kiln.registry, or for a bound it cannot read (not mapped on this build), the readme's table stands.
-// Tick thread (info and set read the ranges there).
+// Tick thread (info and set read the ranges there). Never waits there for the registry's values (0.2.0-dev.32.17, a 15.8 s wait at
+// load on a slow drive): the readme's ranges stand and the schema's are applied at once; the registry's values, which a start
+// that read none prepares on Kiln's worker at the first read (kiln_registry.h KILN_REGISTRY_STATUS_PREPARING), are applied at the
+// first step they are ready (bounds.h registry_bounds_step).
 void apply_registry_bounds() {
     if (!g_bounds_pending) return;
-    const auto* R = static_cast<const KilnRegistryApi*>(
+    static const auto* R = static_cast<const KilnRegistryApi*>(
         g_api->service(KilnStr{KILN_REGISTRY_SERVICE, sizeof(KILN_REGISTRY_SERVICE) - 1}, KILN_REGISTRY_VERSION));
     if (!R || R->header.size < offsetof(KilnRegistryApi, report_json) + sizeof(R->report_json) || !R->status || !R->report_json ||
         !R->read || !R->schema_json) {
@@ -359,38 +364,57 @@ void apply_registry_bounds() {
     }
     KilnRegistryStatus st{};
     st.size = sizeof st;
-    if (R->status(&st) != KILN_OK) return void(g_bounds_pending = false);
-    if (st.phase < KILN_REGISTRY_PHASE_START) return;  // the stage has not ended yet
-    g_bounds_pending = false;
-    std::string text, schema;
+    const bool status_ok = R->status(&st) == KILN_OK;
+    switch (registry_bounds_step(status_ok, st.phase, st.flags, g_bounds_asked)) {
+        case BoundsStep::Wait: return;  // a later step
+        case BoundsStep::Skip: g_bounds_pending = false; return;
+        case BoundsStep::Read: break;
+    }
     KilnResult rc = KILN_OK;
+    if (!g_schema_ranges) {  // how far Kiln can widen each bound: the schema's, ready at the stage's end (no values needed)
+        g_schema_ranges = true;
+        std::string schema;
+        if (read_all([](char* buf, size_t cap, size_t* len) { return R->schema_json(buf, cap, len); }, &schema, &rc) && !schema.empty())
+            for (Setting& s : g_settings) {
+                if (!(s.flags & KILN_SETTING_F_RANGE)) continue;
+                double lo = 0, hi = 0;
+                const double unit = s.kind == KILN_SETTING_DURATION ? 1e9 : 1.0;
+                if (schema_range(schema, "difficulty", s.name + ".min", &lo, &hi)) s.field_lo = lo * unit;
+                if (schema_range(schema, "difficulty", s.name + ".max", &lo, &hi)) s.field_hi = hi * unit;
+            }
+    }
+    std::string text;
     std::map<std::string, RegistryBound> bounds;
-    if (read_all([R](char* buf, size_t cap, size_t* len) { return R->report_json(buf, cap, len); }, &text, &rc)) {
-        bounds = registry_bounds(text);
-        // review of OWNER-CALLS: a widened bound a later writer overrode (later wins, as for any registry edit) is said, not silent
-        for (const std::string& line : overridden_widenings(text))
-            logf(KILN_LOG_WARN, "settings: difficulty.%s (later wins): at this start the game keeps that mod's value only up to the later edit",
-                 line.c_str());
-    } else
-        logf(KILN_LOG_INFO, "settings: the registry's report is not readable (%d): the game's ranges are read field by field", static_cast<int>(rc));
-    if (!read_all([R](char* buf, size_t cap, size_t* len) { return R->schema_json(buf, cap, len); }, &schema, &rc)) schema.clear();
+    const bool have_report = read_all([](char* buf, size_t cap, size_t* len) { return R->report_json(buf, cap, len); }, &text, &rc);
+    if (have_report) bounds = registry_bounds(text);
     const KilnStr reg{"difficulty", 10}, id{"game:difficulty", 15};
+    bool refused = false;  // a resolved read answered UNAVAILABLE (not mapped on this build, or the values are not ready here)
     auto resolved = [&](const std::string& field, double* out) {
         std::string json;
         KilnResult r = KILN_OK;
         const KilnStr f{field.data(), field.size()};
         if (!read_all([&](char* buf, size_t cap, size_t* len) { return R->read(KILN_REGISTRY_VIEW_RESOLVED, reg, id, f, buf, cap, len); },
-                      &json, &r))
+                      &json, &r)) {
+            if (r == KILN_ERR_UNAVAILABLE) {
+                KilnRegistryFieldInfo info{};
+                info.size = sizeof info;
+                const std::string qualified = "difficulty." + field;
+                const bool mapped = !R->field_info ||
+                    R->field_info(KilnStr{qualified.data(), qualified.size()}, &info) != KILN_OK ||
+                    info.mapping == KILN_REGISTRY_MAPPED;
+                refused = refused || mapped;  // an unmapped field is final; an unreadable mapped field is not
+            }
             return false;
+        }
         char* end = nullptr;
         const double v = std::strtod(json.c_str(), &end);
         if (end == json.c_str() || !std::isfinite(v)) return false;
         *out = v;
         return true;
     };
-    std::string differ, widened;
-    int ranged = 0;
-    for (Setting& s : g_settings) {
+    // the registry's resolved values first, for every setting the report leaves out; nothing is changed before they all came
+    std::map<std::string, RegistryBound> found;
+    for (const Setting& s : g_settings) {
         if (!(s.flags & KILN_SETTING_F_RANGE)) continue;
         std::string key = s.name;
         for (char& c : key)
@@ -402,13 +426,37 @@ void apply_registry_bounds() {
             std::optional<double>& game = side[1] == 'i' ? b.game_min : b.game_max;
             double v = 0;
             if (!kept && resolved(s.name + "." + side, &v)) kept = game = v;
-            double lo = 0, hi = 0;
-            if (!schema.empty() && schema_range(schema, "difficulty", s.name + "." + side, &lo, &hi)) {
-                const double unit = s.kind == KILN_SETTING_DURATION ? 1e9 : 1.0;
-                if (side[1] == 'i') s.field_lo = lo * unit;
-                else s.field_hi = hi * unit;
-            }
         }
+        found[s.name] = std::move(b);
+    }
+    if (refused) {
+        KilnRegistryStatus now{};
+        now.size = sizeof now;
+        const bool now_ok = R->status(&now) == KILN_OK;
+        if (wait_for_prepared(true, now_ok, now.flags, g_bounds_asked)) {
+            // the refused read asked Kiln's worker to prepare the registry's values: read again once they are ready, at a later step
+            if (!g_bounds_asked && (now.flags & KILN_REGISTRY_STATUS_PREPARING))
+                logf(KILN_LOG_INFO, "settings: the registry prepares its values on Kiln's worker; the game's ranges from its difficulty "
+                                    "bounds follow when they are ready (the server readme's until then)");
+            g_bounds_asked = true;
+            return;
+        }
+    }
+    g_bounds_pending = false;
+    if (!have_report)
+        logf(KILN_LOG_INFO, "settings: the registry's report is not readable (%d): the game's ranges are read field by field", static_cast<int>(rc));
+    else
+        // review of OWNER-CALLS: a widened bound a later writer overrode (later wins, as for any registry edit) is said, not silent
+        for (const std::string& line : overridden_widenings(text))
+            logf(KILN_LOG_WARN, "settings: difficulty.%s (later wins): at this start the game keeps that mod's value only up to the later edit",
+                 line.c_str());
+    std::string differ, widened;
+    int ranged = 0;
+    for (Setting& s : g_settings) {
+        if (!(s.flags & KILN_SETTING_F_RANGE)) continue;
+        const auto at = found.find(s.name);
+        if (at == found.end()) continue;
+        RegistryBound& b = at->second;
         if (!b.min && !b.max) continue;  // the registry cannot say on this build: the readme's range
         const double table_min = s.min, table_max = s.max;
         effective_range(s.kind, table_min, table_max, &b, &s.min, &s.max, true);
@@ -611,6 +659,10 @@ void try_init(uintptr_t instance) {
         const KilnSettingValue v = decode(s, snap.data() + s.offset);
         if (!plausible(s, v)) {
             g_block = 0;
+            // a world may hold a value only the registry's bounds allow (a mod's, kept by Kiln's layer): until they are read
+            // (dev.32.17: never waited for on the tick), that is the likelier reason, and it is tried again
+            if (g_bounds_pending)
+                return give_up("waiting for the registry's difficulty bounds before the block's check (" + s.name + " = " + show(s, v) + ")");
             return give_up("the block does not look like GameSettings (" + s.name + " = " + show(s, v) +
                            "): changes stay off on this build");
         }
@@ -961,7 +1013,7 @@ KilnContentValue to_gate(const Setting& s, const KilnSettingValue& v) {
     KilnContentValue c{};
     switch (s.kind) {
         case KILN_SETTING_FLOAT:  // a float32 factor: its shortest decimal, so a hold of 1.7 reads back 1.7
-            c.type = KILN_CV_FLOAT, c.f = kiln_worldstate_float_value(static_cast<float>(v.number)), c.i = static_cast<int64_t>(c.f);
+            c.type = KILN_CV_FLOAT, c.f = kiln_worldstate_float_value(static_cast<float>(v.number)), c.i = float_integer(c.f);
             break;
         case KILN_SETTING_BOOL: c.type = KILN_CV_BOOL, c.i = v.integer ? 1 : 0, c.f = static_cast<double>(c.i); break;
         case KILN_SETTING_DURATION: c.type = KILN_CV_FLOAT, c.f = static_cast<double>(v.integer) / 1e9, c.i = v.integer / 1000000000; break;
@@ -976,7 +1028,7 @@ bool from_gate(const Setting& s, const KilnContentValue& c, KilnSettingValue* ou
     if (!std::isfinite(d)) return false;
     if (s.kind == KILN_SETTING_FLOAT) {
         out->number = d;
-        out->integer = static_cast<int64_t>(d);
+        out->integer = float_integer(d);
     } else if (s.kind == KILN_SETTING_DURATION) {
         if (std::fabs(d) > 9.2e9) return false;
         out->integer = std::llround(d * 1e9);

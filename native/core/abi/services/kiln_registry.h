@@ -130,8 +130,16 @@ enum { KILN_REGISTRY_FIELD_READ_ONLY = 1u << 0 };
 
 /* KilnRegistryStatus.flags. Bits a reader does not know are ignored. */
 enum {
-    KILN_REGISTRY_STATUS_FAILED = 1u << 0 /* the stage did not run to its end (an internal error): nothing of it was applied;
-                                             kiln.log and registry.json say why. The phase still moves on. */
+    KILN_REGISTRY_STATUS_FAILED = 1u << 0, /* the stage did not run to its end (an internal error): nothing of it was applied;
+                                              kiln.log and registry.json say why. The phase still moves on. */
+    /* since 0.2.0-dev.32.17: the BASE and RESOLVED views' values are not prepared yet (a start that needed none leaves them
+     * until something reads them; preparing them reads the game's data, seconds on a slow drive). Until it clears, read and
+     * select of those views on a thread that steps a world (the server's tick thread, a client's main thread) answer
+     * KILN_ERR_UNAVAILABLE at once and have Kiln's worker prepare them; on any other thread they wait for the values. It
+     * clears when the values are ready, or when a preparation attempt fails (kiln.log says why). A later world-thread
+     * read may retry a failed attempt on the worker without waiting. A cleared flag alone does not prove that a field
+     * can be read. An older Kiln never sets it. */
+    KILN_REGISTRY_STATUS_PREPARING = 1u << 1
 };
 
 /* KilnRegistryStatus grows only at its tail. A caller sets size to the struct it was built with: 40
@@ -257,7 +265,9 @@ typedef struct KilnRegistryApi {
      * registry: "items"; id: a Kiln id; field: a Kiln field path. KILN_ERR_NOT_FOUND: no such entry (or it was removed)
      * in that view. KILN_ERR_UNAVAILABLE: the view is not there yet (BASE before the stage, RESOLVED before START) or the
      * field is not mapped on this build. VIEW_STAGE: only inside the caller's stage callback (else WRONG_THREAD on
-     * another thread, UNAVAILABLE on the stage thread). BASE and RESOLVED: any thread. */
+     * another thread, UNAVAILABLE on the stage thread). BASE and RESOLVED: any thread; since 0.2.0-dev.32.17 a thread that
+     * steps a world never waits for the views' values: while status says KILN_REGISTRY_STATUS_PREPARING the read answers
+     * KILN_ERR_UNAVAILABLE there (ask again at a later step). */
     KilnResult(KILN_CALL* read)(uint32_t view, KilnStr registry, KilnStr id, KilnStr field, char* buf, size_t cap,
                                 size_t* out_len);
 

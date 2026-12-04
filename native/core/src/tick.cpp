@@ -97,6 +97,14 @@ void wait_watchdog() {
 bool g_post_warned = false;
 
 thread_local uint32_t g_typed_pre = 0;
+// kiln.internal.tickstats.host: the managed host's slowest handler in the step running on this thread, read when the step
+// ends (account_worst). Each step starts it empty and gives an outer step on the same thread its own back at its end.
+thread_local stats::HostSlow t_host_slow;
+struct HostSlowScope {
+    const stats::HostSlow outer = t_host_slow;
+    HostSlowScope() { t_host_slow.ms = 0; }
+    ~HostSlowScope() { t_host_slow = outer; }
+};
 struct TypedPreScope {
     bool active;
     explicit TypedPreScope(bool enabled) : active(enabled) { if (active) ++g_typed_pre; }
@@ -307,6 +315,15 @@ const KilnTickStatsInternalApi kTickStatsInternal = {
     &tickstats_remove,
 };
 
+// kiln.internal.tickstats.host note_slow: on the world's thread, during its Pre (Kiln.Host's PreTiming). Copies; never
+// allocates or locks.
+void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) { stats::note(t_host_slow, name, len, ms); }
+
+const KilnTickStatsHostApi kTickStatsHost = {
+    {sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION},
+    &tickstats_note_slow,
+};
+
 // The sections for the server world's line (write_line), in the order they were added. A section that throws, returns
 // nothing or more than the buffer, or whose owner is gone, is left out; section_ok checks the text when it is written.
 void collect_sections(std::vector<std::pair<std::string, std::string>>& out) {
@@ -382,6 +399,7 @@ void write_line(Window& w, const stats::Subs& slots, const char* world, double s
         l.worst_second = w.worst.second;
         l.worst_milli = w.worst.milli;
         l.slow_hooks = w.worst.slow_hooks;
+        l.worst_host_slow = w.worst.host_slow;
         l.worst_post_subs = stats::by_owner(w.worst.post_subs, name);
         l.worst_pre_subs = stats::by_owner(w.worst.pre_subs, name);
         stats::top(l.worst_pre_subs, stats::kPreTop);
@@ -424,6 +442,7 @@ void account_worst(Window& w, const stats::Subs& slots, float pre, float step, f
     auto slow_hooks = hooks::chain::slow_handlers(w.hook_start, pre + step + post);
     if (!stats::beat(w.worst, pre, step, post, wait, windows, slots, post_ran)) return;
     w.worst.slow_hooks = std::move(slow_hooks);
+    w.worst.host_slow = t_host_slow;  // a fixed-size copy: Kiln.Host's slowest handler of this step, if it named one
     SYSTEMTIME t;
     GetLocalTime(&t);
     w.worst.hour = t.wHour;
@@ -536,6 +555,7 @@ void gate_turn(uint32_t kind, uint64_t step) {
 uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr_t r9) {
     const double t0 = now_ms();
     KilnTickInfo info{};
+    const HostSlowScope host_slow;  // Kiln.Host has named no slow handler in this step yet
     try {
         hooks::chain::timing_snapshot(g_win.hook_start);
         TypedPreScope safe(true);
@@ -710,6 +730,7 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
     KindState& K = g_kind[kind];
     const double t0 = now_ms();
     KilnTickInfo info{};
+    const HostSlowScope host_slow;
     try {
         hooks::chain::timing_snapshot(K.win.hook_start);
         TypedPreScope safe(kind == KILN_WORLD_CLIENT && !worldinfo::server_world());
@@ -888,6 +909,7 @@ bool installed() { return g_installed && !g_faulted.load(); }
 bool waits_jobs() { return g_wait_jobs != nullptr; }
 
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &kTickStatsInternal; }
+const KilnTickStatsHostApi* tickstats_host_table() { return &kTickStatsHost; }
 
 StopDrain stop_drain(uint32_t kind) {
     return stop_drain_of(kind, image().side, installed(), lifecycle(), waits_jobs());

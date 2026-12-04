@@ -84,7 +84,7 @@ KILN_TEST_ASSERT(KILN_REGISTRY_TYPE_INT == 1 && KILN_REGISTRY_TYPE_FLOAT == 2 &&
                      KILN_REGISTRY_TYPE_ENUM == 4 && KILN_REGISTRY_TYPE_ID == 5 && KILN_REGISTRY_TYPE_LIST == 6,
                  "field type tags");
 KILN_TEST_ASSERT(KILN_REGISTRY_FIELD_READ_ONLY == 1u, "field flag bits");
-KILN_TEST_ASSERT(KILN_REGISTRY_STATUS_FAILED == 1u, "status flag bits");
+KILN_TEST_ASSERT(KILN_REGISTRY_STATUS_FAILED == 1u && KILN_REGISTRY_STATUS_PREPARING == 2u, "status flag bits");
 KILN_TEST_ASSERT(KILN_REGISTRY_MAX_IR_BYTES == 16u * 1024u * 1024u, "the largest IR document");
 
 /* every member's signature (a change is an ABI break) */

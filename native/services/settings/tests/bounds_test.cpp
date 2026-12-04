@@ -9,9 +9,11 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../bounds.h"
 #include "nlohmann/json.hpp"
+#include "services/kiln_registry.h"
 #include "services/kiln_settings.h"
 
 static int checks = 0, failed = 0;
@@ -153,7 +155,16 @@ int main() {
         CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(8), &out, &why) && out.number == 8,
               "enemyDamageFactor 8 (above the game's 2.5 and the readme's 5) is stored: " + why);
         CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(-3), &out, &why) && out.number == -3, "a negative factor too");
-        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(1e30), &out, &why), "1e30: a float32 holds it");
+        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(1e30), &out, &why) &&
+                  out.number == 1e30 && out.integer == INT64_MAX, "1e30 stays a float; its auxiliary integer saturates");
+        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(-1e30), &out, &why) &&
+                  out.number == -1e30 && out.integer == INT64_MIN, "a large negative float also stays unchanged");
+        CHECK(kset::float_integer(3.75) == 3 && kset::float_integer(-3.75) == -3, "representable floats truncate toward zero");
+        CHECK(kset::float_integer(9223372036854775808.0) == INT64_MAX &&
+                  kset::float_integer(-9223372036854775808.0) == INT64_MIN, "int64 limits are checked before the cast");
+        CHECK(kset::float_integer(std::nextafter(9223372036854775808.0, 0.0)) == INT64_MAX - 1023,
+              "the largest representable double below 2^63 is still converted exactly");
+        CHECK(kset::float_integer(NAN) == 0 && kset::float_integer(INFINITY) == 0, "non-finite auxiliary integers are zero");
         CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, I(7), &out, &why) && out.number == 7, "a whole number for a factor");
         CHECK(!kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(NAN), &out, &why) && why.find("JSON") != std::string::npos,
               "NaN is refused, saying which format cannot hold it: " + why);
@@ -468,6 +479,59 @@ int main() {
         CHECK(st.count("hello") && st.count("kiln-set/myheal") && st.count("emf:gone"), "another mod's widening of the same setting stays");
         CHECK(kset::note_removed(st, "set:MyHeal", "enemyDamageFactor") && kset::note_removed(st, "hello", "enemyDamageFactor") && st.size() == 1,
               "a SET mod's and a Kiln mod's go by their Gate mod id too");
+    }
+
+    // ---- 0.2.0-dev.32.17: the registry's bounds never waited for on the tick (player report: 15.8 s at load on a slow drive)
+    {
+        using kset::BoundsStep;
+        const uint32_t start = KILN_REGISTRY_PHASE_START, prep = KILN_REGISTRY_STATUS_PREPARING;
+        CHECK(kset::registry_bounds_step(false, 0, 0, false) == BoundsStep::Skip, "no status: the readme's ranges stand for good");
+        CHECK(kset::registry_bounds_step(true, KILN_REGISTRY_PHASE_FINAL, 0, false) == BoundsStep::Wait, "before START: a later step");
+        CHECK(kset::registry_bounds_step(true, start, prep, false) == BoundsStep::Read,
+              "values not prepared and not asked for yet: read (the tick's refused read is what asks Kiln's worker)");
+        CHECK(kset::registry_bounds_step(true, start, prep, true) == BoundsStep::Wait,
+              "asked and still being prepared: wait, without a read (status only, each step)");
+        CHECK(kset::registry_bounds_step(true, KILN_REGISTRY_PHASE_WORLDLOAD, 0, true) == BoundsStep::Read,
+              "the preparation done (flag clear): read again");
+        CHECK(kset::wait_for_prepared(true, true, prep, false) && kset::wait_for_prepared(true, true, prep, true) &&
+                  !kset::wait_for_prepared(false, true, prep, false) && !kset::wait_for_prepared(true, false, prep, false),
+              "a refused read waits while status says the values are being prepared");
+        CHECK(kset::wait_for_prepared(true, true, 0, false) && kset::wait_for_prepared(true, true, 0, true),
+              "a mapped field remains pending after a failed preparation, even when PREPARING cleared");
+        // one start, step by step, as apply_registry_bounds walks it: a deferred base, prepared on the worker meanwhile
+        struct Step {
+            uint32_t flags;      // status flags at the step
+            bool refused;        // a resolved read refused (UNAVAILABLE) at this step
+            uint32_t flags_now;  // status flags right after the reads
+        };
+        auto walk = [&](const std::vector<Step>& steps, int* reads) {
+            bool asked = false, applied = false;
+            *reads = 0;
+            for (const Step& st : steps) {
+                if (applied) break;
+                const BoundsStep what = kset::registry_bounds_step(true, start, st.flags, asked);
+                if (what != BoundsStep::Read) continue;
+                ++*reads;
+                if (kset::wait_for_prepared(st.refused, true, st.flags_now, asked)) {
+                    asked = true;
+                    continue;
+                }
+                applied = true;
+            }
+            return applied;
+        };
+        int reads = 0;
+        CHECK(walk({{prep, true, prep}, {prep, false, 0}, {prep, false, 0}, {0, false, 0}}, &reads) && reads == 2,
+              "refused while preparing, no reads while it lasts, the registry's bounds applied once ready (2 reads)");
+        CHECK(!walk({{prep, true, prep}, {0, true, 0}}, &reads) && reads == 2,
+              "a preparation that failed keeps mapped fields pending");
+        CHECK(walk({{prep, true, prep}, {0, true, 0}, {prep, false, 0}, {0, false, 0}}, &reads) && reads == 3,
+              "mapped fields are applied after preparation recovers, without losing the later bounds");
+        CHECK(walk({{0, false, 0}}, &reads) && reads == 1, "values already prepared: applied at the first read");
+        CHECK(walk({{prep, true, 0}, {0, false, 0}}, &reads) && reads == 2,
+              "the preparation ended between the refused read and the status: one more read takes the values");
+        CHECK(walk({{0, false, 0}}, &reads) && reads == 1,
+              "unmapped fields do not count as a deferred read and never wait forever");
     }
 
     std::printf("settings-bounds-test: %d checks, %d failed\n", checks, failed);
