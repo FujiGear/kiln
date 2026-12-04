@@ -196,6 +196,15 @@ public sealed class OfferServerTests : MapTestBase
         var deep = new MapOffer("leaf") { Argument = "bottom" };
         for (var i = 0; i < 20_000; i++) deep = new MapOffer($"level {i}") { Children = [deep] };
         MapActions.Offer("deep", deep);
+        // a submenu holding its own entry has no end: refused; one entry shared by two submenus is fine
+        var shared = new MapOffer("shared") { Argument = "s" };
+        var twice = new MapOffer("Two") { Children = [new MapOffer("A") { Children = [shared] }, new MapOffer("B") { Children = [shared] }] };
+        MapActions.Offer("twice", twice);
+        Assert.Equal(new[] { "Two", "A", "shared", "B", "shared" }, MapOfferServer.Flatten(twice, null).Select(f => f.Label));
+        var kids = new List<MapOffer>();
+        var loop = new MapOffer("loop") { Children = kids };
+        kids.Add(new MapOffer("inner") { Children = [loop] });
+        Assert.Throws<ArgumentException>(() => MapActions.Offer("loop", loop));
         Assert.Throws<ArgumentNullException>(() => MapActions.OfferProvider("p", null!));
         MapActions.OfferProvider("p", _ => []);
         Assert.Throws<ArgumentException>(() => MapActions.OfferProvider("p", _ => []));
@@ -289,12 +298,16 @@ public sealed class OfferServerTests : MapTestBase
     {
         MapActions.Handle("give", MapPermission.AnyPlayer, _ => MapActionResult.Done());
         MapActions.Offer("give", new MapOffer("Give to"));
-        MapActions.OfferProvider("give", _ => [new MapOffer("ok"), new MapOffer("") , new MapOffer("long") { Argument = new string('a', 600) }, null!]);
+        var kids = new List<MapOffer>();
+        var loop = new MapOffer("loop") { Children = kids };
+        kids.Add(new MapOffer("again") { Children = [loop] });
+        MapActions.OfferProvider("give", _ => [new MapOffer("ok"), new MapOffer("") , new MapOffer("long") { Argument = new string('a', 600) }, null!, loop]);
         var w = new MapProvideWire(1, 0, 0, null, 2, 0, null, [("modA", "give")]);
         var from = Joined(1, "Ana", 7);
         var a = MapOfferServer.ServeProvide(w, from, 1000);
-        Assert.Equal(new[] { "ok" }, a.Results.Single().Nodes.Select(n => n.Label));
-        Assert.Equal(3, Logs.Count(l => l.Contains("gave a bad entry")));
+        // the cycle's entries up to where it loops stay; the entry that loops back is left out with a line
+        Assert.Equal(new[] { "ok", "loop", "again" }, a.Results.Single().Nodes.Select(n => n.Label));
+        Assert.Equal(4, Logs.Count(l => l.Contains("gave a bad entry")));
         // anti-abuse, as kiln:map's requests: 20 a player per 10 s (the one above counted)
         for (var i = 0; i < 19; i++) Assert.Single(MapOfferServer.ServeProvide(w, from, 2000).Results);
         Assert.Empty(MapOfferServer.ServeProvide(w, from, 2001).Results);
@@ -416,13 +429,15 @@ public sealed class OfferClientTests : MapTestBase
     }
 
     [Fact]
-    public void NoneOfMapMenusPerModLimitsApplyToOffersNorDoOffersTakeTheModsRoom()
+    public void OffersAndTheModsOwnEntriesShowAllWithNoKilnLimits()
     {
-        MapOfferClient.Apply(Enumerable.Range(0, 200).Select(i => E($"o{i}", MapScope.Ground, nodes: N($"Offer {i}"))).ToArray(), null);
-        for (var i = 0; i < MapMenu.MaxEntriesPerMod; i++) MapMenu.Add(new MapMenuEntry($"Mine {i}"));
+        var longLabel = new string('o', 5_000);
+        MapOfferClient.Apply(Enumerable.Range(0, 200).Select(i => E($"o{i}", MapScope.Ground, nodes: N(i == 0 ? longLabel : $"Offer {i}"))).ToArray(), null);
+        for (var i = 0; i < 100; i++) MapMenu.Add(new MapMenuEntry($"Mine {i}"));
         var items = MapMenuModel.Build(Click()).Where(i => !i.IsHeading).ToList();
         Assert.Equal(200, items.Count(i => i.Offer is not null));
-        Assert.Equal(MapMenu.MaxEntriesPerMod, items.Count(i => i.Offer is null));
+        Assert.Equal(100, items.Count(i => i.Offer is null));
+        Assert.Contains(items, i => i.Label == longLabel);  // labels are not cut
         // and a submenu of any depth is built without recursion
         var nodes = new List<MapOfferNode> { N("top") };
         for (var i = 1; i < 30_000; i++) nodes.Add(N($"level {i}", i - 1, $"{i}"));
@@ -516,6 +531,11 @@ public sealed class OfferClientTests : MapTestBase
             Assert.Equal(("Top", "ü-arg", -4, "Oben"), (back.Entries[0].Nodes[0].Label, back.Entries[0].Nodes[0].Argument, back.Entries[0].Nodes[0].Order, back.Entries[0].Nodes[0].Labels[0].Text));
             Assert.Equal((0, (string?)null, 7), (back.Entries[0].Nodes[1].Parent, back.Entries[0].Nodes[1].Argument, back.Entries[0].Nodes[1].Order));
         }
+        // a language is a locale file's name: any length the mod gave it travels (no 64-byte read on the client)
+        var tag = new string('l', 200);
+        var lb = RoundTrip(new MapOffersWire(2, 0, 1, null, [E("lang", MapScope.Ground, nodes: N("Top", labels: [(tag, "text")]))]),
+            static (m, w) => m.Encode(w), static (ref NetReader r) => MapOffersWire.Decode(ref r));
+        Assert.Equal(tag, lb.Entries[0].Nodes[0].Labels[0].Language);
         var p = new MapProvideWire(3, 4592.7, 3153.4, null, 2, 2, Marker("a:1", "srv"), [("srv", "give")]);
         var pb = RoundTrip(p, static (m, w) => m.Encode(w), static (ref NetReader r) => MapProvideWire.Decode(ref r));
         Assert.Equal((p.Request, p.X, p.Z, p.Height, p.Marker), (pb.Request, pb.X, pb.Z, pb.Height, pb.Marker));

@@ -184,7 +184,7 @@ internal static class MapOfferWire
             var label = r.String();
             var k = Count(ref r);
             var labels = new (string, string)[k];
-            for (var j = 0; j < k; j++) labels[j] = (r.String(64), r.String());
+            for (var j = 0; j < k; j++) labels[j] = (r.String(), r.String());  // a language is a locale file's name: as long as the mod made it
             var order = r.VarInt();
             var hasArg = r.Bool();
             var arg = r.String(MapActions.MaxArgumentBytes);  // kiln:map v1's request carries at most this much
@@ -537,16 +537,23 @@ internal static class MapOfferServer
 
     /// <summary>An offer's entries in a flat list, each after its parent (no recursion over the mod's depth). The mod's own
     /// offer (<paramref name="bad"/> null) throws on a bad entry; a provider's entries (a <paramref name="bad"/> to tell)
-    /// leave a bad entry and its submenu out.</summary>
+    /// leave a bad entry and its submenu out. An entry inside its own submenu (the mod's lists form a loop) is a bad entry:
+    /// that menu has no end. One entry in several places is fine.</summary>
     internal static List<Flat> Flatten(MapOffer root, Action<string>? bad, int rootParent = -1, List<Flat>? into = null)
     {
         var nodes = into ?? new List<Flat>();
-        var stack = new Stack<(MapOffer? Offer, int Parent)>();
-        stack.Push((root, rootParent));
+        var stack = new Stack<(MapOffer? Offer, int Parent, bool Leave)>();
+        var path = new HashSet<MapOffer>(ReferenceEqualityComparer.Instance);  // the entries above the one at hand
+        stack.Push((root, rootParent, false));
         var first = true;
         while (stack.Count > 0)
         {
-            var (o, parent) = stack.Pop();
+            var (o, parent, leave) = stack.Pop();
+            if (leave)
+            {
+                path.Remove(o!);
+                continue;
+            }
             var missing = o is null ? "an entry is null"
                 : o.Label is null ? "an entry's label is null"
                 : first && o.Scope is null ? "the offer's scope is null"
@@ -556,6 +563,7 @@ internal static class MapOfferServer
                 // kiln:map v1's request carries at most this many bytes of an argument (MapActionWire.Decode)
                 : o.Argument is { } a && Encoding.UTF8.GetByteCount(a) > MapActions.MaxArgumentBytes
                     ? $"an entry's argument is longer than {MapActions.MaxArgumentBytes} UTF-8 bytes (kiln:map's request field)"
+                : path.Contains(o) ? $"the entry '{MapMenuModel.Quote(o.Label)}' is inside its own submenu: a menu with no end"
                 : null);
             first = false;
             if (why is not null)
@@ -570,8 +578,12 @@ internal static class MapOfferServer
             }
             var i = nodes.Count;
             nodes.Add(new Flat(parent, o!.Label!.Length > 0 ? o.Label : o.LabelKey!, o.LabelKey, o.Order, o.Argument));
-            if (o.Children is { } kids)
-                for (var k = kids.Count - 1; k >= 0; k--) stack.Push((kids[k], i));
+            if (o.Children is { Count: > 0 } kids)
+            {
+                path.Add(o);
+                stack.Push((o, i, true));
+                for (var k = kids.Count - 1; k >= 0; k--) stack.Push((kids[k], i, false));
+            }
         }
         return nodes;
     }
@@ -959,7 +971,7 @@ internal static class MapOfferClient
             var children = kids[i] is { } ks ? ks.OrderBy(k => nodes[k].Order).ThenBy(k => k).Select(k => items[k]).ToArray() : [];
             var label = Label(node, languages);
             var entry = new MapMenuEntry(label) { Action = key.Id, Argument = node.Argument, Order = node.Order };
-            items[i] = new MapMenuItem(MapMenuModel.Clip(label), true, null, entry, null, key.Mod, children, Offer: key);
+            items[i] = new MapMenuItem(label, true, null, entry, null, key.Mod, children, Offer: key);
         }
         return items;
     }

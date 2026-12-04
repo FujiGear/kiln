@@ -30,8 +30,8 @@ public sealed record MapActionResult(MapActionStatus Status, string? Reason) : I
     public bool Ok => Status == MapActionStatus.Ok;
 
     /// <summary>A line the action sends back with an ok (shown by the mod's <see cref="MapMenuEntry.OnResult"/>), or
-    /// null. A joined client gets at most 512 UTF-8 bytes of it (cut at a whole character), and at most 128 characters of a
-    /// <see cref="Reason"/>.</summary>
+    /// null. A joined client gets at most 512 UTF-8 bytes of it and of a <see cref="Reason"/> (cut at a whole character):
+    /// the size of those fields in kiln:map v1's answer, which every Kiln game reads.</summary>
     public string? Message { get; init; }
 
     /// <summary>Done, with an optional message for the player.</summary>
@@ -257,17 +257,22 @@ public abstract record MapPermission
 /// <para>The server knows the sender from its connection: <see cref="MapActionRequest.Player"/> is never taken from the
 /// message. The marker, position and argument are what the client sent: check what matters (the mod's own records, the
 /// distance) in the handler.</para>
-/// <para>Limits (Kiln's policy): ids of 1 to 48 of <c>A-Z a-z 0-9 _ . - :</c>, 64 actions per mod, arguments up to 512 UTF-8
-/// bytes, 20 requests a player per 10 seconds (more are refused), 10 seconds for an answer (then failed).</para>
+/// <para>Kiln does not limit how many actions a mod declares (since 0.2.0-dev.32.17; 64 before). What kiln:map v1's
+/// request carries: ids of 1 to 48 of <c>A-Z a-z 0-9 _ . - :</c> and arguments up to 512 UTF-8 bytes. Against a remote
+/// player's flood: 20 requests a player per 10 seconds (more are refused). The player's game waits 10 seconds for an answer
+/// (then failed).</para>
 /// <para>Threads: the permission check and the handler run on the server world's tick thread. <see cref="Run"/> any thread;
 /// its task completes on the client's main thread.</para>
 /// </remarks>
 public static partial class MapActions
 {
-    /// <summary>The most UTF-8 bytes of <see cref="MapMenuEntry.Argument"/>.</summary>
+    /// <summary>The most UTF-8 bytes of <see cref="MapMenuEntry.Argument"/>: the size of that field in the request a
+    /// player's game sends (kiln:map v1).</summary>
     public const int MaxArgumentBytes = 512;
 
-    /// <summary>The most actions one mod declares.</summary>
+    /// <summary>Not used since 0.2.0-dev.32.17: Kiln does not limit how many map actions a mod declares. Before, the most
+    /// actions one mod could declare.</summary>
+    [Obsolete("Kiln no longer limits how many map actions a mod declares (since 0.2.0-dev.32.17): this value is not used.")]
     public const int MaxActionsPerMod = 64;
 
     /// <summary>Declares the map action <paramref name="id"/> of the calling mod on the server: <paramref name="permission"/>
@@ -312,6 +317,6 @@ public static partial class MapActions
     {
         ArgumentNullException.ThrowIfNull(id, param);
         if (id.Length is 0 or > 48 || !id.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '.' or '-' or ':'))
-            throw new ArgumentException($"a map action id is 1 to 48 of A-Z a-z 0-9 _ . - : ('{MapMenuModel.Clip(id)}')", param);
+            throw new ArgumentException($"a map action id is 1 to 48 of A-Z a-z 0-9 _ . - : ('{MapMenuModel.Quote(id)}')", param);
     }
 }

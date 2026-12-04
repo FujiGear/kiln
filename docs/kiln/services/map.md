@@ -97,7 +97,7 @@ foreach (var r in entries) if (!r.Ok) Log.Warn($"map menu: {r.Reason}");   // no
 ```
 
 - An entry has a label (or a `LabelKey` of the mod's locale files), a `Group` (default: the mod's name) and an `Order`,
-  a `State` (shown, hidden, or disabled with a reason shown as its tooltip), `Children` (a submenu, three levels deep),
+  a `State` (shown, hidden, or disabled with a reason shown as its tooltip), `Children` (a submenu, any depth),
   `OnSelect`, and an optional `Action` of the same mod with an `Argument` and an `OnResult`.
 - Scopes: `Anywhere`, `Ground` (no marker), `AnyMarker`, `OwnMarkers(idPrefix)`, `MarkersOf(modId, idPrefix)`,
   `MarkerIcon(icon)`. A provider is called per click in its scope and returns the entries for that spot; its entries are
@@ -117,8 +117,12 @@ foreach (var r in entries) if (!r.Ok) Log.Warn($"map menu: {r.Reason}");   // no
   rows whose look and focus nobody could check without a game client. [docs/re/map.md](../../re/map.md) section 8 has
   the details. Kiln's popup is drawn by its overlay at the cursor; it closes on a choice, "Cancel", a click outside it
   and when the map closes.
-- Limits (Kiln's policy): 64 registrations per mod, 32 entries per mod in one menu, 128 in all, labels up to 128
-  characters. A server's offers are not counted.
+- **No Kiln limits** (since 0.2.0-dev.32.17): any number of registrations and entries per mod and per menu, labels of
+  any length, submenus of any depth. Before, Kiln allowed 64 registrations and 32 entries per mod, 128 entries in a menu,
+  labels of 128 characters and three levels; `MapMenu.MaxRegistrationsPerMod`, `MaxEntriesPerMod` and `MaxEntries` stay
+  for old builds, marked obsolete and not used. An entry needs a label or a `LabelKey`. One entry may be in several
+  submenus, but an entry inside its own submenu is refused (`ArgumentException`; that menu has no end). If a mod's list
+  forms such a loop after it was added, Kiln leaves the entry out where it loops and says so in kiln.log.
 
 ## The game's own map menu (`MapGameMenu`)
 
@@ -182,8 +186,12 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
 - **Dedicated server:** the request travels over Kiln.Network's channel `kiln:map` v1 (not required: players without it
   are not refused). **Hosted game:** client and server are this process: the request is served on the server world's
   tick thread with the host's own player as the sender, without the network.
-- Limits (Kiln's policy): ids of 1 to 48 of `A-Z a-z 0-9 _ . - :`, 64 actions per mod, arguments up to 512 UTF-8 bytes,
-  20 requests a player per 10 seconds, 10 seconds for an answer.
+- **No Kiln limit on how many actions a mod declares** (since 0.2.0-dev.32.17; 64 before, and
+  `MapActions.MaxActionsPerMod` stays, obsolete and not used). What kiln:map v1 carries: ids of 1 to 48 of
+  `A-Z a-z 0-9 _ . - :` and arguments up to 512 UTF-8 bytes in the request; a reason and a message of up to 512 UTF-8 bytes
+  each in the answer (a longer one is cut at a whole character; before 0.2.0-dev.32.17 a reason was also cut to 128
+  characters). Against a remote player's flood: 20 requests a player per 10 seconds. The player's game waits 10 seconds
+  for an answer.
 - The marker, position and argument are what the client sent: check what matters on the server (the sample looks the
   base up again from the marker's id and only accepts its own markers).
 
@@ -285,9 +293,9 @@ var who = MapActions.OfferProvider("give-altar", r => Online().Select(p => new M
   entries come after the offer's own `Children`. When no answer comes within a map action's wait (10 seconds), the
   player's game stops waiting and keeps the static entries; the server never cuts the provider short. An offer whose
   submenu is then empty leaves the menu. A provider that throws or returns null adds nothing (kiln.log says why).
-- **No Kiln caps.** Kiln does not limit how many offers, children or levels a mod has, or how long its provider runs.
-  None of `MapMenu`'s per-mod limits count offers, and offers do not take room from the player's own mods. The only
-  limits are wire limits: an action id of 1 to 48 characters and an argument of at most 512 UTF-8 bytes (kiln:map v1's
+- **No Kiln caps.** Kiln does not limit how many offers, children or levels a mod has, how long their labels are, or how
+  long its provider runs. An entry inside its own submenu is refused (`ArgumentException`), or left out with a line for a
+  provider's entries: that menu has no end. The only limits are wire limits: an action id of 1 to 48 characters and an argument of at most 512 UTF-8 bytes (kiln:map v1's
   request fields). A message holds at most `network.json`'s `maxMessageBytes` (256 KiB unless the server sets more), so a
   player's list goes in parts. An offer larger than one message is not sent, and kiln.log says so. A player's provider
   requests count against an anti-abuse rate (20 per 10 seconds), as kiln:map's requests do.

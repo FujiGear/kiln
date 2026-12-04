@@ -141,8 +141,6 @@ internal static class MapActionServer
         lock (Lock)
         {
             if (Actions.ContainsKey((modId, id))) throw new ArgumentException($"{modId} already declared the map action {id}", nameof(id));
-            if (Actions.Values.Count(x => x.Mod == modId) >= MapActions.MaxActionsPerMod)
-                throw new ArgumentException($"{modId} declares {MapActions.MaxActionsPerMod} map actions already", nameof(id));
             Actions[(modId, id)] = a;
         }
         MapOfferServer.Changed();  // an offer of this action can go out now
@@ -251,7 +249,7 @@ internal static class MapActionServer
             MapCalls.Log(LogLevel.Error, $"serving a map action failed: {e}");
             r = MapActionResult.Fail("the server could not serve the map action");
         }
-        t.Answer(from, new MapAnswerWire(w.Request, (byte)r.Status, Fit(MapMenuModel.Clip(r.Reason), MapAnswerWire.MaxText),
+        t.Answer(from, new MapAnswerWire(w.Request, (byte)r.Status, Fit(r.Reason, MapAnswerWire.MaxText),
             Fit(r.Message, MapAnswerWire.MaxText)));
     }
 

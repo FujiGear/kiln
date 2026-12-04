@@ -427,10 +427,15 @@ public sealed class MenuTests : MapTestBase
         var travel = Assert.Single(items);
         Assert.Equal("Travel", travel.Label);
         Assert.Equal(new[] { "Here" }, travel.Children.Select(c => c.Label));
-        Assert.Throws<ArgumentException>(() => MapMenu.Add(new MapMenuEntry("1")
+        // four levels (three was Kiln's limit before 0.2.0-dev.32.17): taken and built
+        MapMenuModel.ResetForTests();
+        MapMenuModel.TestCaller = ("modA", "Mod A");
+        Assert.True(MapMenu.Add(new MapMenuEntry("1")
         {
             Children = [new MapMenuEntry("2") { Children = [new MapMenuEntry("3") { Children = [new MapMenuEntry("4")] }] }],
-        }));
+        }).Ok);
+        var one = MapMenuModel.Build(Click()).Single(i => !i.IsHeading);
+        Assert.Equal("4", one.Children[0].Children[0].Children[0].Label);
     }
 
     [Fact]
@@ -448,21 +453,61 @@ public sealed class MenuTests : MapTestBase
     }
 
     [Fact]
-    public void LimitsAndBadEntriesAreRefused()
+    public void BadEntriesAreRefusedAndKilnHasNoLimitsOnCountsLabelsOrDepth()
     {
         Assert.Throws<ArgumentException>(() => MapMenu.Add(new MapMenuEntry("")));
-        Assert.Throws<ArgumentException>(() => MapMenu.Add(new MapMenuEntry(new string('x', 129))));
         Assert.Throws<ArgumentException>(() => MapMenu.Add(new MapMenuEntry("x") { Action = "bad id!" }));
+        // kiln:map v1's request carries at most 512 bytes of an argument (a wire limit)
         Assert.Throws<ArgumentException>(() => MapMenu.Add(new MapMenuEntry("x") { Action = "a", Argument = new string('a', 513) }));
-        for (var i = 0; i < MapMenu.MaxRegistrationsPerMod; i++) Assert.True(MapMenu.Add(new MapMenuEntry("e" + i)).Ok);
-        var full = MapMenu.Add(new MapMenuEntry("one too many"));
-        Assert.False(full.Ok);
-        Assert.Contains("Full", full.Reason);
-        // a provider's entries past 32 for one mod are cut
+        // no cap on labels (0.2.0-dev.32.17): shown whole
+        var longLabel = new string('x', 10_000);
+        Assert.True(MapMenu.Add(new MapMenuEntry(longLabel)).Ok);
+        Assert.Contains(MapMenuModel.Build(Click()), i => i.Label == longLabel);
+        // no cap on registrations (was 64 a mod)
         MapMenuModel.ResetForTests();
+        MapMenuModel.TestCaller = ("modA", "Mod A");
+        for (var i = 0; i < 500; i++) Assert.True(MapMenu.Add(new MapMenuEntry("e" + i)).Ok);
+        Assert.Equal(500, MapMenuModel.Build(Click()).Count(i => !i.IsHeading));
+        // no cap on a provider's entries (was 32 a mod in one menu, 128 in all)
         MapMenuModel.TestCaller = ("modC", "Mod C");
-        MapMenu.AddProvider(MapScope.Anywhere, _ => Enumerable.Range(0, 100).Select(i => new MapMenuEntry("p" + i)));
-        Assert.Equal(MapMenu.MaxEntriesPerMod, MapMenuModel.Build(Click()).Count(i => !i.IsHeading));
+        MapMenu.AddProvider(MapScope.Anywhere, _ => Enumerable.Range(0, 300).Select(i => new MapMenuEntry("p" + i)));
+        Assert.Equal(800, MapMenuModel.Build(Click()).Count(i => !i.IsHeading));
+        // no cap on depth (was three levels): built without recursion
+        MapMenuModel.ResetForTests();
+        MapMenuModel.TestCaller = ("modD", "Mod D");
+        var deep = new MapMenuEntry("leaf") { Action = "a" };
+        for (var i = 0; i < 20_000; i++) deep = new MapMenuEntry($"level {i}") { Children = [deep] };
+        Assert.True(MapMenu.Add(deep).Ok);
+        var depth = 0;
+        for (var r = MapMenuModel.Build(Click()).Single(i => !i.IsHeading); r.Children.Count > 0; r = r.Children[0]) depth++;
+        Assert.Equal(20_000, depth);
+        // a submenu that holds its own entry has no end: refused (a shared entry in two places is fine)
+        var shared = new MapMenuEntry("shared") { Action = "a" };
+        Assert.True(MapMenu.Add(new MapMenuEntry("two") { Children = [new MapMenuEntry("A") { Children = [shared] }, new MapMenuEntry("B") { Children = [shared] }] }).Ok);
+        var kids = new List<MapMenuEntry>();
+        var loop = new MapMenuEntry("loop") { Children = kids };
+        kids.Add(new MapMenuEntry("inner") { Children = [loop] });
+        Assert.Throws<ArgumentException>(() => MapMenu.Add(loop));
+    }
+
+    [Fact]
+    public void AnEntryListChangedIntoACycleAfterItWasAddedIsCutWhereItLoops()
+    {
+        var kids = new List<MapMenuEntry> { new("leaf") { Action = "a" } };
+        var top = new MapMenuEntry("top") { Children = kids };
+        Assert.True(MapMenu.Add(top).Ok);
+        kids.Add(top);  // the mod's own list, changed later
+        var row = MapMenuModel.Build(Click()).Single(i => !i.IsHeading);
+        Assert.Equal(new[] { "leaf" }, row.Children.Select(c => c.Label));
+        Assert.Contains(Logs, l => l.Contains("its own submenu"));
+        // a provider's entry with a cycle is a bad entry: left out with a line, the others shown
+        MapMenuModel.TestCaller = ("modB", "Mod B");
+        var pk = new List<MapMenuEntry>();
+        var bad = new MapMenuEntry("bad") { Children = pk };
+        pk.Add(bad);
+        MapMenu.AddProvider(MapScope.Anywhere, _ => [bad, new MapMenuEntry("good")]);
+        Assert.Contains(MapMenuModel.Build(Click()), i => i.Label == "good");
+        Assert.DoesNotContain(MapMenuModel.Build(Click()), i => i.Label == "bad");
     }
 
     [Fact]
@@ -580,6 +625,22 @@ public sealed class ActionTests : MapTestBase
         var h = MapActions.Handle("other", MapPermission.AnyPlayer, _ => MapActionResult.Done());
         h.Dispose();
         Assert.Null(MapActionServer.Find("modA", "other"));
+        // no cap on how many actions a mod declares (was 64 a mod; 0.2.0-dev.32.17)
+        for (var i = 0; i < 300; i++) MapActions.Handle($"many.{i}", MapPermission.AnyPlayer, _ => MapActionResult.Done());
+        Assert.NotNull(MapActionServer.Find("modA", "many.299"));
+    }
+
+    [Fact]
+    public async Task AReasonReachesTheClientWholeUpToTheAnswersWireField()
+    {
+        // was cut to 128 characters; now only kiln:map v1's answer field (512 UTF-8 bytes, what the client reads) cuts it
+        var reason = new string('r', 500);
+        MapActions.Handle("act", MapPermission.Custom(_ => reason), _ => MapActionResult.Done());
+        T.OnRequest!(new MapActionWire(3, "modA", "act", 1, 2, null, 2, 0, null, null), From());
+        T.RunAll();
+        await Task.Yield();
+        var (_, a) = Assert.Single(T.Answers);
+        Assert.Equal(reason, a.Reason);
     }
 
     [Fact]
