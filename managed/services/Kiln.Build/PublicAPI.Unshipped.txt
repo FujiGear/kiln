@@ -3,6 +3,42 @@ Kiln.BuildEditKind.State = 15 -> Kiln.BuildEditKind
 Kiln.BuildEditKind.Water = 14 -> Kiln.BuildEditKind
 Kiln.BuildOptions.Scale.get -> float?
 Kiln.BuildOptions.Scale.init -> void
+Kiln.PlacementCheck
+Kiln.PlacementCheck.<Clone>$() -> Kiln.PlacementCheck!
+Kiln.PlacementCheck.BoundsMax.get -> Kiln.WorldPosition
+Kiln.PlacementCheck.BoundsMax.init -> void
+Kiln.PlacementCheck.BoundsMin.get -> Kiln.WorldPosition
+Kiln.PlacementCheck.BoundsMin.init -> void
+Kiln.PlacementCheck.BuildZoneRequired.get -> bool
+Kiln.PlacementCheck.BuildZoneRequired.init -> void
+Kiln.PlacementCheck.DisplayName.get -> string!
+Kiln.PlacementCheck.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.PlacementCheck.Equals(Kiln.PlacementCheck? other) -> bool
+Kiln.PlacementCheck.InhibitCheck.get -> string!
+Kiln.PlacementCheck.InhibitCheck.init -> void
+Kiln.PlacementCheck.Item.get -> string!
+Kiln.PlacementCheck.Item.init -> void
+Kiln.PlacementCheck.ItemId.get -> uint
+Kiln.PlacementCheck.ItemId.init -> void
+Kiln.PlacementCheck.NoBuildMax.get -> Kiln.WorldPosition
+Kiln.PlacementCheck.NoBuildMax.init -> void
+Kiln.PlacementCheck.NoBuildMin.get -> Kiln.WorldPosition
+Kiln.PlacementCheck.NoBuildMin.init -> void
+Kiln.PlacementCheck.Ok.get -> bool
+Kiln.PlacementCheck.PlacementCheck() -> void
+Kiln.PlacementCheck.Refused.get -> Kiln.PlacementZones
+Kiln.PlacementCheck.Refused.init -> void
+Kiln.PlacementCheck.RequiresAltarSlot.get -> bool
+Kiln.PlacementCheck.RequiresAltarSlot.init -> void
+Kiln.PlacementCheck.WaterAllowed.get -> bool
+Kiln.PlacementCheck.WaterAllowed.init -> void
+Kiln.PlacementCheck.Zones.get -> Kiln.PlacementZones
+Kiln.PlacementCheck.Zones.init -> void
+Kiln.PlacementZones
+Kiln.PlacementZones.NoBuild = 1 -> Kiln.PlacementZones
+Kiln.PlacementZones.NoBuildStrict = 2 -> Kiln.PlacementZones
+Kiln.PlacementZones.None = 0 -> Kiln.PlacementZones
+Kiln.PlacementZones.OutsidePlayableArea = 4 -> Kiln.PlacementZones
 Kiln.UndoResult.WaterMissing.get -> double
 Kiln.UndoResult.WaterMissing.init -> void
 Kiln.UndoResult.WaterRestored.get -> double
@@ -70,7 +106,11 @@ Kiln.WaterResult.Ok.init -> void
 Kiln.WaterResult.Reason.get -> string!
 Kiln.WaterResult.Reason.init -> void
 Kiln.WaterResult.WaterResult(bool Ok, string! Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId) -> void
+const Kiln.Build.PlacementCapability = "build.placement" -> string!
 const Kiln.Water.UnitsPerCell = 256 -> int
+override Kiln.PlacementCheck.Equals(object? obj) -> bool
+override Kiln.PlacementCheck.GetHashCode() -> int
+override Kiln.PlacementCheck.ToString() -> string!
 override Kiln.WaterColumn.Equals(object? obj) -> bool
 override Kiln.WaterColumn.GetHashCode() -> int
 override Kiln.WaterColumn.ToString() -> string!
@@ -80,7 +120,12 @@ override Kiln.WaterOptions.ToString() -> string!
 override Kiln.WaterResult.Equals(object? obj) -> bool
 override Kiln.WaterResult.GetHashCode() -> int
 override Kiln.WaterResult.ToString() -> string!
+static Kiln.Build.CheckPlacement(string! item, Kiln.WorldPosition position, System.Numerics.Quaternion rotation) -> Kiln.PlacementCheck!
+static Kiln.Build.CheckPlacementZones(Kiln.WorldPosition noBuildMin, Kiln.WorldPosition noBuildMax, Kiln.WorldPosition boundsMin, Kiln.WorldPosition boundsMax) -> Kiln.PlacementZones
+static Kiln.Build.PlacementAvailable.get -> bool
 static Kiln.Build.PropScaleAvailable.get -> bool
+static Kiln.PlacementCheck.operator !=(Kiln.PlacementCheck? left, Kiln.PlacementCheck? right) -> bool
+static Kiln.PlacementCheck.operator ==(Kiln.PlacementCheck? left, Kiln.PlacementCheck? right) -> bool
 static Kiln.Water.Available.get -> bool
 static Kiln.Water.BehaviourOf(byte material) -> Kiln.WaterBehaviour
 static Kiln.Water.Clear(Kiln.CellBox box, Kiln.WaterOptions? options = null) -> System.Threading.Tasks.Task<Kiln.WaterResult!>!

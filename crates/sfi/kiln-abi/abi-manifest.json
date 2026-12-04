@@ -934,9 +934,10 @@
             "terrain_budget_charge": 144,
             "terrain_budget_reserve": 136,
             "write": 40,
-            "write_by": 184
+            "write_by": 184,
+            "zone_query": 224
           },
-          "size": 224
+          "size": 232
         },
         "KilnBuildBase": {
           "align": 8,
@@ -1143,9 +1144,21 @@
             "size": 0
           },
           "size": 72
+        },
+        "KilnBuildZoneQuery": {
+          "align": 8,
+          "fields": {
+            "bounds_max": 80,
+            "bounds_min": 56,
+            "no_build_max": 32,
+            "no_build_min": 8,
+            "result": 4,
+            "size": 0
+          },
+          "size": 104
         }
       },
-      "sha256": "f72d6e1896107aca3b77e3fe1806ff93e8eabc42ffd6f79d1e430e324587e392"
+      "sha256": "927d1733babd7663300c2658ed9416eb20e80da47a43e47211f15b2acfa53196"
     },
     "native/core/abi/services/kiln_camera.h": {
       "function_macros": [],
@@ -13588,7 +13601,7 @@
   },
   "outputs": {
     "src/bindings.rs": "3fe0fba7a8a906f56219d758365fff33d232e60dfd6a0b3e516fcad68feaaa59",
-    "src/layout.rs": "942c9d3740e3f56e0c3ef4f3225df6f81acf2589bd45e1f932961d86e0e596a7",
+    "src/layout.rs": "4d1c72b0c115d9e632ea9416c16b164a894e245eba3a02d1cb00f48f30c1c872",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -13597,7 +13610,7 @@
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
-    "src/services/kiln_build.rs": "1f2e4575838fadf30c6b74b78753d90c7620ded673b563a260972c93c2a7db95",
+    "src/services/kiln_build.rs": "11684f55d9c32767d2a9305be8b7c01e4976bb62c942139fd3cc29d45b8d8a87",
     "src/services/kiln_camera.rs": "ae8af992fc075f61140c42b7864c0391b93a31ea214fe47ac9c8200cd157c0f7",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "bca47af090c16626fd671ffeb33c09528e1ace89543f4069770c0b4f8e4c1d96",

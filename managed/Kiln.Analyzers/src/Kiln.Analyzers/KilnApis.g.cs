@@ -133,6 +133,8 @@ internal static partial class KilnApis
         "M:Kiln.Build.BreakBox(Kiln.CellBox,Kiln.BlockBreakOptions)", // Build.BreakBox(CellBox, BlockBreakOptions?): Services.RequireTickThread
         "M:Kiln.Build.CellOf(Kiln.WorldPosition)", // Build.CellOf(WorldPosition): via Build.G.get
         "M:Kiln.Build.CenterOf(Kiln.CellPos)", // Build.CenterOf(CellPos): via Build.G.get
+        "M:Kiln.Build.CheckPlacement(System.String,Kiln.WorldPosition,System.Numerics.Quaternion)", // Build.CheckPlacement(string, WorldPosition, Quaternion): via Build.CheckPlacementZones(WorldPosition, WorldPosition, WorldPosition, WorldPosition)
+        "M:Kiln.Build.CheckPlacementZones(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.WorldPosition,Kiln.WorldPosition)", // Build.CheckPlacementZones(WorldPosition, WorldPosition, WorldPosition, WorldPosition): via Build.Require(string)
         "M:Kiln.Build.ConfigureHistory(Kiln.BuildHistoryDepth,System.String)", // Build.ConfigureHistory(BuildHistoryDepth, string?): Services.RequireTickThread
         "M:Kiln.Build.ConfigureJobs(Kiln.BuildJobSettings)", // Build.ConfigureJobs(BuildJobSettings): Services.RequireTickThread
         "M:Kiln.Build.CornerOf(Kiln.CellPos)", // Build.CornerOf(CellPos): via Build.G.get
@@ -1086,6 +1088,7 @@ internal static partial class KilnApis
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
         "P:Kiln.Build.JobsAvailable=build.jobs,kiln.build", // [CapabilityGuard("build.jobs")]; via Kiln.Build.Available
+        "P:Kiln.Build.PlacementAvailable=build.placement", // Is("build.placement")
         "P:Kiln.Build.PropScaleAvailable=build.prop_scale,kiln.build", // [CapabilityGuard("build.prop_scale")]; via Kiln.Build.Available
         "P:Kiln.Build.StructuresAvailable=build.structures", // [CapabilityGuard("build.structures")]
         "P:Kiln.Build.SurfaceAvailable=build.read,build.surface,kiln.build", // [CapabilityGuard("build.surface")]; Is("build.read"); via Kiln.Build.Available

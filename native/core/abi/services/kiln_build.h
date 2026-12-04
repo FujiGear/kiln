@@ -215,6 +215,30 @@ typedef struct KilnBuildBase {
     uint32_t reserved;
 } KilnBuildBase;
 
+/* KilnBuildZoneQuery.result (since 0.2.0-dev.32.17) */
+enum {
+    KILN_BUILD_ZONE_LENIENT = 1u << 0, /* no_build box crosses one of the world's no-build zones (the game's
+                                          CursorFlag lenient no-build, 0x10, where its cursor settings do not waive it) */
+    KILN_BUILD_ZONE_STRICT = 1u << 1,  /* no_build box crosses a no-build zone around NPCs (strict no-build, 0x20) */
+    KILN_BUILD_ZONE_OUTSIDE = 1u << 2, /* a corner of bounds lies outside the world's playable area (0x2) */
+};
+
+/* The game's own placement-zone checks for a box, as its build cursor runs them before it places an item (since
+ * 0.2.0-dev.32.17, zone_query): the no-build zones (its dynamic and no-build zone lists, with the zone kinds the cursor
+ * checks for a placed item, sigdb build/cursor.no_build_kinds; terraforming tools check fewer) and the playable area.
+ * The caller computes the boxes the cursor would and applies the item's own settings: bounds is the item's placement
+ * box (equipment.placementAABBmin/max at the position and rotation), no_build that box grown by the item's
+ * equipment.placementNoBuildZones shapes; equipment.checkInhibitBuild says which bits refuse (None: neither, Lenient:
+ * STRICT, Strict: both). */
+typedef struct KilnBuildZoneQuery {
+    uint32_t size;          /* in: sizeof(KilnBuildZoneQuery) */
+    uint32_t result;        /* out: KILN_BUILD_ZONE_*; 0 = every check passed */
+    KilnVec3 no_build_min;  /* in: the box tested against the no-build zones (metres, min <= max) */
+    KilnVec3 no_build_max;
+    KilnVec3 bounds_min;    /* in: both corners must lie in the playable area (metres, min <= max) */
+    KilnVec3 bounds_max;
+} KilnBuildZoneQuery;
+
 typedef struct KilnBuildStatus {
     uint32_t size;          /* in: sizeof(KilnBuildStatus) */
     uint8_t read;           /* 1: voxel reads work on this build */
@@ -406,6 +430,11 @@ typedef struct KilnBuildApi {
     KilnResult(KILN_CALL* prop_place_by)(KilnOwner owner, const KilnBuildProp* prop, KilnEntity* out);
     KilnResult(KILN_CALL* prop_remove_by)(KilnOwner owner, KilnEntity entity);
     KilnResult(KILN_CALL* break_box_by)(KilnOwner owner, const KilnBuildBreak* request, KilnBuildBreakResult* out);
+    /* ---- since 0.2.0-dev.32.17 at offset 224 (check header.size; feature build.placement): the game's own
+     * placement-zone checks of a box (KilnBuildZoneQuery). Tick thread. KILN_ERR_INVALID_ARGUMENT for a short record,
+     * a NaN/infinite coordinate or min > max; KILN_ERR_UNAVAILABLE when build.placement is off on this build or no
+     * server world runs; KILN_ERR_INTERNAL when the game's code faulted (result is then 0). ---- */
+    KilnResult(KILN_CALL* zone_query)(KilnBuildZoneQuery* query);
 } KilnBuildApi;
 
 #ifdef __cplusplus
@@ -420,8 +449,12 @@ static_assert(sizeof(KilnBuildBlockInfo) == 64 && sizeof(KilnBuildBreak) == 184 
 static_assert(offsetof(KilnBuildApi, terrain_budget_charge) == 144, "kiln.build v1 ends its dev.29 members at 152");
 static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184,
               "grid_for_session stays at 152 (the table was 184 bytes, x64, before the owner members)");
-static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && sizeof(KilnBuildApi) == 224,
-              "the owner members (0.2.0-dev.32) append at 184 (table 224 bytes, x64)");
+static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && offsetof(KilnBuildApi, zone_query) == 224 &&
+                  sizeof(KilnBuildApi) == 232,
+              "the owner members (0.2.0-dev.32) append at 184; zone_query (0.2.0-dev.32.17) at 224 (table 232 bytes, x64)");
+static_assert(sizeof(KilnBuildZoneQuery) == 104 && offsetof(KilnBuildZoneQuery, no_build_min) == 8 &&
+                  offsetof(KilnBuildZoneQuery, bounds_min) == 56,
+              "KilnBuildZoneQuery layout");
 static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112,
               "KilnBuildProp: the scale appends at 104 (the older record is 104 bytes, x64)");
 static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id) == 8 &&
@@ -430,8 +463,9 @@ static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id)
               "KilnBuildGridSpec layout");
 #else
 _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184 &&
-                   sizeof(KilnBuildApi) == 224,
-               "grid_for_session stays at 152; the owner members append at 184 (table 224 bytes, x64)");
+                   offsetof(KilnBuildApi, zone_query) == 224 && sizeof(KilnBuildApi) == 232,
+               "grid_for_session stays at 152; the owner members append at 184; zone_query at 224 (table 232 bytes, x64)");
+_Static_assert(sizeof(KilnBuildZoneQuery) == 104 && offsetof(KilnBuildZoneQuery, bounds_min) == 56, "KilnBuildZoneQuery layout");
 _Static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, maximum) == 72, "KilnBuildGridSpec layout");
 _Static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112,
                "KilnBuildProp: the scale appends at 104");

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 
 namespace Kiln.Admin;
@@ -63,7 +64,8 @@ internal sealed record BaseRecord(string Altar, string? Team, ulong[] Players, B
 /// founder, seen from the placement: the game keeps no owner, docs/re/admin-protect.md 4).</summary>
 internal sealed class BaseStore(string file)
 {
-    public const int Max = 256;
+    /// <summary>Founders seen from placements (no record) kept at most: the oldest such guesses go first. A record's founder
+    /// is never dropped.</summary>
     public const int FoundersMax = 1024;
     private readonly Dictionary<string, BaseRecord> _records = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (ulong SteamId, long At)> _founders = new(StringComparer.OrdinalIgnoreCase);
@@ -86,7 +88,6 @@ internal sealed class BaseStore(string file)
                     _founders[fg.ToString()] = (Ops.ParseSteamId(fo), o["foundedAt"] is JsonValue at && at.TryGetValue<long>(out var t) ? t : 0);
                 if (o["record"] is not JsonObject r) continue;
                 var rec = Parse(r);
-                if (_records.Count >= Max) break;
                 _records[rec.Altar] = rec;
             }
             catch (AdminError e)
@@ -131,13 +132,55 @@ internal sealed class BaseStore(string file)
         }
         var rec = new BaseRecord(altar, team, players, protect);
         if (rec.Empty) _records.Remove(altar);
-        else
-        {
-            if (!_records.ContainsKey(altar) && _records.Count >= Max) throw new AdminError($"at most {Max} bases with owners");
-            _records[altar] = rec;
-        }
+        else _records[altar] = rec;
         Save();
         return rec;
+    }
+
+    /// <summary>An owner as <c>bases_place_altar</c> takes it, <c>{players: [SteamID64...], founder?}</c> or
+    /// <c>{team, founder?}</c>, checked as <see cref="Set"/> checks it (since 0.2.0-dev.32.17): checked before the altar is
+    /// placed, so a base is never founded with an owner that is then refused.</summary>
+    public static (string? Team, ulong[] Players, ulong? Founder) ParseOwner(JsonObject owner, Func<string, bool> teamExists)
+    {
+        var players = owner["players"] switch
+        {
+            null => [],
+            JsonArray a => a.Select(Ops.ParseSteamId).Distinct().ToArray(),
+            _ => throw new AdminError("owner.players must be a list of SteamID64s"),
+        };
+        var team = CreatureDataFile.OptString(owner, "team");
+        if (team is not null && players.Length > 0) throw new AdminError("owner: a base belongs to a team or to players, not both");
+        if (team is null && players.Length == 0) throw new AdminError("owner: {players: [SteamID64...], founder?} or {team, founder?}");
+        if (players.Length > TeamStore.MembersMax) throw new AdminError($"at most {TeamStore.MembersMax} players");
+        if (team is not null && !teamExists(team)) throw new AdminError($"no team '{team}'");
+        return (team, players, owner["founder"] is { } f ? Ops.ParseSteamId(f) : null);
+    }
+
+    /// <summary>A base <c>bases_place_altar</c> founded: its record (the owner, protection as the altar's record had it, else
+    /// off) and its founder, written together.</summary>
+    public BaseRecord Found(string altar, string? team, ulong[] players, ulong? founder, long unixMs)
+    {
+        var rec = new BaseRecord(altar, team, players, Get(altar)?.Protect ?? BaseProtect.Off);
+        _records[altar] = rec;
+        if (founder is { } f) _founders[altar] = (f, unixMs);
+        Save();
+        return rec;
+    }
+
+    /// <summary><c>bases_remove_altar</c>: the altar's record and founder go together. True when it had either.</summary>
+    public bool Remove(string altar)
+    {
+        var had = _records.Remove(altar) | _founders.Remove(altar);
+        if (had) Save();
+        return had;
+    }
+
+    /// <summary>Moves an altar's record to another altar of its base (the altar goes, the base stays with its owner).</summary>
+    public void Move(string from, string to)
+    {
+        if (!_records.Remove(from, out var rec)) return;
+        _records[to] = rec with { Altar = to };
+        Save();
     }
 
     /// <summary>A team went: its bases have no owner now (their protection stays, for admins only).</summary>
@@ -178,6 +221,10 @@ internal sealed class BaseStore(string file)
         return new BaseRecord(altar, CreatureDataFile.OptString(o, "team"), players, BaseProtect.Off.With(o["protect"] as JsonObject));
     }
 }
+
+/// <summary>The base an altar <c>bases_place_altar</c> placed founded: the altar's id, its base's id and the owner record
+/// written (null when the request named no owner).</summary>
+internal sealed record BaseFounded(string Altar, string Base, BaseRecord? Record);
 
 /// <summary>The game's bases as the protection needs them (Kiln.Bases and Kiln.Spawn in the game; tests use a fake).</summary>
 internal interface IBaseWorld
@@ -220,6 +267,9 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
 
     private readonly Dictionary<string, (IAdminZone Zone, ProtectionZone Spec)> _zones = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(ulong SteamId, WorldPosition At, long Ms)> _placed = [];
+    // altars bases_place_altar placed whose base has not shown yet (by entity), with their owner; and the ones founded
+    private readonly Dictionary<uint, (string? Team, ulong[] Players, ulong? Founder)?> _expected = [];
+    private readonly Dictionary<uint, BaseFounded> _founded = [];
     private HashSet<string>? _knownAltars;
     private IReadOnlyList<BaseInfo> _bases = [];
     // the members given to Kiln's base members, by altar, and the last refusal said in the log for each
@@ -237,6 +287,25 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     /// <summary>The base that holds this altar id now, or null.</summary>
     public BaseInfo? BaseOfAltar(string altar) =>
         Guid.TryParse(altar, out var g) ? _bases.FirstOrDefault(b => b.Altars.Any(a => a.Id.Value == g)) : null;
+
+    /// <summary><c>bases_place_altar</c> placed this altar (since 0.2.0-dev.32.17): the <see cref="Sync"/> whose read of the bases
+    /// first lists it founds its base with <paramref name="owner"/> (record and founder) before anything else of that step
+    /// reads the records, and no placement guess names its founder.</summary>
+    public void Expect(EntityId altar, (string? Team, ulong[] Players, ulong? Founder)? owner)
+    {
+        _founded.Remove(altar.Value);
+        _expected[altar.Value] = owner;
+    }
+
+    /// <summary>The base an expected altar founded, once a <see cref="Sync"/> saw it; null before.</summary>
+    public BaseFounded? Founded(EntityId altar) => _founded.GetValueOrDefault(altar.Value);
+
+    /// <summary>Stops waiting for the altar's base (the op gave up, or answered).</summary>
+    public void Forget(EntityId altar)
+    {
+        _expected.Remove(altar.Value);
+        _founded.Remove(altar.Value);
+    }
 
     /// <summary>A player placed a prop (a BuildEvent): kept a minute, to name the founder of an altar it turns out to be.</summary>
     public void Placed(ulong steamId, WorldPosition at)
@@ -268,6 +337,7 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
         }
         Read = true;
         _bases = bases;
+        if (FoundExpected()) GiveMembers();  // the new owners reach Kiln's base members in this same step
         Founders();
         var want = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in store.All.Where(r => r.Protect.On))
@@ -383,6 +453,31 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     {
         foreach (var (z, _) in _zones.Values) z.Dispose();
         _zones.Clear();
+    }
+
+    // the expected altars this read lists: each founds its base with its owner now (record and founder in one write)
+    private bool FoundExpected()
+    {
+        if (_expected.Count == 0) return false;
+        var wrote = false;
+        foreach (var b in _bases)
+        foreach (var a in b.Altars)
+        {
+            if (!_expected.Remove(a.Entity.Value, out var owner)) continue;
+            var id = a.Id.ToString();
+            _knownAltars?.Add(id);  // placed by an admin: no placement guess names its founder
+            BaseRecord? rec = null;
+            if (owner is { } o)
+            {
+                rec = store.Found(id, o.Team, o.Players, o.Founder, unixMs());
+                wrote = true;
+            }
+            _founded[a.Entity.Value] = new BaseFounded(id, b.Id.ToString(), rec);
+            log.Info($"kiln-admin: Flame Altar {id} (entity {a.Entity}) founded base {b.Id}" + (rec is null ? " with no owner"
+                : rec.Team is { } t ? $" for team '{teams.Get(t)?.Name ?? t}'" : $" for {rec.Players.Length} player(s)") +
+                (owner?.Founder is { } f ? $", founder {f}" : ""));
+        }
+        return wrote;
     }
 
     private void Founders()
@@ -524,7 +619,7 @@ internal static partial class Ops
     }
 
     internal static BaseProtector RegisterBases(Bridge bridge, Logger log, TeamStore teams, IBaseWorld? world = null, Func<long>? unixMs = null,
-        IBaseMembers? members = null)
+        IBaseMembers? members = null, IAltarGame? altars = null)
     {
         world ??= new GameBaseWorld();
         unixMs ??= () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -559,8 +654,59 @@ internal static partial class Ops
                 $", protection {(r.Protect.On ? $"on (build {(r.Protect.Build ? "members only" : "open")}, private {string.Join(",", r.Protect.Kinds)}, transfer {r.Protect.Transfer}, altar {r.Protect.Altar}, admins {r.Protect.AllowAdmins})" : "off")}");
             return guard.ToJson();
         });
+        try
+        {
+            RegisterAltarOps(bridge, log, teams, store, guard, altars);
+        }
+        catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or MissingMethodException)
+        {
+            log.Info($"bases_place_altar and bases_remove_altar off: a Kiln service they need is not here ({e.GetType().Name})");
+        }
         return guard;
     }
+
+    // since 0.2.0-dev.32.17 (KILN-ASK item 2; AltarPlacer in Ops.Altars.cs):
+    // bases_place_altar {x, z, y?, yaw?, owner?: {players[], founder?} | {team, founder?}, pastLimit?, dryRun?, item?, from?,
+    //   timeoutMs?} -> {ok, refusal, reason, dryRun, entity, altar, base, pos, yaw, half, count, limit, hard, world, pastLimit,
+    //   item, displayName, zones, touches, owner, unchecked}
+    // bases_remove_altar {altar: id | entity} -> {removed, altar, entity, record, movedTo}
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RegisterAltarOps(Bridge bridge, Logger log, TeamStore teams, BaseStore store, BaseProtector guard, IAltarGame? altars)
+    {
+        var placer = new AltarPlacer(altars ?? new GameAltars(), store, guard, id => teams.Get(id) is not null, log);
+        bridge.RegisterAsync("bases_place_altar", async req =>
+        {
+            try
+            {
+                return await placer.Place(req);
+            }
+            catch (Exception e) when (AltarError(e) is { } a)
+            {
+                throw a;
+            }
+        });
+        bridge.Register("bases_remove_altar", req =>
+        {
+            try
+            {
+                return placer.Remove(req);
+            }
+            catch (Exception e) when (AltarError(e) is { } a)
+            {
+                throw a;
+            }
+        });
+    }
+
+    // what the altar ops answer for a service that is not there or refused (a DLL missing: Kiln.Build, Kiln.Map, Kiln.Rules)
+    private static AdminError? AltarError(Exception e) => e switch
+    {
+        FileNotFoundException or FileLoadException or TypeLoadException or MissingMethodException =>
+            new AdminError($"a Kiln service this op needs is not on this server ({e.GetType().Name}): Flame Altars can't be placed or removed"),
+        KilnUnavailableException => new AdminError(e.Message),
+        BuildException => new AdminError($"kiln.build: {e.Message}"),
+        _ => null,
+    };
 
     /// <summary>The bases' regular check (and the base zones of zones_add with them).</summary>
     internal static void BasesStep(ulong step, Logger log)

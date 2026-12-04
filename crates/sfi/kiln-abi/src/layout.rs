@@ -699,6 +699,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBase, half) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBase, abandoned) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBase, reserved) == 60);
+    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildZoneQuery>() == 104);
+    assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildZoneQuery>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildZoneQuery, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildZoneQuery, result) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildZoneQuery, no_build_min) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildZoneQuery, no_build_max) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildZoneQuery, bounds_min) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildZoneQuery, bounds_max) == 80);
     assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildStatus>() == 264);
     assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildStatus, size) == 0);
@@ -775,7 +783,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBreakResult, unbreakable_cells) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBreakResult, excluded_cells) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBreakResult, write) == 80);
-    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildApi>() == 224);
+    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildApi>() == 232);
     assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, status) == 8);
@@ -805,6 +813,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, prop_place_by) == 200);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, prop_remove_by) == 208);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, break_box_by) == 216);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, zone_query) == 224);
     assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraPose>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_camera::KilnCameraPose>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraPose, position) == 0);

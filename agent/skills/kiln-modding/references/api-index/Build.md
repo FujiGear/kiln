@@ -97,6 +97,8 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static BreakBox(CellBox box, BlockBreakOptions? options = null) -> BlockBreakResult` `0.2.15` — Breaks selected cells in an exact box of at most 4096 loaded cells.
 - `static CellOf(WorldPosition p) -> CellPos` — The cell that contains a world position.
 - `static CenterOf(CellPos c) -> WorldPosition` — World position of a cell's centre.
+- `static CheckPlacement(string item, WorldPosition position, Quaternion rotation) -> PlacementCheck` `upcoming` — Places nothing: checks `item` at `position` turned by `rotation` the way the game's build cursor checks it, with the...
+- `static CheckPlacementZones(WorldPosition noBuildMin, WorldPosition noBuildMax, WorldPosition boundsMin, WorldPosition boundsMax) -> PlacementZones` `upcoming` — The game's own placement-zone checks for a box, the two its build cursor runs before it places an item: the world's...
 - `static ConfigureHistory(BuildHistoryDepth depth, string? owner = null) -> void` `0.2.44` — Sets one owner's combined retention bounds, evicting oldest entries immediately.
 - `static ConfigureJobs(BuildJobSettings settings) -> void` `0.2.44` — Changes the server-wide slice budget and tick-rate pause threshold.
 - `static CornerOf(CellPos c) -> WorldPosition` — World position of a cell's low corner.
@@ -117,6 +119,8 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static MaterialOf(uint itemId) -> byte` — The voxel material a building-material item places ("Stone Block" ...), 0 when none.
 - `static Paint(BuildShape shape, byte material, BuildOptions? options = null) -> Task<BuildResult>` — Gives every non-air cell inside `material`, keeping its fill.
 - `static PlacedOnce { get; } -> IReadOnlyList<PlaceOnceRecord>` — The calling mod's PlaceOnce records in this world.
+- `static PlacementAvailable { get; } -> bool` `upcoming` — True when `Build.CheckPlacementZones` and `Build.CheckPlacement` work here (`Build.PlacementCapability`).
+- `const PlacementCapability = "build.placement" -> string` `upcoming` — The capability of `Build.CheckPlacementZones` and `Build.CheckPlacement`: the game's no-build query and...
 - `static PlaceOnce(string key, Schematic schematic, WorldPosition at, PasteOptions? options = null) -> Task<PlaceOnceResult>` — Pastes `schematic` at `at` unless the calling mod already placed `key` in this world.
 - `static PlaceOnce(string key, Func<Task<bool>> edit) -> Task<PlaceOnceResult>` — Runs `edit` (any Kiln.Build edits; return true when it worked) unless the calling mod already placed `key` in this...
 - `static PlaceProp(Guid template, WorldPosition position, Quaternion? rotation = null, uint itemId = 0, BuildOptions? options = null) -> EntityId` — Places a prop by the GUID of its template; see `Build.PlaceProp`.
@@ -447,6 +451,26 @@ enum: Replace, Merge
 - `Scale { get; init; } -> Vector3` — The prop's scale along x, y and z.
 - `Template { get; init; } -> Guid` — The GUID of the prop's template.
 - `TemplateName { get; init; } -> string` — The name of the prop's template.
+
+## PlacementCheck `upcoming` — An item placed at a spot, checked the way the game's build cursor checks it before it places the item: the boxes it tests and what the game's zone checks found...
+- `BoundsMax { get; init; } -> WorldPosition` — The placement box's high corner.
+- `BoundsMin { get; init; } -> WorldPosition` — The placement box's low corner: the item's `equipment.placementAABBmin/max` turned by the rotation, at the position...
+- `BuildZoneRequired { get; init; } -> bool` — The item's `equipment.buildZoneRequired`: the game places it only inside a player base's build zone (not checked...
+- `DisplayName { get; } -> string` — What players call the item, never null or empty: the game's text for it, else a name made from `PlacementCheck.Item`.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `PlacementCheck.DisplayName` comes from.
+- `InhibitCheck { get; init; } -> string` — The item's `equipment.checkInhibitBuild` (`None`, `Lenient` or `Strict` on the builds so far).
+- `Item { get; init; } -> string` — The item's name.
+- `ItemId { get; init; } -> uint` — The item's id.
+- `NoBuildMax { get; init; } -> WorldPosition` — The high corner of the box tested against the no-build zones.
+- `NoBuildMin { get; init; } -> WorldPosition` — The low corner of the box tested against the no-build zones: the placement box grown by the item's...
+- `Ok { get; } -> bool` — True when the game refuses none of it (`PlacementCheck.Refused` is `PlacementZones.None`).
+- `Refused { get; init; } -> PlacementZones` — The findings the game refuses this item for: `PlacementZones.OutsidePlayableArea`, and the no-build zones its...
+- `RequiresAltarSlot { get; init; } -> bool` — The item's `equipment.requiresAltarSlot`: it founds a base (a Flame Altar) and counts against the world's altar...
+- `WaterAllowed { get; init; } -> bool` — The item's `equipment.cursorConfig.allowWaterPlacement`: the game places it in water.
+- `Zones { get; init; } -> PlacementZones` — Everything the game's zone checks found.
+
+## PlacementZones `upcoming` — What the game's placement-zone checks found for a box (`Build.CheckPlacementZones`).
+enum: None, NoBuild, NoBuildStrict, OutsidePlayableArea
 
 ## PlaceOnceRecord — A PlaceOnce record (one per key, per mod, per world).
 - `At { get; set; } -> double[]` — The position it was pasted at: `[x, y, z]` in world metres.

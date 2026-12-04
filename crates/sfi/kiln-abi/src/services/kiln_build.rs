@@ -63,6 +63,9 @@ pub const KILN_BUILD_SHAPE_BOX: i32 = 1;
 pub const KILN_BUILD_SHAPE_CYLINDER: i32 = 3;
 pub const KILN_BUILD_SHAPE_SPHERE: i32 = 2;
 pub const KILN_BUILD_VERSION: u32 = 1;
+pub const KILN_BUILD_ZONE_LENIENT: i32 = 1;
+pub const KILN_BUILD_ZONE_OUTSIDE: i32 = 4;
+pub const KILN_BUILD_ZONE_STRICT: i32 = 2;
 pub const KILN_VOXEL_AIR: u16 = 0;
 
 #[repr(C)]
@@ -166,6 +169,17 @@ pub struct KilnBuildBase {
     pub half: KilnVec3,
     pub abandoned: u32,
     pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnBuildZoneQuery {
+    pub size: u32,
+    pub result: u32,
+    pub no_build_min: KilnVec3,
+    pub no_build_max: KilnVec3,
+    pub bounds_min: KilnVec3,
+    pub bounds_max: KilnVec3,
 }
 
 #[repr(C)]
@@ -290,4 +304,5 @@ pub struct KilnBuildApi {
     pub prop_place_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildProp, *mut KilnEntity) -> KilnResult>,
     pub prop_remove_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
     pub break_box_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildBreak, *mut KilnBuildBreakResult) -> KilnResult>,
+    pub zone_query: Option<unsafe extern "C" fn(*mut KilnBuildZoneQuery) -> KilnResult>,
 }

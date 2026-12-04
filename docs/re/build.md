@@ -150,6 +150,50 @@ column (3800, 1430) = a player's house:       column (3024, 1552) = an empty pla
 - **[rt]** `altar 1025 at (3800.0, 832.5, 1434.0) zone half (60.0, 60.0, 60.0)` (the altar's own BaseIdComponent has
   buildZoneSize 0 on the server; the zone list is the authority). List 1 held 300 no-build boxes, list 2 six NPC boxes.
 
+### Placement checks (kiln.build `zone_query`, sigdb feature `build.placement`, 0.2.0-dev.32.17; all 7 builds)
+
+sigdb `sigdb/symbols/server.d/build.json` (the client composes it), checked by
+`tools/sigport/tests/test_build_placement.py` on the seven read-only copies (clients 26430625, 27054636, 27063612,
+27093864; servers 26430253, 27054986, 27094742). [dis] unless tagged; addresses are server 27094742's.
+
+- **Who checks a spot.** The build cursor's placement checks in `server_cursor_no_prediction` (`rules/AltarCursorMain`,
+  `0x9fca0`, the program the altar limit's cursor check is in, section 14) set the keen::ecs::CursorFlag bits that refuse
+  a placement: `0x2` outside the playable area, `0x4` the Shroud, `0x10`/`0x20` no-build zones, `0x40`
+  MaxAltarCountReached, `0x100` occupied, `0x200` enemies near, `0x4000` permission, `0x40000` water. It calls the two
+  zone functions below and nothing else for zones: the no-build query twice (`0xa0b90`, `0xa0be4`, its only callers),
+  the playable-area test on the placement box's two corners (`0xa0311`, `0xa0325`; the second only when the first is
+  inside).
+- **The no-build query** `build/NoBuildZoneQuery` (`0x95cb40`): `u8* (u8* out, BuildZoneSystem*, const f32 box[8], u8
+  kinds, u32 exclude)`; the box is `{min xyz, pad, max xyz, pad}` read with aligned SSE loads; `exclude` 0 skips no zone
+  (it is compared with a zone's id only when non-zero). It walks the dynamic list (`build/bzs.dynamic` `+0x60`, the zones
+  around NPCs) and ORs `build/nobuild.strict` (2) into `*out` on an overlap, then the no-build list (`build/bzs.nobuild`
+  `+0x38`, about 300 world boxes on the lab world, section 7) and ORs `build/nobuild.lenient` (1); a zone is taken when
+  `(1 << kind) & kinds`. The cursor tests the bits at the call site `@build/NoBuildZoneQuery.result`.
+- **The kinds** `build/cursor.no_build_kinds`: the third byte of the cursor's settings store `build/CursorZoneConfig`
+  (`0x9ed91`: `mov qword [rbp+d8], 0x00<kinds>0201`, within 4096 bytes of `rules/ZoneFlag`): 0xff on every build. The fill
+  of the per-item settings (`0x9b340`, servers 27054986 and 27094742) then overwrites the first bytes per item:
+  `+0x50` = the item's `equipment.buildZoneRequired` (ItemInfo `+0x42a`), `+0x51` = `checkInhibitBuild` (`+0x429`),
+  `+0x53` = `requiresAltarSlot` (`+0x42b`); terraforming types 4 to 7 AND the kinds with `0xd3` (`0x9b60f`); a move
+  re-sets `0x0201` (`0x9b94d`). So the refusal rule is the item's: `checkInhibitBuild` None tests neither list, Lenient
+  only the strict (NPC) bit, Strict the Shroud and both bits (the lenient one waived on a move).
+- **The playable area** `build/PlayableAreaContains` (`0x95c660`): `bool (BuildZoneSystem*, const i64 pos[3])` (32.32
+  fixed point), over the areas at `+0xb0`/`+0xb8` (stride 0x38, i64 min/max); true inside any, or when there are none.
+- **The boxes.** The placement box is the item's `equipment.placementAABBmin/max` turned by the rotation and moved to
+  the spot; the no-build box starts as it and takes in each `placementNoBuildZones` shape at the item's transform plus the
+  shape's offset (local offset turned, world offset added, orientation composed): `Range` as its centre ± `rangeX`, `Box`
+  as the bounds of the turned box of half extents `range / 2`. [data] The Flame Altar
+  (`Prop_Building_T0_FlameAltar_Small_Build_Base`, item 3954785428) on the builds read: AABB (-1.75, -1, -1.75) to
+  (2.25, 1, 2.25), one `Box` shape of range (2, 1, 2) at local offset (0.25, 2, 0.25), `checkInhibitBuild` Strict,
+  `buildZoneRequired` false, `requiresAltarSlot` true, `cursorConfig.allowWaterPlacement` true. No other of the 4,386
+  items read has `requiresAltarSlot`.
+- **Overlap.** No cursor flag refuses an altar whose zone would reach another base: the zones are merged into one base
+  area (section 12), so Kiln.Admin's `bases_place_altar` lists such bases (`touches`) instead of refusing. [dis; not run
+  in a game]
+- **Kiln.** `zone_query` (native/services/build/placement.cpp) calls both functions as the cursor does, with the kinds
+  and bits from sigdb; `Build.CheckPlacement` computes the boxes from the item's data and maps the bits to
+  `PlacementZones`, refusing per `checkInhibitBuild`. Not covered: the Shroud bit, the slope (a client's cursor), what the
+  cursor checks for a player (reach, permission, materials, enemies, occupancy), and items with a radius placement.
+
 ### Whole-stroke building-tool guard (since 0.2.0-dev.30.5)
 
 The guard in `native/services/tools/hooks/build_area.cpp` is an additional restriction **inside an existing engine

@@ -14,3 +14,6 @@ mkdir -p "$out"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/../../../core/abi" "$here/prop_scale_test.cpp" -o "$out/prop-scale"
 "$out/prop-scale"
+"${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../../../core/abi" "$here/placement_test.cpp" "$here/../placement.cpp" -o "$out/placement"
+"$out/placement"

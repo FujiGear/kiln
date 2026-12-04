@@ -880,6 +880,40 @@
       "confidence": "checked",
       "note": "BuildZoneSystem singleton by name; build/BuildZoneAppend (declared) is not called"
     },
+    "build.placement": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "build/nobuild.strict",
+          "build/nobuild.lenient",
+          "build/cursor.no_build_kinds"
+        ],
+        "literals": [
+          "native/services/build/placement.cpp:30 the no-build box is f32 {min xyz, pad, max xyz, pad}, 16-byte aligned",
+          "native/services/build/placement.cpp:40 the playable-area test takes an i64[3] 32.32 position (m_to_fixed)",
+          "native/services/build/seh.cpp:76 NoBuildZoneQuery(out, bzs, box, kinds, exclude 0)",
+          "native/services/build/build.cpp:598 each answer bit must be one bit and the kinds a byte"
+        ]
+      },
+      "api": [
+        "Build.PlacementAvailable",
+        "Build.CheckPlacementZones",
+        "Build.CheckPlacement"
+      ],
+      "evidence": [
+        "native/services/build/build.cpp:595-604",
+        "native/services/build/placement.cpp:16-55",
+        "native/services/build/seh.cpp:72-93"
+      ],
+      "confidence": "checked",
+      "note": "calls the game's no-build query and playable-area test the way the build cursor's placement checks do (BuildZoneSystem singleton by name); both only read the zone lists. Writes nothing."
+    },
     "kiln.build": {
       "kind": "service",
       "sides": [

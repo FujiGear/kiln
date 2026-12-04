@@ -181,6 +181,22 @@ internal static class ServiceCaps
         Lower(name, reason, text);
     }
 
+    /// <summary>Takes back a <see cref="LowerOff"/> of <paramref name="name"/> when its service can serve it again under
+    /// the same registry binding (since 0.2.0-dev.32.17): a test kit's fake table that grew between harnesses, as the kit's
+    /// binding outlives a harness. A game's service tables do not change in a process, so there it finds nothing to take
+    /// back. The row Kiln lowered (a sigdb feature, with kiln.caps) is withdrawn too; a backend's claim stands again.</summary>
+    public static void TakeBackOff(string name)
+    {
+        bool reported;
+        lock (Gate)
+        {
+            if (!OffHere.Remove(name)) return;
+            reported = Shown.TryGetValue(name, out var was) && was.Epoch == Capabilities.CurrentBinding.Epoch &&
+                       was.State == CapabilityState.Unavailable;
+        }
+        if (reported) Withdraw(name);
+    }
+
     /// <summary>With no kiln.caps table (no Kiln core: a test kit, a tool; every core publishes one) the backend's
     /// feature claims are the rows (source <c>backend</c>): a test's own switches, which a missing service does not lower.
     /// A feature its service said it cannot serve (<see cref="LowerOff"/>, under this registry binding) is the one
