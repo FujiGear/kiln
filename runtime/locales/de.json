@@ -753,6 +753,12 @@
     "admin_turns_on": "(ein Admin schaltet ihn ein: /creative on <you>)",
     "refused": "Abgelehnt: {reason}",
     "needs_creative": "Braucht den Kreativmodus.",
+    "paused": "Das Spiel ist pausiert: Das gilt, sobald du weiterspielst.",
+    "not_sent": {
+      "busy": "Zu viele Anfragen warten: Versuch es gleich noch einmal.",
+      "failed": "Die Anfrage hat den Server nicht erreicht: Versuch es noch einmal.",
+      "unsupported": "Dieser Server kann das nicht (er braucht ein neueres Kiln)."
+    },
     "tab": {
       "items": "Gegenstände",
       "powers": "Fähigkeiten",
@@ -910,6 +916,7 @@
       "clear": "Alle Gegenstände zeigen",
       "looks_note": "Das Aussehen des Charakters trägt man über den Barbier und den Charakterbildschirm. Hier genommen liegt es nur in deinem Rucksack.",
       "pick": "Wähle einen Gegenstand.",
+      "take_replaced": "Das Spiel ist pausiert: Nur deine letzte Entnahme gilt, sobald du weiterspielst.",
       "previous": "Zurück",
       "next": "Weiter"
     },

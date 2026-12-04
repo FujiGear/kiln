@@ -751,6 +751,12 @@
     "admin_turns_on": "(un admin l'active : /creative on <vous>)",
     "refused": "Refusé : {reason}",
     "needs_creative": "Nécessite le mode créatif.",
+    "paused": "Le jeu est en pause : ceci s'applique quand vous reprenez.",
+    "not_sent": {
+      "busy": "Trop de demandes sont en attente : réessayez dans un instant.",
+      "failed": "La demande n'a pas atteint le serveur : réessayez.",
+      "unsupported": "Ce serveur ne peut pas faire cela (il lui faut un Kiln plus récent)."
+    },
     "tab": {
       "items": "Objets",
       "powers": "Pouvoirs",
@@ -908,6 +914,7 @@
       "clear": "Afficher tous les objets",
       "looks_note": "L'apparence du personnage se porte via le barbier et l'écran du personnage. Prise ici, elle reste simplement dans votre sac.",
       "pick": "Choisissez un objet.",
+      "take_replaced": "Le jeu est en pause : seule votre dernière prise s'applique quand vous reprenez.",
       "previous": "Précédent",
       "next": "Suivant"
     },

@@ -323,7 +323,9 @@ internal static class CreativeServer
 {
     private const int PageSize = 150;
 
-    public static void Handle(EntityId player, CreativeRequest req, bool local)
+    /// <summary>Runs one request of the menu (tick thread). <paramref name="queuedMs"/>: how long it waited in the inbox
+    /// (kiln.log's line for every request that gets an answer says it; -1: not from the inbox).</summary>
+    public static void Handle(EntityId player, CreativeRequest req, bool local, long queuedMs = -1)
     {
         Game.AssertTickThread();
         if (player.IsNone) return;
@@ -333,19 +335,19 @@ internal static class CreativeServer
                 CreativeNet.SendState(player, StateOf(player), local);
                 return;
             case CreativeAsk.Give:
-                _ = GiveAsync(player, req, local);
+                _ = GiveAsync(player, req, local, queuedMs);
                 return;
             case CreativeAsk.Time:
-                Answer(player, CreativeTools.SetTime(player, req.Value), local);
+                Answer(player, req, CreativeTools.SetTime(player, req.Value), local, queuedMs);
                 return;
             case CreativeAsk.Cycle:
-                Answer(player, Enum.IsDefined((TimeCycle)req.Count) ? CreativeTools.SetCycle(player, (TimeCycle)req.Count)
-                    : new CreativeResult(false, Creative.IsOn(player), "unknown cycle"), local);
+                Answer(player, req, Enum.IsDefined((TimeCycle)req.Count) ? CreativeTools.SetCycle(player, (TimeCycle)req.Count)
+                    : new CreativeResult(false, Creative.IsOn(player), "unknown cycle"), local, queuedMs);
                 return;
             case CreativeAsk.Creative:
                 // only the permission's holders: Creative.Set itself does not check who asks
-                Answer(player, MenuResult(CreativeAsk.Creative, req.Count != 0, CreativeTools.HasPermission(player) ? Creative.Set(player, req.Count != 0)
-                    : new CreativeResult(false, Creative.IsOn(player), "You may not use /creative.")), local);
+                Answer(player, req, MenuResult(CreativeAsk.Creative, req.Count != 0, CreativeTools.HasPermission(player) ? Creative.Set(player, req.Count != 0)
+                    : new CreativeResult(false, Creative.IsOn(player), "You may not use /creative.")), local, queuedMs);
                 return;
             case CreativeAsk.Catalog:
                 SendPage(player, req.Count, local);
@@ -354,18 +356,18 @@ internal static class CreativeServer
                 CreativeNet.SendBackpack(player, new CreativeBackpackMsg(Creative.IsOn(player) ? CreativeTools.BackpackSlots(player) : []), local);
                 return;
             case CreativeAsk.Effect:
-                Answer(player, CreativeNet.ValidEffectRequest(req)
+                Answer(player, req, CreativeNet.ValidEffectRequest(req)
                     ? Creative.SetEffect(player, CreativeEffects.Find(req.Item)!.Name, req.Count == 1)
-                    : new CreativeResult(false, Creative.IsOn(player), "Invalid Creative effect request."), local);
+                    : new CreativeResult(false, Creative.IsOn(player), "Invalid Creative effect request."), local, queuedMs);
                 return;
             case CreativeAsk.Flight:
-                Answer(player, Enum.IsDefined((CharacterFlightMode)req.Count) ? Creative.SetFlight(player, (CharacterFlightMode)req.Count)
-                    : new CreativeResult(false, Creative.IsOn(player), "unknown flight mode"), local);
+                Answer(player, req, Enum.IsDefined((CharacterFlightMode)req.Count) ? Creative.SetFlight(player, (CharacterFlightMode)req.Count)
+                    : new CreativeResult(false, Creative.IsOn(player), "unknown flight mode"), local, queuedMs);
                 return;
             case CreativeAsk.Boost:
                 var boost = CreativeNet.ValidBoostRequest(req) ? Creative.SetBoostStrength(player, req.Value)
                     : new CreativeResult(false, Creative.IsOn(player), "Invalid glider boost strength request.");
-                if (req.Count == 1) Answer(player, boost, local);
+                if (req.Count == 1) Answer(player, req, boost, local, queuedMs);
                 else CreativeNet.SendState(player, StateOf(player), local);  // a resync: the state only
                 return;
             case CreativeAsk.Map:
@@ -379,7 +381,7 @@ internal static class CreativeServer
         }
     }
 
-    private static async Task GiveAsync(EntityId player, CreativeRequest req, bool local)
+    private static async Task GiveAsync(EntityId player, CreativeRequest req, bool local, long queuedMs)
     {
         var session = CreativeNet.Session;
         CreativeResult r;
@@ -387,7 +389,9 @@ internal static class CreativeServer
         {
             if (req.Level < -1 || req.Rarity < -1 || req.Rarity > (int)ItemRarity.Legendary || !CreativeGiveOptions.Valid(req.Options))
             {
-                CreativeNet.SendReply(player, new CreativeReplyMsg(false, "Invalid level, rarity or gear options."), local);
+                var invalid = new CreativeResult(false, Creative.IsOn(player), "Invalid level, rarity or gear options.");
+                CreativeNet.SendReply(player, new CreativeReplyMsg(invalid.Ok, invalid.Message), local);
+                Handled(player, req, invalid, queuedMs);
                 return;
             }
             int? level = req.Level >= 0 ? req.Level : null;
@@ -412,6 +416,7 @@ internal static class CreativeServer
         {
             CreativeNet.SendReply(player, new CreativeReplyMsg(r.Ok, r.Message), local);
             if (req.Slot != 0) CreativeNet.SendBackpack(player, new CreativeBackpackMsg(CreativeTools.BackpackSlots(player)), local);
+            Handled(player, req, r, queuedMs);
         }, session);
     }
 
@@ -419,11 +424,19 @@ internal static class CreativeServer
     internal static CreativeResult MenuResult(CreativeAsk kind, bool on, CreativeResult r) =>
         kind == CreativeAsk.Creative && r.Ok ? r with { Message = on ? "Creative mode is on." : "Creative mode is off." } : r;
 
-    private static void Answer(EntityId player, CreativeResult r, bool local)
+    private static void Answer(EntityId player, CreativeRequest req, CreativeResult r, bool local, long queuedMs)
     {
         CreativeNet.SendReply(player, new CreativeReplyMsg(r.Ok, r.Message), local);
         CreativeNet.SendState(player, StateOf(player), local);
+        Handled(player, req, r, queuedMs);
     }
+
+    /// <summary>kiln.log's line for a request the menu waits an answer for: who asked what, ok or refused with the answer
+    /// the menu shows, and how long it waited for the tick (a refusal was only on the menu's reply line before).</summary>
+    internal static void Handled(EntityId player, CreativeRequest req, CreativeResult r, long queuedMs) =>
+        CreativeNet.Note(LogLevel.Info, $"creative menu: {CreativeTools.NameOf(player)} asked {CreativeNet.Describe(req)}: " +
+                                        (r.Ok ? "ok" : "refused") + (r.Message.Length > 0 ? ": " + r.Message : "") +
+                                        (queuedMs >= 0 ? $" (queued {queuedMs} ms)" : ""));
 
     /// <summary>Tells a player's game what changed (creative mode on or off for them).</summary>
     public static void Push(EntityId player)

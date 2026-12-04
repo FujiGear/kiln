@@ -109,7 +109,8 @@ internal static class CreativeBoost
 
     // seams (tests)
     internal static Func<long> Clock = static () => Environment.TickCount64;
-    internal static Func<CreativeRequest, bool> Send = static r => CreativeNet.Ask(r);
+    /// <summary>Sends a request: null when it went, else why not (CreativeNet.Send).</summary>
+    internal static Func<CreativeRequest, string?> Send = static r => CreativeNet.Send(r, out _);
     private static CreativeMapBook Book => CreativeMap.Book;
 
     /// <summary>The player's pick (a whole number 1..50), for this world and character.</summary>
@@ -149,7 +150,10 @@ internal static class CreativeBoost
     internal static CreativeRequest Request(double strength, bool answer) =>
         new(CreativeAsk.Boost, Count: answer ? 1 : 0, Value: GlideBoostRule.CleanStrength(strength));
 
-    /// <summary>The player picks a strength on the slider; null on success, else why it is not kept.</summary>
+    /// <summary>The player picks a strength on the slider; null on success, else why it is not kept or not sent (a send
+    /// the server half or the link refused: the pick stays kept, and the game asks again when the server's state differs).
+    /// In a game hosting its world whose world is stopped (the pause menu), the request waits and runs on resume: that is
+    /// no refusal.</summary>
     public static string? Set(double strength)
     {
         if (!double.IsFinite(strength)) return "unknown strength";
@@ -162,8 +166,7 @@ internal static class CreativeBoost
             _want = s;
             saveError = _place is { } p ? Book.PutBoost(p, s) : null;
         }
-        Sync(answer: true);
-        return saveError;
+        return Sync(answer: true) ?? saveError;
     }
 
     /// <summary>The server said where this game is (the world, the character): the pick kept there.</summary>
@@ -227,32 +230,38 @@ internal static class CreativeBoost
         if (_place is { } p && Book.Ready) _want = Book.GetBoost(p);
     }
 
-    // Asks the server for the pick when its state says otherwise (a pick over its cap counts as the cap).
-    private static void Sync(bool answer)
+    // Asks the server for the pick when its state says otherwise (a pick over its cap counts as the cap). Answers why a
+    // request did not go (null: it went, or there was nothing to ask).
+    private static string? Sync(bool answer)
     {
         CreativeRequest? ask = null;
         lock (Lock)
         {
             RefreshBook();
-            if (!_active || _server is not { } sv || _place is not null && !Book.Ready) return;
-            if (sv.Strength == Math.Min(_want, sv.Cap))
+            if (!_active || _server is not { } sv || _place is not null && !Book.Ready) return null;
+            // A host's slider moved away and back before the tick answered still has an older pick in flight. Send the
+            // final pick even when it matches the last state, so it replaces that waiting request instead of applying both.
+            // Joined clients retain their existing send/retry behavior.
+            if (sv.Strength == Math.Min(_want, sv.Cap) && (!answer || double.IsNaN(_sent) || _sent == _want || !CreativeNet.Hosting(out _)))
             {
                 _sent = double.NaN;
-                return;
+                return null;
             }
             var now = Clock();
-            if (!answer && _sent == _want && now - _sentAt < RetryMs) return;  // asked: its state is on the way
+            if (!answer && _sent == _want && now - _sentAt < RetryMs) return null;  // asked: its state is on the way
             _sent = _want;
             _sentAt = now;
             ask = Request(_want, answer);
         }
+        string? why;
         try
         {
-            Send(ask.Value);
+            why = Send(ask.Value);
         }
-        catch (Exception)
+        catch (Exception e)
         {
-            // no channel
+            why = e.Message;  // a test's seam: the game's own never throws
         }
+        return why;  // not asked: the tick asks again after RetryMs while the server's state still differs
     }
 }

@@ -2,8 +2,10 @@
 // The creative menu (game client): a Kiln screen on F7 and in the pause menu. Items from the server's catalogue, creative
 // mode's powers one by one, the time of day, the day and night cycle, the map, creative mode on or off. Every action is a
 // request the server checks (CreativeServer); the menu only shows what the server answers, in plain words (CreativeText).
-// This half holds what the server said and what each control asks; the window is drawn on Kiln's UI kit in
-// CreativeMenuDraw.cs.
+// A request that does not go says why on the menu's reply line. In a game hosting its world, the pause menu of a world
+// hosted offline stops the world and the tick that runs the requests: the menu says so, keeps showing what was pressed,
+// and the requests run when the player resumes (CreativeNet, CreativeInbox). This half holds what the server said and
+// what each control asks; the window is drawn on Kiln's UI kit in CreativeMenuDraw.cs.
 namespace Kiln;
 
 internal static partial class CreativeMenu
@@ -103,6 +105,9 @@ internal static partial class CreativeMenu
             {
                 Interlocked.Exchange(ref _refreshRequested, 1);
                 _focusOpen = true;  // the controller's focus starts on the page's list (render thread reads it)
+                CreativeStateMsg? st;
+                lock (Lock) st = _state;
+                CreativeNet.MenuOpened(st);  // kiln.log: what the menu shows, and whether the world it asks steps
             };
             _openKey = KeyBindings.Register(KeyId, DefaultKey, () => _screen.Toggle(), KilnText.T("creative.key.open"), KilnText.T("creative.key.category"));
             _flightKey = KeyBindings.Register(FlightKeyId, "None", ToggleFlight, KilnText.T("creative.key.flight"), KilnText.T("creative.key.category"));
@@ -186,7 +191,8 @@ internal static partial class CreativeMenu
             if (Catalog.Count < m.Total && m.Items.Count > 0) next = Catalog.Count;
             _catalogVersion++;
         }
-        if (next >= 0) CreativeNet.Ask(new CreativeRequest(CreativeAsk.Catalog, Count: next));
+        // the next page (a poll: a refusal is in kiln.log, and the catalogue is asked for again when the menu next opens)
+        if (next >= 0 && !CreativeNet.Ask(new CreativeRequest(CreativeAsk.Catalog, Count: next))) _askedCatalog = default;
     }
 
     public static void OnBackpack(CreativeBackpackMsg m)
@@ -237,6 +243,8 @@ internal static partial class CreativeMenu
         }
     }
 
+    // The menu's own polls: the state (on open, then every 2 s while the world steps), found items, the catalogue. A poll
+    // that does not go is in kiln.log (CreativeNet.Send); the empty states say what is missing, and the next poll asks again.
     private static void Refresh(bool catalog)
     {
         _askedState = DateTime.UtcNow;
@@ -247,7 +255,7 @@ internal static partial class CreativeMenu
         if (!need) return;
         _askedCatalog = DateTime.UtcNow;
         lock (Lock) Catalog.Clear();
-        CreativeNet.Ask(new CreativeRequest(CreativeAsk.Catalog, Count: 0));
+        if (!CreativeNet.Ask(new CreativeRequest(CreativeAsk.Catalog, Count: 0))) _askedCatalog = default;
     }
 
     // ------------------------------------------------------------------------------------ what each control asks ----
@@ -281,7 +289,8 @@ internal static partial class CreativeMenu
         items.Skip(Math.Max(0, page) * PageSize).Take(PageSize);
 
     // A double click is one take: a second Take (or slot) within this time of the last is dropped. The server still bounds
-    // every player's requests (CreativeInbox: 4 pending, 64 a second); this only keeps a double click from taking twice.
+    // every remote player's requests (CreativeInbox: 4 pending, 64 a second; a hosting game's own wait one per control);
+    // this only keeps a double click from taking twice.
     internal const long GiveGapMs = 300;
     private static long _gaveAt = long.MinValue / 2;
 
@@ -297,8 +306,32 @@ internal static partial class CreativeMenu
         _gaveAt = now;
         lock (Lock) _reply = "";
         var options = i.IsGear ? CreativeGiveOptions.Of(_upgrades, _gemSlot && i.Category == ItemCategory.Weapons, _journey) : 0;
-        CreativeNet.Ask(new CreativeRequest(CreativeAsk.Give, i.Id, count, i.IsGear ? _level : -1, i.IsGear ? _rarity : -1, Options: options,
+        Send(new CreativeRequest(CreativeAsk.Give, i.Id, count, i.IsGear ? _level : -1, i.IsGear ? _rarity : -1, Options: options,
             Slot: slot));
+    }
+
+    /// <summary>Sends what a control asks for (render thread). A request that did not go shows why on the menu's reply line
+    /// (and kiln.log has it); a take that took the place of one still waiting for a stopped world says that only the last
+    /// one runs. True when it went.</summary>
+    internal static bool Send(CreativeRequest req)
+    {
+        var why = CreativeNet.Send(req, out var merged);
+        lock (Lock)
+        {
+            if (why is not null) (_reply, _replyOk) = (why, false);
+            else if (merged && req.Kind == CreativeAsk.Give) (_reply, _replyOk) = (KilnText.T("creative.items.take_replaced"), true);
+        }
+        return why is null;
+    }
+
+    /// <summary>The line under the menu's head while this game hosts its world and the world is stopped (the pause menu of
+    /// a world hosted offline): what is pressed now runs when the player resumes. Null while the world steps.</summary>
+    internal static string? PausedLine(bool stopped) => stopped ? KilnText.T("creative.paused") : null;
+
+    /// <summary>The menu's last reply line and whether it was a success (tests).</summary>
+    internal static (string Text, bool Ok) Reply
+    {
+        get { lock (Lock) return (_reply, _replyOk); }
     }
 
     internal static CharacterFlightMode FlightOf(CreativeAccess a) =>
@@ -314,6 +347,14 @@ internal static partial class CreativeMenu
         if (st is not { } s || (s.Access & CreativeAccess.On) == 0) return;
         var now = FlightOf(s.Access);
         var next = now != CharacterFlightMode.Off ? CharacterFlightMode.Off : (CharacterFlightMode)Math.Clamp(_flightPick, 1, 2);
-        CreativeNet.Ask(FlightRequest((int)next));
+        if (CreativeNet.Send(FlightRequest((int)next), out _) is not { } why) return;
+        try
+        {
+            Hud.Toast(KilnText.T("creative.refused", ("reason", why)), ToastKind.Warning, 4);  // the key works with the menu closed
+        }
+        catch (Exception)
+        {
+            // no HUD: kiln.log has it
+        }
     }
 }

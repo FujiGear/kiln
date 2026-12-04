@@ -383,6 +383,7 @@ public sealed unsafe class CreativeBoostTests : IDisposable
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "kiln-boost-" + Guid.NewGuid().ToString("N"));
     private readonly List<CreativeRequest> _sent = new();
+    private string? _refuse;  // what the send seam answers (null: it went)
     private long _now = 100_000;
     private string File => Path.Combine(_dir, CreativeMapBook.FileName);
 
@@ -396,7 +397,7 @@ public sealed unsafe class CreativeBoostTests : IDisposable
         CreativeBoost.Send = r =>
         {
             _sent.Add(r);
-            return true;
+            return _refuse;
         };
         CreativeBoost.Clock = () => _now;
     }
@@ -406,7 +407,7 @@ public sealed unsafe class CreativeBoostTests : IDisposable
         CreativeBoost.Reset();
         CreativeMap.Reset();
         CreativeMap.Book.Pending.GetAwaiter().GetResult();
-        CreativeBoost.Send = static r => CreativeNet.Ask(r);
+        CreativeBoost.Send = static r => CreativeNet.Send(r, out _);
         CreativeBoost.Clock = static () => Environment.TickCount64;
         CreativeMap.Book = new CreativeMapBook(() => null);
         CreativeFlame.Probe = null;
@@ -492,6 +493,56 @@ public sealed unsafe class CreativeBoostTests : IDisposable
         CreativeBoost.Tick();
         Assert.Single(_sent);
         Assert.Equal(40, CreativeBoost.Want);  // still the pick: a server with a higher cap uses more of it
+    }
+
+    [Fact]
+    public void TheSliderSaysWhenItsRequestWasNotSent_AndTheTickAsksAgain()
+    {
+        // 32.16 answered null (success) after a refused send: the slider showed the pick as taken while nothing went
+        Load(A1, true, "; strength=1, maxStrength=50");
+        _refuse = "Too many requests are waiting: try again in a moment.";
+        Assert.Equal(_refuse, CreativeBoost.Set(20));
+        Assert.Single(_sent);
+        Assert.Equal(20, CreativeBoost.Want);  // the pick is kept
+        Assert.Equal(20, CreativeMap.Book.GetBoost(A1));
+        // the tick asks again after a while, quietly, and once it goes the slider has nothing more to say
+        _refuse = null;
+        CreativeBoost.Tick();
+        Assert.Single(_sent);
+        _now += CreativeBoost.RetryMs;
+        CreativeBoost.Tick();
+        Assert.Equal([CreativeBoost.Request(20, answer: true), CreativeBoost.Request(20, answer: false)], _sent);
+        Assert.Null(CreativeBoost.Set(20));
+    }
+
+    [Fact]
+    public void ReturningTheSliderToTheLastStateReplacesAPickStillWaitingForTheTick()
+    {
+        var environment = typeof(UnlimitedFlightScenario).GetNestedType("Environment", BindingFlags.NonPublic)!;
+        using var env = (IDisposable)Activator.CreateInstance(environment, [new EntityId(7), uint.MaxValue, ClientState.Hosting])!;
+        Load(A1, true, "; strength=1, maxStrength=50");
+        var q = new CreativeInbox();
+        CreativeBoost.Send = r => q.Enqueue(new(7), r, true, at: _now) ? null : "refused";
+        Assert.Null(CreativeBoost.Set(20));
+        Assert.Null(CreativeBoost.Set(1));
+        _now += CreativeBoost.RetryMs;
+        CreativeBoost.Tick();
+        Assert.True(q.TryDequeue(out var pick));
+        Assert.Equal(CreativeBoost.Request(1, answer: true), pick.Req);
+        Assert.False(q.TryDequeue(out _));
+    }
+
+    [Fact]
+    public void AJoinedClientsMatchingPickKeepsItsExistingSendAndRetryBehavior()
+    {
+        var environment = typeof(UnlimitedFlightScenario).GetNestedType("Environment", BindingFlags.NonPublic)!;
+        using var env = (IDisposable)Activator.CreateInstance(environment, [new EntityId(7), uint.MaxValue, ClientState.Remote])!;
+        Load(A1, true, "; strength=1, maxStrength=50");
+        Assert.Null(CreativeBoost.Set(20));
+        Assert.Null(CreativeBoost.Set(1));
+        Assert.Equal([CreativeBoost.Request(20, answer: true)], _sent);
+        CreativeBoost.OnState(State(true, "; strength=20, maxStrength=50"));
+        Assert.Equal([CreativeBoost.Request(20, answer: true), CreativeBoost.Request(1, answer: false)], _sent);
     }
 
     [Fact]

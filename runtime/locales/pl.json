@@ -767,6 +767,12 @@
     "admin_turns_on": "(włącza go admin: /creative on <ty>)",
     "refused": "Odmowa: {reason}",
     "needs_creative": "Wymaga trybu kreatywnego.",
+    "paused": "Gra jest wstrzymana: to zadziała po wznowieniu.",
+    "not_sent": {
+      "busy": "Czeka zbyt wiele próśb: spróbuj ponownie za chwilę.",
+      "failed": "Prośba nie dotarła do serwera: spróbuj ponownie.",
+      "unsupported": "Ten serwer tego nie potrafi (potrzebuje nowszego Kiln)."
+    },
     "tab": {
       "items": "Przedmioty",
       "powers": "Moce",
@@ -924,6 +930,7 @@
       "clear": "Pokaż wszystkie przedmioty",
       "looks_note": "Wygląd postaci zmienia się u fryzjera i na ekranie postaci. Wzięty tutaj trafia tylko do plecaka.",
       "pick": "Wybierz przedmiot.",
+      "take_replaced": "Gra jest wstrzymana: po wznowieniu zadziała tylko ostatnie pobranie.",
       "previous": "Poprzednia",
       "next": "Następna"
     },
