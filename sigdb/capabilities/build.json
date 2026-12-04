@@ -549,12 +549,12 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:882"
+          "at": "native/services/build/regions.cpp:955"
         },
         {
           "symbol": "build/WaterSaveRecord",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:893"
+          "at": "native/services/build/regions.cpp:970"
         }
       ],
       "writes": [
@@ -567,26 +567,26 @@
             "build/region.size"
           ],
           "literals": [
-            "native/services/build/regions.cpp:60 kEntry = 0x30",
-            "native/services/build/regions.cpp:646 min at +0x10, max at +0x20 (regions.cpp:647)",
-            "native/services/build/regions.cpp:617 GameArray {data, count, capacity, grow}"
+            "native/services/build/regions.cpp:63 kEntry = 0x30",
+            "native/services/build/regions.cpp:651 min at +0x10, max at +0x20 (regions.cpp:652)",
+            "native/services/build/regions.cpp:622 GameArray {data, count, capacity, grow}"
           ],
-          "at": "native/services/build/regions.cpp:636-650"
+          "at": "native/services/build/regions.cpp:641-655"
         },
         {
-          "what": "the world save's water save of a Kiln box gets the box's chunk bounds instead of its record bounds (0.05 m inside its chunks): the load counts the record's water columns from the bounds the save file keeps, in whole half metres, and drops water saved with another count; every other record's water save goes through unchanged",
+          "what": "the world save's water save of a Kiln box gets the box's chunk bounds instead of its record bounds (0.05 m inside its chunks): the load counts the record's water columns from the bounds the save file keeps, in whole half metres, and drops water saved with another count; with kiln/config/build.json fixBaseWaterSave on (the default) every other record's water save gets the record's bounds as the save file keeps them (rounded half away from zero to half metres, as the game's 0x6fccd0), so its water comes back in the columns it was saved from; off: the game's own bounds",
           "via": [
             "build/WaterSaveRecord"
           ],
-          "at": "native/services/build/regions.cpp:845-859"
+          "at": "native/services/build/regions.cpp:897-932"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:591-594",
-        "native/services/build/regions.cpp:822-843",
-        "native/services/build/regions.cpp:865-897",
-        "native/services/build/regions.cpp:617-650",
-        "native/services/build/regions.cpp:652-677"
+        "native/services/build/regions.cpp:874-895",
+        "native/services/build/regions.cpp:938-974",
+        "native/services/build/regions.cpp:622-655",
+        "native/services/build/regions.cpp:657-729"
       ],
       "confidence": "checked",
       "note": "build/bzs.bases_data is declared but not read by kiln.build"
@@ -612,7 +612,7 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:882"
+          "at": "native/services/build/regions.cpp:955"
         }
       ],
       "writes": [
@@ -625,14 +625,14 @@
             "build/region.size"
           ],
           "literals": [
-            "native/services/build/regions.cpp:60 kEntry = 0x30"
+            "native/services/build/regions.cpp:63 kEntry = 0x30"
           ],
-          "at": "native/services/build/regions.cpp:836-838"
+          "at": "native/services/build/regions.cpp:888-890"
         }
       ],
       "evidence": [
-        "native/services/build/regions.cpp:308-343",
-        "native/services/build/regions.cpp:876-881"
+        "native/services/build/regions.cpp:311-346",
+        "native/services/build/regions.cpp:949-954"
       ],
       "confidence": "checked"
     },

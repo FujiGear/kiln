@@ -34,6 +34,7 @@
 #include <vector>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
@@ -355,7 +356,9 @@ void announce_sites(const CallSites& s) {
 kiln::RawHook g_hook;
 kiln::RawHook g_water_hook;  // the water save of one record: build/WaterSaveRecord
 #endif
-std::atomic<bool> g_water_told{false};
+std::atomic<bool> g_water_told{false};       // kiln.log said once that a Kiln box's water save got its chunk bounds
+std::atomic<bool> g_base_water_told{false};  // ... and that a base's got the bounds its load reads
+bool g_fix_base_water = true;  // kiln/config/build.json "fixBaseWaterSave" (default on); set before the hook installs
 std::mutex g_mu;
 std::set<std::array<int32_t, 3>> g_chunks;  // Kiln-kept chunks (cell coordinates / 32)
 std::string g_world;                         // world GUID text the set belongs to ("" = unknown yet)
@@ -678,17 +681,50 @@ bool water_save_bounds(const float* box, float* out) {
     return true;
 }
 
+// One bound of a record as the save file keeps it and its load reads it back (docs/re/build.md §12): the save writes
+// trunc(2 v + 0.5 sign(v)) as an i32 of half metres (server 27054986 0x6fccd0: mulss 2.0, addss the sign times 0.5,
+// cvttss2si), the load reads i * 0.5. In float, as the game computes it. False when that i32 cannot hold it (or v is
+// not finite): the game's own value then stands.
+bool kept_bound(float v, float* out) {
+    if (!std::isfinite(v)) return false;
+    float twice = v * 2.0f;
+    twice += v > 0.f ? 0.5f : v < 0.f ? -0.5f : 0.f;
+    if (!(twice > -2147483648.f && twice < 2147483648.f)) return false;
+    *out = static_cast<float>(static_cast<int32_t>(twice)) * 0.5f;
+    return true;
+}
+
+// What the game's water save of one record is handed (hk_water_save): a Kiln box's chunk bounds (water_save_bounds),
+// with the base fix on any other record's bounds as its load reads them back (kept_bound: the save then writes exactly
+// the columns the load puts back, where it puts them), else the game's own bounds. The pads go through as handed.
 enum class WaterSave { Game, KilnBox, Rounded };
 
 WaterSave water_save_box(const float* box, bool fix_bases, float* out) {
-    (void)fix_bases;
     if (water_save_bounds(box, out)) return WaterSave::KilnBox;
     std::memcpy(out, box, 8 * sizeof(float));
-    return WaterSave::Game;
+    if (!fix_bases) return WaterSave::Game;
+    float kept[8];
+    std::memcpy(kept, box, sizeof kept);
+    for (int k : {0, 1, 2, 4, 5, 6})
+        if (!kept_bound(box[k], &kept[k])) return WaterSave::Game;
+    std::memcpy(out, kept, sizeof kept);
+    return WaterSave::Rounded;
 }
 
+// kiln/config/build.json {"fixBaseWaterSave": false}: the server admin's switch for the base water fix (read once, at
+// start). The value when the file says it, nothing otherwise (no file, another type, a typo: the default, on). A tiny
+// reader for one boolean key, as combat.json's: whitespace-tolerant, no comments, the first "fixBaseWaterSave" key wins.
 std::optional<bool> fix_base_water_save_setting(std::string_view text) {
-    (void)text;
+    const std::string_view key = "\"fixBaseWaterSave\"";
+    const size_t k = text.find(key);
+    if (k == std::string_view::npos) return std::nullopt;
+    size_t i = k + key.size();
+    auto ws = [&] { while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n')) ++i; };
+    ws();
+    if (i >= text.size() || text[i] != ':') return std::nullopt;
+    ++i, ws();
+    if (text.substr(i, 4) == "true") return true;
+    if (text.substr(i, 5) == "false") return false;
     return std::nullopt;
 }
 
@@ -858,20 +894,41 @@ uint8_t* __fastcall hk_save_regions(uint8_t* result, GameArray* list, uintptr_t 
     return r;
 }
 
-// The world save's water save of one record: a Kiln box's gets the box's chunk bounds (water_save_bounds), every other
-// record's goes through as the game wrote it. `box` is 16-byte aligned (the game reads it with movaps), so is the copy.
+// The world save's water save of one record (water_save_box): a Kiln box's gets the box's chunk bounds; with
+// fixBaseWaterSave on (the default) every other record's gets its bounds as the load reads them back, else it goes
+// through as the game wrote it. `box` is 16-byte aligned (the game reads it with movaps), so is the copy.
 uint8_t __fastcall hk_water_save(void* blob, uint32_t* stat, const float* box, void* sim) {
     alignas(16) float in[8], own[8];
     const float* use = box;
     try {
-        if (box && guarded_copy(in, box, sizeof in) && water_save_bounds(in, own)) {
-            use = own;
-            if (!g_water_told.exchange(true))
+        if (box && guarded_copy(in, box, sizeof in)) {
+            const WaterSave kind = water_save_box(in, g_fix_base_water, own);
+            if (kind != WaterSave::Game) use = own;
+            if (kind == WaterSave::KilnBox && !g_water_told.exchange(true))
                 KB_I("save regions: the water inside Kiln's boxes is saved with their chunk bounds, the ones its load reads");
+            if (kind == WaterSave::Rounded && std::memcmp(in, own, sizeof in) != 0 && !g_base_water_told.exchange(true))
+                KB_I("save regions: a base's water is saved with its bounds as the load reads them back (whole cells), so it "
+                     "comes back where it was (kiln/config/build.json fixBaseWaterSave)");
         }
     } catch (...) {
     }
     return g_water_hook.call<uint8_t>(blob, stat, use, sim);
+}
+
+// kiln/config/build.json (the config folder: kiln/config, or the active profile's configDir): fixBaseWaterSave
+void read_build_config() {
+    char b[1024];
+    size_t n = 0;
+    std::optional<bool> fix;
+    if (g_api->path && g_api->path(KILN_PATH_CONFIG, b, sizeof b, &n) == KILN_OK && n < sizeof b) {
+        try {
+            const std::u8string dir(reinterpret_cast<const char8_t*>(b), n);
+            std::ifstream f(std::filesystem::path(dir) / "build.json", std::ios::binary);
+            if (f) fix = fix_base_water_save_setting(std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
+        } catch (const std::exception&) {
+        }
+    }
+    g_fix_base_water = fix.value_or(true);
 }
 #endif
 
@@ -901,14 +958,18 @@ bool regions_install() {
     }
     announce_sites(g_sites);
     // Water inside Kiln's boxes: without its own water save it is dropped at every load (water_save_bounds); the boxes'
-    // terrain is kept either way
+    // terrain is kept either way. A base's water: the game's own save moves it half a metre where a bound lies on a half
+    // cell; fixBaseWaterSave (default on) saves it with the bounds its load reads
+    read_build_config();
+    KB_I("save regions: base water save fix %s", g_fix_base_water ? "on (kiln/config/build.json fixBaseWaterSave)"
+                                                                  : "off by kiln/config/build.json (fixBaseWaterSave: false)");
     const uintptr_t water = site("build/WaterSaveRecord");
     if (!water)
         KB_W("save regions: sigdb name build/WaterSaveRecord not resolved on this game build: water inside Kiln's save "
-             "boxes is not kept across a restart (their terrain is)");
+             "boxes is not kept across a restart (their terrain is), and bases keep the game's own water save");
     else if (!g_water_hook.install(g_api, g_owner, water, reinterpret_cast<void*>(&hk_water_save), "build/WaterSaveRecord"))
         KB_W("save regions: hooking the water save failed: water inside Kiln's save boxes is not kept across a restart "
-             "(their terrain is)");
+             "(their terrain is), and bases keep the game's own water save");
     return true;
 }
 
