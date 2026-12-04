@@ -41,6 +41,14 @@ internal static partial class Ops
         CreatureOrders.CheckWhat = GameCreatureHost.CheckWhat;
         CreatureOrders.CheckHealth = GameCreatureHost.CheckHealth;
         _loops = new CreatureLoops(host, budget, log);
+        try
+        {
+            RegisterCreatureStats(bridge);  // creature_stats (Ops.CreatureStats.cs): also kiln.gamedata and Kiln.Settings
+        }
+        catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or MissingMethodException)
+        {
+            log.Info($"creature_stats off: {e.GetType().Name}");
+        }
         bridge.Register("creature_status", _ => CreatureStatusJson());
         // {filter?, kind?: enemy|wildlife|animal|villager}
         bridge.Register("creature_catalog", req =>
@@ -139,7 +147,7 @@ internal static partial class Ops
             if (!cr.Exists) throw new AdminError("not a creature");
             return new JsonObject { ["reset"] = cr.Reset() };
         });
-        // {what: variant id | template name/GUID, x, y, z | place, count?, level? 1-100, health? 0.25-10, damage? 0.1-10};
+        // {what: variant id | template name/GUID, x, y, z | place, count?, level? (from 1), health? (> 0), damage? (> 0)};
         // tagged "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's; health is
         // a factor on the damage each hit does, GameCreatureHost)
         bridge.RegisterAsync("creature_spawn", async req =>
@@ -150,11 +158,9 @@ internal static partial class Ops
                 : Places?.Get(place)?.Position ?? throw new AdminError($"no place named '{place}'");
             var count = req["count"] is null ? 1 : (int)Number(req, "count");
             if (count is < 1 or > 50) throw new AdminError("count: 1 to 50");
-            var level = CreatureDataFile.OptInt(req, "level", CreatureOrders.LevelMin, CreatureOrders.LevelMax);
+            var level = CreatureOrders.Level(req);
             var health = CreatureOrders.Health(req);
             var damage = CreatureOrders.Damage(req);
-            if (health is not null && host.HealthTracked + count > HealthFactors.Max)
-                throw new AdminError($"at most {HealthFactors.Max} creatures with a health factor at once ({host.HealthTracked} now)");
             var order = new CreatureOrder(what, at, level, health, damage, "game", "admin", Transient: false, DespawnOnUnload: false);
             var ids = new JsonArray();
             for (var i = 0; i < count; i++)
@@ -300,8 +306,8 @@ internal static partial class Ops
 /// subscription.</summary>
 internal sealed class HealthFactors
 {
-    /// <summary>At most this many creatures with a factor at once (kiln.combat's hold filter takes 4096 entities).</summary>
-    public const int Max = 1024;
+    // No count limit of Kiln's (since 0.2.0-dev.32.17; it was 1024): past what kiln.combat's hold filter takes (4096
+    // entities) Kiln.Combat holds every hit for the handlers instead, which is slower, not wrong (Combat.cs).
 
     private sealed class Entry(EntityRef creature, double factor)
     {
@@ -315,19 +321,16 @@ internal sealed class HealthFactors
     public int Count => _by.Count;
     public IReadOnlyCollection<EntityId> Entities => _by.Keys;
 
-    /// <summary>Gives <paramref name="creature"/> health ×<paramref name="factor"/> (a factor of 1 removes it). False when
-    /// <see cref="Max"/> creatures have one already.</summary>
-    public bool Add(EntityRef creature, double factor)
+    /// <summary>Gives <paramref name="creature"/> health ×<paramref name="factor"/> (a factor of 1 removes it).</summary>
+    public void Add(EntityRef creature, double factor)
     {
         if (creature.IsNone || !double.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
         if (factor == 1)
         {
             Remove(creature.Id);
-            return true;
+            return;
         }
-        if (!_by.ContainsKey(creature.Id) && _by.Count >= Max) return false;
         _by[creature.Id] = new Entry(creature, factor);
-        return true;
     }
 
     public bool Remove(EntityId creature) => _by.Remove(creature);
@@ -380,9 +383,6 @@ internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : I
     /// <summary>On a server: refuses a health factor when <see cref="HealthAvailable"/> is false (null = fine).</summary>
     public static string? CheckHealth() =>
         HealthAvailable ? null : "health needs Kiln.Combat's hits, which this server does not have (level and damage work)";
-
-    /// <summary>Creatures with a health factor now.</summary>
-    public int HealthTracked => _health.Count;
 
     public long NowMs => Environment.TickCount64;
     public long UnixMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -439,14 +439,13 @@ internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : I
 
     private void TrackHealth(EntityRef creature, double factor)
     {
-        var why = !HealthAvailable ? "kiln.combat does not see hits on this server"
-            : !_health.Add(creature, factor) ? $"more than {HealthFactors.Max} creatures have one" : null;
-        if (why is null)
+        if (HealthAvailable)
         {
+            _health.Add(creature, factor);
             Resubscribe();  // now, so the creature's first hit is already held for the handler
             return;
         }
-        if (!_healthWarned) log.Warn($"kiln-admin: a health factor could not be applied ({why}); such creatures keep the game's health");
+        if (!_healthWarned) log.Warn("kiln-admin: a health factor could not be applied (kiln.combat does not see hits on this server); such creatures keep the game's health");
         _healthWarned = true;
     }
 

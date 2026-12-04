@@ -105,7 +105,7 @@ internal sealed partial record SpawnerSpec
             Place = place is null ? null : CreatureDataFile.Name(place, "place"),
             Position = place is null ? CreatureDataFile.Position(o) : default,
             Count = CreatureDataFile.Int(o, "count", 1, CountMax, 1),
-            Level = CreatureDataFile.OptInt(o, "level", CreatureOrders.LevelMin, CreatureOrders.LevelMax),
+            Level = CreatureOrders.Level(o),
             Health = CreatureOrders.Health(o),
             Damage = CreatureOrders.Damage(o),
             RespawnSeconds = CreatureDataFile.Int(o, "respawnSeconds", 10, 86_400, 300),
@@ -141,11 +141,16 @@ internal sealed partial record SpawnerSpec
         Health == o.Health && Damage == o.Damage && Spread == o.Spread;
 }
 
-/// <summary>The ranges shared by <c>creature_spawn</c>, spawners and group lines.</summary>
+/// <summary>The values shared by <c>creature_spawn</c>, spawners and group lines. Kiln puts no ceiling on a creature's
+/// level, health or damage (owner 12-04, since 0.2.0-dev.32.17: an admin may make a creature as strong as they like); only
+/// values that mean nothing are refused, each with why below.</summary>
 internal static class CreatureOrders
 {
-    public const int LevelMin = 1, LevelMax = 100;
-    public const double HealthMin = 0.25, HealthMax = 10, DamageMin = 0.1, DamageMax = 10;
+    /// <summary>The lowest level: the game's Level is at least 1 (its formula and kiln.creatures' level write both lift a
+    /// lower one to 1). No upper bound of Kiln's: the game keeps a creature at most at its template's Level_Max (the Level
+    /// attribute's formula clamps to it; <c>creature_catalog</c>'s <c>levelMax</c>; docs/re/creatures.md 1.5), and
+    /// <see cref="int.MaxValue"/> is only the managed type's (<c>CreatureVariant.Level</c>).</summary>
+    public const int LevelMin = 1;
 
     public static string What(JsonObject o)
     {
@@ -162,16 +167,33 @@ internal static class CreatureOrders
     /// spawners and groups load, so they stay).</summary>
     public static Func<string?>? CheckHealth { get; set; }
 
+    /// <summary>The level, or null for the template's: a whole number from <see cref="LevelMin"/>.</summary>
+    public static int? Level(JsonObject o)
+    {
+        if (o["level"] is null) return null;
+        var d = Ops.Number(o, "level");
+        return d >= LevelMin && d <= int.MaxValue && d == Math.Floor(d) ? (int)d : throw new AdminError("level: a whole number, at least 1");
+    }
+
     /// <summary>The health factor: the creature takes 1/h of each hit's damage (GameCreatureHost). 1 (the game's) is
-    /// kept as null.</summary>
+    /// kept as null. Any finite factor above 0: it divides every hit (0 or less means nothing).</summary>
     public static double? Health(JsonObject o)
     {
-        var h = One(CreatureDataFile.OptRange(o, "health", HealthMin, HealthMax));
+        var h = One(Factor(o, "health", double.MaxValue));
         if (h is not null && CheckHealth?.Invoke() is { } problem) throw new AdminError(problem);
         return h;
     }
 
-    public static double? Damage(JsonObject o) => One(CreatureDataFile.OptRange(o, "damage", DamageMin, DamageMax));
+    /// <summary>The damage factor (the variant's <c>DamageFactor</c>, the game's DamageMod_Multiplier): any factor above 0
+    /// that a float32 holds (the game's attribute is a float32; 0 or less means nothing). 1 is kept as null.</summary>
+    public static double? Damage(JsonObject o) => One(Factor(o, "damage", float.MaxValue));
+
+    private static double? Factor(JsonObject o, string key, double max)
+    {
+        if (o[key] is null) return null;
+        var d = Ops.Number(o, key);  // finite, or refused
+        return d > 0 && d <= max ? d : throw new AdminError($"{key}: a factor above 0 (1 = the game's)");
+    }
 
     private static double? One(double? d) => d is 1 ? null : d;
 

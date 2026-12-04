@@ -29,6 +29,17 @@ test("a stepper: the number between a minus and a plus button named after it, wi
   expect(high.match(/<button[^>]*aria-label="More: Count"[^>]*>/)![0]).toContain("disabled");
 });
 
+test("a stepper for a factor above 0: the minus button is off where a step would reach 0, the plus has no end", () => {
+  const low = renderToStaticMarkup(<Stepper label="Health" value={0.25} above={0} step={0.25} onCommit={noop} />);
+  expect(low.match(/<button[^>]*aria-label="Less: Health"[^>]*>/)![0]).toContain("disabled");
+  const high = renderToStaticMarkup(<Stepper label="Health" value={500} above={0} step={0.25} onCommit={noop} />);
+  expect(high.match(/<button[^>]*aria-label="Less: Health"[^>]*>/)![0]).not.toContain("disabled");
+  expect(high.match(/<button[^>]*aria-label="More: Health"[^>]*>/)![0]).not.toContain("disabled");
+  expect(high.match(/<input[^>]*>/)![0]).not.toContain("above");
+  const level = renderToStaticMarkup(<Stepper label="Level" value={250} min={1} integer onCommit={noop} />);
+  expect(level.match(/<button[^>]*aria-label="More: Level"[^>]*>/)![0]).not.toContain("disabled");
+});
+
 test("a stepper for an optional value: empty is the game's own, and a set value has a way back to it", () => {
   const empty = renderToStaticMarkup(<Stepper label="Level" value={null} nullable placeholder="game's" min={1} max={100} integer onCommit={noop} />);
   expect(empty.match(/<input[^>]*>/)![0]).toContain('placeholder="game&#x27;s"');

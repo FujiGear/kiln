@@ -17,7 +17,7 @@ internal sealed record GroupLine(string What, int Count, int? Level, double? Hea
     public const int CountMax = 20;
 
     public static GroupLine Parse(JsonObject o) => new(CreatureOrders.What(o), CreatureDataFile.Int(o, "count", 1, CountMax, 1),
-        CreatureDataFile.OptInt(o, "level", CreatureOrders.LevelMin, CreatureOrders.LevelMax), CreatureOrders.Health(o),
+        CreatureOrders.Level(o), CreatureOrders.Health(o),
         CreatureOrders.Damage(o), CreatureOrders.Loot(o));
 
     public JsonObject ToJson() => new()

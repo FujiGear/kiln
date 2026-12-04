@@ -257,21 +257,22 @@ and `content_entry`.
 | | `creature_catalog` | filter?, kind? (enemy, wildlife, animal, villager) |
 | | `creature_near` | x, y, z, radius (<= 2000) |
 | | `creature_inspect` | entity (any entity) |
+| | `creature_stats` (0.2.0-dev.32.17; needs kiln.gamedata and Kiln.Settings) | template (name, display name or GUID), level (a whole number from 1), players? (a whole number from 1, default 1) -> {template (GUID), templateName, displayName, boss, level, levelMax, players, scaled, health, damage, damageFactor, worldHealthFactor, worldDamageFactor}: the absolute numbers the game gives a creature of that template, computed with the game's own formulas from the game's data (the world's balancing table, the template's EnemyScaling and DamageMod, the world's enemy or boss health and damage factors). `level` is the one the game uses (at most `levelMax`, as the game keeps it); `players` the count the game scales for (at least the template's minPlayerCount). `health`: its maximum health; `damage`: the damage of an attack whose damage distribution adds up to 1 (each attack does its share), before the target's armour, resistances, block and crits; `damageFactor`: its DamageMod. `scaled` false (a template with no EnemyScaling): health, damage and damageFactor null; no DamageMod: damage and damageFactor null. Kiln.Admin's own health and damage factors (spawners, groups, `creature_spawn`) come on top. The formulas: [docs/re/creatures.md](../../re/creatures.md) "Level, players and the absolute numbers" |
 | | `creature_set` | entity, field (level, faction, scale, xp, speed, damage, home, loot-labels, loot-slots, loot-off, feature-on, feature-off, arsenal, resist:&lt;kind&gt;), value (number, text, true/false, {x,y,z}, [min,max]) |
 | | `creature_ai` | entity, path (component.field), value? (sets) |
 | | `creature_reset` | entity |
-| | `creature_spawn` (async) | what (variant id or template), x, y, z \| place (0.2.0-dev.31.33), count? (1-50), level? (1-100), health? (0.25-10), damage? (0.1-10) (0.2.0-dev.31.33) -> {what, entities, level, health, damage}; tag "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's). See "Places, spawners, groups and raids" below |
+| | `creature_spawn` (async) | what (variant id or template), x, y, z \| place (0.2.0-dev.31.33), count? (1-50), level? (a whole number from 1), health? (above 0), damage? (above 0) (0.2.0-dev.31.33; no upper ends since 0.2.0-dev.32.17) -> {what, entities, level, health, damage}; tag "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's). See "Places, spawners, groups and raids" below |
 | | `creature_variants` | - |
 | | `creature_command` | entity, action (attack, guard, stopguard, stay, heal, moveto), target? \| x, y, z |
 | places (Ops.Places.cs, 0.2.0-dev.31.33; always) | `places_list` | - -> [{name, pos, note}] |
 | | `places_set` | name, x, y, z, note? (adds, or replaces the place of that name) -> the list |
 | | `places_remove` | name (refused while a spawner or raid uses it) -> the list |
 | spawners (Ops.Spawners.cs, 0.2.0-dev.31.33) | `spawners_list` | - -> [{id, name, what, place, x?, y?, z?, count, level, health, damage, respawnSeconds, radius, spread, enabled, pos, status: {id, alive, active, nextRespawnAt, error}}] |
-| | `spawners_set` | id?, name, what, place? \| x, y, z, count (1-20), level?, health?, damage?, respawnSeconds (10-86400, 300), radius (32-512, 128), spread? (0-64, 4), enabled (true) -> the list |
+| | `spawners_set` | id?, name, what, place? \| x, y, z, count (1-20), level?, health?, damage? (as `creature_spawn`), respawnSeconds (10-86400, 300), radius (32-512, 128), spread? (0-64, 4), enabled (true) -> the list |
 | | `spawners_remove` | id -> the list |
 | | `spawners_reset` | id? (none: every spawner) -> the list |
 | groups, raids (Ops.Raids.cs, 0.2.0-dev.31.33) | `groups_list` | - -> [{name, lines: [{what, count, level, health, damage, loot}], size}] |
-| | `groups_set` | name, lines (1-16): [{what, count (1-20), level?, health?, damage?, loot?: "game" \| "none" \| a loot label collection's GUID}] -> the list |
+| | `groups_set` | name, lines (1-16): [{what, count (1-20), level?, health?, damage? (as `creature_spawn`), loot?: "game" \| "none" \| a loot label collection's GUID}] -> the list |
 | | `groups_remove` | name (refused while a raid uses it) -> the list |
 | | `raids_list` | - -> {raids: [{id, name, group, zone, place, everyMinutes, onlyWhenOccupied, warnSeconds, enabled, nextAt, waiting, running}], active: [run], recent: [run]} |
 | | `raids_set` | id?, name, group, zone \| place, everyMinutes? (15-1440; none: no schedule), onlyWhenOccupied (true), warnSeconds (0-300, 30), enabled (true) -> as raids_list; a raid on a calm zone is kept, with `warning` in the answer (its creatures leave the players inside alone) |
@@ -288,6 +289,7 @@ and `content_entry`.
 | | `gamedata_get`, `gamedata_set`, `gamedata_reset` | section (templates, arsenals, sequences, buffs, perks, skills, items), entry, path, value? |
 | | `gamedata_dump` | section, entry? |
 | world editing (Ops.Build.cs; when kiln.build is loaded) | `build_status` | - -> Build.Status counters + `grid` {cellSize, origin, cellsX, cellsZ, tileCells, level} |
+| | `world_ground` (async, 0.2.0-dev.32.17, Ops.Ground.cs; also needs Kiln.Map) | x, z, load? (true), timeoutMs? (10000; any wait above 0), from? (1500: the height the search starts at) -> {x, z, y, loaded, material?, voxel?, reason?}: the ground at a map spot, also where no player is, with the search of a map action's `FindGroundAsync` (voxel rays down the column; where part of it is not streamed in, one `Build.Load` of the column, then the rays again). `y`: the first air-to-solid crossing below `from`, or null; `loaded`: the column was read to its end, so a null `y` with `loaded` true means no ground between `from` and -200; `material` (the game's material id) and `voxel` (the raw u16 cell) with a `y`; `reason` with a null `y`: no-crossing, invalid-range, not-loaded (`load` false and the column is not streamed in), load-failed, deadline, retry-cap, refused, no-mod-context or exception:&lt;type&gt; |
 | | `build_bases` | - -> [{altar, center, half, abandoned}] |
 | altars (Ops.Altars.cs; listed on every Kiln.Admin since 0.2.0-dev.31.32) | `altars_list` | - -> `{altars[{entity, id?, base?, name?, pos{x,y,z}, center{x,y,z}, half{x,y,z}, level?, abandoned}], flameLevel?, limit?}`: the placed Flame Altars for the admin map. One row per build zone of `Build.Bases`; `id` (the altar's own id) and `base` (its base's id) from Kiln.Blocks' `Bases.All`, `name` the name a player gave the altar (`Items.ContainerName`), `pos` the altar's own position (`World.Position`, else the zone's centre), `level` the altar level whose full size in the table the game runs with is the zone's (absent when two levels share it, as the game's 4 and 5 do), `flameLevel` and `limit` (the altars it allows) from `Build.BaseLimits`. A read that is off here leaves its fields out. The game keeps no owner or builder of an altar. Without kiln.build: an error that says so. Read-only |
 | | `build_regions` | - -> {keptChunks} |
@@ -295,7 +297,7 @@ and `content_entry`.
 | | `build_read` (async) | x, y, z, sx, sy, sz in cells (a cell = world metres / grid.cellSize), at most 65536 cells -> {box, corner (world), cells, solid, data}: base64 of u16 LE cells (low byte material, high byte fill), index (z*sy + y)*sx + x |
 | | `build_shape` (async) | **edit** (dig, add, flatten, smooth, paint, replace; `op` names the request, so the spec's `op` is `edit` here), shape (box, sphere, cylinder; default box), x, y, z, hx (radius), hy?, hz? (0-64 m), material? (add, paint, flatten), from?, to? (replace), level? (flatten), strength?, passes? (smooth), flags? (list of InBases, RespectZones, AllowAltars, DryRun, Transient) -> {cellsChanged, blocksWritten, verified, kept, box, ms, refusal (None, Zone, Base, NotLoaded, DryRun), zone}; inside a player base without InBases: refusal Base |
 | | `build_props` | min {x,y,z}, max {x,y,z}, filter? (placed, saved, all, static) -> at most 1000 [{entity, template, templateName, pos, item, kind, flags}] |
-| | `build_prop_place` | template (name or GUID), x, y, z, yaw? (degrees), item? -> the prop |
+| | `build_prop_place` | template (name or GUID), x, y, z, yaw? (degrees), item?, flags? (list of InBases, RespectZones, AllowAltars, DryRun, Transient, Unloaded) -> the prop. `Unloaded` (0.2.0-dev.32.17, props only: the other build ops refuse it) places a prop where the voxel tiles are not streamed in (nobody near): a prop reads no cells |
 | | `build_prop_remove` | entity -> {removed} |
 | | `build_schematics` | - -> the `.kschem` files in kiln/data/kiln.build/schematics: [{name, bytes, size [x,y,z], props, hash}] |
 | | `build_capture` (async) | name (A-Z a-z 0-9 . _ -, at most 64), min {x,y,z}, max {x,y,z} -> saves `<name>.kschem`; {name, size, props, hash, bytes} |
@@ -405,8 +407,12 @@ Kilnwarden only: the Kiln Launcher does not show these; its `@kiln/admin-ui` pag
   attacks and Kiln.Combat hits all count; `kill` stays a kill. Kiln.Admin's handler names only these creatures, so
   kiln.combat holds only their hits (and their own attacks) for one step (about 41 ms); the creature's health bar
   shows the game's maximum. A server without Kiln.Combat's hits refuses a health factor (level and damage still
-  work); at most 1024 creatures have one at a time. Health and damage 1 mean the game's. The factors end when
-  Kiln.Admin unloads (creatures `creature_spawn` keeps then take full damage).
+  work). Health and damage 1 mean the game's. The factors end when Kiln.Admin unloads (creatures `creature_spawn`
+  keeps then take full damage).
+  Since 0.2.0-dev.32.17 Kiln.Admin puts no ends of its own on these (before: level 1-100, health 0.25-10, damage
+  0.1-10, at most 1024 creatures with a health factor): a level is any whole number from 1 (the game keeps a creature
+  at most at its template's Level_Max), health and damage any factor above 0, for any number of creatures.
+  `creature_stats` gives the game's own numbers for a template, level and player count.
 - **Topics.** `spawners`: `{at, alive, spawners: [{id, alive, active, nextRespawnAt, error}]}`; `raids`: `{at, alive,
   active: [run]}`. Pushed at most once a second, and only when something but `at` changed.
 - **Lab switch.** `kiln/data/kiln-admin/config.json` `"creatures": {"labPlayerCharacters": true}` (off by default):

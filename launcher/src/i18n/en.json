@@ -1360,6 +1360,8 @@
       "rulesHint": "A dead creature comes back after {respawn} while a player is within {radius} m. Its creatures go 2 minutes after the last player is more than {keep} m away. They are never saved.",
       "saved": "Spawner {name} saved",
       "outOfRange": "{field}: {min} to {max}",
+    "atLeast": "{field}: {min} or more",
+    "above": "{field}: more than {min}",
       "nameRule": "{field}: 1 to {max} characters",
       "fieldMissing": "Give a {field}",
       "playerGone": "That player is not in the world any more",

@@ -40,9 +40,10 @@ export const LIMITS = {
   raids: 64,
   count: { min: 1, max: 20 },
   summonCount: { min: 1, max: 50 },
-  level: { min: 1, max: 100 },
-  health: { min: 0.25, max: 10 },
-  damage: { min: 0.1, max: 10 },
+  /** A creature's level: a whole number from 1, with no upper end of Kiln's (since 0.2.0-dev.32.17; the game keeps a
+   *  creature at most at its template's Level_Max, Kiln.Admin CreatureOrders.Level). Health and damage are factors
+   *  above 0 (1 = the game's), with no ends of Kiln's either: only 0, below and not-a-number mean nothing. */
+  level: { min: 1 },
   respawnSeconds: { min: 10, max: 86_400, default: 300 },
   radius: { min: 32, max: 512, default: 128 },
   spread: { min: 0, max: 64, default: 4 },
@@ -252,7 +253,8 @@ function clean<T extends object>(o: T): T {
 
 // ---------------------------------------------------------------- checks before sending (texts are the caller's)
 
-export type Problem = { field: string; min?: number; max?: number } | null;
+/** `min`/`max`: the range (either end may be missing); `above`: the value must be more than this. */
+export type Problem = { field: string; min?: number; max?: number; above?: number } | null;
 
 const within = (v: number | null | undefined, r: { min: number; max: number }) => v == null || (Number.isFinite(v) && v >= r.min && v <= r.max);
 const whole = (v: number | null | undefined) => v == null || Number.isInteger(v);
@@ -264,10 +266,14 @@ export function nameProblem(name: string, field = "name"): Problem {
   return n.length < 1 || n.length > LIMITS.nameMax || /[\u0000-\u001f\u007f]/.test(n) ? { field, max: LIMITS.nameMax } : null;
 }
 
-function factorsProblem(o: { level?: number | null; health?: number | null; damage?: number | null }): Problem {
-  if (!within(o.level, LIMITS.level) || !whole(o.level)) return { field: "level", ...LIMITS.level };
-  if (!within(o.health, LIMITS.health)) return { field: "health", ...LIMITS.health };
-  if (!within(o.damage, LIMITS.damage)) return { field: "damage", ...LIMITS.damage };
+const positive = (v: number | null | undefined) => v == null || (Number.isFinite(v) && v > 0);
+
+/** Level, health and damage: only what means nothing (a level that is not a whole number from 1, a factor of 0 or
+ *  below, not a number); Kiln.Admin refuses the same and takes any other value (since 0.2.0-dev.32.17). */
+export function factorsProblem(o: { level?: number | null; health?: number | null; damage?: number | null }): Problem {
+  if (!within(o.level, { min: LIMITS.level.min, max: Infinity }) || !whole(o.level)) return { field: "level", ...LIMITS.level };
+  if (!positive(o.health)) return { field: "health", above: 0 };
+  if (!positive(o.damage)) return { field: "damage", above: 0 };
   return null;
 }
 

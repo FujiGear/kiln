@@ -67,17 +67,19 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
   integer?: boolean;
   min?: number;
   max?: number;
+  /** The number must be more than this (a factor above 0); not sent to the input element. */
+  above?: number;
   step?: number;
   invalid?: boolean;
 }
 
 /** A number box that commits on blur or Enter; keeps the text while typing. */
-export function NumberInput({ value, onCommit, integer, min, max, step, invalid, className, ...rest }: NumberInputProps) {
+export function NumberInput({ value, onCommit, integer, min, max, above, step, invalid, className, ...rest }: NumberInputProps) {
   const [text, setText] = useState(value === null || value === undefined ? "" : String(value));
   const sent = useRef(value);
   useEffect(() => { setText(value === null || value === undefined ? "" : String(value)); sent.current = value; }, [value]);
   const parsed = text.trim() === "" ? NaN : Number(text);
-  const bad = Number.isNaN(parsed) || (integer && !Number.isInteger(parsed)) || (min !== undefined && parsed < min) || (max !== undefined && parsed > max);
+  const bad = Number.isNaN(parsed) || (integer && !Number.isInteger(parsed)) || (min !== undefined && parsed < min) || (max !== undefined && parsed > max) || (above !== undefined && parsed <= above);
   // Enter then blur must not send the same value twice
   const commit = () => { if (!bad && parsed !== value && parsed !== sent.current) { sent.current = parsed; onCommit(parsed); } };
   return (

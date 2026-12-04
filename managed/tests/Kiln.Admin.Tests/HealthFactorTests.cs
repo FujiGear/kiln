@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Health factors (Ops.Creatures.cs HealthFactors): health ×h is 1/h of every hit's damage, the fraction a hit leaves
-// carried to the next one, at most HealthFactors.Max creatures; and a server without Kiln.Combat's hits refuses the
+// carried to the next one, for any number of creatures; and a server without Kiln.Combat's hits refuses the
 // factor instead of saving one that does nothing.
 using System.Text.Json.Nodes;
 using Xunit;
@@ -15,7 +15,7 @@ public sealed class HealthFactorTests
     public void Health_x2_halves_each_hit_and_carries_the_half_points_to_the_next()
     {
         var f = new HealthFactors();
-        Assert.True(f.Add(Creature(10), 2));
+        f.Add(Creature(10), 2);
         Assert.Equal(2, f.Scale(new EntityId(10), 5));   // 2.5: 2 now, 0.5 carried
         Assert.Equal(3, f.Scale(new EntityId(10), 5));   // 2.5 + 0.5
         Assert.Equal(20, f.Scale(new EntityId(10), 40));
@@ -42,17 +42,27 @@ public sealed class HealthFactorTests
     }
 
     [Fact]
-    public void A_factor_of_1_is_none_and_the_count_is_capped()
+    public void A_factor_of_1_is_none_and_any_number_of_creatures_can_have_one()
     {
         var f = new HealthFactors();
         f.Add(Creature(10), 2);
-        Assert.True(f.Add(Creature(10), 1));
+        f.Add(Creature(10), 1);
         Assert.Null(f.FactorOf(new EntityId(10)));
-        for (uint i = 1; i <= HealthFactors.Max; i++) Assert.True(f.Add(Creature(1000 + i), 2));
-        Assert.False(f.Add(Creature(99), 2));
-        Assert.True(f.Add(Creature(1001), 4));  // one it has: replaced
+        // no count limit of Kiln's (it was 1024): past kiln.combat's 4096-entity hold filter every hit is held instead
+        for (uint i = 1; i <= 5000; i++) f.Add(Creature(1000 + i), 2);
+        f.Add(Creature(1001), 4);  // one it has: replaced
         Assert.Equal(4, f.FactorOf(new EntityId(1001)));
-        Assert.Equal(HealthFactors.Max, f.Count);
+        Assert.Equal(5000, f.Count);
+        f.Add(Creature(99), 100);  // a boss tier: each hit does 1/100
+        Assert.Equal(1, f.Scale(new EntityId(99), 150));
+    }
+
+    [Fact]
+    public void Nonsense_factors_are_refused()
+    {
+        var f = new HealthFactors();
+        foreach (var bad in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+            Assert.Throws<ArgumentOutOfRangeException>(() => f.Add(Creature(10), bad));
     }
 
     [Fact]

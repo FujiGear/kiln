@@ -21,7 +21,9 @@ internal static partial class Ops
     {
         try
         {
-            return RegisterBuild(bridge, log);
+            if (!RegisterBuild(bridge, log)) return false;
+            RegisterGroundSafe(bridge, log);  // world_ground (Ops.Ground.cs): kiln.build's loads and grid
+            return true;
         }
         catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or MissingMethodException)
         {
@@ -124,7 +126,9 @@ internal static partial class Ops
             return new JsonArray([.. list.Take(1000).Select(p => (JsonNode)PropJson(p))]);
         });
         // {template (name or GUID), x, y, z, yaw? (degrees), item?}
-        // {template, x, y, z, yaw?, item?, flags?: ["InBases", ...]} (inside a player base only with InBases, like build_shape)
+        // {template, x, y, z, yaw?, item?, flags?: ["InBases", "Unloaded", ...]} (inside a player base only with InBases, like
+        // build_shape). Unloaded is allowed for props only (since 0.2.0-dev.32.17): a prop needs no voxel tiles streamed in
+        // (kiln.build's prop placement reads no cells), so a panel can place one where no player is.
         bridge.Register("build_prop_place", req => BuildGuard(() =>
         {
             var template = Str(req, "template") ?? throw new AdminError("template required");
@@ -132,7 +136,7 @@ internal static partial class Ops
             var yaw = req["yaw"] is null ? 0 : Number(req, "yaw");
             var rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)(yaw * Math.PI / 180));
             var item = req["item"] is null ? 0u : (uint)Number(req, "item");
-            var e = Build.PlaceProp(template, at, rot, item, new BuildOptions { Flags = BuildFlagSet(req["flags"]), Label = "admin prop" });
+            var e = Build.PlaceProp(template, at, rot, item, new BuildOptions { Flags = BuildFlagSet(req["flags"], allowUnloaded: true), Label = "admin prop" });
             if (e.IsNone) throw new AdminError("the prop was not placed");
             log.Info($"dashboard placed prop {template} at {at}: entity {e}");
             return Build.Prop(e) is { } p ? PropJson(p) : new JsonObject { ["entity"] = e.Value };
@@ -290,7 +294,10 @@ internal static partial class Ops
         ["item"] = p.ItemId == 0 ? null : p.ItemId, ["kind"] = p.Kind.ToString(), ["flags"] = p.Flags.ToString(),
     };
 
-    private static BuildFlags BuildFlagSet(JsonNode? n)
+    /// <summary>The flags of a request. <c>Unloaded</c> only where <paramref name="allowUnloaded"/> (props: they read no
+    /// voxel cells, so nothing around them can read as air); voxel edits refuse it (cells next to an edit in tiles that are
+    /// not streamed in would read as air).</summary>
+    internal static BuildFlags BuildFlagSet(JsonNode? n, bool allowUnloaded = false)
     {
         BuildFlags f = 0;
         var names = n switch
@@ -298,10 +305,14 @@ internal static partial class Ops
             null => [],
             JsonArray a => a.Select(x => x?.GetValue<string>() ?? "").ToArray(),
             JsonValue v when v.TryGetValue<string>(out var s) => s.Split([',', ' ', '|'], StringSplitOptions.RemoveEmptyEntries),
-            _ => throw new AdminError("flags: a list of InBases, RespectZones, AllowAltars, DryRun, Transient"),
+            _ => throw new AdminError("flags: a list of InBases, RespectZones, AllowAltars, DryRun, Transient" + (allowUnloaded ? ", Unloaded" : "")),
         };
         foreach (var name in names)
-            f |= Enum.TryParse<BuildFlags>(name, true, out var x) && x != BuildFlags.Unloaded ? x : throw new AdminError($"unknown flag '{name}'");
+        {
+            if (!Enum.TryParse<BuildFlags>(name, true, out var x)) throw new AdminError($"unknown flag '{name}'");
+            if ((x & BuildFlags.Unloaded) != 0 && !allowUnloaded) throw new AdminError("flag 'Unloaded' is for build_prop_place only");
+            f |= x;
+        }
         return f;
     }
 

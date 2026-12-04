@@ -186,8 +186,8 @@ EMF flags for the relevant components:
   D (OverrideLevel 10 via kiln.spawn) ... 6 s later: ... Level 10/105 NetworkLevel 10 ... health 417/417
   2561 (Level dataStorage 12 at spawn): ... Level 12/105 NetworkLevel 12 ... health 511/511
   ```
-  The same 119 → 417 as EMF's in-game companion test. Health formulas (`htkStartPve/htkEndPve`, `BalancingTable`) are
-  not decoded. Player-count scaling is `EnemyScaling.playerCountScaling` (health +48 %, damage +5 % per player for the
+  The same 119 → 417 as EMF's in-game companion test. The health formula (`htkStartPve/htkEndPve`, `BalancingTable`)
+  is decoded in §19. Player-count scaling is `EnemyScaling.playerCountScaling` (health +48 %, damage +5 % per player for the
   Vukah).
 - Per-attack damage is not a creature stat: it is the attack's SpawnImpact config (17.5 for the Vukah swing, §3.2),
   scaled by the creature's `DamageMod`/level in `applyDamage` (docs/re/combat.md, abilities-research).
@@ -1452,3 +1452,57 @@ grant with `ExperienceSource.Quest` has a label (Kiln.Quests' xp rewards use it)
 mining (5, `0x495ecd`). Why Living Legends' quest grant of 50 showed no line in a solo world was not settled
 statically; the two leads are a grant made while the NPC's dialogue screen is open (the reward runs at the dialogue
 line's action) and the hosted world's own event path. A client look settles it.
+
+## 19. Level, players and the absolute numbers (0.2.0-dev.32.17; servers 26430253, 27054986, 27094742) **[dis]**
+
+Static reading (capstone) of the three server exes in sfi/out/binaries for Kiln.Admin's `creature_stats`
+(mods/Kiln.Admin/Ops.CreatureStats.cs); nothing was run for it. The functions are the same instructions on all three
+(only jump-table and call addresses move); the clients were not mapped. All arithmetic is float32 in this order, and
+"int" is `cvttss2si` (truncation; out of range gives `0x8000000000000000`).
+
+**enemy_scaling** (27054986 `0x131a20`; §1.5's program #37) for a creature with `EnemyScaling`:
+- players = max(the creature's player count (ServerPlayers), `playerCountScaling.minPlayerCount`, 1).
+- health factor = `enemyLevelScaling.healthScaleFactor`, times `(players - 1) x playerCountScaling.healthScaling + 1`
+  when `scaleHealth`. `Health_Max_Base` = MaxHealth(Level, that factor).
+- `DamageMod_Multiplier` (`0x91E2FBBF`) = the world's damage factor (`enemyDamageFactor`, `bossDamageFactor` for a template
+  with `Boss`), times `(players - 1) x playerCountScaling.damageScaling + 1` when `scaleDamage`. The attribute's formula
+  makes `DamageMod = DamageMod_Base x DamageMod_Multiplier + DamageMod_Adder` (slots `dataStorage[0..3]` = DamageMod,
+  _Base, _Multiplier, _Adder). Armour is not scaled here.
+- Level: the Level attribute and native layers.cpp keep it in [1, `Level_Max`].
+
+`EnemyScaling` layout: updateInterval `+0`; playerCountScaling `+8` {scaleHealth `+8`, scaleDamage `+9`, scaleStamina
+`+10`, healthScaling `+12`, damageScaling `+16`, staminaScaling `+20`, allowDownScaling `+24`, minPlayerCount `+25`};
+enemyLevelScaling `+28` {healthScaleFactor `+28`, staminaScaleFactor `+32`}.
+
+**MaxHealth** (27054986 `0x9476b0`, 27094742 `0x947c40`, 26430253 `0x9363b0`), L = the level:
+```
+power  = int(genericWeaponSeed x powerCreepWeapon x L + genericWeaponSeed)
+health = (1 + baseCritChance x critBonus) x power x (L x 0.01 + 1)^4 x epicWeaponBonus x worldHealthFactor
+         x (L / playerLevelMax x (htkEndPve - htkStartPve) + htkStartPve) x factor
+MaxHealth = max(1, int(health))
+```
+worldHealthFactor is the world setting `enemyHealthFactor` (`bossHealthFactor` for a boss). The `0.01` is a constant of
+the code, not data. With the balancing table below and the Vukah's healthScaleFactor 1.2 this gives 119, 417, 511 and
+1031 at levels 1, 10, 12 and 20, the numbers seen in labs (§1.5, §11).
+
+**A hit's damage** (27054986 `0x92f9f0`, 27094742 `0x92ff80`, 26430253 `0x91e710`), called by the damage distribution's
+applier (26430253 `0x190e50`) with the attacker's Level and DamageMod; `0x936040` then multiplies the total by the
+distribution's shares:
+```
+playerHealth = playerHealthPerAP x (L x 3) x flameLevelMax / playerLevelMax + playerBaseHealth
+hitsToKill   = htkStartEvp - (htkStartEvp - htkEndEvp) x (L / playerLevelMax)
+hit          = int(|playerHealth / hitsToKill x expectedBaseDamageFactor x DamageMod|)
+```
+The `3` (a player's attribute points per level) is a constant of the code. The function switches on a byte first and
+gives 0 for the values 7 and 12; that byte looks like the attacker's faction (Player, FarmAnimal) but is not confirmed,
+so `creature_stats` does not apply it. Not settled: how the attack's own `FloatImpactConfig` (17.5 for the Vukah swing,
+§3.2) enters, and the defender's side (armour, susceptibilities, block, crit; docs/re/combat.md).
+
+**BalancingTable** (the world's `keen::BalancingTable`, the same layout on 26430253 and 27054986): genericWeaponSeed
+`+0`, flameLevelMax `+4`, playerLevelMax `+0xc`, critBonus `+0x20`, baseCritChance `+0x24`, powerCreepWeapon `+0x28`,
+htkStartPve `+0x2c`, htkEndPve `+0x30`, playerBaseHealth `+0x38`, playerHealthPerAP `+0x3c`, htkStartEvp `+0x6c`,
+htkEndEvp `+0x70`, epicWeaponBonus `+0x7c`, expectedBaseDamageFactor `+0xc8`. Values seen on these builds: seed 10,
+creep 0.15, critBonus 0.8, baseCritChance 0.1, epic 1.6, htkStartPve 5, htkEndPve 10, playerLevelMax 100,
+playerBaseHealth 100, playerHealthPerAP 50, flameLevelMax 20, htkStartEvp 5, htkEndEvp 3, expectedBaseDamageFactor 2.5.
+`creature_stats` reads them from kiln.gamedata by these names at run time, never from these numbers. A build whose code
+changes would need the addresses above re-read (the two code constants included).

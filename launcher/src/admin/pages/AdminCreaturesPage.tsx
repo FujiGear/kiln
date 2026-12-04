@@ -233,7 +233,7 @@ function FieldValue({ field, c, value, onChange }: { field: string; c: Creature;
   }, [field]); // eslint-disable-line react-hooks/exhaustive-deps
   switch (field) {
     case "level":
-      return <Stepper label={label} value={num} integer min={1} max={c.levelMax || 100} start={c.level} onCommit={set} />;
+      return <Stepper label={label} value={num} integer min={1} max={c.levelMax > 0 ? c.levelMax : undefined} start={c.level} onCommit={set} />;
     case "scale": case "xp": case "speed": case "damage": {
       const [min, max] = { scale: [scaleMin, scaleMax], xp: [-floatMax, floatMax], speed: [0, 20], damage: [0, 1000] }[field];
       return <Stepper label={label} value={num} min={min} max={max} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={set} />;

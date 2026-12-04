@@ -262,6 +262,8 @@ export function pickOnBlur<O extends PickOption>(options: readonly O[], text: st
 export interface StepRule {
   min?: number;
   max?: number;
+  /** the value must be more than this (a factor above 0): a step never lands on it or below, the box refuses it */
+  above?: number;
   /** default 1 */
   step?: number;
   integer?: boolean;
@@ -273,18 +275,20 @@ const decimals = (n: number) => { const s = String(n); const i = s.indexOf(".");
 
 /** A stepper's value after one press of its minus (-1) or plus (1) button: one step on the grid of the step's
  *  multiples (300 s by 30 goes to 330 even where the range starts at 10), inside the range (a step past an end stops
- *  at it), without float dust. A value between two steps goes to the next one that way. */
+ *  at it), without float dust. A value between two steps goes to the next one that way. A step that would land on
+ *  `above` or below it leaves the value as it is. */
 export function stepValue(value: number | null | undefined, dir: -1 | 1, r: StepRule): number {
   const clamp = (v: number) => Math.min(r.max ?? Infinity, Math.max(r.min ?? -Infinity, v));
-  if (value === null || value === undefined || !Number.isFinite(value)) return clamp(r.start ?? r.min ?? 0);
   const step = r.step && r.step > 0 ? r.step : 1;
+  if (value === null || value === undefined || !Number.isFinite(value)) return clamp(r.start ?? r.min ?? (r.above !== undefined ? r.above + step : 0));
   const k = value / step;
   const near = Math.round(k);
   const onGrid = Math.abs(k - near) < 1e-6;
   const next = (onGrid ? near + dir : dir > 0 ? Math.ceil(k) : Math.floor(k)) * step;
   const places = Math.max(decimals(step), decimals(r.min ?? 0));
   const rounded = r.integer ? Math.round(next) : Number(next.toFixed(places));
-  return clamp(rounded);
+  const v = clamp(rounded);
+  return r.above !== undefined && v <= r.above ? value : v;
 }
 
 // ---------------------------------------------------------------- values applied as they are changed

@@ -120,6 +120,18 @@ test("a stepper's buttons: one step inside the range, whole numbers kept whole, 
   expect(stepValue(1.05, 1, { step: 0.1, min: -10, max: 10 })).toBe(1.1);
 });
 
+test("a stepper for a factor above 0 never steps onto 0 or below, and has no upper end unless given one", () => {
+  const factor = { above: 0, step: 0.25, start: 1 };
+  expect(stepValue(0.5, -1, factor)).toBe(0.25);
+  expect(stepValue(0.25, -1, factor)).toBe(0.25);
+  expect(stepValue(0.1, -1, factor)).toBe(0.1);
+  expect(stepValue(0.1, 1, factor)).toBe(0.25);
+  expect(stepValue(100, 1, factor)).toBe(100.25);
+  expect(stepValue(null, -1, factor)).toBe(1);
+  expect(stepValue(null, 1, { above: 0, step: 0.1 })).toBe(0.1);
+  expect(stepValue(5000, 1, { min: 1, integer: true })).toBe(5001);
+});
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("reverting an in-flight edit still sends the last value before the query refetches", async () => {
