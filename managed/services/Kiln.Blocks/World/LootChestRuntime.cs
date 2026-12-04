@@ -332,6 +332,12 @@ internal static class LootChestRuntime
             }
         }
 
+        public bool Exists(EntityId chest)
+        {
+            try { return Spawn.Exists(chest); }
+            catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or NotSupportedException) { return false; }
+        }
+
         public string ChestName(EntityId chest) => Spawn.Inspect(chest)?.DisplayName ?? "";
 
         public bool ItemKnown(ItemId item) => Items.Get(item) is not null;

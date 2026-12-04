@@ -239,6 +239,8 @@ internal sealed class JournalReversal(JournalEntry entry)
         }
         if (!_props)
         {
+            var states = new JournalStateReversal(entry, Inverse, Incomplete);  // a chest's policy goes before the chest
+            states.Before();
             foreach (var id in entry.Placed)
             {
                 var p = Build.Prop(id);
@@ -257,9 +259,11 @@ internal sealed class JournalReversal(JournalEntry entry)
                     new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false }, Inverse);
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
+                states.PutBack(p.Entity, id);
                 if (p.Scale != System.Numerics.Vector3.One)
                     Incomplete($"a removed prop ({p.DisplayName}) was put back at unit scale: its scale {p.Scale.X:0.###}x{p.Scale.Y:0.###}x{p.Scale.Z:0.###} cannot be restored by undo/redo");
             }
+            states.After();
             _props = true;
         }
         return 0;

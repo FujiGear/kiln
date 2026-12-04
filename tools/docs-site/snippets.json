@@ -3,7 +3,8 @@
   "pages": {
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["WorldPosition at"] },
-      "2": { "wrap": "members" }
+      "2": { "wrap": "members" },
+      "3": { "wrap": "method", "stubs": ["WorldPosition at", "EntityId player"] }
     } },
     "docs/kiln/services/rule-zones.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },

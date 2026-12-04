@@ -181,7 +181,7 @@ enum: Air, Terrain, Building
 - `Origin { get; } -> string` — The mod that asked for it.
 
 ## BuildEditKind — What a Kiln edit is.
-enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`
+enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`, State `upcoming`
 
 ## BuildException — An edit Kiln could not run at all (service unavailable, bad box, engine fault).
 - `BuildException(string message, int code = 0)`

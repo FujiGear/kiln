@@ -40,3 +40,26 @@ namespace DocSnippets.docs_services_loot_chests_2
 #line default
     }
 }
+
+namespace DocSnippets.docs_services_loot_chests_3
+{
+    using static DocSnippets.docs_services_loot_chests_3.Stubs;
+    internal static class Stubs
+    {
+        public static WorldPosition at => default!;
+        public static EntityId player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 104 "docs/kiln/services/loot-chests.md"
+if (!LootChests.Available || !Build.TransactionsAvailable) return;
+using var edit = Build.BeginTransaction(new BuildOptions { Actor = player, Label = "loot chest" });
+var chest = Build.PlaceProp("Prop_Decoration_T1_Storage_24", at, options: edit.Options);
+var r = LootChests.SetPolicy(chest, new LootChestPolicy { Table = "mymod:vault", RefillSeconds = 3600 }, edit.Options);
+if (!r.Ok) Build.RemoveProp(chest, new BuildOptions { Actor = player, Journal = false });  // nothing is left in history
+#line default
+        }
+    }
+}

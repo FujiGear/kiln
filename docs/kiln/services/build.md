@@ -254,6 +254,18 @@ A removed prop with non-unit scale is put back as before (the place ABI has no s
 replay does not call the separate, manifest-granted `World.SetTransformScale`). The result then has `Complete = false`
 and a `Reason` naming the lost scale, rather than dropping the prop or hiding the loss.
 
+**State another Kiln service keeps (since 0.2.0-dev.32.17).** An entry can also hold per-entity state that is not cells or
+props: today a loot chest's policy ([`LootChests.SetPolicy`/`ClearPolicy`](loot-chests.md#undo-and-redo-since-020-dev3217)).
+Undo puts the state from before back only while the entity still has what the edit left (`Reason` says so otherwise), and
+redo follows the same rule. State goes back before the entry's props are removed; state on a prop the reversal puts back
+follows the prop's new identity. Such an edit with no transaction is an entry of kind `BuildEditKind.State` (15).
+
+**A failed setup leaves no entry (since 0.2.0-dev.32.17).** A prop placed in an open transaction and then removed by a
+`Build.RemoveProp` that is not recorded in that transaction (`Journal = false`, or no transaction) is dropped from the
+transaction, with any state change on it. A transaction left with nothing commits nothing (`Commit()` returns 0). Removing it
+through the same transaction cancels the placement as before. History already committed is never changed by this, so an
+undo never skips a step.
+
 ### Sliced jobs (since 0.2.0-dev.32.16)
 `Build.JobsAvailable` / `build.jobs` guard the managed scheduler. `Build.StartJob(box, (position, before) => after,
 options)` returns a `BuildJob`. It transforms cells x fastest on the tick thread, loading each slice's tiles first.

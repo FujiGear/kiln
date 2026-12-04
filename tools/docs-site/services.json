@@ -328,7 +328,7 @@
         },
         {
           "name": "world.loot_chests",
-          "members": 6
+          "members": 8
         },
         {
           "name": "world.loot_chests.locks",

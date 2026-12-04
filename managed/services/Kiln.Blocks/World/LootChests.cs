@@ -98,8 +98,15 @@ public static class LootChests
     /// caller or actor.</exception>
     [TickThreadOnly]
     [RequiresCapability("world.loot_chests")]
-    public static LootChestResult SetPolicy(EntityId chest, LootChestPolicy policy, BuildOptions? options = null) =>
-        throw new NotImplementedException();
+    public static LootChestResult SetPolicy(EntityId chest, LootChestPolicy policy, BuildOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var core = LootChestRuntime.Require("LootChests.SetPolicy");
+        if (policy.Lock is not null && !LocksAvailable)
+            throw new KilnUnavailableException(LocksCapability, Capabilities.Get(LocksCapability).ReasonText);
+        return LootChestHistory.Set(core, LootChestHistory.Live, chest, policy, ModContext.CurrentMod?.Info.Id ?? "",
+            options ?? BuildOptions.Default);
+    }
 
     /// <summary><see cref="Clear"/>, recorded in Build's history as <see cref="SetPolicy"/> records: undo puts the policy
     /// back, with the lock state, fills and timers it had when it was cleared (a fill that was under way is not resumed).
@@ -114,7 +121,8 @@ public static class LootChests
     [TickThreadOnly]
     [RequiresCapability("world.loot_chests")]
     public static LootChestResult ClearPolicy(EntityId chest, BuildOptions? options = null) =>
-        throw new NotImplementedException();
+        LootChestHistory.Clear(LootChestRuntime.Require("LootChests.ClearPolicy"), LootChestHistory.Live, chest,
+            options ?? BuildOptions.Default);
 
     /// <summary>The chest's policy and state; null when it has none.</summary>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>

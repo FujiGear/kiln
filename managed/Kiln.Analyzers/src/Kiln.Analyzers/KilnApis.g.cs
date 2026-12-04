@@ -580,10 +580,12 @@ internal static partial class KilnApis
         "M:Kiln.LabBots.SetCamera(System.Int32,Kiln.WorldPosition,System.Numerics.Quaternion,System.Single)", // LabBots.SetCamera(int, WorldPosition, Quaternion, float): via LabBots.Input(int, ref LabBotNative.InputData, string)
         "M:Kiln.LabBots.SetReady(System.Int32,System.Boolean)", // LabBots.SetReady(int, bool): via LabBots.Input(int, ref LabBotNative.InputData, string)
         "M:Kiln.LootChests.Clear(Kiln.EntityId)", // LootChests.Clear(EntityId): via LootChestRuntime.Require(string)
+        "M:Kiln.LootChests.ClearPolicy(Kiln.EntityId,Kiln.BuildOptions)", // LootChests.ClearPolicy(EntityId, BuildOptions?): via LootChestRuntime.Require(string)
         "M:Kiln.LootChests.Get(Kiln.EntityId)", // LootChests.Get(EntityId): via LootChestRuntime.Require(string)
         "M:Kiln.LootChests.RefillNow(Kiln.EntityId)", // LootChests.RefillNow(EntityId): via LootChestRuntime.Require(string)
         "M:Kiln.LootChests.Set(Kiln.EntityId,Kiln.LootChestPolicy)", // LootChests.Set(EntityId, LootChestPolicy): via LootChestRuntime.Require(string)
         "M:Kiln.LootChests.SetLocked(Kiln.EntityId,System.Boolean)", // LootChests.SetLocked(EntityId, bool): via LootChestRuntime.Require(string)
+        "M:Kiln.LootChests.SetPolicy(Kiln.EntityId,Kiln.LootChestPolicy,Kiln.BuildOptions)", // LootChests.SetPolicy(EntityId, LootChestPolicy, BuildOptions?): via LootChestRuntime.Require(string)
         "M:Kiln.LootChests.get_All", // LootChests.All.get: via LootChestRuntime.Require(string)
         "M:Kiln.LootChests.get_Waiting", // LootChests.Waiting.get: via LootChestRuntime.Require(string)
         "M:Kiln.Markers.CaptureServerAnchor(Kiln.EntityId)", // Markers.CaptureServerAnchor(EntityId): Services.RequireTickThread
