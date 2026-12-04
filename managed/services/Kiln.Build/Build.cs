@@ -198,14 +198,15 @@ public static partial class Build
         return t->Ready(o, d) == BuildNative.Ok;
     }
 
-    /// <summary>Waits (on the tick thread) until the tiles under the box are loaded. False after the timeout. Mod code
+    /// <summary>Waits (on the tick thread) until the tiles under the box are loaded. False after the timeout (a timeout
+    /// longer than the clock's dates reach, such as <see cref="TimeSpan.MaxValue"/>, waits without an end). Mod code
     /// waits on its mod's scheduler, Kiln's own code (such as the <c>/build</c> command) on Kiln's service tick.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static async Task<bool> Load(CellBox box, TimeSpan? timeout = null)
     {
         var mod = ModContext.CurrentMod;
-        var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(20));
+        var until = Until(DateTime.UtcNow, timeout ?? TimeSpan.FromSeconds(20));
         while (true)
         {
             if (IsLoaded(box)) return true;
@@ -214,6 +215,12 @@ public static partial class Build
             else await NextServiceTick();
         }
     }
+
+    // now + wait, held inside DateTime's range (years 1 to 9999: the format's limit, not Kiln's). A wait past its end
+    // (TimeSpan.MaxValue, which FindGroundAsync and world_ground hand on from their caller) threw
+    // ArgumentOutOfRangeException before 0.2.0-dev.32.18; it is DateTime.MaxValue now, a deadline never reached.
+    private static DateTime Until(DateTime now, TimeSpan wait) =>
+        wait >= DateTime.MaxValue - now ? DateTime.MaxValue : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
 
     private static readonly object WaitLock = new();
     private static List<TaskCompletionSource> _waiting = [];
