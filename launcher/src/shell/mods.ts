@@ -225,7 +225,8 @@ export function buildRows(x: ModInputs): ModRow[] {
   const retained = x.retained.map((r) => ({ base: lower(r.path.split(/[\\/]/).filter(Boolean).pop() ?? ""), r }));
   const rows: ModRow[] = [];
   const seen = new Set<string>();
-  const ages = x.age?.mods ?? [];
+  // Ignore old date-only payloads too: artifact age does not establish game compatibility.
+  const ages = (x.age?.mods ?? []).filter((a) => a.signal === "builds" || a.signal === "sigs");
 
   const add = (kind: ModKind, id: string, lib: LibraryEntry | null, entry: ProfileMod | null) => {
     const key = `${kind}/${id}`;

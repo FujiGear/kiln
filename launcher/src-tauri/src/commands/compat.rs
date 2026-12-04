@@ -66,8 +66,8 @@ pub async fn foreign_clashes(profile_id: String, game_id: String) -> Result<Fore
 }
 
 /// (0.2.0-dev.32.17) The Library versions made before the game's current update, and the mods `found` in its folder
-/// (their paths there) that were: the game's exe's link time against each mod's `built`, `builds`, Flame build keys or
-/// DLL link times (kiln_manage::mod_age). A note only: nothing is switched off. Read only.
+/// (their paths there) that were, using explicit native `builds` or Flame build keys (kiln_manage::mod_age).
+/// Artifact dates alone never count. A note only: nothing is switched off. Runs on a blocking worker, not the UI thread.
 #[tauri::command]
 pub async fn mod_age(game_id: String, found: Option<Vec<FoundRef>>) -> Result<ModAgeView, Error> {
     blocking(move || {

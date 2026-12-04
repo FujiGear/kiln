@@ -1,5 +1,4 @@
-//! mod_age over a real Library: the versions made before the game's exe was linked, by Library ref, and the loose mods
-//! found in the game folder, by path (0.2.0-dev.32.17; the launcher's `mod_age` command).
+//! mod_age over a real Library and game-folder mods: only explicit older build metadata, never artifact dates.
 
 use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
 use kiln_manage::library;
@@ -24,7 +23,6 @@ fn put(root: &Path, rel: &str, data: &[u8]) {
     std::fs::write(p, data).unwrap();
 }
 
-/// A 64-bit DLL linked at `when` (no debug directory: its stamp is a link time).
 fn dll(when: &str) -> Vec<u8> {
     let mut b = build_test_dll(&[], b"");
     b[0x88..0x8c].copy_from_slice(&(parse_rfc3339(when).unwrap() as u32).to_le_bytes());
@@ -40,58 +38,45 @@ fn install_at(game: &Path) -> GameInstall {
 }
 
 #[test]
-fn the_library_and_the_game_folder_are_dated_against_the_exe() {
+fn only_explicit_older_builds_are_named_in_the_library_and_game_folder() {
     let root = std::env::temp_dir().join(format!("km-mod-age-view-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let t = Tmp(root.clone());
     let dirs = DataDirs::at(t.0.join("data"));
     let game = t.0.join("Enshrouded");
     put(&game, "enshrouded.exe", &dll("2025-06-02T16:15:09Z"));
-    let kiln = |id: &str, built: &str| {
-        let d = t.0.join("src").join(id);
-        put(&d, "kiln.mod.json", format!(r#"{{"id": "{id}", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both", "built": "{built}"}}"#).as_bytes());
-        put(&d, "M.dll", id.as_bytes());
-        put(&d, "sigdb/client.json", b"{}");
-        d
-    };
-    let old = kiln("altars", "2025-05-01T08:00:00Z");
-    let fresh = kiln("fresh", "2025-07-01T08:00:00Z");
-    // a bare DLL the Library wraps in a native mod (a generated native.json): dated by its link time
-    put(&t.0, "src/speedhack.dll", &dll("2025-04-01T00:00:00Z"));
-    let r = library::import(&dirs, &[old, fresh, t.0.join("src/speedhack.dll")], &mut NoProgress).unwrap();
+    let sha = kiln_manage::filecache::sha256(&game.join("enshrouded.exe")).unwrap();
+    let older = "a".repeat(64);
+    for (sha, build) in [(&sha, 27093864), (&older, 27063612)] {
+        put(&game, &format!("kiln/sigdb/builds/client/{sha}.json"),
+            format!(r#"{{"sha256":"{sha}","side":"client","steam_build":{build}}}"#).as_bytes());
+    }
+    put(&t.0, "src/altars/kiln.mod.json", br#"{"id":"altars","version":"1.0.0","apiVersion":"0.2","built":"2025-05-01T08:00:00Z"}"#);
+    put(&t.0, "src/altars/sigdb/client.json", b"{}");
+    put(&t.0, "src/speed/native.json", format!(r#"{{"format":1,"id":"speed","version":"1.0.0","dlls":["speed.dll"],"builds":["{older}"]}}"#).as_bytes());
+    put(&t.0, "src/speed/speed.dll", &dll("2025-04-01T00:00:00Z"));
+    put(&t.0, "src/portable.dll", &dll("2025-04-01T00:00:00Z"));
+    let r = library::import(&dirs, &[t.0.join("src/altars"), t.0.join("src/speed"), t.0.join("src/portable.dll")], &mut NoProgress).unwrap();
     assert_eq!(r.imported.len(), 3, "{r:?}");
-    // loose mods in the game folder: one old, one new, and a path out of the game folder that is never read
     put(&game, "mods/old-loose/old.dll", &dll("2025-01-01T00:00:00Z"));
-    put(&game, "mods/new-loose/new.dll", &dll("2025-07-01T00:00:00Z"));
-    put(&t.0, "outside.dll", &dll("2025-01-01T00:00:00Z"));
+    let stamp = parse_rfc3339("2025-05-01T08:00:00Z").unwrap() as u32;
+    put(&game, &format!("mods/creative/sigs/{stamp:08X}-2A7B000.json"), b"{}");
     let found = [
         FoundRef { kind: None, path: "mods/old-loose".into() },
-        FoundRef { kind: Some(ModKind::Greeneye), path: "mods/new-loose".into() },
+        FoundRef { kind: Some(ModKind::Flame), path: "mods/creative".into() },
         FoundRef { kind: None, path: "../outside.dll".into() },
     ];
     let v = mod_age::view(&dirs, &install_at(&game), &found).unwrap();
-    let g = v.game.as_ref().expect("the exe has a date");
-    assert_eq!((g.linked.as_str(), g.build.as_deref()), ("2025-06-02T16:15:09Z", Some("27093864")));
-    let mut named: Vec<(Option<ModKind>, &str, AgeSignal, bool)> = v.mods.iter().map(|m| (m.kind, m.id.as_str(), m.signal, m.soft)).collect();
-    named.sort_by(|a, b| a.1.cmp(b.1));
-    let speed = r.imported.iter().find(|x| x.kind == ModKind::Native).unwrap();
-    let mut want = vec![
-        (Some(ModKind::Kiln), "altars", AgeSignal::Built, false),
-        (None, "mods/old-loose", AgeSignal::Files, true),
-        (Some(ModKind::Native), speed.id.as_str(), AgeSignal::Files, true),
-    ];
-    want.sort_by(|a, b| a.1.cmp(b.1));
-    assert_eq!(named, want, "{v:#?}");
-    let altars = v.mods.iter().find(|m| m.id == "altars").unwrap();
-    assert_eq!((altars.version.as_deref(), altars.made.as_deref(), altars.path.as_deref()), (Some("1.0.0"), Some("2025-05-01T08:00:00Z"), None));
-    assert!(altars.hash.is_some());
+    assert_eq!(v.game.as_ref().unwrap().build.as_deref(), Some("27093864"));
+    assert_eq!(v.mods.len(), 2, "{v:#?}");
+    let speed = v.mods.iter().find(|m| m.id == "speed").unwrap();
+    assert_eq!((speed.signal, speed.version.as_deref(), speed.soft), (AgeSignal::Builds, Some("1.0.0"), false));
+    assert!(speed.hash.is_some());
     let loose = v.mods.iter().find(|m| m.path.is_some()).unwrap();
-    assert_eq!((loose.path.as_deref(), loose.made.as_deref()), (Some("mods/old-loose"), Some("2025-01-01T00:00:00Z")));
-    // the view as the launcher gets it
+    assert_eq!((loose.path.as_deref(), loose.signal), (Some("mods/creative"), AgeSignal::Sigs));
     let json = serde_json::to_value(&v).unwrap();
     assert_eq!(json["game"]["linked"], "2025-06-02T16:15:09Z");
-    assert!(json["mods"].as_array().unwrap().iter().any(|m| m["signal"] == "built" && m["soft"] == false && m["kind"] == "kiln"));
-    // an exe without a date names nothing
+    assert!(!json["mods"].as_array().unwrap().iter().any(|m| m["signal"] == "built" || m["signal"] == "files"));
     put(&game, "enshrouded.exe", b"MZ");
     assert_eq!(mod_age::view(&dirs, &install_at(&game), &found).unwrap(), mod_age::ModAgeView::default());
 }

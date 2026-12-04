@@ -63,31 +63,37 @@ without git has no stamp, and nothing is compared before the load.
 <a id="built"></a>
 
 ## When the mod was built (`built`, since 0.2.0-dev.32.17)
-Kiln.Sdk writes `built` when it builds a mod (also into a project's own kiln.mod.json, unless it says `built` itself):
-the UTC time of the build, `yyyy-MM-ddTHH:mm:ssZ`, the newest of the built assembly and the project's own
-`sigdb/client.json` and `sigdb/server.json`. A build that changes neither writes the same manifest. Don't write it by
-hand: a project's own kiln.mod.json that says another time keeps it, and the build warns `KILN003` ("leave built out,
-the build writes it").
+Kiln.Sdk adds `built` to the **output copy** of kiln.mod.json: the newest UTC file time of the built assembly and the
+project's own `sigdb/client.json` and `sigdb/server.json`, in `yyyy-MM-ddTHH:mm:ssZ` form. It does not edit the source
+manifest. A build that changes none of these artifacts writes the same manifest, including a rebuild that reuses an
+unchanged assembly. If none of these files exists, the field is omitted: no wall-clock time is invented.
 
-The launcher compares it with the game's exe (its link time, the date of the current game update). A mod with its own
-signatures for that side (`sigdb/client.json` in a client, `sigdb/server.json` in a server:
-[client-hooks.md](client-hooks.md#what-changes-after-a-game-update)) built before the exe gets "Built before the game
-update" on its row in the launcher's Mods list, and the support report names it (`mod-built-for-older-game`):
-"Built before the current game update. It may not work until its author updates it." A note only: the mod still loads,
-and nothing is switched off. Rebuild the mod after you update its signatures and the note goes away.
+This is an **artifact date, not a compatibility declaration**. A rebuilt mod can still have an old date, and old
+signatures or native code can work across game updates. Neither `built` nor DLL link times trigger an age warning.
+The game's exe link time identifies its compiled build, not when Steam released an update; a data-only update can keep
+the same exe, and a small patch can relink it without breaking a mod. Clock differences are not incompatibility either.
 
-- **A mod that uses only Kiln's API gets no note**, however old: Kiln keeps such mods working across game updates.
-- **A mod without `built`** (built before 0.2.0-dev.32.17, or by hand) gets no note either: its files' dates are not read.
-- An older Kiln.Host logs `unknown key 'built' (ignored)` for a mod built with this SDK, and loads it.
-- A value that is not a UTC time is ignored with a warning (`KL103`), never a reason to refuse the mod.
+Don't write `built` by hand: a project's manifest that says another time keeps it, with warning `KILN003` ("leave built
+out, the build writes it"). An invalid value, including an impossible calendar date, is ignored with a warning
+(`KL103` in `kiln lint`), never a reason to refuse the mod. An older Kiln.Host logs `unknown key 'built' (ignored)` and
+loads the mod.
 
-Other mods are compared by what they carry: a native mod's `native.json` `builds` (the exe sha256s it was made for:
-named when none is this exe and every one Kiln's build records know is an older Steam build), a Flame mod's
-`sigs/<build key>.json` (named when all are for older builds and it has no `symbols/` recipes), and for mods of other
-engines (EMF, ShroudForge, Greeneye, Shroudtopia, EML, SET, XHL), DLLs the Library wrapped in a native.json and loose
-mods in the game folder, the link time of every DLL they have ("Likely built before the game update": a date says less
-than a build list). A DLL whose time is not a date (a reproducible build, a .NET assembly, 0, before 2024 or in the
-future) gives its mod no note. Plugins, Enshwick, shroudlink, Enshrouded ModLoader and Ember mods are never named.
+### The launcher's older-game note
+The launcher shows "Built before the game update" only for explicit build metadata:
+- **Native mods:** `native.json` has a nonempty `builds` list of exe sha256s that excludes this exe. Every listed build,
+  and the current exe, must have a matching build record for this side, and every listed Steam build must be older.
+  An unknown build in the list means no note. A generated `native.json` without a build list gets no note.
+- **Flame mods:** every JSON file in `sigs/` has an understood, older build key, none is the current exe's key, and there
+  are no JSON recipes in `symbols/` that could resolve a new build. If its declared game-folder copy exists, both
+  copies must meet this rule: current keys or recipes in either suppress the note. Unknown keys or an incomplete
+  directory read mean no note.
+- **All other mods:** no note. In particular, Kiln mods (including mods with their own portable signatures), native
+  DLLs without an explicit build list, managed assemblies and data-only mods are not judged by artifact dates.
+
+The row's hover explains the metadata and says "Built before the current game update. It may not work until its
+author updates it." The displayed game date is the exe's **build date**, not its release date. The active profile's
+enabled mods with this note are named in support reports (`mod-built-for-older-game`). The note never blocks loading
+or switches anything off, and is not proof that a mod caused a crash.
 
 ## Built for the Gate (`gate`, since 0.2.0-dev.32 round 3)
 `"gate": 1` says the mod is built for the Gate (generation 1); `"gate": 0`, or no such signal, says it was built before it

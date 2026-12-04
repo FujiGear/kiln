@@ -2848,8 +2848,8 @@ fn an_auto_loot_plus_log_from_the_run_before_a_quick_restart_does_not_count() {
     assert_eq!(proxy_start(&f.game.join("kiln/logs/proxy.log")), None);
 }
 
-/// mod-built-for-older-game (0.2.0-dev.32.17): the active profile's enabled mods made before the game's exe was linked
-/// (mod_age), by id, with what says so; a mod switched off, or one that uses only Kiln's API, is not named.
+/// mod-built-for-older-game (0.2.0-dev.32.17): enabled mods with explicit older build metadata, by id and evidence.
+/// Disabled mods and Kiln artifact dates are not named; known issues match the finding id.
 #[test]
 fn mods_made_before_the_game_update_are_named() {
     let f = Fx::healthy("mod-age");
@@ -2870,13 +2870,27 @@ fn mods_made_before_the_game_update_are_named() {
         }
         d
     };
-    let srcs = [named("altars", "2025-05-01T08:00:00Z", true), named("api-only", "2025-05-01T08:00:00Z", false),
-        named("fresh", "2025-07-01T08:00:00Z", true), named("off", "2025-05-01T08:00:00Z", true)];
+    let sha = crate::filecache::sha256(&f.game.join("enshrouded.exe")).unwrap();
+    let older = "a".repeat(64);
+    for (sha, build) in [(&sha, 26430253), (&older, 26430252)] {
+        f.w(&format!("kiln/sigdb/builds/client/{sha}.json"),
+            format!(r#"{{"sha256":"{sha}","side":"client","steam_build":{build}}}"#));
+    }
+    let native = |id: &str| {
+        let d = f.root.join("src").join(id);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("native.json"), format!(
+            r#"{{"format":1,"id":"{id}","version":"1.0.0","dlls":["M.dll"],"builds":["{older}"]}}"#)).unwrap();
+        std::fs::write(d.join("M.dll"), crate::pe::build_test_dll(&[], b"")).unwrap();
+        d
+    };
+    let srcs = [native("altars"), named("api-only", "2025-05-01T08:00:00Z", false),
+        named("fresh", "2025-07-01T08:00:00Z", true), native("off")];
     let r = crate::library::import(&dirs, &srcs, &mut crate::task::NoProgress).unwrap();
     let mut p = crate::profile::create(&dirs, "My mods", None).unwrap();
     for id in ["altars", "api-only", "fresh", "off"] {
         let e = r.imported.iter().find(|x| x.id == id).unwrap();
-        p.mods.kiln.push(crate::profile::ProfileMod { id: e.id.clone(), version: e.version.clone(), hash: e.hash.clone(), enabled: id != "off" });
+        p.mods.list_mut(e.kind).push(crate::profile::ProfileMod { id: e.id.clone(), version: e.version.clone(), hash: e.hash.clone(), enabled: id != "off" });
     }
     let p = crate::profile::save(&dirs, &p).unwrap();
     f.w("kiln/profile.json", serde_json::to_vec(&serde_json::json!({
@@ -2886,8 +2900,11 @@ fn mods_made_before_the_game_update_are_named() {
     let report = build(&f.input());
     let x = finding(&report, crate::mod_age::FINDING);
     assert_eq!(x.level, Level::Warning);
-    assert!(x.text.starts_with("altars 1.0.0 (built 2025-05-01) was made before the current game update (build 26430253, 2025-06-02)"), "{}", x.text);
+    assert!(x.text.starts_with("altars 1.0.0 (its native.json lists only older game builds) was made before the current game update (build 26430253, 2025-06-02)"), "{}", x.text);
     assert!(!x.text.contains("api-only") && !x.text.contains("fresh") && !x.text.contains("off "), "{}", x.text);
+    // Known issues match this finding id, not a generic crash or an inferred incompatibility.
+    let known = crate::community::known::KnownList::parse(br#"{"issues":[{"id":"older-mod","title":"Check for a mod update","fix":"Check the mod page.","match":{"findings":["mod-built-for-older-game"]}}]}"#).unwrap();
+    assert_eq!(crate::community::known::best(&known, &report, crate::util::now_unix()).unwrap().id, "older-mod");
     // an exe without a date: nothing is named
     f.w("enshrouded.exe", b"MZ not really the game");
     assert!(!build(&f.input()).findings.iter().any(|x| x.id == crate::mod_age::FINDING));

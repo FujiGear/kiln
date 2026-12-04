@@ -2225,8 +2225,8 @@ export interface ForeignClashes {
 export const foreignClashes = (profileId: ProfileId, gameId: GameId) => call<ForeignClashes>("foreign_clashes", { profileId, gameId });
 
 // mod_age.rs (kiln_manage::mod_age, 0.2.0-dev.32.17): mods made before the current game update (a note, never a block)
-/** What says a mod was made for an older game: a Kiln mod's "built" (it has its own signatures), a native.json's builds,
- *  a Flame mod's sigs, or its DLLs' link times (`files`: a date only, so `soft`). */
+/** Explicit older native build lists or Flame keys. Artifact-date signals (`built`, `files`) are reserved,
+ *  never emitted: dates alone do not establish game compatibility. */
 export type AgeSignal = "built" | "builds" | "sigs" | "files";
 export interface ModAge {
   /** null: a loose mod in the game folder that is no mod kind. */
@@ -2244,7 +2244,7 @@ export interface ModAge {
   made?: string;
 }
 export interface ModAgeView {
-  /** The game's exe: when it was linked (the current game update) and Steam's build; null: no usable date, nothing named. */
+  /** The game's exe: when it was linked (not the release date) and Steam's build; null: no usable date, nothing named. */
   game: { linked: string; build?: string } | null;
   mods: ModAge[];
 }

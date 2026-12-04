@@ -58,10 +58,11 @@ refused there: check it with `Capabilities.Is` at run time.
 
 dev.29+: `"systems": { "replaces": [...] }` is a declaration for tools; nothing reads it yet. `kilnBuild` lets Kiln and
 the launcher tell a player whose Kiln is older than the mod to update it.
-`built` (dev.32.17+): the newest of the built assembly and the project's own `sigdb/client.json` / `sigdb/server.json`.
-The launcher shows "Built before the game update" for a mod with its own fragment for that side built before the game's
-exe was linked (a mod on Kiln's API alone, or one without `built`, gets nothing). Rebuild after updating the fragment;
-never write it by hand (a different hand-written time is KILN003).
+`built` (dev.32.17+): the newest artifact time of the built assembly and the project's own `sigdb/client.json` /
+`sigdb/server.json`, added only to the output manifest (omitted without inputs). No-op builds keep it unchanged.
+It does not declare game compatibility: portable signatures and DLLs can survive updates, so dates never trigger a
+warning. Only explicit older `native.json` build lists or Flame build keys without recipes do. Never write `built`
+by hand (a different hand-written time is KILN003); invalid times are ignored with a warning (KL103).
 `writes`: Kiln.Sdk adds the types your code passes to `World.Write` / `World.Update`; list by hand what `WriteField` and
 `WriteAt` name as a string. Read when the server starts (a hot-loaded change counts from the next start). A list Kiln
 cannot read loads the mod with a warning and refuses only its tracked writes.

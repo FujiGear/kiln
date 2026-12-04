@@ -1,28 +1,15 @@
-//! (0.2.0-dev.32.17) Mods made before the current game update: the launcher's note on a mod's row and the support report's
-//! `mod-built-for-older-game` finding. Only a note: no mod is ever kept from loading or switched off for it.
-//!
-//! The game's date is its exe's link time (the COFF header's TimeDateStamp; Enshrouded's exes carry a real one, the same
-//! value Flame's build key starts with). A mod is named only on a signal that says which game it was made for:
-//!
-//! - Kiln mod: `"built"` (Kiln.Sdk writes it since 0.2.0-dev.32.17) older than the exe, and only for a mod with its own
-//!   signatures for this side (`sigdb/client.json` or `sigdb/server.json`): Kiln keeps a mod that uses only its API working
-//!   across game updates, so only a mod's own signatures depend on its author.
-//! - Native mod with an author-written `native.json`: its `builds` (the exe sha256s it was made for) do not name this exe
-//!   and every one Kiln's build records know is an older Steam build.
-//! - Flame mod: its `sigs/<build key>.json` are all for older builds and it has no `symbols/` recipes.
-//! - Engine mods (EMF, ShroudForge, Greeneye, Shroudtopia, EML, SET, XHL), DLLs the Library wrapped (a generated
-//!   `native.json`) and loose mods found in the game folder: the link time of their DLLs, all older than the exe. A date
-//!   says less than a build list, so this one is soft ("likely"). A DLL whose time is not a date (a reproducible build's
-//!   hash, 0, a managed assembly, a time before 2024 or in the future) gives the mod no date at all.
-//!
-//! Nothing else: no file times, no download dates, no note for a mod made for a newer game, and none when the exe has no
-//! usable date.
+//! (0.2.0-dev.32.17) Non-blocking notes for mods whose explicit game-build metadata names only older builds.
+//! Artifact dates are not compatibility evidence: portable signatures and native DLLs can survive an exe relink or
+//! a data-only update. Neither a Kiln manifest's `built` nor DLL link times produce warnings. The exe's link time
+//! identifies Flame build keys and orders them, not a release date or a claim that the game changed incompatibly.
+//! Native `builds` must all have known older build records; Flame must have only older keys and no symbol recipes.
+//! Unknown or incompletely read metadata produces no note. No mod is ever disabled or kept from loading here.
 
 use crate::game::{GameInstall, GameKind};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, NativeManifest};
 use crate::paths::DataDirs;
-use crate::util::{now_unix, parse_rfc3339, rfc3339};
+use crate::util::{now_unix, rfc3339};
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::path::{Component, Path, PathBuf};
@@ -37,16 +24,14 @@ const EARLIEST: i64 = 1_704_067_200;
 const AHEAD: i64 = 86_400;
 /// IMAGE_DEBUG_TYPE_REPRO: the TimeDateStamp is a hash of the file, not a time.
 const DEBUG_REPRO: u32 = 16;
-/// How deep and how wide a mod folder is looked through for its DLLs; a larger one gets no date.
-const MAX_DEPTH: usize = 4;
+/// The most directory entries examined; an incomplete scan gives no verdict.
 const MAX_ENTRIES: usize = 4096;
-const MAX_DLLS: usize = 64;
 
 /// The game as it is now: its exe's link time and build.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameBuildDate {
-    /// When the game's exe was linked (UTC, `2026-12-02T16:15:09Z`): the date of the current game update.
+    /// When the game's exe was linked (UTC, `2026-12-02T16:15:09Z`), not its release date.
     pub linked: String,
     /// Steam's build id now, when Steam says (`27093864`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,13 +42,13 @@ pub struct GameBuildDate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgeSignal {
-    /// A Kiln mod with its own signatures: its manifest's `"built"`.
+    /// Reserved artifact-date signal; not emitted because age alone does not imply incompatibility.
     Built,
     /// A native mod: its `native.json` `builds`.
     Builds,
     /// A Flame mod: its `sigs/<build key>.json`.
     Sigs,
-    /// The link time of the mod's DLLs (soft: a date, not the build it was made for).
+    /// Reserved DLL-date signal; not emitted because portable native mods survive game updates.
     Files,
 }
 
@@ -165,43 +150,18 @@ impl GameNow {
         self.sha.get_or_init(|| crate::filecache::sha256(&self.exe).ok().map(|s| s.to_ascii_lowercase())).as_deref()
     }
 
-    /// The Steam build of this exe: its build record's, else Steam's.
+    /// Only a record tied to this exact exe establishes its Steam build; Steam's current app build can be data-only.
     fn steam_build(&self) -> Option<u64> {
-        self.sha().and_then(|s| record_build(&self.game, self.side, s)).or_else(|| self.steam.as_deref().and_then(|s| s.trim().parse().ok()))
+        record_build(&self.game, self.side, self.sha()?)
     }
 }
 
-/// What one mod's files say, by its kind. `path` is the mod's folder (a loose found mod: its file or folder).
+/// What one mod's explicit game-build metadata says. Dates alone never name a mod.
 pub fn judge(kind: Option<ModKind>, path: &Path, g: &GameNow) -> Option<Verdict> {
     match kind {
-        Some(ModKind::Kiln) => kiln(path, g),
-        Some(ModKind::Native) => native(path, g),
+        Some(ModKind::Native) => builds(&crate::manifest::read_native(path).ok()?, g),
         Some(ModKind::Flame) => flame(path, g),
-        Some(ModKind::Emf | ModKind::Eml | ModKind::Xhl | ModKind::ShroudForge | ModKind::Set | ModKind::Greeneye | ModKind::Shroudtopia) => {
-            files(path, g, true)
-        }
-        None => files(path, g, false),
-        // plugins and the mods of engines Kiln runs through their published ABI (Enshwick, shroudlink, Enshrouded
-        // ModLoader) or does not run (Ember): no signal Kiln trusts
-        Some(ModKind::Plugin | ModKind::Enshwick | ModKind::Shroudlink | ModKind::Ember | ModKind::Dllmod) => None,
-    }
-}
-
-fn kiln(folder: &Path, g: &GameNow) -> Option<Verdict> {
-    if !folder.join("sigdb").join(format!("{}.json", g.side)).is_file() {
-        return None;
-    }
-    let built = parse_rfc3339(crate::manifest::read_kiln(folder).ok()?.built.as_deref()?)?;
-    (built < g.linked).then_some(Verdict { signal: AgeSignal::Built, soft: false, made: Some(built) })
-}
-
-/// How the Library's import starts the description of a `native.json` it made (library::import_item).
-const GENERATED: &str = "Generated by Kiln from ";
-
-fn native(folder: &Path, g: &GameNow) -> Option<Verdict> {
-    match crate::manifest::read_native(folder) {
-        Ok(m) if !m.description.as_deref().is_some_and(|d| d.starts_with(GENERATED)) => builds(&m, g),
-        _ => files(folder, g, false),
+        _ => None,
     }
 }
 
@@ -214,7 +174,7 @@ fn builds(m: &NativeManifest, g: &GameNow) -> Option<Verdict> {
         return None;
     }
     let now = g.steam_build()?;
-    let known: Vec<u64> = m.builds.iter().filter_map(|b| record_build(&g.game, g.side, b.trim())).collect();
+    let known: Vec<u64> = m.builds.iter().map(|b| record_build(&g.game, g.side, b.trim())).collect::<Option<_>>()?;
     (!known.is_empty() && known.iter().all(|&b| b < now)).then_some(Verdict { signal: AgeSignal::Builds, soft: false, made: None })
 }
 
@@ -226,92 +186,72 @@ fn record_build(game: &Path, side: &str, sha: &str) -> Option<u64> {
     let sha = sha.to_ascii_lowercase();
     let bytes = std::fs::read(game.join("kiln/sigdb/builds").join(side).join(format!("{sha}.json"))).ok()?;
     let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    if !v["sha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&sha)) {
+    if v["side"].as_str() != Some(side) || !v["sha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&sha)) {
         return None;
     }
     v["steam_build"].as_u64()
 }
 
-fn flame(folder: &Path, g: &GameNow) -> Option<Verdict> {
-    let has_json = |dir: &Path| {
-        std::fs::read_dir(dir).into_iter().flatten().flatten().take(MAX_ENTRIES).any(|e| {
-            e.file_type().is_ok_and(|t| t.is_file()) && e.file_name().to_string_lossy().to_ascii_lowercase().ends_with(".json")
-        })
+/// All JSON files, or no answer if enumeration is incomplete. A missing directory is the only ignorable IO error.
+fn json_files(dir: &Path) -> Option<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Err(_) => return None,
     };
-    if has_json(&folder.join("symbols")) {
+    let mut out = Vec::new();
+    for (i, e) in entries.enumerate() {
+        if i >= MAX_ENTRIES { return None; }
+        let e = e.ok()?;
+        let ty = e.file_type().ok()?;
+        if ty.is_symlink() { return None; }
+        if ty.is_file() && e.path().extension().is_some_and(|s| s.eq_ignore_ascii_case("json")) {
+            out.push(e.path());
+        }
+    }
+    Some(out)
+}
+
+fn flame(folder: &Path, g: &GameNow) -> Option<Verdict> {
+    // Flame reads <game>/mods/<mod.json id>, not necessarily the DLL's Library folder (kiln-flame::assess).
+    // A current key or portable recipes in that folder must win over an old Library copy.
+    let runtime_folder = if let Some(id) = crate::engine_mods::manifest_id_raw(folder) {
+        if !crate::manifest::is_mod_id(&id.to_ascii_lowercase()) { return None; }
+        let p = g.game.join("mods").join(id);
+        match std::fs::metadata(&p) {
+            Ok(m) if m.is_dir() => Some(p),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            _ => return None,
+        }
+    } else { None };
+    let verdict = flame_keys(folder, g)?;
+    // Either copy may be used after activation. A current key/recipes in either prevents a warning; never transfer
+    // an old installed copy's verdict onto a freshly updated Library version.
+    if let Some(p) = runtime_folder.filter(|p| p.as_path() != folder) {
+        flame_keys(&p, g)?;
+    }
+    Some(verdict)
+}
+
+fn flame_keys(folder: &Path, g: &GameNow) -> Option<Verdict> {
+    if !json_files(&folder.join("symbols"))?.is_empty() {
         return None;
     }
     let mut newest: Option<i64> = None;
-    for e in std::fs::read_dir(folder.join("sigs")).into_iter().flatten().flatten().take(MAX_ENTRIES) {
-        let name = e.file_name().to_string_lossy().to_string();
-        let Some(key) = name.strip_suffix(".json").or_else(|| name.strip_suffix(".JSON")) else { continue };
-        if key.eq_ignore_ascii_case(&g.key) {
-            return None;
-        }
-        let Some((stamp, size)) = key.split_once('-') else { continue };
-        if stamp.len() != 8 || size.is_empty() || u32::from_str_radix(size, 16).is_err() {
-            continue;
-        }
-        let Ok(stamp) = u32::from_str_radix(stamp, 16) else { continue };
+    for p in json_files(&folder.join("sigs"))? {
+        let key = p.file_stem()?.to_str()?;
+        if key.eq_ignore_ascii_case(&g.key) { return None; }
+        // An unknown key is not evidence of an old build. Never silently drop a possibly supported build.
+        let (stamp, size) = key.split_once('-')?;
+        if stamp.len() != 8 { return None; }
+        let stamp = u32::from_str_radix(stamp, 16).ok()?;
+        let size = u32::from_str_radix(size, 16).ok()?;
+        if size == 0 || !key.eq_ignore_ascii_case(&format!("{stamp:08X}-{size:X}"))
+            || !(EARLIEST..=now_unix() + AHEAD).contains(&(stamp as i64)) { return None; }
         newest = newest.max(Some(stamp as i64));
     }
     let made = newest?;
     (made < g.linked).then_some(Verdict { signal: AgeSignal::Sigs, soft: false, made: Some(made) })
-}
-
-fn files(path: &Path, g: &GameNow, skip_proxies: bool) -> Option<Verdict> {
-    let made = dll_date(path, skip_proxies)?;
-    (made < g.linked).then_some(Verdict { signal: AgeSignal::Files, soft: true, made: Some(made) })
-}
-
-/// The newest link time of the DLLs in `path` (a file or a folder), when every one has a usable date.
-pub fn dll_date(path: &Path, skip_proxies: bool) -> Option<i64> {
-    let now = now_unix();
-    let mut newest = None;
-    for d in dlls(path, skip_proxies)? {
-        let t = usable(&link_info(&d)?, now)?;
-        newest = newest.max(Some(t));
-    }
-    newest
-}
-
-fn is_code(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    n.ends_with(".dll") || n.ends_with(".asi")
-}
-
-/// The DLLs of a mod, without links, at most [`MAX_DEPTH`] folders down; None when there are none or too many.
-fn dlls(path: &Path, skip_proxies: bool) -> Option<Vec<PathBuf>> {
-    let wanted = |name: &str| is_code(name) && !(skip_proxies && crate::engines::is_proxy_name(name));
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    if meta.is_file() {
-        return wanted(&path.file_name()?.to_string_lossy()).then(|| vec![path.to_path_buf()]);
-    }
-    if !meta.is_dir() {
-        return None;
-    }
-    let mut out = Vec::new();
-    let mut seen = 0usize;
-    let mut todo = vec![(path.to_path_buf(), 0usize)];
-    while let Some((dir, depth)) = todo.pop() {
-        for e in std::fs::read_dir(&dir).ok()?.flatten() {
-            seen += 1;
-            if seen > MAX_ENTRIES {
-                return None;
-            }
-            let Ok(t) = e.file_type() else { continue };
-            let name = e.file_name().to_string_lossy().to_string();
-            if t.is_dir() && depth < MAX_DEPTH && !name.starts_with('.') {
-                todo.push((e.path(), depth + 1));
-            } else if t.is_file() && wanted(&name) {
-                out.push(e.path());
-                if out.len() > MAX_DLLS {
-                    return None;
-                }
-            }
-        }
-    }
-    (!out.is_empty()).then_some(out)
 }
 
 /// What a PE header says of when and how the file was linked.

@@ -34,9 +34,9 @@ descriptor that no longer fits the function's code, turns that name's row (`sig/
 entries keep working, and the game runs as without your hook. Check the row before you rely on the function, and say in
 your log what the player loses (the sample does).
 
-Since 0.2.0-dev.32.17 the launcher tells players before they start: a mod with its own fragment for that side whose
-manifest `built` (Kiln.Sdk writes it) is older than the game's exe shows "Built before the game update" on its row
-([manifest.md](manifest.md#built)). Rebuild and publish after you update the fragment and the note goes away.
+The SDK's manifest `built` field dates the artifacts, not their game compatibility
+([manifest.md](manifest.md#built)). A portable fragment can work across game updates, so an old date alone never
+produces a launcher warning. Continue checking your fragment against the current game build.
 
 ## What a client hook may do
 
