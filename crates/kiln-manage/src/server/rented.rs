@@ -280,10 +280,11 @@ pub fn update(id: &str, name: Option<&str>, spec: &RentedSpec) -> Result<ServerI
     }
     let old = load(id)?;
     let mut spec = spec.clone();
-    if (old.host != spec.host || old.port != spec.port || old.protocol != spec.protocol) && spec.pin == old.pin {
+    if !same_host(&old, &spec) && spec.pin == old.pin {
         spec.pin = None;
     }
     save(id, &spec)?;
+    forget_host_quirks(&folder(id)?, &old, &spec);
     if let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) {
         if n.len() > 64 {
             return Err(Error::invalid("server name: 1 to 64 characters"));
@@ -292,6 +293,19 @@ pub fn update(id: &str, name: Option<&str>, spec: &RentedSpec) -> Result<ServerI
         super::instance::record(&s)?;
     }
     Ok(s)
+}
+
+/// The same server behind both connections (its key, and what the launcher learned about it, stay).
+fn same_host(a: &RentedSpec, b: &RentedSpec) -> bool {
+    a.host == b.host && a.port == b.port && a.protocol == b.protocol
+}
+
+/// What the launcher learned about a host (`host.json`, crate::rented::quirks: it refuses temporary names, the gap
+/// between data connections) belongs to that host: a changed host, port or protocol forgets it, as it drops the key.
+fn forget_host_quirks(dir: &std::path::Path, old: &RentedSpec, new: &RentedSpec) {
+    if !same_host(old, new) {
+        let _ = std::fs::remove_file(dir.join("host.json"));
+    }
 }
 
 /// Removes what the launcher keeps for a rented server on this PC (connection, mirror, plans). Nothing on the host
@@ -346,6 +360,23 @@ mod tests {
         let pin = Pin { kind: PinKind::SshHostKey, fingerprint: "SHA256:x".into(), what: None, accepted: "now".into() };
         assert!(RentedSpec { pin: Some(pin.clone()), ..spec() }.validate().is_err());
         RentedSpec { pin: Some(pin), protocol: Protocol::Sftp, ..spec() }.validate().unwrap();
+    }
+
+    #[test]
+    fn what_was_learned_about_a_host_goes_when_the_connection_names_another() {
+        let d = std::env::temp_dir().join(format!("km-rented-quirks-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let q = d.join("host.json");
+        std::fs::write(&q, br#"{"directUpload":true,"paceMs":2000}"#).unwrap();
+        // the same host, another login or speed limit: kept
+        forget_host_quirks(&d, &spec(), &RentedSpec { user: "u2".into(), limit_kib: 64, ..spec() });
+        assert!(q.is_file());
+        for other in [RentedSpec { host: "198.51.100.9".into(), ..spec() }, RentedSpec { port: 21, ..spec() }, RentedSpec { protocol: Protocol::FtpsImplicit, ..spec() }] {
+            std::fs::write(&q, b"{}").unwrap();
+            forget_host_quirks(&d, &spec(), &other);
+            assert!(!q.exists(), "{other:?}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

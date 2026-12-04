@@ -30,6 +30,7 @@
 #include "client_building_input.h"
 #include "client_gate_build.h"
 #include "client_input.h"
+#include "client_state.h"
 #include "hooks_chain.h"
 #include "hooks_internal.h"
 #include "kiln_game_enum.hpp"
@@ -47,7 +48,7 @@ bool g_lpd_logged = false;
 uint32_t live_client_session() {
     KilnSessionInfo s{};
     s.size = sizeof s;
-    tick::session(&s);
+    if (tick::session(&s) != KILN_OK) return 0;  // Kiln cannot tell after a tick fault: no live client session
     const bool in_game = s.state == KILN_SESSION_HOST || s.state == KILN_SESSION_REMOTE;
     return in_game && s.worlds[KILN_WORLD_CLIENT] ? s.sessions[KILN_WORLD_CLIENT] : 0;
 }
@@ -341,24 +342,18 @@ KilnResult KILN_CALL c_building_input_cancel(KilnOwner owner, uint32_t request_i
     return building_input::cancel(env_for(owner), owner, request_id, cancelled);
 }
 
+client_state::Last g_last_state;  // the highest generation and counters a good read gave (client_state.h)
+
+// tick::session refuses after a tick fault and leaves s empty, where side 0 would read as KILN_SIDE_SERVER. The answer
+// is then KILN_ERR_UNAVAILABLE with this process's own side (the exe's identity), session NONE, no local player and the
+// last good counters (client_state.h): a game client never reports itself as a dedicated server.
 KilnResult KILN_CALL c_state(KilnClientState* out) {
     if (!out || out->size < sizeof(KilnClientState)) return KILN_ERR_INVALID_ARGUMENT;
     KilnSessionInfo s{};
     s.size = sizeof s;
-    tick::session(&s);
-    KilnClientState c{};
-    c.size = sizeof c;
-    c.side = s.side;
-    c.session = s.state;
-    c.generation = s.generation;
-    c.local_player = (s.state == KILN_SESSION_HOST || s.state == KILN_SESSION_REMOTE) ? g_local.load() : 0;
-    c.flags = (g_lpd_entity >= 0 ? KILN_CLIENT_LOCAL_PLAYER : 0u) | (s.lifecycle ? KILN_CLIENT_LIFECYCLE : 0u);
-    c.client_session = s.sessions[KILN_WORLD_CLIENT];
-    c.server_session = s.sessions[KILN_WORLD_SERVER];
-    c.client_steps = s.steps[KILN_WORLD_CLIENT];
-    c.server_steps = s.steps[KILN_WORLD_SERVER];
-    *out = c;
-    return KILN_OK;
+    const KilnResult rc = tick::session(&s);
+    const client_state::Facts facts{image().side, g_local.load(), g_lpd_entity >= 0};
+    return client_state::compose(rc, s, facts, g_last_state, out);
 }
 
 KilnResult KILN_CALL c_subscribe_tick(KilnOwner owner, int32_t phase, KilnTickFn fn, void* user, KilnHandle* out) {

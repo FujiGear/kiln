@@ -80,6 +80,9 @@ class ExpectedTests(unittest.TestCase):
         self.assertEqual(exp["kiln/plugins/shroudforge/kfc-runtime.dll"], "shroudforge")
         self.assertEqual(exp["kiln/plugins/enshwick/enshwick.dll"], "enshwick")
         self.assertEqual(exp["kiln/plugins/enshwick/LICENSE.txt"], "enshwick")
+        self.assertEqual(exp["kiln/plugins/enshwick/enshwick.tag"], "enshwick")
+        # rented hosts' FTP may refuse "*version.txt" names (G-Portal): no such file in the component
+        self.assertEqual([p for p in exp if p.startswith("kiln/plugins/enshwick/") and "version" in p.lower()], [])
         # compat is the plugins' shared code and host tests: no DLL of its own
         self.assertNotIn("kiln/plugins/kiln-compat.dll", exp)
         # the interpreter in its own component, never core; kiln-eml's archive inspector in eml
@@ -161,12 +164,15 @@ def deploy_fixture(root):
     labbot-test mod among the mods) and a server folder: what a --no-build deploy reads. Nothing is built or run but the
     script (the server's exe is a fixture file)."""
     repo, out, server = root / "repo", root / "out", root / "server"
+    # This server is inert fixture data. Swap the real process-liveness scan in the copied script for one that finds
+    # nothing, so the test neither inspects host processes nor depends on a game that happens to be running.
+    script, swapped = re.subn(
+        rb'\nserver_pid\(\) \{\n.*?\n\}\n', b'\nserver_pid() { :; }\n',
+        (ROOT / "tools/deploy-server.sh").read_bytes(), count=1, flags=re.S)
+    if swapped != 1:
+        raise AssertionError("tools/deploy-server.sh has no server_pid() to swap out; update deploy_fixture")
     files = {
-        # This server is inert fixture data. Leave the real process-liveness check out of the copied script so the
-        # test neither inspects host processes nor depends on a game that happens to be running.
-        repo / "tools/deploy-server.sh": re.sub(
-            rb'\nif pgrep -x enshrouded_serv.*?\nfi\n', b'\n',
-            (ROOT / "tools/deploy-server.sh").read_bytes(), count=1, flags=re.S),
+        repo / "tools/deploy-server.sh": script,
         repo / "native/core/compat-rules.json": b"{}\n",
         repo / "runtime/locales/en.json": b"{}\n",
         repo / "sigdb/symbols/server.json": b"{}\n",
@@ -340,6 +346,46 @@ class WiringTests(unittest.TestCase):
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn("Enshwick", r.stderr)
+            # the provenance is read from the staged enshwick.tag (tag, then commit): a malformed one is refused as such
+            tag = Path(d) / "enshwick/kiln/plugins/enshwick/enshwick.tag"
+            tag.parent.mkdir(parents=True)
+            tag.write_text("v1.0.0-alpha.14\nnot-a-commit\n")
+            r = subprocess.run(["bash", "-c", 'set -euo pipefail; stage=$1; KILN_OUT=$1/out; nuget_args=(); '
+                                'die() { echo "$*" >&2; exit 1; };\n' + checks, "test", d],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("invalid Enshwick loader provenance: " + str(tag), r.stderr)
+
+    def test_stage_and_deploy_ship_the_enshwick_tag(self):
+        # stage.sh's and deploy-server.sh's Enshwick blocks, run on a build-runtime.sh output
+        stage_sh = (ROOT / "tools/package/stage.sh").read_text().split("\new=$out/enshwick-runtime\n", 1)[1]
+        stage_block = "ew=$out/enshwick-runtime\n" + stage_sh.split("\n# sigdb per side", 1)[0]
+        deploy_sh = (ROOT / "tools/deploy-server.sh").read_text().split("\newb=$out/enshwick-runtime\n", 1)[1]
+        deploy_block = "ewb=$out/enshwick-runtime\n" + deploy_sh.split("\nfi\n", 1)[0] + "\nfi\n"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ew = root / "out/enshwick-runtime"
+            ew.mkdir(parents=True)
+            files = {"enshwick.dll": "MZ fixture", "LICENSE": "MIT\n",
+                     "enshwick.tag": "v1.0.0-alpha.14\n" + "0" * 40 + "\n"}
+            for name, text in files.items():
+                (ew / name).write_text(text)
+
+            def run(block):
+                return subprocess.run(["bash", "-c", 'set -euo pipefail; out=$1/out; stage=$1/stage; k=$1/server/kiln; '
+                                       'die() { echo "$*" >&2; exit 1; }; miss() { die "$*"; };\n' + block, "test", d],
+                                      capture_output=True, text=True)
+            for block, dest in ((stage_block, root / "stage/enshwick/kiln/plugins/enshwick"),
+                                (deploy_block, root / "server/kiln/plugins/enshwick")):
+                r = run(block)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(sorted(p.name for p in dest.iterdir()),
+                                 ["LICENSE.txt", "enshwick.dll", "enshwick.tag"])
+                self.assertEqual((dest / "enshwick.tag").read_text(), files["enshwick.tag"])
+            (ew / "enshwick.tag").unlink()
+            r = run(stage_block)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("incomplete Enshwick loader build: " + str(ew / "enshwick.tag"), r.stderr)
 
     def test_stage_is_strict_and_defaults(self):
         s = (ROOT / "tools/package/stage.sh").read_text()
@@ -634,7 +680,9 @@ dest.mkdir(parents=True, exist_ok=True)
         shutil.rmtree(self.src)
         r = self.run_build()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual((self.out / "enshwick-runtime/enshwick-version.txt").read_text(), self.TAG + "\n" + self.commit + "\n")
+        self.assertEqual((self.out / "enshwick-runtime/enshwick.tag").read_text(), self.TAG + "\n" + self.commit + "\n")
+        self.assertEqual(sorted(p.name for p in (self.out / "enshwick-runtime").iterdir()),
+                         ["LICENSE", "enshwick.dll", "enshwick.tag"])
 
     def test_reused_checkout_refetches_tag_and_refuses_a_moved_tag(self):
         (self.upstream / "LICENSE").write_text("changed upstream\n")

@@ -5,11 +5,13 @@
 // command layer or its mock, or a package packages/admin-ui/package.json does not declare. What the bundle holds is
 // read from its source maps (every module vite put in it), so a launcher-only module fails even when nothing of Tauri
 // comes with it (the admin pages' browser mock, a launcher component); the unit test
-// (unit-tests/admin-ui-package.test.ts) checks the same on the sources.
+// (unit-tests/admin-ui-package.test.ts) checks the same on the sources. Imports are read from tokens
+// (scripts/module-specifiers.ts), never from the text: a comment or a string that says `from "x"` imports nothing.
 //
 //   bun scripts/admin-ui-dist.ts [dist folder]          (default packages/admin-ui/dist)
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { bundleSpecifiers, declarationSpecifiers, dropSideEffectImports } from "./module-specifiers";
 
 const here = resolve(import.meta.dir, "..");
 const dist = resolve(process.argv[2] ?? join(here, "packages", "admin-ui", "dist"));
@@ -31,7 +33,13 @@ if (problems.length) finish();
 for (const name of readdirSync(dist).filter((n) => n.endsWith(".js"))) {
   const js = readFileSync(join(dist, name), "utf8");
   if (/tauri/i.test(js)) problems.push(`${name} mentions Tauri`);
-  for (const m of js.matchAll(/(?:^|[;\s}])(?:import|export)\s*(?:[^"';]*?from\s*)?["']([^"'./][^"']*)["']/gm)) if (!allowed(m[1])) problems.push(`${name} imports ${m[1]}, which packages/admin-ui/package.json does not declare`);
+  let specs: string[] = [];
+  try {
+    specs = bundleSpecifiers(js);
+  } catch (e) {
+    problems.push(`${name} does not parse, so its imports cannot be checked: ${String(e).split("\n")[0]}`);
+  }
+  for (const spec of specs) if (!/^[./]/.test(spec) && !allowed(spec)) problems.push(`${name} imports ${spec}, which packages/admin-ui/package.json does not declare`);
   const mapFile = join(dist, `${name}.map`);
   if (!existsSync(mapFile)) {
     problems.push(`${name} has no source map, so what it bundles cannot be checked`);
@@ -59,12 +67,11 @@ while (todo.length) {
   if (reached.has(f)) continue;
   reached.add(f);
   let text = readFileSync(f, "utf8");
-  const tidy = text.replace(/^import\s+["'][^"']+\.css["'];\r?\n/gm, "");
+  const tidy = dropSideEffectImports(text, (spec) => spec.endsWith(".css"));
   if (tidy !== text) writeFileSync(f, (text = tidy));
   const rel = relative(types, f).replaceAll("\\", "/");
   if (FORBIDDEN_FILE.test(rel)) problems.push(`the declarations reach ${rel}`);
-  for (const m of text.matchAll(/(?:from\s+|import\(\s*)["']([^"']+)["']/g)) {
-    const spec = m[1];
+  for (const spec of declarationSpecifiers(text)) {
     if (spec.startsWith(".")) {
       const base = resolve(dirname(f), spec);
       const hit = [`${base}.d.ts`, join(base, "index.d.ts")].find((p) => existsSync(p));

@@ -257,6 +257,122 @@ public sealed class InstanceMatcherTests
         }, world: false)[0].Kind);
     }
 
+    // ---- a player's state whose list a save could not read ----
+
+    [Fact]
+    public void AStateWhoseListWasNotReadButThatReadTheItemLetsRuleTwoAttachNeverRuleOne()
+    {
+        // Save 47 could not read the inventory's list but read the record's item in it, at slot 3: the file it sent holds it.
+        var states = new Dictionary<uint, Witness> { [46] = Saw(true, (3, Sword), (6, Sword7)) };
+        var rec = new MatchRecord(3, Sword.Stable, 46, Alt: [(47, 3)]);
+        var o = Run([rec], [I(3, Sword), I(6, Sword7)], states, world: false);
+        Assert.Equal(MatchKind.AttachExact, o[0].Kind);
+        Assert.Contains("was not read", o[0].Reason);
+        // twins: rule 1 would need every state's list, so they are not resolved
+        var twins = new Dictionary<uint, Witness> { [46] = Saw(true, (3, Sword), (5, Sword)) };
+        var o2 = Run([rec, new MatchRecord(5, Sword.Stable, 46, Alt: [(47, 5)])], [I(3, Sword), I(5, Sword)], twins, world: false);
+        Assert.All(o2, x => Assert.Equal(MatchKind.SetAside, x.Kind));
+        // the read states still raise the look-alike doubt
+        var spare = new Dictionary<uint, Witness> { [46] = Saw(true, (3, Sword), (5, Sword)) };
+        Assert.Equal(MatchKind.SetAside, Run([rec], [I(3, Sword)], spare, asMade: false, world: false)[0].Kind);
+    }
+
+    [Fact]
+    public void AStateThatReadNeitherTheListNorTheItemSetsTheRecordAside()
+    {
+        // NotReadSlot: the file of save 47 may hold a look-alike where the item was
+        var states = new Dictionary<uint, Witness> { [46] = Saw(true, (3, Sword)) };
+        var o = Run([new MatchRecord(3, Sword.Stable, 46, Alt: [(47, InstanceMatcher.NotReadSlot)])], [I(3, Sword)], states, world: false);
+        Assert.Equal(MatchKind.SetAside, o[0].Kind);
+        Assert.Equal(InstanceMatcher.UnreadReason, o[0].Reason);
+        Assert.NotEqual(InstanceMatcher.LegacyUnreadReason, o[0].Reason);   // never checked again as a pre-32.18 record
+        // a record of an item gone at the save can only come back to an inventory shown unchanged: never with such a state
+        var gone = Run([new MatchRecord(3, Sword.Stable, 46, OnlyTrusted: true, Alt: [(47, 3)])], [I(3, Sword)], states, world: false);
+        Assert.Equal(MatchKind.SetAside, gone[0].Kind);
+    }
+
+    [Fact]
+    public void ARecordSavedBefore3218WithAStateNotReadGetsTheOneCheckAtItsFirstMatch()
+    {
+        // The last session before the update: 0.2.0-dev.32.17's shutdown save after a hosted quit wrote every record of the
+        // character with the state nobody read as -2, and the record is matched for the first time now. Before this fix
+        // (as in 32.17) it was set aside at once, so the last session's data never came back.
+        var states = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (3, Sword), (256, Ring)),
+            [46] = Saw(false, (3, Sword), (256, Ring)),
+        };
+        MatchRecord Saved(int slot, InstanceFields f, bool onlyTrusted = false) =>
+            new(slot, f.Stable, 46, OnlyTrusted: onlyTrusted, Alt: [(0x80000001, slot), (47, InstanceMatcher.LegacyNotReadSlot)]);
+        var o = Run([Saved(3, Sword), Saved(256, Ring)], [I(3, Sword), I(257, Ring)], states, world: false);
+        Assert.Equal(MatchKind.AttachExact, o[0].Kind);
+        Assert.Equal(MatchKind.AttachMoved, o[1].Kind);
+        Assert.Contains("earlier Kiln", o[0].Reason);
+        // not certain: set aside now (reported), with a reason that is never checked again
+        var twins = Run([Saved(3, Sword), Saved(5, Sword)], [I(3, Sword), I(5, Sword)], states, world: false);
+        Assert.All(twins, x => Assert.Equal(MatchKind.SetAside, x.Kind));
+        Assert.All(twins, x => Assert.StartsWith(InstanceMatcher.LegacyCheckedPrefix, x.Reason));
+        Assert.Equal(MatchKind.SetAside, Run([Saved(3, Sword)], [I(3, Sword), I(9, Sword)], states, world: false)[0].Kind);
+        // a look-alike in any state Kiln read counts, also one the inventory now does not equal
+        states[0x80000001] = Saw(true, (3, Sword), (4, Sword), (256, Ring));
+        Assert.Equal(MatchKind.SetAside, Run([Saved(3, Sword)], [I(3, Sword), I(256, Ring)], states, world: false)[0].Kind);
+        states[0x80000001] = Saw(true, (3, Sword), (256, Ring));
+        // an item gone at the save, a state of 32.18 that read nothing, or data of this session on the item: set aside
+        Assert.Equal(MatchKind.SetAside, Run([Saved(3, Sword, onlyTrusted: true)], [I(3, Sword)], states, world: false)[0].Kind);
+        Assert.Equal(MatchKind.SetAside, Run([Saved(3, Sword) with { Alt = [(0x80000001, 3), (47, -2), (48, InstanceMatcher.NotReadSlot)] }],
+            [I(3, Sword)], states, world: false)[0].Kind);
+        Assert.Equal(MatchKind.SetAside, Run([Saved(3, Sword)], [I(3, Sword, live: true)], states, world: false)[0].Kind);
+        // another record of its kind that is not set aside wants the item too; one set aside earlier does not take it from it
+        var waiting = new MatchRecord(5, Sword.Stable, 46, Alt: [(0x80000001, -1)]);
+        Assert.All(Run([Saved(3, Sword), waiting], [I(3, Sword)], states, asMade: false, world: false), x => Assert.Equal(MatchKind.SetAside, x.Kind));
+        var asideBefore = new MatchRecord(5, Sword.Stable, 46, Aside: true, Alt: [(0x80000001, -1)]);
+        var o2 = Run([Saved(3, Sword), asideBefore], [I(3, Sword)], states, world: false);
+        Assert.Equal(MatchKind.AttachExact, o2[0].Kind);
+        Assert.Equal(MatchKind.AlreadyAside, o2[1].Kind);
+        // data put on the item again after an earlier quit set its first data aside: the last session's comes back, the
+        // earlier one stays aside
+        var o3 = Run([Saved(3, Sword) with { Aside = true, Retry = true }, Saved(3, Sword)], [I(3, Sword)], states, world: false);
+        Assert.Equal(MatchKind.AlreadyAside, o3[0].Kind);
+        Assert.Equal(MatchKind.AttachExact, o3[1].Kind);
+    }
+
+    [Fact]
+    public void ARecordSetAsideBefore3218ForAStateNotReadIsCheckedOnceMoreByRuleTwo()
+    {
+        var states = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (3, Sword), (256, Ring)),
+            [46] = Saw(false, (3, Sword), (256, Ring)),
+        };
+        MatchRecord Legacy(int slot, InstanceFields f, bool onlyTrusted = false) =>
+            new(slot, f.Stable, 46, Aside: true, OnlyTrusted: onlyTrusted, Alt: [(0x80000001, slot), (47, -2)], Retry: true);
+        var o = Run([Legacy(3, Sword), Legacy(256, Ring)], [I(3, Sword), I(257, Ring)], states, world: false);
+        Assert.Equal(MatchKind.AttachExact, o[0].Kind);
+        Assert.Equal(MatchKind.AttachMoved, o[1].Kind);
+        Assert.Contains("set aside by an earlier Kiln", o[0].Reason);
+        // not certain: it stays aside (AlreadyAside, nothing new to tell) with a reason that is not checked again
+        var twoNow = Run([Legacy(3, Sword)], [I(3, Sword), I(9, Sword)], states, world: false);
+        Assert.Equal(MatchKind.AlreadyAside, twoNow[0].Kind);
+        Assert.StartsWith(InstanceMatcher.RetriedPrefix, twoNow[0].Reason);
+        // a look-alike in any state Kiln read counts (no state is ruled out: the one not read may be the file)
+        states[0x80000001] = Saw(true, (3, Sword), (4, Sword), (256, Ring));
+        Assert.Equal(MatchKind.AlreadyAside, Run([Legacy(3, Sword)], [I(3, Sword), I(256, Ring)], states, world: false)[0].Kind);
+        states[0x80000001] = Saw(true, (3, Sword), (256, Ring));
+        // another record of its kind, set aside for any reason, wants the item too
+        var other = new MatchRecord(5, Sword.Stable, 46, Aside: true, Alt: [(0x80000001, -1)]);
+        Assert.Equal(MatchKind.AlreadyAside, Run([Legacy(3, Sword), other], [I(3, Sword)], states, world: false)[0].Kind);
+        // an item gone at the save, or one with data of this session, stays aside
+        Assert.Equal(MatchKind.AlreadyAside, Run([Legacy(3, Sword, onlyTrusted: true)], [I(3, Sword)], states, world: false)[0].Kind);
+        Assert.Equal(MatchKind.AlreadyAside, Run([Legacy(3, Sword)], [I(3, Sword, live: true)], states, world: false)[0].Kind);
+        // a waiting record of the same kind keeps the item: the old record set aside is not attached past it, and does not
+        // cost it its item either (it is rule 2 as before the check existed)
+        var waiting = Run([Legacy(3, Sword), new MatchRecord(3, Sword.Stable, 46, Alt: [(0x80000001, 3)])], [I(3, Sword)], states, asMade: false, world: false);
+        Assert.Equal(MatchKind.AlreadyAside, waiting[0].Kind);
+        Assert.Equal(MatchKind.AttachExact, waiting[1].Kind);
+        // without the flag (another reason) a set-aside record is never looked at
+        Assert.Equal(MatchKind.AlreadyAside, Run([Legacy(3, Sword) with { Retry = false }], [I(3, Sword)], states, world: false)[0].Kind);
+    }
+
     // ---- H2: rule 1 needs the items as the loader made them ----
 
     [Fact]

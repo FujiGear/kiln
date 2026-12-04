@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Gameplay's protection additions (kiln.gameplay.protect, mod API 0.2.30) on fake native tables: the enums' values,
 // ProtectObject's checks and the struct it sends, handles, a mod's unload, KindOf, zone kinds, and the new events read
-// from the native event (and an older DLL's shorter one).
+// from the native event (and an older DLL's shorter one); with no kiln.gameplay.protect at all, or a client action filter
+// that throws, player-state events still come.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln;
@@ -207,9 +209,10 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
         Assert.Equal((0u, 5u), (obj, zone));
         Assert.False(Gameplay.HostDenied(new EntityId(2), new EntityId(4002), GameplayActions.Station, out obj, out zone));
         Assert.Equal(GameplayActions.Station, Gameplay.ProtectionDenies(GameplayActions.Station | GameplayActions.Altar));
-        // an older kiln-gameplay.dll: its table ends at status, so nothing can be asked and nothing is denied
+        // an older kiln-gameplay.dll: its table ends at status, so nothing can be asked and nothing is denied (the last
+        // four entries: host_denies, denies_any, and since 0.2.0-dev.32.18 held_input, held_decide)
         var t = ProtectNative.T;
-        t->Header.Size = (uint)(sizeof(ProtectNative.Table) - 2 * sizeof(nint));
+        t->Header.Size = (uint)(sizeof(ProtectNative.Table) - 4 * sizeof(nint));
         try
         {
             Assert.False(Gameplay.HostDenied(new EntityId(2), Chest, GameplayActions.Station, out obj, out zone));
@@ -219,6 +222,17 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
         {
             t->Header.Size = (uint)sizeof(ProtectNative.Table);
         }
+    }
+
+    [Fact]
+    public void Without_kiln_gameplay_protect_the_host_check_and_denies_any_answer_nothing()
+    {
+        Swap(typeof(ProtectNative), "_t", Box<ProtectNative.Table>(null));
+        Backend.Tables.Remove("kiln.gameplay.protect");
+        Assert.True(ProtectNative.T == null);
+        Assert.False(Gameplay.HostDenied(new EntityId(2), Chest, GameplayActions.Station, out var obj, out var zone));
+        Assert.Equal((0u, 0u), (obj, zone));
+        Assert.Equal(GameplayActions.None, Gameplay.ProtectionDenies(GameplayActions.Station));
     }
 
     [Fact]
@@ -341,5 +355,141 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
         old.Object = 77;
         Send(old);
         Assert.Equal((InteractionKinds.None, 0u), (interact!.Kind, interact.DeniedByObject));
+    }
+}
+
+/// <summary>No kiln.gameplay.protect (an older or unrecognised build): Kiln.Blocks' station filter asks Kiln.Gameplay
+/// whether anything denies Station, gets "nothing", and Kiln.Players' pump keeps posting player-state events (a fake
+/// kiln.playerstate table with one player who jumps). The same with a client action filter that throws.</summary>
+[Collection("gameplay protect")]
+public sealed unsafe class PlayerStateWithoutProtectTests : FakeTableTest
+{
+    private static long _jump;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStatus(PlayerStates.Native.Status* s) => PlayerStates.Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSourceInfo(uint source, PlayerStates.Native.SourceInfo* info) => PlayerStates.Native.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeScan(uint* ids, uint n, uint want, PlayerStates.Native.Snapshot* cur)
+    {
+        for (var i = 0; i < n; i++)
+        {
+            cur[i].Entity = ids[i];
+            cur[i].Known = 1;
+            cur[i].HasJump = 1;
+            cur[i].JumpCount = 1;
+            cur[i].LastJumpTime = _jump;
+        }
+        return PlayerStates.Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeLocalPlayer() => 2;
+
+    private sealed class Broken(string action, bool onThrows, bool decideThrows) : ClientActionFilters.IFilter
+    {
+        public int Decided;
+        public string Action => action;
+        public bool On => onThrows ? throw new InvalidOperationException("broken filter") : true;
+        public bool Decide(uint entity, uint version, byte[] payload, bool canceled)
+        {
+            Decided++;
+            return decideThrows ? throw new InvalidOperationException("broken verdict") : true;
+        }
+    }
+
+    private sealed class Intake : ClientActionDecisions.IIntake
+    {
+        public void Start() { }
+        public string? WhyNotSelective() => null;
+        public string? WhyNotHeld(string action) => null;
+    }
+
+    private static readonly System.Collections.IList Slots =
+        (System.Collections.IList)typeof(PlayerStateWatch).GetField("Slots", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+    private readonly ClientActionDecisions.IIntake? _intake = ClientActionDecisions.Intake;
+
+    public PlayerStateWithoutProtectTests()
+    {
+        _jump = 0;
+        var t = Alloc<PlayerStates.Native.Table>();
+        t->Header = new ServiceHeader { Size = (uint)sizeof(PlayerStates.Native.Table), Version = 1 };
+        t->GetStatus = &FakeStatus;
+        t->GetSourceInfo = &FakeSourceInfo;
+        t->Scan = &FakeScan;
+        t->LocalPlayer = &FakeLocalPlayer;
+        Serve("kiln.playerstate", t, typeof(PlayerStates), "_table");
+        Swap(typeof(PlayerStates), "_looked", false);
+        foreach (var f in new[] { "_all", "_byId", "_rawOf", "_idOf", "_kinds" }) Swap(typeof(PlayerStates), f, null);  // read again from this table
+        Swap(typeof(ProtectNative), "_t", Box<ProtectNative.Table>(null));
+        Backend.Tables.Remove("kiln.gameplay.protect");
+        Swap(typeof(PlayerStateWatch), "_tick", null);
+        Swap(typeof(PlayerStateWatch), "_rosterSeq", ulong.MaxValue);
+        Swap(typeof(PlayerStateWatch), "_cancelSupported", null);
+        Slots.Clear();
+        ClientActionFilters.ResetForTests();
+        ClientActionDecisions.SetIntake(new Intake());
+    }
+
+    public override void Dispose()
+    {
+        Slots.Clear();
+        ClientActionFilters.ResetForTests();
+        ClientActionDecisions.SetIntake(_intake);
+        base.Dispose();
+    }
+
+    [Fact]
+    public void Player_state_events_keep_coming_while_the_station_filter_finds_no_protect_table()
+    {
+        var station = (ClientActionFilters.IFilter)typeof(Blocks).Assembly.GetType("Kiln.StationGuard", throwOnError: true)!
+            .GetField("Instance", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        ClientActionFilters.Add(station);
+        Assert.True(ProtectNative.T == null);
+        var jumps = 0;
+        using var sub = Events.On<PlayerJumpEvent>(_ => jumps++);
+        PlayerStateWatch.Start();
+        Step();  // the player's first state
+        _jump = 100;
+        Step();  // a jump
+        Assert.Equal(1, jumps);
+        Assert.False(station.On);  // nothing denies Station and nobody listens: nothing is held
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("service tick", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_filter_that_throws_is_logged_once_changes_nothing_and_stops_no_player_state_event()
+    {
+        var off = new Broken("inventoryTransferAction", onThrows: true, decideThrows: false);
+        var mute = new Broken("sortInventoryAction", onThrows: false, decideThrows: true);
+        var good = new Broken("sortInventoryAction", onThrows: false, decideThrows: false);
+        ClientActionFilters.Add(off);
+        ClientActionFilters.Add(mute);
+        ClientActionFilters.Add(good);
+        // a throwing On reads as off: its action is not held for it; the other filters' are
+        Assert.Equal(["sortInventoryAction"], ClientActionFilters.Wanted());
+        Assert.Equal(["sortInventoryAction"], ClientActionFilters.Wanted());
+        // it is not asked either; a throwing Decide keeps the verdict it was given, and the next filter still decides
+        Assert.False(ClientActionFilters.Decide("inventoryTransferAction", 2, 7, new byte[12], false));
+        Assert.Equal(0, off.Decided);
+        Assert.True(ClientActionFilters.Decide("sortInventoryAction", 2, 8, new byte[12], false));
+        Assert.Equal((1, 1), (mute.Decided, good.Decided));
+        Assert.True(ClientActionFilters.Decide("sortInventoryAction", 2, 9, new byte[12], false));
+        // logged once per filter
+        Assert.Single(Backend.Lines, l => l.Contains("(inventoryTransferAction) threw in On", StringComparison.Ordinal));
+        Assert.Single(Backend.Lines, l => l.Contains("(sortInventoryAction) threw in Decide", StringComparison.Ordinal));
+        // Kiln.Players' pump reads the filters every Pre and keeps posting player-state events
+        var jumps = 0;
+        using var sub = Events.On<PlayerJumpEvent>(_ => jumps++);
+        PlayerStateWatch.Start();
+        Step();  // the player's first state
+        _jump = 100;
+        Step();  // a jump
+        Assert.Equal(1, jumps);
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("service tick", StringComparison.Ordinal));
+        Assert.Single(Backend.Lines, l => l.Contains("(inventoryTransferAction) threw in On", StringComparison.Ordinal));
     }
 }

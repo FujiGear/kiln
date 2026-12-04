@@ -159,6 +159,16 @@ pub struct Ftp {
     seen: super::tls::Seen,
     epsv: bool,
     list_a: Option<bool>,
+    /// The gap kept between data connections (zero until the host let one fail), and when the last one opened.
+    pace: Duration,
+    last_data: Option<std::time::Instant>,
+}
+
+/// A refused write (STOR, APPE, MKD, RNTO answered 550 or 553) is Permission whatever the reply's text says: hosts
+/// word it "Permission denied", "Forbidden filename", "Prohibited file name" or "Could not create file", and the
+/// callers fall back on it (a refused temporary name goes up under its own) or name the file to the player.
+fn write_refused(e: Error) -> Error {
+    if e.code == ErrorCode::NotFound { Error { code: ErrorCode::Permission, ..e } } else { e }
 }
 
 /// An FTP reply as an error, with the code the session's retries understand.
@@ -189,7 +199,8 @@ impl Ftp {
             Protocol::Ftp => None,
             _ => Some(super::tls::config(spec.pin_for(super::PinKind::TlsCert).map(|p| p.fingerprint.clone()), seen.clone())?),
         };
-        let mut f = Ftp { spec: spec.clone(), secret: secret.clone(), ctrl: None, peer: None, base: "/".into(), feat: Feat::default(), tls, seen, epsv: true, list_a: None };
+        let mut f = Ftp { spec: spec.clone(), secret: secret.clone(), ctrl: None, peer: None, base: "/".into(), feat: Feat::default(), tls, seen, epsv: true, list_a: None,
+            pace: Duration::ZERO, last_data: None };
         f.open()?;
         Ok(f)
     }
@@ -309,7 +320,25 @@ impl Ftp {
         path::absolute(&self.base, p)
     }
 
+    /// A data connection, the pace's gap after the last one; one that fails for the network (a host that limits them:
+    /// G-Portal's passive port timed out after a few hundred quick files) widens the gap.
     fn data_socket(&mut self) -> Result<TcpStream> {
+        if let Some(last) = self.last_data {
+            let due = last + self.pace;
+            let now = std::time::Instant::now();
+            if due > now {
+                std::thread::sleep(due - now);
+            }
+        }
+        self.last_data = Some(std::time::Instant::now());
+        let r = self.dial_data();
+        if r.as_ref().is_err_and(super::transport::retryable) {
+            self.pace = super::transport::slower(self.pace);
+        }
+        r
+    }
+
+    fn dial_data(&mut self) -> Result<TcpStream> {
         let peer = self.peer.ok_or_else(|| Error::new(ErrorCode::Network, "not connected"))?;
         if self.epsv {
             match self.cmd("EPSV")? {
@@ -329,6 +358,10 @@ impl Ftp {
     fn open_data(&mut self, cmd: &str) -> Result<Stream> {
         let sock = self.data_socket()?;
         let (code, text) = self.cmd(cmd)?;
+        if matches!(code, 421 | 425 | 426) {
+            // "can't open data connection", "too many connections": the host limits them too
+            self.pace = super::transport::slower(self.pace);
+        }
         if code != 125 && code != 150 {
             return Err(reply_error(cmd.split_whitespace().next().unwrap_or(cmd), code, &text));
         }
@@ -526,7 +559,7 @@ impl Transport for Ftp {
         } else {
             format!("APPE {abs}")
         };
-        let mut data = self.open_data(&cmd)?;
+        let mut data = self.open_data(&cmd).map_err(write_refused)?;
         let n = std::io::copy(from, &mut data).map_err(|e| net_error(&format!("writing {p}"), e))?;
         self.close_data(data, true, &format!("writing {p}"))?;
         Ok(n)
@@ -538,14 +571,14 @@ impl Transport for Ftp {
         match code {
             257 | 250 => Ok(()),
             550 | 521 if self.dir_exists(&abs)? => Err(Error::new(ErrorCode::AlreadyExists, format!("{p} exists"))),
-            _ => Err(reply_error(&format!("creating {p}"), code, &text)),
+            _ => Err(write_refused(reply_error(&format!("creating {p}"), code, &text))),
         }
     }
 
     fn rename(&mut self, from: &RPath, to: &RPath) -> Result<()> {
         let (f, t) = (self.abs(from), self.abs(to));
         self.expect(&format!("RNFR {f}"), &[350]).map_err(|e| Error::new(e.code, format!("moving {from}: {}", e.message)))?;
-        self.expect(&format!("RNTO {t}"), &[250, 200]).map_err(|e| Error::new(if e.code == ErrorCode::NotFound { ErrorCode::Io } else { e.code }, format!("moving {from} to {to}: {}", e.message)))?;
+        self.expect(&format!("RNTO {t}"), &[250, 200]).map_err(|e| Error::new(write_refused(e.clone()).code, format!("moving {from} to {to}: {}", e.message)))?;
         Ok(())
     }
 
@@ -565,6 +598,14 @@ impl Transport for Ftp {
             let _ = c.s.tcp().shutdown(std::net::Shutdown::Both);
         }
         self.open()
+    }
+
+    fn pace(&self) -> Duration {
+        self.pace
+    }
+
+    fn set_pace(&mut self, pace: Duration) {
+        self.pace = pace;
     }
 }
 
@@ -824,6 +865,10 @@ mod tests {
         assert_eq!(reply_error("x", 550, "No such file").code, ErrorCode::NotFound);
         assert_eq!(reply_error("x", 550, "Permission denied.").code, ErrorCode::Permission);
         assert_eq!(reply_error("x", 553, "Could not create file.").code, ErrorCode::Permission);
+        // a refused write is Permission however the host words it (the callers fall back on it or name the file)
+        assert_eq!(write_refused(reply_error("STOR", 550, "Forbidden filename")).code, ErrorCode::Permission);
+        assert_eq!(write_refused(reply_error("STOR", 550, "permission denied")).message, "STOR: the server answered 550 permission denied");
+        assert_eq!(write_refused(reply_error("STOR", 421, "Too many connections")).code, ErrorCode::Network);
         // the password never shows in an error
         assert!(!reply_error("the password", 530, "Login incorrect.").message.contains("PASS"));
     }

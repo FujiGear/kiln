@@ -176,7 +176,9 @@ public sealed class BuildOptions
     /// <summary>Record the edit in the session journal so <see cref="Build.Undo"/> can revert it. Default true.</summary>
     public bool Journal { get; init; } = true;
 
-    /// <summary>How long an async edit waits for the voxel tiles to stream in. Default 20 s.</summary>
+    /// <summary>How long an async edit waits for the voxel tiles to stream in. Default 20 s. <see cref="Timeout.InfiniteTimeSpan"/>
+    /// waits without an end, as in .NET's own waits (since 0.2.0-dev.32.18, for the edits that wait through
+    /// <c>Build.Load</c> and for jobs; before, it had already run out, and <c>Build.StartJob</c> refused it).</summary>
     public TimeSpan LoadTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>Shown in the journal and events ("paste outpost", "/build dig").</summary>
@@ -194,12 +196,24 @@ public sealed class BuildOptions
     /// mod's to judge). A value needs
     /// <see cref="Build.PropScaleAvailable"/> (capability <c>build.prop_scale</c>), else
     /// <see cref="KilnUnavailableException"/>. Uniform because the game builds a prop's collision once, when the prop is
-    /// made, from one factor. Undo and redo put a prop back at the scale Kiln gave it. The game's save keeps no scale:
+    /// made, from one factor. Undo and redo put a prop back at the scale Kiln gave it (since 0.2.0-dev.32.18 at the scale
+    /// it had, whoever set it). The game's save keeps no scale:
     /// Kiln keeps a value beside the save for the calling mod (as <c>World.SetTransformScale</c> does) and sets it again
     /// after a restart while that mod is loaded and lists <c>CurrentTransform</c> under <c>"writes"</c>; with no mod
     /// context (Kiln's own tools) it is for this session only. After a restart the prop shows at its scale but its
     /// collision is the template's size. Since 0.2.0-dev.32.17.</summary>
     public float? Scale { get; init; }
+
+    /// <summary>Props only: never destroy items with a prop. <see cref="Build.RemoveProp"/> and
+    /// <see cref="Build.TryRemoveProp"/> leave a prop whose inventory holds items where it is
+    /// (<see cref="PropRemoveRefusal.HoldsItems"/>), and also one whose inventory cannot be read: the capability
+    /// <c>kiln.items</c> is off, or the game has not set the inventory up yet, as for a prop placed this tick
+    /// (<see cref="PropRemoveRefusal.ItemsUnreadable"/>). The check runs on the tick right before the game destroys the prop,
+    /// so nothing can fill it in between. A prop with no inventory, or an empty one, is removed as usual. Default false: a
+    /// removal destroys what the prop holds (a journaled one keeps the items for undo since 0.2.0-dev.32.18). Undo, redo
+    /// and a job's rollback do not read it. A paste's <see cref="PasteOptions.ClearProps"/> has its own
+    /// <see cref="PasteOptions.KeepFilledContainers"/>. Since 0.2.0-dev.32.18.</summary>
+    public bool KeepFilledContainers { get; init; }
 
     /// <summary>The options a call uses when it is given none: no flags, no actor, journaled, the default load timeout and
     /// no label.</summary>

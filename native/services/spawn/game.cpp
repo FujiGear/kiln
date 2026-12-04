@@ -88,6 +88,7 @@ DestroyEntityFn g_destroy = nullptr;
 GetEntityTransformFn g_transform = nullptr;
 GetComponentFn g_component = nullptr;
 bool g_have_entities = false, g_have_templates = false;
+bool g_have_family = false;  // spawn/template.family resolved (since 0.2.0-dev.32.18)
 
 // The server world: from the core (KilnApi.server_world, set at the first server-world step) or, with an older core
 // that lacks it, from a capture-only hook chained in front of the core's SimStep hook.
@@ -382,7 +383,7 @@ bool init(const KilnApi* api, KilnOwner owner, std::string& why) {
                        cst(api, "spawn/registry.template_map_values", &g_o.tmap_values) &&
                        cst(api, "spawn/template.name", &g_o.tname) && g_o.tmap_cap == g_o.tmap + 0x10 &&
                        g_o.tmap_values == g_o.tmap + 0x40;
-    cst(api, "spawn/template.family", &g_o.tfamily);
+    g_have_family = cst(api, "spawn/template.family", &g_o.tfamily) && g_o.tfamily > 0;
     cst(api, "spawn/record.parent", &g_o.rec_parent);
     if (!cst(api, "spawn/registry.component_map", &g_o.cmap)) g_o.cmap = -1;
     cst(api, "spawn/template.components", &g_o.tcomps);
@@ -477,7 +478,8 @@ bool templates(std::vector<TemplateRow>& out) {
         TemplateRow row;
         std::memcpy(row.guid.b, r.guid, 16);
         row.name.assign(r.name, r.name_len);
-        row.family = r.family;
+        row.family = g_have_family ? r.family : 0;
+        row.family_known = g_have_family;
         row.flags_known = (r.bits & 0x80) != 0;
         row.do_not_save = (r.bits & 1) != 0;
         row.lifetime = (r.bits & 2) != 0;

@@ -35,7 +35,10 @@ public static unsafe class WorldProgress
     /// <summary>True once the bosses are listed (every chunk of the world read, a few seconds after the first call).</summary>
     public static bool BossesReady => WorldIndex.Bosses is not null;
 
-    /// <summary>Waits off the tick thread until the lists are ready (or failed). False on a timeout or failure.</summary>
+    /// <summary>Waits off the tick thread until the lists are ready (or failed). False on a timeout or failure. Since
+    /// 0.2.0-dev.32.18 a timeout longer than the clock's dates reach (such as <see cref="TimeSpan.MaxValue"/>; the task
+    /// faulted with <see cref="ArgumentOutOfRangeException"/> before) and <see cref="Timeout.InfiniteTimeSpan"/> (false at
+    /// once before) wait without an end.</summary>
     public static Task<bool> WhenReady(bool bosses = false, TimeSpan? timeout = null)
     {
         WorldIndex.EnsureStarted();

@@ -69,6 +69,10 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
+            // the templates' own scales as game data has them (kiln.gamedata is not in the test kit): TemplateScales, else 1
+            Build.TemplateScale = static g => { lock (Lock) return TemplateScales.TryGetValue(g, out var s) ? s : 1f; };
+            // no prop holds items unless a test says so (FakeJournalItems.ContainerTemplates)
+            JournalItems.IO = new FakeJournalItems();
             if (_table != null) return;
             Assert(sizeof(WriteArgs) == 72 && sizeof(ResultArgs) == 56, "the mirrors of KilnBuildWrite and KilnBuildResult");
             var t = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));
@@ -79,6 +83,8 @@ internal static unsafe class FakeBuildTable
             *((nint*)((byte*)t + 64)) = (nint)(delegate* unmanaged[Cdecl]<byte*, uint*, int>)&PlaceFn;
             *((nint*)((byte*)t + 72)) = (nint)(delegate* unmanaged[Cdecl]<uint, int>)&RemoveFn;
             *((nint*)((byte*)t + 88)) = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&InfoFn;
+            // props_in_box (since 0.2.0-dev.32.18, BuildKeepFilledTests: a paste's ClearProps lists the props in its box)
+            *((nint*)((byte*)t + 80)) = (nint)(delegate* unmanaged[Cdecl]<Vec, Vec, uint, byte*, nuint, nuint*, int>)&PropsInBoxFn;
             t->Ready = &ReadyFn;
             t->Read = &ReadFn;
             t->WriteCells = &WriteFn;
@@ -419,6 +425,32 @@ internal static unsafe class FakeBuildTable
     {
         if (HidePropInfo || !Props.TryGetValue(id, out var bytes)) return 2;
         bytes.CopyTo(new Span<byte>(p, 216));
+        return Ok;
+    }
+
+    // props_in_box: the props whose position lies in [lo, hi]; with the Placed filter (1) only those with an item
+    // (UsedItem), whose KilnBuildPropInfo.flags (+84) say Placed, as kiln.build's do. Not sorted by distance. A count above
+    // the capacity makes Build.Props ask again with room for all.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PropsInBoxFn(Vec lo, Vec hi, uint filter, byte* buffer, nuint capacity, nuint* count)
+    {
+        nuint n = 0;
+        foreach (var bytes in Props.Values)
+            fixed (byte* q = bytes)
+            {
+                double x = *(double*)(q + 24), y = *(double*)(q + 32), z = *(double*)(q + 40);
+                if (x < lo.X || x > hi.X || y < lo.Y || y > hi.Y || z < lo.Z || z > hi.Z) continue;
+                var item = *(uint*)(q + 76);
+                if ((filter & 1) != 0 && item == 0) continue;
+                if (n < capacity)
+                {
+                    var at = buffer + (long)n * 216;
+                    bytes.CopyTo(new Span<byte>(at, 216));
+                    *(uint*)(at + 84) = item != 0 ? 1u : 0u;
+                }
+                n++;
+            }
+        *count = n;
         return Ok;
     }
 

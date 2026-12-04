@@ -537,6 +537,14 @@ class SfiBuildScript(unittest.TestCase):
         self.assertIn('pub extern "C" fn kiln_build_stamp() -> *const core::ffi::c_char {', lib)
         self.assertIn('concat!(env!("KILN_SFI_BUILD_STAMP"), "\\0")', lib)
 
+    def test_build_rs_gives_cl_c11(self):
+        # The C shim is C11 (_Static_assert, <stdatomic.h>, _Atomic). MSVC's cl compiles C as C89 without /std, and
+        # win1's cargo build stopped at shim/fault.c(13) (C2143). cl gets C11 and its C11 atomics; clang-cl (cargo
+        # xwin, the release build) and gcc/clang keep their command lines.
+        text = (REPO / "crates/sfi/kiln-sfi/build.rs").read_text()
+        self.assertIn("if compiler.is_like_msvc() && !compiler.is_like_clang_cl() {", text)
+        self.assertIn('build.std("c11").flag("/experimental:c11atomics");', text)
+
 
 if __name__ == "__main__":
     unittest.main()

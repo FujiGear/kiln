@@ -359,6 +359,21 @@ every row. Since 0.2.0-dev.32.17 also `bootId` and `bootStarted`, the same value
 record with equal `bootId` belong to one run. The launcher's Build & features panel reads it
 ([above](#launcher-display-since-020-dev3215)); `tools/docs-site/status-tables.py` makes the docs' status tables from it.
 
+At a normal exit (exit code 0; since 0.2.0-dev.32.18) the file keeps every row as it was when the exit began, before
+any `on_unload` handler ran. After the game has returned, Kiln's services take their hooks out and report their rows
+off first, so that nothing in the process sees a row available whose hooks are gone. That teardown is not written over
+the run's rows: after a server stop the file still says what worked while it ran (in 0.2.0-dev.32.17 a dedicated
+server's last file listed `build.paid_terrain` and `tools.material_lookup` as `symbol-missing`, "hooks stopped", and
+`build.filtered_terrain` as `policy`, although all three worked the whole run). A row that goes away during the exit
+stays in the file. That covers Kiln's own exit steps only: what a plugin reports in its own `on_unload` (the plugins'
+handlers run after Kiln's own steps) is written as the registry then shows it, for a row that was already there too
+(say `myplugin.final_save` unavailable, "failed during unload"), and a name first reported during the exit is added as
+reported. A plugin takes no hooks out at the exit ([native-mods.md](../native-mods.md#at-exit-on_unload-plugins-only-not-native-mods)),
+so what it reports there is its own last word. The registry itself is not frozen: `Capabilities.Is`,
+`count`/`at`/`find` answer what is true now until the process ends. Session rows that went `pending` when the world
+stopped (before the exit) stay `pending` in the file, as before. A crash or a killed process leaves the file as its
+last write before that.
+
 ## Limits
 - **A managed service's own rows exist only after that service was first used**, usually after the manifests were
   checked. A manifest that requires such a `<service>.<thing>` name is refused as "no capability of this name is
@@ -369,7 +384,12 @@ record with equal `bootId` belong to one run. The launcher's Build & features pa
 
 ## Tested
 - Host, no game: `test-caps.sh` (with one pattern broken on the test exe, that feature reads
-  `symbol root: root.find[0]: 0 matches` and the others stay available).
+  `symbol root: root.find[0]: 0 matches` and the others stay available). Since 0.2.0-dev.32.18 also the file at the
+  exit: rows reported off or removed after `exit_begins` keep their earlier row in the file while the registry shows
+  the change, a new name is added, a second call keeps the first rows; after `exit_plugins_begin` a plugin's report
+  on an existing row is written as reported while Kiln's own changes (also `tasks.pool`, refreshed later) stay kept;
+  and `test-unload-sequence.sh`: the exit keeps the rows before Kiln's first service handler and before kiln.tasks
+  cancels, lets the plugins' reports through after the park and before their handlers, never on a non-zero exit.
 - Lab (dedicated server under Wine), `test-caps-lab.sh --with-mods`: the file validates against the schema, a broken
   pattern of `gameplay/CraftRecipe` makes `gameplay.craft` unavailable with the symbol named, and a mod requiring it
   is refused with `needs feature gameplay.craft, unavailable: symbol gameplay/CraftRecipe: … [symbol-missing]` in
@@ -810,6 +830,7 @@ window does not move its target ([ui.md](../ui.md#docking-windows-since-020-dev3
 | `gameplay.kinds` | sigdb feature (the same file: GetComponent and the world storage) | as `gameplay.transfer` | lab | `Gameplay.KindOf`, the events' `Kind`, `ProtectionZone.Kinds` |
 | `gameplay.objects` | managed, static | Kiln.Gameplay, at its start (`service-older` without kiln.gameplay.protect) | lab | `Gameplay.ProtectObject`: protected objects refuse the denied actions natively |
 | `gameplay.objects.client` | managed, static | Kiln.Gameplay: unavailable (`service-older`) in 0.2.30 | - | a Kiln client would show a protected object's prompt as locked (a follow-up; the server's refusal is the authority) |
+| `gameplay.held_inputs` | managed | Kiln.Gameplay, at its start and every service tick: `service-missing` without kiln.gameplay.protect or Kiln.Players, `service-older` with a kiln-gameplay.dll older than 0.2.0-dev.32.18 or where Kiln.Players cannot hold one of the actions alone, `faulted` when this build's reflection and sigdb disagree on where one lies in `PlayerInput`, or when one held action could not be judged (it ran as the game sent it); the text names it | host tests (no game client) | since 0.2.0-dev.32.18: the item moves, discards, container and Flame Altar actions that protection or a handler judges are held one step and judged from Kiln.Players' held copy ([gameplay.md](gameplay.md#held-for-one-step-since-020-dev3218)) |
 | `gameplay.zone_overlap` | managed, static | Kiln.Gameplay, at its start (`service-older` with a kiln-gameplay.dll older than 0.2.0-dev.32.16: its status has no `ranked_zones`) | - | `ProtectionZone.Overlap = ZoneOverlap.SmallestWins` (since 0.2.0-dev.32.16): such zones decide by size, the smallest that holds a position, ties to the newest ([gameplay.md](gameplay.md#overlapping-zones-zoneoverlap-since-020-dev3216)). Off: `Gameplay.Protect` and `ZoneHandle.Update` throw `KilnUnavailableException` naming the row for such a zone |
 
 ## Rows added in 0.2.0-dev.31.33 (villager combat bodies and the villager death guard)

@@ -22,7 +22,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -113,9 +113,9 @@
         "Kiln.BuildingInput"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:491-515",
-        "native/core/src/services/client.cpp:109-138",
-        "native/core/src/services/client.cpp:169-238",
+        "native/core/src/services/caps.cpp:503-527",
+        "native/core/src/services/client.cpp:110-139",
+        "native/core/src/services/client.cpp:170-239",
         "native/core/src/services/client_input.cpp:41-56",
         "native/core/src/services/client_building_input.cpp:169-235",
         "native/core/src/services/client_building_input.cpp:321-382"
@@ -156,7 +156,7 @@
         "Kiln.Crosshair"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:523-547",
+        "native/core/src/services/caps.cpp:535-559",
         "native/core/src/services/client_crosshair_service.cpp:36-39",
         "native/core/src/services/client_crosshair_service.cpp:60-128",
         "native/core/src/services/client_crosshair.h:8-20"
@@ -247,7 +247,7 @@
         "Kiln.BuildCursor.Available"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:633-662",
+        "native/core/src/services/caps.cpp:645-674",
         "native/core/src/services/client_build_cursor_service.cpp:44",
         "native/core/src/services/client_build_cursor_service.cpp:62-128",
         "native/core/src/services/client_build_cursor.cpp:157-175",
@@ -320,7 +320,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -353,7 +353,7 @@
         "BuildingInput.Dismantle"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:122-138",
+        "native/core/src/services/client.cpp:123-139",
         "native/core/src/services/client_building_input.cpp:173-180",
         "native/core/src/services/client_building_input.cpp:368-380"
       ],
@@ -384,7 +384,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -415,7 +415,7 @@
         "ToolInput.HotbarAvailable"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:589-611",
+        "native/core/src/services/caps.cpp:601-623",
         "native/core/src/services/client_game_input.cpp:274-289",
         "native/core/src/services/client_game_input.cpp:525",
         "native/core/src/services/client_game_input.cpp:635-653",
@@ -484,7 +484,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         },
         {
           "symbol": "client/InputMessageCopy",
@@ -541,7 +541,7 @@
         "Kiln.GameInput"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:556-580",
+        "native/core/src/services/caps.cpp:568-592",
         "native/core/src/services/client_game_input_service.cpp:308-322",
         "native/core/src/services/client_game_input.cpp:314-333",
         "native/core/src/services/client_game_input.cpp:406-425",
@@ -575,7 +575,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -639,7 +639,7 @@
         "native/core/src/services/client_game_input.cpp:454-483",
         "native/core/src/services/client_game_input.cpp:528",
         "native/core/src/services/client_game_input.cpp:545-551",
-        "native/core/src/services/client.cpp:219"
+        "native/core/src/services/client.cpp:220"
       ],
       "confidence": "checked",
       "note": "installed by kiln.client.game_input; the 13 PlayerInputType bits are read by name from kiln.types and digitalInput is bounded by the reflected ClientPlayerInput size at the first use (since a4bfe820, client 27054636); also needs kiln.items (held item kind). Reads the bow's NetworkRangedWeapon through GetComponent with client/nrw.* (a read: state, type, charge, start, item); the held item's kind comes from kiln.items (a name containing \"Bow\"), the gates from kiln.ui's screen. client/WorldTimeOf and client/input.entity, client/input.slot are capture-only"
@@ -671,7 +671,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -702,7 +702,7 @@
         "Kiln.ClientSkills.ResetAll"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:598-620",
+        "native/core/src/services/caps.cpp:610-632",
         "native/core/src/services/client_skill_input_service.cpp:191-240",
         "native/core/src/services/client_skill_input.cpp:253-318",
         "native/core/src/services/client_skill_input.cpp:454-470"
@@ -729,7 +729,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -783,7 +783,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -840,9 +840,9 @@
         "BuildingInput.Dismantle"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:106-121",
-        "native/core/src/services/client.cpp:174",
-        "native/core/src/services/client.cpp:219",
+        "native/core/src/services/client.cpp:107-122",
+        "native/core/src/services/client.cpp:175",
+        "native/core/src/services/client.cpp:220",
         "native/core/src/services/client_building_input.cpp:184-235",
         "native/core/src/services/client_building_input.cpp:321-368"
       ],
@@ -866,12 +866,12 @@
         "Client.HasLocalPlayer"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:59",
-        "native/core/src/services/client.cpp:67",
-        "native/core/src/services/client.cpp:418"
+        "native/core/src/services/client.cpp:60",
+        "native/core/src/services/client.cpp:68",
+        "native/core/src/services/client.cpp:413"
       ],
       "confidence": "checked",
-      "note": "the client world's LocalPlayerData singleton read at client.local_player.entity (guarded copy) at each client Pre; IsLocalPlayer is capture-only. Also gates client.input_observation (client.cpp:170), whose writes are that row's"
+      "note": "the client world's LocalPlayerData singleton read at client.local_player.entity (guarded copy) at each client Pre; IsLocalPlayer is capture-only. Also gates client.input_observation (client.cpp:171), whose writes are that row's"
     },
     "client.open_url": {
       "kind": "managed-row",
@@ -1054,7 +1054,7 @@
         "Kiln.OriginalCode"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:1015-1029",
+        "native/core/src/services/caps.cpp:1040-1054",
         "native/core/src/services/hooks.cpp:279-282"
       ],
       "confidence": "checked",
@@ -1133,7 +1133,7 @@
         "Kiln.OriginalCode"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:1015-1029",
+        "native/core/src/services/caps.cpp:1040-1054",
         "native/core/src/services/hooks.cpp:270-278"
       ],
       "confidence": "checked",
@@ -1324,9 +1324,9 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/caps.cpp:1-31",
-        "native/core/src/services/caps.cpp:718-756",
-        "native/core/src/services/caps.cpp:1244-1246"
+        "native/core/src/services/caps.cpp:1-39",
+        "native/core/src/services/caps.cpp:730-768",
+        "native/core/src/services/caps.cpp:1269-1271"
       ],
       "confidence": "checked",
       "note": "the registry of rows and capabilities.json; it derives rows from sigdb verdicts and Kiln state, touches no game memory, code or hook"
@@ -1363,7 +1363,7 @@
           "literals": [
             "native/core/src/services/client_building_input.cpp:25-31 keen::WorldTransform 56-byte layout"
           ],
-          "at": "native/core/src/services/client.cpp:387-398",
+          "at": "native/core/src/services/client.cpp:382-393",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -1388,7 +1388,7 @@
         "Kiln.Client"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:387-434",
+        "native/core/src/services/client.cpp:382-429",
         "native/core/src/services/client_building_input.cpp:184-235"
       ],
       "confidence": "checked",
@@ -1484,7 +1484,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         },
         {
           "symbol": "client/InputMessageCopy",
@@ -1530,7 +1530,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -1875,7 +1875,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-260",
-        "native/core/src/api.cpp:356"
+        "native/core/src/api.cpp:357"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
@@ -1909,7 +1909,7 @@
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:46",
         "native/core/src/tick.cpp:320-325",
-        "native/core/src/api.cpp:372"
+        "native/core/src/api.cpp:373"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.17: Kiln.Host names its slowest handler of a step for that world's worst step in tick-stats.jsonl (worst.hostSlow); managed host's view only, a copy into the step's thread-local note: Kiln bookkeeping, no game access of its own"
@@ -2423,7 +2423,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:1045-1050",
+        "native/core/src/services/caps.cpp:1070-1075",
         "native/services/net/net.cpp:2372-2377"
       ],
       "confidence": "checked",
@@ -2492,7 +2492,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:1110-1140"
+        "native/core/src/services/caps.cpp:1135-1165"
       ],
       "confidence": "guess",
       "note": "a mod fragment's own sigdb features (sig/<fragment>/<Name>), loaded through kiln.hooks: what the mod does with them is the mod's code, so the default class stands"
@@ -2604,7 +2604,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/caps.cpp:454-493",
+        "native/core/src/services/caps.cpp:466-505",
         "native/core/src/services/tasks.cpp:538"
       ],
       "confidence": "checked",
@@ -3809,7 +3809,7 @@
         "sigdb/symbols/client.d/ui-hooks.json:8",
         "native/core/src/services/ui_values_inventory.cpp:55-65",
         "native/core/src/services/ui_values_inventory.cpp:376-412",
-        "native/services/ui/input.cpp:676-697"
+        "native/services/ui/input.cpp:736-757"
       ],
       "confidence": "checked",
       "note": "no hook of its own: rides ui.slots.inspect's three observe hooks (ensure_installed(kListSlots)) and kiln.ui's window-input path (subscribe_pointer_press); the steer is on window messages, not game memory"
@@ -4470,7 +4470,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:421-430",
+        "native/core/src/services/caps.cpp:433-442",
         "native/services/world/wraps.cpp:894-900",
         "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"
@@ -4494,7 +4494,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:421-430",
+        "native/core/src/services/caps.cpp:433-442",
         "native/services/world/wraps.cpp:894-900",
         "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"
@@ -4518,7 +4518,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:421-430",
+        "native/core/src/services/caps.cpp:433-442",
         "native/services/world/wraps.cpp:894-900",
         "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"

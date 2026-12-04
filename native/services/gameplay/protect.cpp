@@ -2,18 +2,26 @@
 // gate: binder gameplay (kiln.gameplay.protect, from 31.33: the game's player inputs read for event:Gameplay; a refusal is an event:Gameplay write, a zone's denial counts for its owner)
 // kiln.gameplay.protect (mod API 0.2.30): host kinds, zone kinds, protected objects, and the player actions that need no
 // interaction (item moves, sort, area deposit, storage upgrade, Flame Altar actions), read in Pre from PlayerInput against
-// ServerConsumedPlayerInput like the discards and refused by writing the new version into the consumed field.
-// Contract: native/core/abi/services/kiln_gameplay_protect.h; logic: protect_core.h; evidence: docs/re/admin-protect.md.
+// ServerConsumedPlayerInput like the discards and refused by writing the new version into the consumed field. Since
+// 0.2.0-dev.32.18 the same checks also judge Kiln.Players' held copy of such an action (held_input / held_decide,
+// "held client actions" below), whose verdict Kiln.Players answers to kiln.playerstate.
+// Contract: native/core/abi/services/kiln_gameplay_protect.h; logic: protect_core.h, held_layout.h; evidence:
+// docs/re/admin-protect.md, docs/re/player-state.md ("How a client's input gets there").
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <initializer_list>
 #include <mutex>
+#include <string>
+#include <vector>
 
+#include "held_layout.h"
 #include "internal.h"
 #include "protect_core.h"
 #include "services/kiln_items.h"
 #include "services/kiln_players.h"
 #include "services/kiln_spawn.h"
+#include "services/kiln_types.h"
 
 namespace kg {
 namespace {
@@ -293,13 +301,13 @@ bool wanted(uint32_t kind, uint32_t deny) {
     return has_subscribers(kind) || zones_any(deny) || (s && (s->deny_union & deny));
 }
 
-void transfer_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uint32_t nsc) {
-    uint32_t v = 0;
-    if (!pending(pi, npi, sc, nsc, g_l.tr_version, g_l.tr_consumed, transfer_end(g_l), &v)) return;
+// One item move (version v of the transfer action in `pi`, PlayerInput's bytes or a held copy at their offsets): true
+// when it is refused. Logs and counts; the caller marks it consumed (the Pre scan) or answers it (held_decide).
+bool transfer_judge(KilnEntity player, const uint8_t* pi, uint32_t v) {
     const Transfer t = read_transfer(pi, g_l, v);
     // the game's own order: the flags first (quick stack, to the action bar / backpack run whatever the type is)
     const TransferPath path = transfer_path(t.type, t.flags);
-    if (path == TransferPath::None) return;  // the game moves nothing
+    if (path == TransferPath::None) return false;  // the game moves nothing
     const KilnEntity slot_from = owner_of(t.from.entity), slot_to = owner_of(t.to.entity);
     Side sides[4];
     const uint32_t nsides = transfer_sides(path, t.source, slot_from, t.target, slot_to, sides);
@@ -319,19 +327,18 @@ void transfer_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uin
     if (path == TransferPath::Destroy) {
         // A Destroy of the player's own stack is a discard (ItemTossEvent, discard_pre). A Destroy of another
         // inventory's stack takes its items out for good: refused like a move out of it (objects, then zones), with no
-        // event of its own; the consume write also keeps discard_pre from posting it.
-        if (!nsides) return;
+        // event of its own; the refusal also keeps its DISCARD event from being posted (discard_pre, held_decide).
+        if (!nsides) return false;
         KilnGameplayEvent ev;
         fill(&ev, KILN_GAMEPLAY_TRANSFER);
         deny_sides(&ev);
-        if (!(ev.flags & KILN_GAMEPLAY_F_DENIED)) return;
-        consume(sc, g_l.tr_consumed, v);
+        if (!(ev.flags & KILN_GAMEPLAY_F_DENIED)) return false;
         if (ev.object) N.object_denied.fetch_add(1, std::memory_order_relaxed);
         ++N.transfers_canceled;
         ++S.canceled;
         KG_I("destroying a stack of %u by player %u refused%s%s", sides[0].entity, player, ev.object ? " (object)" : "",
              ev.zone ? " (zone)" : "");
-        return;
+        return true;
     }
     KilnGameplayEvent ev;
     fill(&ev, KILN_GAMEPLAY_TRANSFER);
@@ -356,19 +363,81 @@ void transfer_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uin
     const bool denied = (ev.flags & KILN_GAMEPLAY_F_DENIED) != 0;
     if (ev.object) N.object_denied.fetch_add(1, std::memory_order_relaxed);
     if (dispatch(&ev)) {
-        consume(sc, g_l.tr_consumed, v);
         ++N.transfers_canceled;
         ++S.canceled;
         KG_I("item move by player %u refused: item %08x x%u from %u (slot %d) to %u (slot %d), flags 0x%02x%s%s", player,
              ev.id, ev.amount, from, static_cast<int>(ev.id2), to, ev.result, t.flags, ev.object ? " (object)" : "",
              ev.zone ? " (zone)" : "");
-    } else if (denied) {
-        note_override(player);  // a handler allowed what an object or zone refused: kiln.items' check lets it run too
+        return true;
+    }
+    if (denied) note_override(player);  // a handler allowed what an object or zone refused: kiln.items' check lets it run too
+    return false;
+}
+
+// ---- the judged versions: the Pre scan and held_decide never judge one version twice ----
+// A version the Pre scan judged can still be taken up by kiln.playerstate's hold point right after it (the hold point
+// holds what is not consumed) and come back to held_decide in the next Pre; a version held_decide judged can still be
+// pending in a later Pre if the game's program leaves it. Each gets the first verdict and no second event. Players 1..16
+// (the Pre scan's), the server world's thread.
+struct Judged {
+    uint32_t version = 0;
+    uint64_t step = 0;
+    bool set = false, held = false, cancel = false;
+};
+Judged g_judged[17][kHeldCount];
+
+Judged* judged(KilnEntity e, uint32_t input) { return e >= 1 && e <= 16 && input < kHeldCount ? &g_judged[e][input] : nullptr; }
+
+// Pre: a player who left takes its verdicts along (a player on the entity id later starts with none).
+void judged_forget_gone() {
+    for (KilnEntity e = 1; e <= 16; ++e) {
+        bool any = false;
+        for (const Judged& j : g_judged[e]) any |= j.set;
+        if (any && !component(e, C.player_input, nullptr))
+            for (Judged& j : g_judged[e]) j = Judged{};
     }
 }
 
-void op_event(KilnEntity player, uint8_t* sc, int64_t consumed, uint32_t version, KilnEntity container, uint32_t op,
-              uint32_t amount) {
+}  // namespace
+
+void judge_record(KilnEntity e, uint32_t input, uint32_t version, bool cancel, bool held) {
+    Judged* j = judged(e, input);
+    if (!j) return;
+    if (j->set && j->version == version && j->held == held && j->step == g_step) cancel |= j->cancel;  // two passes of one Pre
+    *j = Judged{version, g_step, true, held, cancel};
+}
+
+// The Pre scan: true when held_decide judged this version already (skip it; a canceled one is consumed again).
+bool scan_skip_held(KilnEntity e, uint32_t input, uint32_t version, bool* cancel) {
+    const Judged* j = judged(e, input);
+    if (!j || !j->set || !j->held || j->version != version) return false;
+    *cancel = j->cancel;
+    return true;
+}
+
+namespace {
+
+// The scan's part for one pending version: skip what held_decide judged, else judge it and mark a refusal consumed.
+template <class Judge>
+void scan_one(KilnEntity player, uint32_t input, uint8_t* sc, int64_t consumed, uint32_t v, Judge judge) {
+    bool cancel = false;
+    if (scan_skip_held(player, input, v, &cancel)) {
+        if (cancel) consume(sc, consumed, v);
+        return;
+    }
+    cancel = judge();
+    if (cancel) consume(sc, consumed, v);
+    judge_record(player, input, v, cancel, false);
+}
+
+void transfer_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uint32_t nsc) {
+    uint32_t v = 0;
+    if (!pending(pi, npi, sc, nsc, g_l.tr_version, g_l.tr_consumed, transfer_end(g_l), &v)) return;
+    scan_one(player, kHeldTransfer, sc, g_l.tr_consumed, v, [&] { return transfer_judge(player, pi, v); });
+}
+
+// One container action: true when it is refused (the caller marks it consumed or answers it).
+bool op_judge(KilnEntity player, KilnEntity container, uint32_t op, uint32_t amount) {
     KilnGameplayEvent ev;
     fill(&ev, KILN_GAMEPLAY_CONTAINER_OP);
     ev.actor = player;
@@ -380,29 +449,42 @@ void op_event(KilnEntity player, uint8_t* sc, int64_t consumed, uint32_t version
     ++N.ops;
     if (container != player) deny_checks(&ev, player, container, KILN_GAMEPLAY_DENY_TRANSFER, kNoSlot, ev.host_kind);
     if (ev.object) N.object_denied.fetch_add(1, std::memory_order_relaxed);
-    if (dispatch(&ev)) {
-        consume(sc, consumed, version);
-        ++N.ops_canceled;
-        ++S.canceled;
-        KG_I("container action %u by player %u on %u refused%s%s", op, player, container, ev.object ? " (object)" : "",
-             ev.zone ? " (zone)" : "");
-    }
+    if (!dispatch(&ev)) return false;
+    ++N.ops_canceled;
+    ++S.canceled;
+    KG_I("container action %u by player %u on %u refused%s%s", op, player, container, ev.object ? " (object)" : "",
+         ev.zone ? " (zone)" : "");
+    return true;
+}
+
+// The last byte each container action's fields need (the Pre scan's bound; held_decide checks a held copy covers them).
+int64_t sort_end() { return g_l.sort_target + 4; }
+int64_t deposit_end() { return std::max(g_l.dep_target + 4, g_l.dep_enable + 1); }
+int64_t upgrade_end() { return g_l.up_storage + 4; }
+int64_t altar_end() { return std::max(g_l.alt_base + 4, g_l.alt_type + 1); }
+
+bool sort_judge(KilnEntity player, const uint8_t* pi) {
+    return op_judge(player, rd<uint32_t>(pi, g_l.sort_target), KILN_GAMEPLAY_CONTAINER_SORT, 0);
+}
+bool deposit_judge(KilnEntity player, const uint8_t* pi) {
+    return op_judge(player, rd<uint32_t>(pi, g_l.dep_target), KILN_GAMEPLAY_CONTAINER_AREA_DEPOSIT, pi[g_l.dep_enable] ? 1u : 0u);
+}
+bool upgrade_judge(KilnEntity player, const uint8_t* pi) {
+    return op_judge(player, rd<uint32_t>(pi, g_l.up_storage), KILN_GAMEPLAY_CONTAINER_UPGRADE, 0);
 }
 
 void ops_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uint32_t nsc) {
     uint32_t v = 0;
-    if (pending(pi, npi, sc, nsc, g_l.sort_version, g_l.sort_consumed, g_l.sort_target + 4, &v))
-        op_event(player, sc, g_l.sort_consumed, v, rd<uint32_t>(pi, g_l.sort_target), KILN_GAMEPLAY_CONTAINER_SORT, 0);
-    if (pending(pi, npi, sc, nsc, g_l.dep_version, g_l.dep_consumed, std::max(g_l.dep_target + 4, g_l.dep_enable + 1), &v))
-        op_event(player, sc, g_l.dep_consumed, v, rd<uint32_t>(pi, g_l.dep_target), KILN_GAMEPLAY_CONTAINER_AREA_DEPOSIT,
-                 pi[g_l.dep_enable] ? 1u : 0u);
-    if (pending(pi, npi, sc, nsc, g_l.up_version, g_l.up_consumed, g_l.up_storage + 4, &v))
-        op_event(player, sc, g_l.up_consumed, v, rd<uint32_t>(pi, g_l.up_storage), KILN_GAMEPLAY_CONTAINER_UPGRADE, 0);
+    if (pending(pi, npi, sc, nsc, g_l.sort_version, g_l.sort_consumed, sort_end(), &v))
+        scan_one(player, kHeldSort, sc, g_l.sort_consumed, v, [&] { return sort_judge(player, pi); });
+    if (pending(pi, npi, sc, nsc, g_l.dep_version, g_l.dep_consumed, deposit_end(), &v))
+        scan_one(player, kHeldDeposit, sc, g_l.dep_consumed, v, [&] { return deposit_judge(player, pi); });
+    if (pending(pi, npi, sc, nsc, g_l.up_version, g_l.up_consumed, upgrade_end(), &v))
+        scan_one(player, kHeldUpgrade, sc, g_l.up_consumed, v, [&] { return upgrade_judge(player, pi); });
 }
 
-void altar_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uint32_t nsc) {
-    uint32_t v = 0;
-    if (!pending(pi, npi, sc, nsc, g_l.alt_version, g_l.alt_consumed, std::max(g_l.alt_base + 4, g_l.alt_type + 1), &v)) return;
+// One Flame Altar action: true when it is refused.
+bool altar_judge(KilnEntity player, const uint8_t* pi) {
     KilnGameplayEvent ev;
     fill(&ev, KILN_GAMEPLAY_ALTAR);
     ev.actor = player;
@@ -413,13 +495,18 @@ void altar_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uint32
     ++N.altar;
     deny_checks(&ev, player, ev.target, KILN_GAMEPLAY_DENY_ALTAR, kNoSlot, ev.host_kind);
     if (ev.object) N.object_denied.fetch_add(1, std::memory_order_relaxed);
-    if (dispatch(&ev)) {
-        consume(sc, g_l.alt_consumed, v);
-        ++N.altar_canceled;
-        ++S.canceled;
-        KG_I("Flame Altar action %u by player %u on %u refused%s%s", ev.op, player, ev.target, ev.object ? " (object)" : "",
-             ev.zone ? " (zone)" : "");
-    }
+    if (!dispatch(&ev)) return false;
+    ++N.altar_canceled;
+    ++S.canceled;
+    KG_I("Flame Altar action %u by player %u on %u refused%s%s", ev.op, player, ev.target, ev.object ? " (object)" : "",
+         ev.zone ? " (zone)" : "");
+    return true;
+}
+
+void altar_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uint32_t nsc) {
+    uint32_t v = 0;
+    if (!pending(pi, npi, sc, nsc, g_l.alt_version, g_l.alt_consumed, altar_end(), &v)) return;
+    scan_one(player, kHeldAltar, sc, g_l.alt_consumed, v, [&] { return altar_judge(player, pi); });
 }
 
 // ---- the table ----
@@ -529,6 +616,179 @@ uint32_t KILN_CALL t_denies_any(uint32_t actions) {
     return out;
 }
 
+// ---- held client actions (since 0.2.0-dev.32.18; kiln_gameplay_protect.h "Held client actions") ----
+// kiln.playerstate holds a new version of a client action at the start of the step's DeliverEvents, before any program,
+// and keeps its bytes; Kiln.Players, the one reader of what it holds, lists it in the next Pre and asks held_decide for
+// the actions held_input names while they are wanted. held_decide reads the copy at the action's place in PlayerInput
+// (kiln.types, held_layout.h) with the sigdb offsets of the Pre scan and runs the scan's own checks on it: objects, then
+// zones, then subscribers; for a transfer both sides, and a Destroy's protection before its DISCARD event. Kiln.Players
+// answers kiln.playerstate's client_action_decide with the verdict: the game runs the action one step late, or never.
+const char* const kHeldNames[kHeldCount] = {"inventoryTransferAction", "sortInventoryAction", "areaDepositPermissionAction",
+                                            "upgradeStorageAction", "flameAltarAction", "itemAction"};
+
+struct HeldLayout {
+    bool looked = false;
+    uint32_t state = KILN_GAMEPLAY_HELD_OFF;
+    HeldField field;
+    std::string reason;
+};
+HeldLayout g_held[kHeldCount];
+std::string g_held_reason;  // what held_input reports for the status (set at the first look)
+
+const KilnTypesApi* types_api() {
+    const auto* t = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, 1));
+    return t && t->header.size >= offsetof(KilnTypesApi, type_field) + sizeof t->type_field ? t : nullptr;
+}
+
+// One input's place in PlayerInput, once: which checks read it on this build (their sigdb features), and that the
+// kiln.types field holds every byte they read, its versionData where sigdb found the version.
+std::mutex g_held_mu;  // status may ask from any thread; what a look found never changes after it
+void held_look(uint32_t i) {
+    std::lock_guard lock(g_held_mu);
+    HeldLayout& h = g_held[i];
+    if (h.looked) return;
+    h.looked = true;
+    std::vector<ByteRange> reads;
+    std::vector<int64_t> versions;
+    const char* off = "";
+    auto add = [&](int64_t version, std::initializer_list<ByteRange> r) {
+        versions.push_back(version);
+        reads.insert(reads.end(), r);
+    };
+    switch (i) {
+    case kHeldTransfer:
+        if (g_transfer)
+            add(g_l.tr_version, {{std::min({g_l.tr_source, g_l.tr_target, g_l.tr_from_slot, g_l.tr_to_slot, g_l.tr_type,
+                                            g_l.tr_flags, g_l.tr_amount}),
+                                  transfer_end(g_l)}});
+        if (discard_on()) add(L.pi_tr_version, {discard_reads(true)});
+        off = "item moves and discards are off on this build (sigdb gameplay.transfer, gameplay.discard)";
+        break;
+    case kHeldSort:
+        if (g_ops) add(g_l.sort_version, {{g_l.sort_target, sort_end()}});
+        off = "container actions are off on this build (sigdb gameplay.container_ops)";
+        break;
+    case kHeldDeposit:
+        if (g_ops) add(g_l.dep_version, {{std::min(g_l.dep_target, g_l.dep_enable), deposit_end()}});
+        off = "container actions are off on this build (sigdb gameplay.container_ops)";
+        break;
+    case kHeldUpgrade:
+        if (g_ops) add(g_l.up_version, {{g_l.up_storage, upgrade_end()}});
+        off = "container actions are off on this build (sigdb gameplay.container_ops)";
+        break;
+    case kHeldAltar:
+        if (g_altar) add(g_l.alt_version, {{std::min(g_l.alt_base, g_l.alt_type), altar_end()}});
+        off = "Flame Altar actions are off on this build (sigdb gameplay.altar_actions)";
+        break;
+    case kHeldItem:
+        if (discard_on()) add(L.pi_item_version, {discard_reads(false)});
+        off = "discards are off on this build (sigdb gameplay.discard)";
+        break;
+    default: return;
+    }
+    if (versions.empty()) {
+        h.reason = off;
+        return;
+    }
+    char buf[160];
+    std::string why;
+    h.state = KILN_GAMEPLAY_HELD_UNREADABLE;
+    if (!held_field(types_api(), C.player_input, kHeldNames[i], &h.field, &why)) {
+        h.reason = why;
+    } else if (std::any_of(versions.begin(), versions.end(), [&](int64_t v) { return v != h.field.version; })) {
+        std::snprintf(buf, sizeof buf, "%s: kiln.types puts its version at PlayerInput +0x%llx, sigdb at +0x%llx", kHeldNames[i],
+                      static_cast<unsigned long long>(h.field.version), static_cast<unsigned long long>(versions[0]));
+        h.reason = buf;
+    } else if (std::any_of(reads.begin(), reads.end(), [&](const ByteRange& r) { return !held_covers(h.field, r.from, r.to - r.from); })) {
+        std::snprintf(buf, sizeof buf, "%s: a field sigdb found lies outside its %u bytes at PlayerInput +0x%llx (kiln.types)",
+                      kHeldNames[i], h.field.bytes, static_cast<unsigned long long>(h.field.base));
+        h.reason = buf;
+    } else {
+        h.state = KILN_GAMEPLAY_HELD_READY;
+    }
+    if (h.state != KILN_GAMEPLAY_HELD_READY) {
+        KG_W("protect: held %s cannot be judged: %s", kHeldNames[i], h.reason.c_str());
+        if (!g_held_reason.empty()) g_held_reason += "; ";
+        g_held_reason += "held " + std::string(kHeldNames[i]) + ": " + h.reason;
+    }
+}
+
+// Something judges input i now (the Pre scan's own conditions).
+bool held_wanted(uint32_t i) {
+    switch (i) {
+    case kHeldTransfer:
+        return (g_transfer && wanted(KILN_GAMEPLAY_TRANSFER, KILN_GAMEPLAY_DENY_TRANSFER)) || discard_wanted();
+    case kHeldSort:
+    case kHeldDeposit:
+    case kHeldUpgrade: return g_ops && wanted(KILN_GAMEPLAY_CONTAINER_OP, KILN_GAMEPLAY_DENY_TRANSFER);
+    case kHeldAltar: return g_altar && wanted(KILN_GAMEPLAY_ALTAR, KILN_GAMEPLAY_DENY_ALTAR);
+    case kHeldItem: return discard_wanted();
+    default: return false;
+    }
+}
+
+KilnResult KILN_CALL t_held_input(uint32_t index, KilnGameplayHeldInput* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    if (index >= kHeldCount) return KILN_ERR_NOT_FOUND;
+    held_look(index);
+    const HeldLayout& h = g_held[index];
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    out->index = index;
+    out->state = h.state;
+    out->wanted = h.state == KILN_GAMEPLAY_HELD_READY && g_step && tick_ok() && held_wanted(index) ? 1u : 0u;
+    out->bytes = h.field.bytes;
+    std::snprintf(out->action, sizeof out->action, "%s", kHeldNames[index]);
+    std::snprintf(out->reason, sizeof out->reason, "%s", h.reason.c_str());
+    return KILN_OK;
+}
+
+// One held action. Nothing is written to the game here: Kiln.Players answers kiln.playerstate with *out_cancel.
+KilnResult KILN_CALL t_held_decide(KilnEntity player, uint32_t index, uint32_t version, const void* payload, uint32_t bytes,
+                                   uint32_t* out_cancel) {
+    if (!out_cancel || !payload) return KILN_ERR_INVALID_ARGUMENT;
+    *out_cancel = 0;
+    if (index >= kHeldCount) return KILN_ERR_NOT_FOUND;
+    if (!g_step || !tick_ok()) return KILN_ERR_WRONG_THREAD;
+    if (!world()) return KILN_ERR_UNAVAILABLE;
+    held_look(index);
+    const HeldLayout& h = g_held[index];
+    if (h.state != KILN_GAMEPLAY_HELD_READY) return KILN_ERR_UNAVAILABLE;
+    if (bytes < h.field.bytes) return KILN_ERR_INVALID_ARGUMENT;
+    // the copy at its PlayerInput offsets, so that the scan's readers (sigdb offsets) read it as they read PlayerInput
+    std::vector<uint8_t> image(static_cast<size_t>(h.field.base) + h.field.bytes);
+    std::memcpy(image.data() + h.field.base, payload, h.field.bytes);
+    const uint8_t* pi = image.data();
+    if (rd<uint32_t>(pi, h.field.version) != version) return KILN_ERR_INVALID_ARGUMENT;
+    // the Pre scan judged this version in the last Pre (it was pending then; the hold point took it up right after)
+    if (const Judged* j = judged(player, index); j && j->set && !j->held && j->version == version && j->step + 1 >= g_step) {
+        *out_cancel = j->cancel ? 1u : 0u;
+        return KILN_OK;
+    }
+    bool cancel = false;
+    switch (index) {
+    case kHeldTransfer:
+        if (g_transfer && wanted(KILN_GAMEPLAY_TRANSFER, KILN_GAMEPLAY_DENY_TRANSFER)) cancel = transfer_judge(player, pi, version);
+        if (!cancel) cancel = discard_held(player, true, pi);  // a Destroy's protection first, then its DISCARD
+        break;
+    case kHeldSort:
+    case kHeldDeposit:
+    case kHeldUpgrade:
+        if (g_ops && wanted(KILN_GAMEPLAY_CONTAINER_OP, KILN_GAMEPLAY_DENY_TRANSFER))
+            cancel = index == kHeldSort ? sort_judge(player, pi) : index == kHeldDeposit ? deposit_judge(player, pi) : upgrade_judge(player, pi);
+        break;
+    case kHeldAltar:
+        if (g_altar && wanted(KILN_GAMEPLAY_ALTAR, KILN_GAMEPLAY_DENY_ALTAR)) cancel = altar_judge(player, pi);
+        break;
+    case kHeldItem: cancel = discard_held(player, false, pi); break;
+    default: break;
+    }
+    judge_record(player, index, version, cancel, true);
+    *out_cancel = cancel ? 1u : 0u;
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL t_status(KilnGameplayProtectStatus* out) {
     if (!out || out->size < offsetof(KilnGameplayProtectStatus, reason)) return KILN_ERR_INVALID_ARGUMENT;
     KilnGameplayProtectStatus s{};
@@ -540,6 +800,11 @@ KilnResult KILN_CALL t_status(KilnGameplayProtectStatus* out) {
     s.objects = F.components;
     s.objects_client = 0;
     s.ranked_zones = 1;  // zones.cpp honours KILN_GAMEPLAY_ZONE_SMALLEST_WINS (since 0.2.0-dev.32.16)
+    s.held_inputs = 1;   // held_input / held_decide (since 0.2.0-dev.32.18): 0 when a judged input cannot be read
+    for (uint32_t i = 0; i < kHeldCount; ++i) {
+        held_look(i);
+        if (g_held[i].state == KILN_GAMEPLAY_HELD_UNREADABLE) s.held_inputs = 0;
+    }
     {
         std::lock_guard lock(g_set_mu);
         if (const ObjectSet* set = objects()) s.object_active = static_cast<uint32_t>(set->objects.size());
@@ -549,7 +814,8 @@ KilnResult KILN_CALL t_status(KilnGameplayProtectStatus* out) {
     s.ops_seen = N.ops, s.ops_canceled = N.ops_canceled;
     s.altar_seen = N.altar, s.altar_canceled = N.altar_canceled;
     s.object_denied = N.object_denied.load(std::memory_order_relaxed);
-    std::snprintf(s.reason, sizeof s.reason, "%s", g_reason.c_str());
+    std::snprintf(s.reason, sizeof s.reason, "%s%s%s", g_reason.c_str(), !g_reason.empty() && !g_held_reason.empty() ? "; " : "",
+                  g_held_reason.c_str());
     const uint32_t want = out->size;
     std::memcpy(out, &s, want < sizeof s ? want : sizeof s);
     out->size = want < sizeof s ? want : static_cast<uint32_t>(sizeof s);
@@ -559,7 +825,7 @@ KilnResult KILN_CALL t_status(KilnGameplayProtectStatus* out) {
 const KilnGameplayProtectApi kTable = {
     {sizeof(KilnGameplayProtectApi), KILN_GAMEPLAY_PROTECT_VERSION},
     &t_zone_kinds, &t_object_add, &t_object_update, &t_object_remove, &t_object_denies, &t_object_active, &t_kind_of, &t_status,
-    &t_host_denies, &t_denies_any,
+    &t_host_denies, &t_denies_any, &t_held_input, &t_held_decide,
 };
 
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
@@ -676,6 +942,7 @@ void protect_refresh() {
 }
 
 void protect_pre() {
+    judged_forget_gone();
     const bool tr = g_transfer && wanted(KILN_GAMEPLAY_TRANSFER, KILN_GAMEPLAY_DENY_TRANSFER);
     const bool ops = g_ops && wanted(KILN_GAMEPLAY_CONTAINER_OP, KILN_GAMEPLAY_DENY_TRANSFER);
     const bool alt = g_altar && wanted(KILN_GAMEPLAY_ALTAR, KILN_GAMEPLAY_DENY_ALTAR);
@@ -700,6 +967,8 @@ void protect_post() {
 }
 
 void protect_world_reset() {
+    for (auto& row : g_judged)
+        for (auto& j : row) j = Judged{};
     bool any = false;
     for (auto& o : g_objs) {
         any |= o.active;

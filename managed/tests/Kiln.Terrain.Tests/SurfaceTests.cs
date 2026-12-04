@@ -167,6 +167,27 @@ public sealed class SurfaceTests
         Assert.Equal(0, FakeBuildTable.Commits);
     }
 
+    // 32.18: SurfaceAsync added its timeout to the clock itself. TimeSpan.MaxValue threw ArgumentOutOfRangeException (a
+    // faulted task at once) and Timeout.InfiniteTimeSpan had already run out (BuildException at once), so on the old code
+    // pending is already complete and Assert.False fails for both. Both wait until the tiles are there now, as Build.Load
+    // does.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Async_takes_any_timeout_and_an_infinite_one_waits_without_an_end(bool infinite)
+    {
+        using var kiln = Start();
+        var wait = infinite ? Timeout.InfiniteTimeSpan : TimeSpan.MaxValue;
+        FakeBuildTable.Loaded = false;
+        var pending = kiln.Run(() => Build.SurfaceAsync(Box, new(), timeout: wait));
+        kiln.Step(3);
+        Assert.False(pending.IsCompleted);
+        FakeBuildTable.Loaded = true;
+        kiln.StepUntil(() => pending.IsCompleted, 20);
+        Assert.Empty((await pending).Faces);
+        Assert.Equal(0, FakeBuildTable.Commits);
+    }
+
     [Fact]
     public void Invalid_arguments_and_unavailable_read_have_explicit_refusals()
     {

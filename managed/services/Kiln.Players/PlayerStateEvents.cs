@@ -665,6 +665,14 @@ internal static unsafe class PlayerStateWatch
                 return "client actions cannot be held on this build (the hold point did not resolve)";
             return null;
         }
+
+        public string? WhyNotHeld(string action)
+        {
+            if (WhyNotSelective() is { } why) return why;
+            var info = PlayerStates.ClientActions.FirstOrDefault(a => string.Equals(a.Name, action, StringComparison.Ordinal));
+            if (info is null) return $"kiln.playerstate does not list the client action {action} on this build";
+            return info.CanCancel ? null : $"kiln.playerstate cannot hold the client action {action} on this build";
+        }
     }
 
     // The actions held in the last step: the game has not run them. Each gets its answer before the next step, once. This is

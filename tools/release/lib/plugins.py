@@ -11,7 +11,7 @@ The expected list comes from the source tree, so a new plugin is expected as soo
   - kiln/plugins/<name>.dll for each GPL plugin gpl/<name>/Cargo.toml (component eml for kiln-eml);
   - ShroudForge's runtime kiln/plugins/shroudforge/{shroudforge-runtime,kfc-runtime}.dll (component shroudforge),
     whenever its adapter is in the tree (an uninitialized submodule is an error, never an opt-out);
-  - Enshwick's loader kiln/plugins/enshwick/enshwick.dll and its LICENSE.txt (component enshwick), which
+  - Enshwick's loader kiln/plugins/enshwick/enshwick.dll, its LICENSE.txt and enshwick.tag (component enshwick), which
     kiln-enshwick runs when the game has no copy of its own (needs native/plugins/enshwick).
 
 Each must be in the runtime's manifest (kiln-runtime.json files[], or a staged component folder), non-empty, in the
@@ -53,7 +53,7 @@ def expected(src):
                 ("kiln/plugins/shroudforge/kfc-runtime.dll", "shroudforge")]
     if os.path.isdir(os.path.join(src, "native", "plugins", "enshwick")):
         out += [("kiln/plugins/enshwick/enshwick.dll", "enshwick"), ("kiln/plugins/enshwick/LICENSE.txt", "enshwick"),
-                ("kiln/plugins/enshwick/enshwick-version.txt", "enshwick")]
+                ("kiln/plugins/enshwick/enshwick.tag", "enshwick")]
     # Kiln's interpreter (component sfi, MIT), and kiln-eml's archive inspector for each
     # platform the launcher and kilnctl run on (component eml, GPL-3; tools/sfi/sfi_stage.py checks the rest of them)
     if os.path.isfile(os.path.join(src, "crates", "sfi", "kiln-sfi", "Cargo.toml")):

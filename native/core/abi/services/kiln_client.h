@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: MIT
  * kiln.client v1: what a mod needs to know about the game client it runs in (in-core service, both sides).
  *  - state: side, session (main menu / hosting / joined a remote world), the local player's entity. Any thread.
+ *    KILN_ERR_UNAVAILABLE (since 0.2.0-dev.32.18) when Kiln cannot tell the session: its world tick faulted, which stops
+ *    tick delivery until the game restarts. The record is still filled: side is this process's own (from the exe, never
+ *    the other side), session KILN_SESSION_NONE, local_player 0, flags 0, and generation and the counters keep the last
+ *    values Kiln knew. Before, that case answered KILN_OK with side 0 (KILN_SIDE_SERVER) in a game client.
  *  - the client world's tick (Pre/Post on the game's main thread, ~60 Hz while in game) and a task queue to it.
  * On a dedicated server the service is available too: side KILN_SIDE_SERVER, session KILN_SESSION_DEDICATED, no
  * client world, local_player 0. See docs/kiln/client.md. */

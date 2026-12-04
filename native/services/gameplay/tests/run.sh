@@ -54,3 +54,10 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread \
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/zone_rank_test.cpp" -o "$out/zone_rank_test"
 "$out/zone_rank_test"
+# kiln.gameplay.protect's held client actions (since 0.2.0-dev.32.18): this service's Pre, kiln.playerstate's hold point
+# and Kiln.Players' reader end to end on a made-up world; then a build whose sigdb and kiln.types disagree on one input
+g++ -std=c++20 -D__fastcall= -O1 -g -pthread -ffunction-sections -fdata-sections -Wall -Wextra -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/held_test.cpp" "$here/../hooks.cpp" "$here/../demand_hooks.cpp" \
+    "$here/../entities.cpp" "$here/../zones.cpp" "$here/../protect.cpp" "$here/../intercept.cpp" -Wl,--gc-sections -o "$out/held_test"
+"$out/held_test"
+"$out/held_test" mismatch

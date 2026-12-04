@@ -78,7 +78,7 @@ class Game:
 
     def bundled(self, real=False):
         self.copy(REAL if real else os.path.join(TESTS, "enshwick.dll"), "kiln/plugins/enshwick/enshwick.dll")
-        self.put("kiln/plugins/enshwick/enshwick-version.txt", "v1.0.0-alpha.14\n")
+        self.put("kiln/plugins/enshwick/enshwick.tag", "v1.0.0-alpha.14\n8fa382949551f0256a6505ed161cb28e5a0ea8f5\n")
 
     def game_loader(self):
         self.copy(os.path.join(TESTS, "enshwick.dll"), "mods/enshwick/enshwick.dll")

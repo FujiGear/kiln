@@ -17,6 +17,10 @@ internal static unsafe class SpawnAbi
     public const uint WorldNone = 0, WorldLoading = 1, WorldRunning = 2;
     public const uint TrackedLive = 0, TrackedMissing = 1;
     public const uint SourceShipped = 1, SourceEngine = 2;
+    // KILN_TEMPLATE_INFO_V1_SIZE: a caller built before 0.2.0-dev.32.18 (Kiln.Saves' SpawnLink) passes the record without
+    // family/reserved; KILN_TEMPLATE_FLAG_FAMILY says family holds the game's value
+    public const int TemplateInfoV1Size = 224;
+    public const uint FlagFamily = 1u << 4;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Guid16
@@ -52,6 +56,7 @@ internal static unsafe class SpawnAbi
         public fixed byte Name[128];
         public fixed byte Display[64];
         public uint Source, Flags;
+        public uint Family, Reserved;  // appended in 0.2.0-dev.32.18
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -275,7 +280,7 @@ internal static unsafe class SpawnTable
     {
         try
         {
-            if (out_ == null || out_->Size < (uint)sizeof(SpawnAbi.TemplateInfo)) return FakeTables.InvalidArgument;
+            if (out_ == null || out_->Size < SpawnAbi.TemplateInfoV1Size) return FakeTables.InvalidArgument;
             if (Fake?.FindTemplate(name.ToString()) is not { } t) return FakeTables.NotFound;
             SpawnFake.Fill(t, out_);
             return FakeTables.Ok;
@@ -291,7 +296,7 @@ internal static unsafe class SpawnTable
     {
         try
         {
-            if (guid == null || out_ == null || out_->Size < (uint)sizeof(SpawnAbi.TemplateInfo)) return FakeTables.InvalidArgument;
+            if (guid == null || out_ == null || out_->Size < SpawnAbi.TemplateInfoV1Size) return FakeTables.InvalidArgument;
             if (Fake?.Template(SpawnAbi.ReadGuid(guid)) is not { } t) return FakeTables.NotFound;
             SpawnFake.Fill(t, out_);
             return FakeTables.Ok;
@@ -320,7 +325,7 @@ internal static unsafe class SpawnTable
     {
         try
         {
-            if (out_ == null || out_->Size < (uint)sizeof(SpawnAbi.TemplateInfo)) return FakeTables.InvalidArgument;
+            if (out_ == null || out_->Size < SpawnAbi.TemplateInfoV1Size) return FakeTables.InvalidArgument;
             var all = Fake?.Templates ?? [];
             if (index >= (nuint)all.Length) return FakeTables.NotFound;
             SpawnFake.Fill(all[(int)index], out_);
@@ -441,7 +446,12 @@ internal static unsafe class SpawnTable
 }
 
 /// <summary>A template the fake <c>kiln.spawn</c> knows: the generic item pickup, and what the test added.</summary>
-internal sealed record FakeTemplate(Guid Id, string Name, string Display, TemplateKind Kind, uint Source);
+internal sealed record FakeTemplate(Guid Id, string Name, string Display, TemplateKind Kind, uint Source)
+{
+    /// <summary>The game's family value for the template, as kiln.spawn reads it with the build's sigdb (since
+    /// 0.2.0-dev.32.18); null: not read (a build whose sigdb does not place it, and the kit's default).</summary>
+    public uint? Family { get; init; }
+}
 
 /// <summary>One harness's kiln.spawn: the templates the game has loaded (as the test says), what Kiln spawned, its
 /// tracked list, and every call a mod made. Entities live in the harness's fake world (<see cref="EntitiesFake"/>).</summary>
@@ -500,7 +510,8 @@ internal sealed unsafe class SpawnFake
 
     // ---- the test's side ----
 
-    public FakeTemplate AddTemplate(string name, TemplateKind kind, string display, Guid id)
+    // family: the game's family value kiln.spawn reads for it (since 0.2.0-dev.32.18); null: not read
+    public FakeTemplate AddTemplate(string name, TemplateKind kind, string display, Guid id, uint? family = null)
     {
         lock (_lock)
         {
@@ -510,7 +521,7 @@ internal sealed unsafe class SpawnFake
                 if (t.Id == id) throw new ArgumentException($"template {id} is the game's already ({t.Name})", nameof(id));
                 if (string.Equals(t.Name, name, StringComparison.Ordinal)) throw new ArgumentException($"the game has a template {name} already", nameof(name));
             }
-            var template = new FakeTemplate(id, name, display, kind, SpawnAbi.SourceEngine);
+            var template = new FakeTemplate(id, name, display, kind, SpawnAbi.SourceEngine) { Family = family };
             _templates.Add(template);
             Sort();
             return template;
@@ -583,7 +594,9 @@ internal sealed unsafe class SpawnFake
     public static void Fill(FakeTemplate t, SpawnAbi.TemplateInfo* out_)
     {
         var size = out_->Size;
-        *out_ = default;
+        // as kiln.spawn: a 224-byte caller (before 0.2.0-dev.32.18) gets those bytes only, and no family flag
+        var full = size >= (uint)sizeof(SpawnAbi.TemplateInfo);
+        new Span<byte>(out_, full ? sizeof(SpawnAbi.TemplateInfo) : SpawnAbi.TemplateInfoV1Size).Clear();
         out_->Size = size;
         out_->Kind = (uint)t.Kind;
         SpawnAbi.WriteGuid(t.Id, &out_->Guid);
@@ -591,6 +604,11 @@ internal sealed unsafe class SpawnFake
         SpawnAbi.CopyText(t.Display, out_->Display, 64);
         out_->Source = t.Source;
         out_->Flags = 0;  // the template's own components are not known offline (TemplateInfo.NeverSaved is null)
+        if (full && t.Family is { } family)
+        {
+            out_->Flags |= SpawnAbi.FlagFamily;
+            out_->Family = family;
+        }
     }
 
     public SpawnAbi.Tracked[] TrackedSnapshot

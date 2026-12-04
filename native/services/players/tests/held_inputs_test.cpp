@@ -221,6 +221,44 @@ int main() {
         h.hold_point(w, kActions, leases, holdable);
         CHECK(h.empty() && h.stats.ran == (cancel_first ? 1u : 2u));
     }
+    // The game runs any version that differs from the consumed one. A released version stays released only over the
+    // consumed version it was released over (the program has not run it yet, or leaves it pending); once another
+    // version was consumed, run or canceled, any version that differs from it is held, whatever its number.
+    for (bool run_second : {false, true}) {
+        World w;
+        ClientLeases leases;
+        HeldInputs h;
+        Player& a = w.join(5, 100, 10);
+        lease(leases, 5);
+        a.send(7, 3);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.decide(5, 0, 7, false));
+        lease(leases, 5);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(a.version() == 7 && h.empty());
+        lease(leases, 5);
+        h.hold_point(w, kActions, leases, holdable);  // the program has not run it yet: not held again
+        CHECK(h.empty() && h.stats.held == 1);
+        a.consume(7);
+        a.send(8, 4);
+        lease(leases, 5);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.size() == 1 && h.held()[0].version == 8);
+        CHECK(h.decide(5, 0, 8, !run_second));
+        lease(leases, 5);
+        h.hold_point(w, kActions, leases, holdable);
+        if (run_second) a.consume(8);
+        CHECK(a.consumed_version() == 8 && h.empty());
+        a.send(7, 5);
+        lease(leases, 5);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.size() == 1 && h.held()[0].version == 7 && h.held()[0].bytes[0] == 5);
+        CHECK(a.version() == 8);  // hidden: the program sees the consumed version
+        CHECK(h.decide(5, 0, 7, true));
+        lease(leases, 5);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(a.consumed_version() == 7 && h.empty());
+    }
     std::printf("held_inputs_test: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

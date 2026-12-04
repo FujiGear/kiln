@@ -13,7 +13,8 @@
 //!
 //! Layout of the zip: `summary.txt` (for a forum post), `report.json` (findings and failed sections), `game/<path>`
 //! (tails of kiln.log, proxy.log, eml.log, tick-stats.jsonl, shroudlink_client.log, XHL-Core's XHL-Native-Plugin-Host.log,
-//! other mods' logs in the game folder (BuildingTools.log, shroudlink.log, auto-loot-plus.log: OTHER_MOD_LOGS), the newest crash
+//! other mods' logs in the game folder (BuildingTools.log, shroudlink.log, auto-loot-plus.log: OTHER_MOD_LOGS; Advanced Terrain
+//! Edit's AdvancedTerrainEdit/*.log: FOLDER_MOD_LOGS), the newest crash
 //! report; `kiln/state/*.json`, `kiln/profile.json`,
 //! `kiln/chain.ini`, `kiln/kiln.json`, `kiln/.install.json`), `greeneye-mods/<id>/<game|library>/*.log|*.status` (tails of each Greeneye
 //! mod's own log and status files, with Greeneye Loader's logs under `game/`), `mod-data/<id>/*.log` (tails of each enabled
@@ -2282,6 +2283,7 @@ pub fn build(input: &ReportInput) -> Report {
     for name in OTHER_MOD_LOGS {
         cx.add_tail(name, SMALL_LOG_MAX);
     }
+    folder_mod_logs(&mut cx, game);
     check_auto_loot_double(&mut cx, game, profile.as_ref());
     // the profile's Kiln mods that need a newer Kiln (game::newer_mods, as on Play)
     if let (Some(d), Some(i)) = (dirs.as_ref(), install.as_ref()) {
@@ -2454,6 +2456,25 @@ fn xhl_core_logs(cx: &mut Ctx, game: &Path) {
 /// native part (`auto-loot-plus.log`: which of its code patterns it found). Each a bounded tail, redacted as Kiln's logs;
 /// their settings files are never read.
 const OTHER_MOD_LOGS: [&str; 4] = ["BuildingTools.log", "BuildingTools.prev.log", "shroudlink.log", "auto-loot-plus.log"];
+
+/// Other mods' own logs in a folder of their own in the game folder: Advanced Terrain Edit (Nexus 206) writes
+/// `AdvancedTerrainEdit/AdvancedTerrainEdit.log` next to the game's exe wherever its DLL runs from (Kiln's Library too),
+/// with the state of its own Windows input hooks (`Selection: mouse hook on`, `Blueprint: key hook saw Q down (game in
+/// front 1, ...)`), and `AdvancedTerrainEdit_crash.log`: Kiln never sees the wheel turns its Q + wheel takes
+/// (docs/re/input-ownership.md, "Mods that hook the mouse themselves"). Read only when the folder is a real folder (not a
+/// link or a junction) and each file not a link; a bounded tail, redacted as Kiln's logs; its settings and blueprints
+/// are never read.
+const FOLDER_MOD_LOGS: [(&str, &[&str]); 1] = [("AdvancedTerrainEdit", &["AdvancedTerrainEdit.log", "AdvancedTerrainEdit_crash.log"])];
+
+fn folder_mod_logs(cx: &mut Ctx, game: &Path) {
+    for (dir, names) in FOLDER_MOD_LOGS {
+        let real_dir = std::fs::symlink_metadata(rel(game, dir)).is_ok_and(|m| m.is_dir() && !crate::quick::import_is_link(&m));
+        if !real_dir { continue; }
+        for name in names {
+            cx.add_tail(&format!("{dir}/{name}"), SMALL_LOG_MAX);
+        }
+    }
+}
 
 /// Kiln's copies of XHL-Core whose logs [`xhl_core_logs`] reads (a profile has one; more are copies of other profiles).
 const XHL_CORE_LOGS: usize = 4;

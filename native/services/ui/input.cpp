@@ -49,6 +49,7 @@
 #include "pad_slots.h"
 #include "pad_view.h"
 #include "pointer_space.h"
+#include "process_windows.h"
 #include "key_names.h"
 #include "mouse_press.h"
 #include "pad_keys.h"
@@ -238,6 +239,65 @@ void say_capture_event(HWND h, const char* what) {
     }
     logf(KILN_LOG_INFO, "ui: while capturing: %s (game window in the foreground: %s)", what,
          GetForegroundWindow() == h ? "yes" : "no");
+}
+
+// A window's class name, UTF-8 (process_windows.h).
+std::string class_utf8(HWND w) {
+    wchar_t name[256]{};
+    char narrow[512]{};
+    if (GetClassNameW(w, name, 256) > 0) WideCharToMultiByte(CP_UTF8, 0, name, -1, narrow, sizeof narrow - 1, nullptr, nullptr);
+    return narrow;
+}
+
+// The first wheel turn the game window hands on to the game in play: the foreground window and the process's top-level
+// windows, once a game (process_windows.h: a mod that reads the wheel with its own low-level mouse hook, such as
+// Advanced Terrain Edit, takes it only while the window it picked is the foreground one; Kiln never sees a turn such a
+// hook took). Window thread; none of these calls sends a message. Nothing it throws leaves it: no exception crosses
+// EnumWindows or the window procedure, and the wheel turn goes on to the game whatever happens here.
+bool g_play_wheel_said = false;
+void say_first_play_wheel(HWND game) {
+    if (g_play_wheel_said) return;
+    g_play_wheel_said = true;
+    struct Found {
+        HWND game;
+        std::vector<procwin::Window> all;
+    } found{game, {}};
+    try {
+        EnumWindows(
+            [](HWND w, LPARAM p) -> BOOL {
+                DWORD pid = 0;
+                GetWindowThreadProcessId(w, &pid);
+                if (pid != GetCurrentProcessId()) return TRUE;
+                try {
+                    auto& f = *reinterpret_cast<Found*>(p);
+                    procwin::Window x;
+                    x.cls = class_utf8(w);
+                    x.shown = IsWindowVisible(w) != FALSE;
+                    RECT rc{};
+                    if (GetClientRect(w, &rc)) {
+                        x.w = rc.right - rc.left;
+                        x.h = rc.bottom - rc.top;
+                    }
+                    x.game = w == f.game;
+                    f.all.push_back(std::move(x));
+                    return TRUE;
+                } catch (...) {
+                    return FALSE;  // the windows found so far
+                }
+            },
+            reinterpret_cast<LPARAM>(&found));
+        const HWND fg = GetForegroundWindow();
+        DWORD fg_pid = 0;
+        if (fg) GetWindowThreadProcessId(fg, &fg_pid);
+        const procwin::Foreground where = !fg                             ? procwin::Foreground::None
+                                          : fg == game                    ? procwin::Foreground::Game
+                                          : fg_pid == GetCurrentProcessId() ? procwin::Foreground::Process
+                                                                          : procwin::Foreground::Other;
+        logf(KILN_LOG_INFO, "ui: %s",
+             procwin::describe(found.all, where, where == procwin::Foreground::Process ? class_utf8(fg) : std::string()).c_str());
+    } catch (...) {
+        logf(KILN_LOG_WARN, "ui: the first wheel turn in play went on to the game; its window list could not be written");
+    }
 }
 
 // The middle and side buttons and the wheel as key presses (mouse_press.h). Window thread.
@@ -1205,6 +1265,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 if ((m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN || m == WM_LBUTTONDBLCLK ||
                      m == WM_RBUTTONDBLCLK || m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL) && hover_capture())
                     return 0;
+                if (m == WM_MOUSEWHEEL) say_first_play_wheel(h);  // the turn goes on to the game (process_windows.h)
                 // a button an owner holds (kiln.ui.input) is not held for the game: its MK_* bit goes from the message's
                 // key state (the low word of wParam for every client mouse message)
                 if (m >= WM_MOUSEFIRST && m <= WM_MOUSELAST)

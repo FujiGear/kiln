@@ -42,7 +42,12 @@
 #   9 exit    markers run: "unloadtest.exit", reported in 6-caps' on_unload while the writer thread is inside its
 #             one-second gap (6-caps first reports "at exit" and waits until the file was written again: that wait
 #             must have seen the write), is in capabilities.json after the stop; says how long after the previous
-#             write it was written
+#             write it was written. Since 0.2.0-dev.32.18 (kiln_caps.h, "The file at a normal exit"): a plugin's own
+#             report in its on_unload reaches the file, so after the stop "unloadtest.step" reads 6-caps' "at exit"
+#             (report 10 of 10 with UNLOAD_TEST_CAPS_EXIT=single); and Kiln's own exit steps do not, so every row that
+#             was available and not a session row in the last write before the stop (6-caps' aside) is still available
+#             after it
+#             (32.17: kiln-tools' build.paid_terrain, build.filtered_terrain and tools.material_lookup were not)
 #   10 switch plain run: kiln.log's boot line says "unload: on (Wine ...)" and state/hooks.json lists the
 #             "kiln/unload" link; off run: the boot line says off and why, no link in hooks.json, no "unload:" line at the
 #             exit, no marker file, and a clean stop (the process ended, no crash report, no core dump, no "Unhandled")
@@ -340,8 +345,15 @@ print(("PASS" if ok8 else "FAIL") + f" 8 caps: {len(reports)} reports from {firs
 # 9
 final = doc(f"{r}/capabilities.json")
 ec = row(final, "unloadtest.exit")
+sc = row(final, "unloadtest.step")  # 6-caps' own last word in its on_unload reaches the file (0.2.0-dev.32.18)
+want = ("unavailable", "report 10 of 10") if exit_rep and exit_rep[2] == "single" else ("available", "at exit")
+own = bool(sc and (sc.get("state"), sc.get("reasonText")) == want and sc.get("source") == src)
+# Kiln's own exit steps (its services take their hooks out and close their rows) do not reach the file (0.2.0-dev.32.18)
+lost = [c.get("name") for c in (lastdoc or {}).get("capabilities", []) if c.get("state") == "available"
+        and not c.get("session") and c.get("source") != src and (row(final, c.get("name")) or {}).get("state") != "available"]
 ok9 = bool(final and final.get("pid") == pid and ec and ec.get("state") == "available" and ec.get("source") == src
-           and unloads == 1 and exit_rep and exit_rep[0] == 0 and (exit_rep[2] == "single" or "(found)" in (step_exit or "")))
+           and unloads == 1 and exit_rep and exit_rep[0] == 0 and (exit_rep[2] == "single" or "(found)" in (step_exit or ""))
+           and own and lastdoc and not lost)
 after = [m for m, i in writes if exit_rep and m >= exit_rep[1] - 0.005]
 before = [m for m, i in writes if exit_rep and m < exit_rep[1] - 0.005]
 how = ""
@@ -354,7 +366,9 @@ if exit_rep and after:
             " (the writer thread's gap had passed: it could have been either)")
     if gone: how += f", {1000 * (gone - after[0]):.0f} ms before the process was gone"
 print(("PASS" if ok9 else "FAIL") + f" 9 exit: mode {exit_rep[2] if exit_rep else '?'}; {step_exit or 'no first report'}; "
-      f"after the stop unloadtest.exit is {'there' if ec else 'NOT there'} ({ec.get('source') if ec else '-'}); "
+      f"after the stop unloadtest.exit is {'there' if ec else 'NOT there'} ({ec.get('source') if ec else '-'}), "
+      f"unloadtest.step {'reads what 6-caps reported last' if own else 'NOT what 6-caps reported last: ' + str(sc)}, "
+      f"{'no row available before the stop is off after it' if lastdoc and not lost else 'off after the stop: ' + ', '.join(lost[:8]) if lost else 'no write before the stop'}; "
       f"{how or 'no write after the report'}; on_unload calls {unloads}")
 PY
 )

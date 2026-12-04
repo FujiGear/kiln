@@ -80,14 +80,20 @@ server -> {"t":"res","id":8,"ok":false,"op":"heal","ms":0,"error":"entity must b
 ```
 - `args` is the file bridge's request object without `"op"`; the op receives `args + {"op": op}`, so every op answers
   exactly as over the file bridge. `res` is the bridge's result object (`ok`, `op`, `ms`, `data` | `error`) plus `id`
-  and, on failure, `code`: `op_failed` (the op threw / AdminError), `unknown_op` (error `"unknown op <name>"`, as the
-  bridge says), `busy`, `timeout`, `shutting_down`, `too_large`.
+  and, on failure, `code`: `refused` (since 0.2.0-dev.32.18: the op stopped before it changed anything; the bridge's
+  result carries this code itself), `op_failed` (the op threw / AdminError: something may have changed), `unknown_op`
+  (error `"unknown op <name>"`, as the bridge says), `busy`, `timeout`, `shutting_down`, `too_large`. `refused`,
+  `unknown_op` and `busy` mean nothing happened; `op_failed` and `timeout` do not say so. Ops answer `refused` where
+  they can prove it (so far `bases_remove_altar`); other ops' failures are still `op_failed`. A client treats a code it
+  does not know like `op_failed` (the launcher's client does since 0.2.0-dev.32.18).
 - Requests drain on the tick thread in Pre, at most 32 per step for all connections, oldest first. Async ops
   (teleport, give_item, mod_reload, ...) answer when they finish; responses may come out of order.
 - At most 64 requests in flight per connection; more get `res{ok: false, code: "busy"}` at once. A second `req` with an
   id still in flight gets `error{code: "bad_frame", id}` (non-fatal).
 - A request not answered within its op's budget (default 30 s; `mod_test` and `update_stage` 180 s, `backup_create`
-  90 s, `save_now` 60 s, `mod_*` 45 s) gets `res{ok: false, code: "timeout"}`; a later result is dropped.
+  90 s, `save_now` 60 s, `mod_*` 45 s; since 0.2.0-dev.32.18 `world_ground` 30 s plus the request's own `timeoutMs`, and
+  `bases_place_altar` 30 s plus three times its `timeoutMs`, 10 s each when it names none: the ground search, the tiles'
+  load and the new base each wait up to it) gets `res{ok: false, code: "timeout"}`; a later result is dropped.
 
 ## 5. Subscriptions, pings, bye
 ```
@@ -143,7 +149,8 @@ Non-fatal: `bad_frame` for an unknown `t`. Op-level failures are `res{ok:false, 
 | `auth_failed` | wrong mac |
 | `version` | `proto` is not `kap/1` |
 | `unknown_op` | no such op on this server (res) |
-| `op_failed` | the op failed; `error` is its message (res) |
+| `refused` | the op refused before it changed anything; `error` says why (res, since 0.2.0-dev.32.18) |
+| `op_failed` | the op failed; `error` is its message; something may have changed (res) |
 | `busy` | in-flight or connection limit |
 | `unknown_topic` | no such topic (res) |
 | `timeout` | the op did not answer in time (res) |
@@ -289,7 +296,7 @@ and `content_entry`.
 | | `gamedata_get`, `gamedata_set`, `gamedata_reset` | section (templates, arsenals, sequences, buffs, perks, skills, items), entry, path, value? |
 | | `gamedata_dump` | section, entry? |
 | world editing (Ops.Build.cs; when kiln.build is loaded) | `build_status` | - -> Build.Status counters + `grid` {cellSize, origin, cellsX, cellsZ, tileCells, level} |
-| | `world_ground` (async, 0.2.0-dev.32.17, Ops.Ground.cs; also needs Kiln.Map) | x, z, load? (true), timeoutMs? (10000; any wait above 0), from? (1500: the height the search starts at) -> {x, z, y, loaded, material?, voxel?, reason?}: the ground at a map spot, also where no player is, with the search of a map action's `FindGroundAsync` (voxel rays down the column; where part of it is not streamed in, one `Build.Load` of the column, then the rays again). `y`: the first air-to-solid crossing below `from`, or null; `loaded`: the column was read to its end, so a null `y` with `loaded` true means no ground between `from` and -200; `material` (the game's material id) and `voxel` (the raw u16 cell) with a `y`; `reason` with a null `y`: no-crossing, invalid-range, not-loaded (`load` false and the column is not streamed in), load-failed, deadline, retry-cap, refused, no-mod-context or exception:&lt;type&gt; |
+| | `world_ground` (async, 0.2.0-dev.32.17, Ops.Ground.cs; also needs Kiln.Map) | x, z, load? (true), timeoutMs? (10000; any wait above 0), from? (1500: the height the search starts at) -> {x, z, y, loaded, material?, voxel?, reason?}: the ground at a map spot, also where no player is, with the search of a map action's `FindGroundAsync` (voxel rays down the column; where part of it is not streamed in, one `Build.Load` of the column, then the rays again on each step until they answer or `timeoutMs` runs out: no retry count of Kiln's own since 0.2.0-dev.32.18, before which it could stop after about 2 s with `retry-cap`; over KAP/1 the answer waits for the whole `timeoutMs`, section 4). `y`: the first air-to-solid crossing below `from`, or null; `loaded`: the column was read to its end, so a null `y` with `loaded` true means no ground between `from` and -200; `material` (the game's material id) and `voxel` (the raw u16 cell) with a `y`; `reason` with a null `y`: no-crossing, invalid-range, not-loaded (`load` false and the column is not streamed in), load-failed, deadline (`timeoutMs` ran out before the column was read: still not streamed in, or held by the step's ray budget), refused (`timeoutMs` ran out on a lasting refusal such as OutOfGrid), no-mod-context or exception:&lt;type&gt; (retry-cap only before 0.2.0-dev.32.18) |
 | | `build_bases` | - -> [{altar, center, half, abandoned}] |
 | altars (Ops.Altars.cs; listed on every Kiln.Admin since 0.2.0-dev.31.32) | `altars_list` | - -> `{altars[{entity, id?, base?, name?, pos{x,y,z}, center{x,y,z}, half{x,y,z}, level?, abandoned}], flameLevel?, limit?}`: the placed Flame Altars for the admin map. One row per build zone of `Build.Bases`; `id` (the altar's own id) and `base` (its base's id) from Kiln.Blocks' `Bases.All`, `name` the name a player gave the altar (`Items.ContainerName`), `pos` the altar's own position (`World.Position`, else the zone's centre), `level` the altar level whose full size in the table the game runs with is the zone's (absent when two levels share it, as the game's 4 and 5 do), `flameLevel` and `limit` (the altars it allows) from `Build.BaseLimits`. A read that is off here leaves its fields out. The game keeps no owner or builder of an altar. Without kiln.build: an error that says so. Read-only |
 | | `build_regions` | - -> {keptChunks} |
@@ -446,8 +453,8 @@ docs/re/admin-protect.md 4).
 | `zones_add` (zone shapes, 0.2.0-dev.32.3) | adds `shape?: "sphere" \| "box" \| null` and `size?: {x, y, z}` (a box: the full length of each side in metres, each 1 to 4000; axis-aligned, around `x, y, z`). A new zone is a sphere unless `shape` says `"box"`; on a zone that is there already, `shape` left out or `null` keeps the zone's shape, so a client that knows only radius never turns a box into a sphere. A box needs `size` when it is new or was a sphere (a base zone sent `base: null` and `shape: "box"` keeps its base's box if every side is 1 to 4000 m, otherwise send an explicit valid `size`; a box changed without `size` keeps its own); `size` alone on a box resizes it. `radius` is a sphere's: on a new box it is refused, and on a box it passes only as the radius zones_list shows for it (what an older client sends back when it saves the box without touching the radius); any other radius is refused (`zone '…' is a box (40 x 20 x 10 m): its size is set per side …, not with radius`), and nothing changes. `size` on a sphere and `shape: "sphere"` or `size` on a base zone are refused. `zones_list` shows `size` for every box (a base zone's: its box's) and `null` for a sphere; a box of its own has `shape: "box"`, `base: null`, `pos` its centre, `min`/`max` its corners and `radius` half the diagonal of its floor, at least 1 m (the reach a raid aimed at it uses, and the circle an older client draws) |
 | `bases_list` | `{}` → `[{id, present, key, altars: [{entity, id, pos?, level?, name?}], min, max, name, team, players[], founder, protect: {on, build, kinds[], transfer, altar, allowAdmins}, zone: {id, active}, storage, stations}]` (`key`: the altar id the record is kept by; records whose base is not there now are listed with `present: false`). Since 0.2.0-dev.32.1 an altar line also has altars_list's `pos`, `level` (null when not known) and `name` (when a player named it), matched by entity; without kiln.build (no altars_list) the lines are entity and id only |
 | `bases_set` | `{altar, team? (null clears), players?[], founder? ("" clears), protect?: {on?, build?, kinds?[], transfer?, altar?, allowAdmins?}}` → as `bases_list`; a missing key keeps what the base had |
-| `bases_place_altar` (async, 0.2.0-dev.32.17) | `{x, z, y?, yaw? (degrees, 0), owner?: {players: [SteamID64...], founder?} \| {team, founder?}, pastLimit? (false), dryRun? (false), item?, from?, timeoutMs? (10000)}` → `{ok, refusal, reason, dryRun, entity, altar, base, pos{x,y,z}, yaw, half{x,y,z}, count, limit, hard, world, pastLimit, item, displayName, zones[], touches[{base, altars[], owned}], owner, unchecked[]}`. Places a Flame Altar where the game's own placement checks allow it and founds its base with its owner in the server step the base first shows (below, "Placing an altar"). `ok: false` with a `refusal` code and a plain `reason` places nothing; `dryRun` answers the same without placing |
-| `bases_remove_altar` (0.2.0-dev.32.17) | `{altar}` (the altar's id, a GUID, or its entity) → `{removed, altar, entity, record, movedTo}`: removes the altar and its owner record and founder together (below) |
+| `bases_place_altar` (async, 0.2.0-dev.32.17) | `{x, z, y?, yaw? (degrees, 0), owner?: {players: [SteamID64...], founder?} \| {team, founder?}, pastLimit? (false), dryRun? (false), item?, from?, timeoutMs? (10000)}` → `{ok, refusal, reason, dryRun, entity, altar, base, pos{x,y,z}, yaw, half{x,y,z}, count, limit, hard, world, pastLimit, item, displayName, zones[], touches[{base, altars[], owned}], owner, unchecked[]}`. Places a Flame Altar where the game's own placement checks allow it and founds its base with its owner in the server step the base first shows (below, "Placing an altar"). `ok: false` with a `refusal` code and a plain `reason` places nothing; `dryRun` answers the same without placing. `timeoutMs` is each wait's (the ground, the tiles, the new base); over KAP/1 the answer waits for all three (section 4, since 0.2.0-dev.32.18) |
+| `bases_remove_altar` (0.2.0-dev.32.17) | `{altar}` (the altar's id, a GUID, or its entity) → `{removed, altar, entity, record, movedTo}`: removes the altar and its owner record and founder together (below). Needs the bases read (`stations.read`) and, for an altar still standing, kiln.build; not the placement checks (`build.placement`) or the item data (since 0.2.0-dev.32.18). Codes (since 0.2.0-dev.32.18): `refused` for every error before anything is removed (a request without an altar, the bases not readable, kiln.build off for a standing altar, no such altar, a mod refused the removal); `op_failed` for any other failure (the game or a Kiln service threw, most of all while removing, or the record could not be written), when the altar may be gone |
 | `objects_list` | `{}` → `[{id, template, templateName, pos, entity, protection, deny[], team, players[], slots, label, allowAdmins, missingSince}]` |
 | `objects_protect` | `{id?, entity \| template + x, y, z, deny?: [interact, loot, transfer, break, altar, craft, station], team? \| players?[], slots?[], label?, allowAdmins?}` → the list (`station` since 0.2.0-dev.32.17: a production station's buttons) |
 | `objects_remove` | `{id}` → the list |
@@ -523,11 +530,25 @@ docs/re/admin-protect.md 4).
   (owner, protection off) and founder at once, gives the owners to Kiln's base members in that step, and the answer has
   `altar` (its id), `base`, `owner` and the counts then. A base that does not show within `timeoutMs` is answered with
   `altar: null` and gets no owner (set it with `bases_set` once `altars_list` lists it). A placed altar's founder is the
-  request's `founder` only, never a placement guess.
+  request's `founder` only, never a placement guess. `timeoutMs` may be any wait above 0 that a TimeSpan holds, also one
+  that ends past the year 9999 (before 0.2.0-dev.32.18 such a wait was an `ArgumentOutOfRangeException` error after the altar was
+  placed). An error after the altar is placed (since 0.2.0-dev.32.18) never leaves it standing without its owner: before
+  its base is founded the altar is removed again (the error says "removed again, so nothing is left"); when it cannot be
+  removed (a mod refused), its base still gets the request's owner when it shows, and the error says so; after its base
+  is founded, the error names the altar and its base, whose owner record is written. In those last two cases the altar
+  stands: read `altars_list` before placing again.
 - **Removing an altar** (`bases_remove_altar`, since 0.2.0-dev.32.17). Removes the altar (`Build.RemoveProp`) and its
   record and founder together. When its base keeps other altars and the record was the base's, the record moves to the
   next of them (`movedTo`; the base keeps its owner). An altar already gone has its record removed (`removed: false`,
-  `record: true`). A removal a mod refuses changes nothing (an error).
+  `record: true`). A removal a mod refuses changes nothing (an error). It needs only what it uses (since
+  0.2.0-dev.32.18; 0.2.0-dev.32.17 refused it whenever placing could not run, such as with `build.placement` off): a read
+  of the bases now, to know which base holds the altar and whose record is the base's (`stations.read`; without it the
+  error says the bases cannot be read and nothing is removed), and kiln.build for an altar still standing (without it the
+  error says kiln.build is unavailable and the altar keeps its record; an altar already gone still has its record
+  removed). The game's placement checks and the item data are placing's only. Each of these errors, and a removal a mod
+  refuses, changes nothing and answers KAP code `refused`; `op_failed` means something else failed (the game or a Kiln
+  service threw, most of all while removing, or the record could not be written), and the altar may be gone (read
+  `altars_list` or `bases_list`).
 - **Bases founded apart** (KILN-ASK item 6). The game has no base of several altars placed apart: a base is the union of
   overlapping altar zones (docs/re/build.md section 12), so two altars make one base only when their zones overlap, and
   `bases_list` shows such a base with every altar (`altars`). Its record is kept by one of them (`key`); it moves to
@@ -640,8 +661,9 @@ A remote server without KAP (an old Kiln.Admin) is not reachable from the launch
 ## 10. Fallback: the file bridge
 `mods/Kiln.Admin/Bridge.cs`: the folder `<server>/shroudforge/exports/emberwatch` (or
 `kiln/data/kiln-admin/config.json` `"bridge"`), `requests/<id>.json` (`{"op": ..., ...args}`, id `[A-Za-z0-9-]{1,64}`)
-handled once on the tick thread and deleted, `results/<id>.json` = `{ok, op, ms, data | error}`, `state.json` about
-once a second, all written through a temp file + rename. No push: the client polls `state.json`. External
+handled once on the tick thread and deleted, `results/<id>.json` = `{ok, op, ms, data | error}` (and `code: "refused"`
+with an error that changed nothing, since 0.2.0-dev.32.18), `state.json` about once a second, all written through a
+temp file + rename. No push: the client polls `state.json`. External
 tools keep using it while the launcher uses TCP.
 
 Since 0.2.0-dev.30.9 the folder is read and written by the bridge's own thread, never by the tick thread: a request

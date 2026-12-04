@@ -299,7 +299,7 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
       "seen": 3011,           // the save whose fresh read placed it (the key of its witness)
       "state": "live",        // live (on its item at the save), waiting, aside
       "why": "<reason>", "missed": 0, "since": 3011, "gone": true,
-      "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -2 not read)
+      "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -3 not known, -2 the same from a Kiln before 0.2.0-dev.32.18; a state with no witness: its list was not read)
       "keys": { "<key>": <the value as JSON> } } ] } ] }
 ```
 A witness is the holder's whole list of item entities at that save (also those without data). Each mod's bundle carries
@@ -316,7 +316,9 @@ from ratios). After a load or a join, per holder:
 
 Every record needs its **witness**, the holder's list at the save that placed it. A record without one (saved before
 any save could read its holder, for example an item a player got and left with before the next autosave) is set aside:
-without it nobody knows whether a look-alike stood beside it.
+without it nobody knows whether a look-alike stood beside it. A player's other states may lack a list (see "Players"
+below): a state whose list a save could not read, but in which it read the item, lets the record attach by rule 2 only;
+one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.18 gets one check first, see "Players").
 
 1. **The holder is as it was saved, and as the loader made it.** Three things must hold, or rule 1 does not apply:
    - *between the save and the load:* the holder's list now equals the record's witness, every slot and every field;
@@ -351,7 +353,8 @@ without it nobody knows whether a look-alike stood beside it.
 3. **Not certain** (several candidates, several records, a look-alike gone since the save, no witness, an item that
    already has data of this session): every such record is set aside and reported (`InstanceDataLostEvent`,
    `Ambiguous`). It is kept, listed by `Parked` and `/instances`, and never attached automatically, also not in a later
-   session. A mod that knows better puts it on an item with `InstanceData.Claim`, or drops it with `Discard` (an admin:
+   session (one exception: records an earlier Kiln set aside only for a state that was not read, see "Players" below).
+   A mod that knows better puts it on an item with `InstanceData.Claim`, or drops it with `Discard` (an admin:
    `/instances claim` / `discard`). Both may be called from a handler of the item data events: Kiln delivers those
    when the matching or the save that raised them is finished, so a handler never meets a half-done match. A claim
    made from a handler of a save's own event (an item found gone while saving) is in the next save; in that one the
@@ -396,6 +399,9 @@ like nothing happened.
 - **A read that places an item nowhere** (for one step at a leave the item entities outlive the player entity) changes
   nothing: the item keeps its last place, its holder and its newest observation. Staging keeps those items in their
   original character's scope, separate from any new visit using the same player entity slot; stale items never rebind it.
+  The same holds, since 0.2.0-dev.32.18, for a player's item read in a holder without identity once the player entity
+  has no inventory any more: an item in a bag the player wore then reads as in the bag's own inventory. Before, such an
+  item's data was kept for the session only, so it was lost at that quit.
 - **A leaving player** keeps its character: while an item stays in the same holder entity, a later lookup that finds no
   character (a record already reset) never replaces the one known.
 
@@ -409,12 +415,47 @@ data or not) and keeps, for the newest 5 of these states of the visit (the join 
 each item was. A record carries its slot in each. At the next join the inventory is compared with all of them: the
 states it equals must agree on the item's slot (then it attaches there, also from an older state), or all lack it (then
 it waits). States that disagree, which happens when look-alikes were moved within those two minutes, set the record
-aside. A save that could not read a player's inventory counts as a state nobody knows: a record with it is set aside.
+aside.
+
+**A save that could not read a player's inventory** is still a state the client may come back as, one whose list Kiln
+does not know. Where that save read the item in the inventory (the item reads worked, the inventory's list did not), the
+record keeps the item's slot in it with no witness: that file holds the item, so if the character came back with it the
+one item of its kind is this one, and the record attaches by rule 2 (never by its slot, and twins are set aside). Where
+the save read neither (`-3`), a look-alike may stand where the item was: set aside. Since 0.2.0-dev.32.18; before, every
+record with such a state was set aside, and the state was written as `-2`.
+
+**A save after the player entity is gone is no state** (since 0.2.0-dev.32.18). Nothing is sent to a client whose player
+entity was destroyed. kiln.players' list is a step old, so a save in the step of the teardown still finds the player
+listed: Kiln now asks whether the entity still has an inventory, and adds no state when it has none. A world hosted
+offline (single player) quit from its pause menu does not step any more: its leave save and its shutdown save run in the
+same step, after the player entity went (a player's log, 2026-12-04: saves #225 "player left" and #227 "shutdown" both
+at step 149740, `players: left` only after the world stopped). Before 0.2.0-dev.32.18 that shutdown save added a state
+nobody read to every record of the character, and the next join set them all aside ("one of the states the character may
+come back as was not read"): mod data on a single-player character's items was lost at every quit. A dedicated server
+could do the same when a save fell between a crash leave and kiln.players' next scan.
+
+**Records of such a state from before 0.2.0-dev.32.18** come back by themselves when that is certain. Two kinds get one
+check by rule 2 at the character's next join: a player's record set aside with exactly that reason, and a player's record
+saved by that Kiln with a state it did not read (`-2`) and matched for the first time (the data of the last session
+before the update). It attaches when its item is the one item of the inventory with its item id and stable fingerprint,
+no other record of the character wants it (for a record set aside: no other record of that fingerprint at all, waiting
+or set aside; for one matched for the first time: none waiting, as in rule 2, so an old record set aside never costs a
+newer one its item), no state Kiln read showed a look-alike of it (all of them count, since the state nobody read may be
+the file), the record was not of an item gone at the save, and the item carries no data of this session yet
+(`InstanceDataRestoredEvent`, `Exact` or `Moved`). Otherwise a record set aside stays aside without a new event, and one
+matched for the first time is set aside (`InstanceDataLostEvent`, `Ambiguous`), each with a reason that tells the check
+was made; neither is checked again: after that join the inventory can have changed in ways its old states cannot tell.
+The trade-off, for a record set aside: its states are from before the quit that set it aside, so if the item was
+destroyed or put away since and the character now holds exactly one look-alike without data, that one gets the value. A
+mod or an admin can still `Claim` or `Discard` what stays aside.
+
 When the inventory is as the loader made it and the loaded generation is the newest, the look-alike doubt looks only at
 the states the client's file can be (those equal to the inventory now, and states read too early to settle); a
 look-alike that left the inventory before the leave no longer sets the record aside. A leave from the menu is read once,
 one step before the game writes the file, so two identical items still in the inventory at such a leave are set aside,
-never swapped (a shutdown save is read last and is not affected).
+never swapped (a dedicated server's shutdown save is read last and is not affected; a single-player world's comes after
+the player entity went, so two identical items at its quit are set aside too, while an item without a look-alike comes
+back).
 What this rests on: the client's file is one of the newest 5 states (a connection dead for longer is timed out by the
 server), and the client's file changes only when the server sends the character back, which it does at its world saves.
 - **A mod that is not loaded:** its records are kept as JSON, unread, matched and moved with their item like any other,

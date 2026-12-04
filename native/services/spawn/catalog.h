@@ -17,6 +17,7 @@ struct Entry {
     uint32_t kind = 0;    // KILN_TEMPLATE_*
     uint32_t source = 0;  // 1 shipped, 2 engine, 3 both
     uint32_t flags = 0;   // KILN_TEMPLATE_FLAG_*
+    uint32_t family = 0;  // the game's TemplateFamily value; valid with KILN_TEMPLATE_FLAG_FAMILY (since 0.2.0-dev.32.18)
 };
 
 void init();                                   // loads the shipped list

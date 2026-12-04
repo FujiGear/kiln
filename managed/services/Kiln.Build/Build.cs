@@ -209,14 +209,17 @@ public static partial class Build
         return t->Ready(o, d) == BuildNative.Ok;
     }
 
-    /// <summary>Waits (on the tick thread) until the tiles under the box are loaded. False after the timeout. Mod code
-    /// waits on its mod's scheduler, Kiln's own code (such as the <c>/build</c> command) on Kiln's service tick.</summary>
+    /// <summary>Waits (on the tick thread) until the tiles under the box are loaded. False after the timeout (a timeout
+    /// longer than the clock's dates reach, such as <see cref="TimeSpan.MaxValue"/>, waits without an end, and so does
+    /// <see cref="Timeout.InfiniteTimeSpan"/> since 0.2.0-dev.32.18, as in .NET's own waits; any other negative timeout
+    /// has already run out). Mod code waits on its mod's scheduler, Kiln's own code (such as the <c>/build</c> command) on
+    /// Kiln's service tick.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static async Task<bool> Load(CellBox box, TimeSpan? timeout = null)
     {
         var mod = ModContext.CurrentMod;
-        var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(20));
+        var until = Until(DateTime.UtcNow, timeout ?? TimeSpan.FromSeconds(20));
         while (true)
         {
             if (IsLoaded(box)) return true;
@@ -224,6 +227,25 @@ public static partial class Build
             if (mod is not null) await mod.Scheduler.NextTick();
             else await NextServiceTick();
         }
+    }
+
+    // now + wait, held inside DateTime's range (years 1 to 9999: the format's limit, not Kiln's). A wait past its end
+    // (TimeSpan.MaxValue, which FindGroundAsync and world_ground hand on from their caller) threw
+    // ArgumentOutOfRangeException before 0.2.0-dev.32.18; it is DateTime.MaxValue now, a deadline never reached. So is
+    // Timeout.InfiniteTimeSpan (-1 ms), .NET's "no end" (before 0.2.0-dev.32.18 it had already run out, as any other
+    // negative wait still has). Load and SurfaceAsync share it. Also the deadline of a container's items that undo, redo
+    // or a job's rollback puts back (JournalReversal.ItemsTimeout).
+    internal static DateTime Until(DateTime now, TimeSpan wait) =>
+        wait == Timeout.InfiniteTimeSpan || wait >= DateTime.MaxValue - now ? DateTime.MaxValue
+        : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
+
+    // What is left of a deadline from Until, as a timeout Load takes: no end stays no end, and a deadline already past stays
+    // past (never -1 ms, which Load reads as no end).
+    private static TimeSpan Left(DateTime until)
+    {
+        if (until == DateTime.MaxValue) return Timeout.InfiniteTimeSpan;
+        var left = until - DateTime.UtcNow;
+        return left < TimeSpan.Zero ? TimeSpan.MinValue : left;
     }
 
     private static readonly object WaitLock = new();
@@ -708,31 +730,28 @@ public static partial class Build
     }
 
     /// <summary>Removes a prop (any static entity; never creatures, villagers or players). False when it does not
-    /// exist.</summary>
+    /// exist, a <see cref="BuildEditingEvent"/> handler canceled it, or (since 0.2.0-dev.32.18)
+    /// <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items; <see cref="TryRemoveProp"/> says
+    /// which.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static bool RemoveProp(EntityId entity, BuildOptions? options = null)
     {
         Ensure("Build.RemoveProp");
-        var o = options ?? BuildOptions.Default;
-        var info = Prop(entity);
-        if (info is null) return false;
-        var box = new CellBox(CellOf(info.Position).X, CellOf(info.Position).Y, CellOf(info.Position).Z, 1, 1, 1);
-        if (!Editing(BuildEditKind.RemoveProp, box, o)) return false;
-        var entry = o.Journal ? Journal.Begin(BuildEditKind.RemoveProp, o) : null;
-        var ok = RemovePropCore(info, entry);
-        if (ok) Finish(BuildEditKind.RemoveProp, box, o, null, entry);
-        if (ok) JournalStates.Removed(entity, o.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
-        return ok;
+        return RemovePropChecked(entity, options ?? BuildOptions.Default).Ok;  // PropRemoval.cs
     }
 
     internal static unsafe bool RemovePropCore(PlacedProp info, JournalEntry? into)
     {
         var t = Require("Build.RemoveProp");
+        // A journaled removal records what goes with the prop (a loot chest's policy, the items it holds; since
+        // 0.2.0-dev.32.18), read before the game destroys it, so undo puts them back on the prop it recreates.
+        var states = into is null ? null : JournalStates.Removing(info.Entity);
+        var items = into is null ? null : JournalItems.Snapshot(info);
         var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (rc == BuildNative.NotFound) return false;
         Check(rc, "remove prop");
-        into?.AddRemoved(info);
+        into?.AddRemoved(info, states, items);
         return true;
     }
 
