@@ -99,4 +99,7 @@ internal sealed record WaterPatch(CellBox Box, ushort[] Before, ushort[] After)
     // Signed credit is bounded to what this operation actually changed, not every flow visible in its after-sample.
     // Default is for reversal patches, whose before/after describe an actual per-cell write.
     internal readonly int[] Credits = Before.Zip(After, (b, a) => (int)a - b).ToArray();
+    // The edit's own rules (flags, actor, allowed bases), re-applied before every undo or redo write. Composed patches
+    // keep every contributing edit's rules.
+    internal WaterOptions[] Rules { get; set; } = [];
 }

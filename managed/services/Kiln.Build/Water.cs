@@ -146,6 +146,11 @@ public static class Water
     private static async Task<WaterResult> Run(CellBox box, WaterOptions o, Mode mode, WorldPosition at, int units, double radius)
     {
         var generation = Lifecycle.ServerSession;
+        // History keeps the edit's rules for undo and redo, but never the mod's own predicate (it would pin the mod's
+        // code after an unload): a reversal may touch only the bases this edit was allowed to touch.
+        HashSet<EntityId>? approved = null;
+        if (o.BasePermission is { } permission) o = o with { BasePermission = Approving(permission, approved = new()) };
+        var rules = o with { Transaction = null, BasePermission = approved is null ? null : Approved(approved) };
         if (!Build.Editing(BuildEditKind.Water, box, o.BuildOptions))
             return new(false, "the water edit was canceled", 0, 0, 0, box.SizeX * box.SizeZ, 0);
         var entry = o.Journal ? Journal.Begin(BuildEditKind.Water, o.BuildOptions) : null;
@@ -227,7 +232,7 @@ public static class Water
                 }, o, writeBox, generation);
                 // Record the mutation before a potentially yielding readback. An unavailable after-sample is
                 // explicit, never a silently lost edit or a guessed distribution that undo would write back.
-                var pendingPatch = PendingPatch(entry, column, before);
+                var pendingPatch = PendingPatch(entry, column, before, rules);
                 var uncertainFault = result.Status == WaterStatus.Fault && result.Refusal.Length == 0;
                 var expected = mode == Mode.Clear && result.Refusal.Length == 0 && result.Status is WaterStatus.Ok or WaterStatus.Fault
                     ? before.Sum(x => (int)x) : mode == Mode.Fill && uncertainFault ? amount : result.Units;
@@ -257,7 +262,7 @@ public static class Water
                     Keep(box, o);
                     var result = await Write(() => mode == Mode.Pour ? Writes.Add(at, units, radius, o.Sphere) : Writes.Remove(at, units, radius), o, box, generation);
                     if (mode == Mode.Pour) added = result.Units; else removed = result.Units;
-                    var patches = snapshots.Select(s => PendingPatch(entry, s.Box, s.Before)).ToArray();
+                    var patches = snapshots.Select(s => PendingPatch(entry, s.Box, s.Before, rules)).ToArray();
                     var expected = result.Status == WaterStatus.Fault && result.Refusal.Length == 0 ? units : result.Units;
                     if (entry is not null) entry.WaterUnknownUnits += expected;
                     slice = 0; long observed = 0, remaining = expected;
@@ -302,10 +307,14 @@ public static class Water
         return new(why.Length == 0, why, added / (double)UnitsPerCell, removed / (double)UnitsPerCell, processed,
             why.Length == 0 ? 0 : Math.Max(1, total - processed), id);
     }
-    private static WaterPatch? PendingPatch(JournalEntry? entry, CellBox box, ushort[] before)
+    private static Func<PlayerBase, bool> Approving(Func<PlayerBase, bool> permission, HashSet<EntityId> approved) =>
+        b => { if (!permission(b)) return false; approved.Add(b.Altar); return true; };
+    // A separate method, so the history closure captures only the approved set, never the mod's predicate.
+    private static Func<PlayerBase, bool> Approved(HashSet<EntityId> approved) => b => approved.Contains(b.Altar);
+    private static WaterPatch? PendingPatch(JournalEntry? entry, CellBox box, ushort[] before, WaterOptions rules)
     {
         if (entry is null) return null;
-        var patch = new WaterPatch(box, (ushort[])before.Clone(), (ushort[])before.Clone());
+        var patch = new WaterPatch(box, (ushort[])before.Clone(), (ushort[])before.Clone()) { Rules = [rules] };
         entry.Water.Add(patch);
         return patch;
     }
@@ -361,7 +370,7 @@ public static class Water
         WaterStatus.Off => "water is off on this server",
         WaterStatus.WrongThread => "not on the server's water thread",
         WaterStatus.OutsideArea => "outside the water area",
-        WaterStatus.ChunkNotLoaded => "that water isn't loaded yet (timed out)",
+        WaterStatus.ChunkNotLoaded => "that water isn't loaded yet, or the game's water isn't running (timed out)",
         WaterStatus.OutOfMemory => "the game ran out of room for water",
         WaterStatus.NotReady => "the server's water is not ready yet (timed out)",
         WaterStatus.Budget => "the step's water write budget is spent (timed out)",

@@ -157,9 +157,12 @@ current reflected water resource and enum by name, not a compiled material-id li
 `Water.Column(x, z, yMin, yMax)` samples cells in the half-open height interval. Samples are stored in 1/256-cell units,
 but the underlying `Queries.WaterDepth` has about 2 cm precision: these are estimates, not an exact layer decoder.
 
-`WaterOptions` carries `Actor`, `Flags`, `Transaction`, `Journal`, `Label`, `LoadTimeout` and `ColumnsPerStep`.
+`WaterOptions` carries `Actor`, `Flags`, `Transaction`, `Journal`, `Label`, `LoadTimeout`, `ColumnsPerStep`,
+`BasePermission` and `Sphere` (pour as a sphere through the game's Add; how the game uses it is not yet seen in a lab).
 The default is one column per step. Missing voxel/water chunks and spent read/write budgets wait for later ticks,
 up to the timeout (default 20 seconds); wrong-thread, outside-area, memory and fault refusals have plain reasons.
+The game answers "not loaded" both for an inactive water chunk and when its water is not running at all, so a pour
+that keeps getting that answer ends at the timeout with "that water isn't loaded yet, or the game's water isn't running".
 `Draw` cannot distinguish an inactive water chunk from a dry one: the game's Remove returns zero for both, while
 requesting an inactive chunk. A zero-volume draw therefore does not prove the water chunk was loaded.
 `Clear` does not wait for voxel tiles; the game's clear supports inactive water chunks too.
@@ -181,7 +184,13 @@ outside the kept area is not guaranteed to survive a restart. Release regions wi
 Water patches join `BuildTransaction` through `WaterOptions.Transaction` (retain its actor). Await water edits
 before committing: `Commit` refuses while one is pending, and a job waits for water calls joined through its transaction.
 They record sampled before/after column arrays and count against the owner's history cell budget. A write whose
-after-sample is unavailable retains explicitly missing volume, rather than guessing a distribution to undo. Undo reverses water **before** voxels;
+after-sample is unavailable retains explicitly missing volume, rather than guessing a distribution to undo.
+Undo and redo apply the edit's own rules again before every water write: the same flags and actor, and only the
+bases its `BasePermission` allowed during the edit (history keeps that list, not the mod's predicate). The check
+covers the write's one-cell horizontal fringe. Water a new base or zone now protects is left alone and counted as
+missing, with the reason. Volume an undo has already reversed is used up: if the undo stops part way (a timeout or an
+unload), or a job's rollback stops part way and keeps its history, a later undo never reverses that volume again.
+Undo reverses water **before** voxels;
 redo restores voxels **before** water. Reversal changes only the available recorded volume and preserves conflicts;
 `UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water makes `Complete` false with
 “some water had flowed or drained away since”. Recorded reversal credit is capped to the operation's actual reported

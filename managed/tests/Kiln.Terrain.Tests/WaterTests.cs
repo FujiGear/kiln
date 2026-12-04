@@ -23,14 +23,18 @@ public sealed class WaterTests
         internal bool ReadBackFails;
         internal Action? Waiting;
         internal Task? WaitTask;
+        internal Func<CellBox, string?>? SampleRefusal;
+        internal Func<CellBox, WaterOptions, string>? CheckWith;
+        internal readonly List<(double X, double Z)> Clears = new();
         public bool Available => true;
         public VoxelGrid Grid => new(.5, default, 20480, 20480, 256, 0);
         public bool IsLoaded(CellBox box) => Loaded;
         public Voxel[] Read(CellBox box) => Enumerable.Range(0, box.SizeY).Select(i => FakeBuildTable.Get(new(box.X, box.Y + i, box.Z))).ToArray();
-        public (ushort[]? Units, string Reason) Sample(CellBox box) => ReadBackFails && Calls.Count > 0
+        public (ushort[]? Units, string Reason) Sample(CellBox box) => SampleRefusal?.Invoke(box) is { } refused ? (null, refused)
+            : ReadBackFails && Calls.Count > 0
             ? (null, "water could not be sampled after the write") : (Enumerable.Range(0, box.SizeY)
                 .Select(i => Wet.GetValueOrDefault(new(box.X, box.Y + i, box.Z))).ToArray(), "");
-        public string Check(CellBox box, WaterOptions options) => DenyBox?.Invoke(box) ?? Denial;
+        public string Check(CellBox box, WaterOptions options) => CheckWith?.Invoke(box, options) ?? DenyBox?.Invoke(box) ?? Denial;
         public void Keep(CellBox box) { Keeps++; }
         public Task NextTick() { Waits++; Loaded = true; Waiting?.Invoke(); return WaitTask ?? Task.CompletedTask; }
         public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere)
@@ -59,7 +63,7 @@ public sealed class WaterTests
         }
         public (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max)
         {
-            Calls.Add("water clear");
+            Calls.Add("water clear"); Clears.Add((max.X - min.X, max.Z - min.Z));
             var n = 0;
             foreach (var p in Wet.Keys.ToArray())
                 if (p.X * .5 >= min.X && p.X * .5 < max.X && p.Y * .5 >= min.Y && p.Y * .5 < max.Y && p.Z * .5 >= min.Z && p.Z * .5 < max.Z)
@@ -313,5 +317,109 @@ public sealed class WaterTests
         await Assert.ThrowsAsync<ArgumentException>(() => kiln.Run(() => Water.Pour(new(32, 52, 32), double.NaN)));
         await Assert.ThrowsAsync<ArgumentException>(() => kiln.Run(() => Water.Draw(new(32, 52, 32), 1, 100)));
         Assert.NotNull(r.DisplayName); Assert.NotNull(r.Reason); Assert.NotNull(new WaterOptions().DisplayName);
+    }
+    [Fact]
+    public async Task Undo_and_redo_recheck_the_edit_rules_before_writing_water()
+    {
+        using var kiln = Start(out var f);
+        var r = await kiln.Run(() => Water.Fill(Box, new() { Actor = new(94013) }));
+        Assert.True(r.Ok, r.Reason);
+        f.Denial = "inside a base (pass InBases)"; // a base now covers the poured water
+        var calls = f.Calls.Count;
+        var undo = await kiln.Run(() => Build.Undo("player:94013"));
+        Assert.True(f.Calls.Count == calls, "error undo wrote water without checking the edit's base and zone rules");
+        Assert.False(undo!.Complete); Assert.Equal(2, undo.WaterMissing); Assert.Contains("base", undo.Reason);
+        Assert.Equal(512, f.Wet.Values.Sum(x => (int)x));
+        f.Denial = "";
+        r = await kiln.Run(() => Water.Fill(Box with { X = Box.X + 4 }, new() { Actor = new(94017) }));
+        Assert.True(r.Ok, r.Reason);
+        undo = await kiln.Run(() => Build.Undo("player:94017"));
+        Assert.True(undo!.Complete, undo.Reason);
+        f.Denial = "a protected zone"; calls = f.Calls.Count;
+        var redo = await kiln.Run(() => Build.Redo("player:94017"));
+        Assert.True(f.Calls.Count == calls, "error redo wrote water without checking the edit's rules");
+        Assert.False(redo!.Complete); Assert.Contains("protected zone", redo.Reason);
+    }
+
+    [Fact]
+    public async Task History_keeps_only_the_bases_the_edit_was_allowed_not_the_mods_predicate()
+    {
+        using var kiln = Start(out var f);
+        var real = new BuildWaterWorld();
+        f.CheckWith = real.Check;
+        FakeBuildTable.WaterBases = [new(new(777), new(32, 52, 32), new(2, 2, 2), false)];
+        var asked = 0;
+        WaterOptions Own(uint actor) => new()
+        {
+            Actor = new(actor), Flags = BuildFlags.InBases, BasePermission = b => { asked++; return b.Altar.Value == 777; },
+        };
+        var r = await kiln.Run(() => Water.Fill(Box, Own(94014)));
+        Assert.True(r.Ok, r.Reason);
+        r = await kiln.Run(() => Water.Fill(Box with { X = Box.X + 1 }, Own(94015)));
+        Assert.True(r.Ok, r.Reason);
+        var seen = asked;
+        var undo = await kiln.Run(() => Build.Undo("player:94014"));
+        Assert.True(undo!.Complete, undo.Reason);
+        FakeBuildTable.WaterBases = [.. FakeBuildTable.WaterBases, new(new(778), new(32, 52, 32), new(1, 1, 1), false)];
+        undo = await kiln.Run(() => Build.Undo("player:94015"));
+        Assert.True(!undo!.Complete, "error undo wrote water into a base the edit was never allowed to touch");
+        Assert.Contains("may not edit", undo.Reason);
+        Assert.True(asked == seen, "error history kept and called the mod's base predicate");
+    }
+
+    [Fact]
+    public async Task A_retried_undo_after_a_partial_reversal_never_reverses_the_same_volume_twice()
+    {
+        using var kiln = Start(out var f);
+        var r = await kiln.Run(() => Water.Fill(Box, new() { Actor = new(94016) }));
+        Assert.True(r.Ok, r.Reason);
+        var top = Box.Min with { Y = Box.Y + 1 };
+        f.SampleRefusal = b => b.SizeY == 1 && b.Contains(top) ? "BudgetExceeded" : null;
+        await Assert.ThrowsAsync<BuildException>(() => kiln.Run(() => Build.Undo("player:94016", TimeSpan.Zero)));
+        Assert.Equal(0, f.Wet[Box.Min]); // the bottom cell was drawn back before the stall
+        f.SampleRefusal = null;
+        f.Wet[Box.Min] = 256; // other water flowed into the drained cell since
+        var undo = await kiln.Run(() => Build.Undo("player:94016"));
+        Assert.True(f.Wet[Box.Min] == 256, "error a retried undo drew the already reversed volume a second time");
+        Assert.Equal(0, f.Wet[top]); Assert.True(undo!.Complete, undo.Reason);
+    }
+
+    [Fact]
+    public async Task Water_undo_keeps_one_redo_patch_per_column_and_skips_unchanged_cells()
+    {
+        using var kiln = Start(out var f);
+        var box = new CellBox(64, 104, 64, 2, 128, 1);
+        kiln.Run(() => Build.Write(box with { Y = box.Y + 2, SizeY = 126 }, Enumerable.Repeat(Voxel.Of(2), 252).ToArray(),
+            new() { Journal = false }));
+        var r = await kiln.Run(() => Water.Fill(box, new() { Actor = new(94018), ColumnsPerStep = 2 }));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(4, r.CellsAdded);
+        var waits = f.Waits;
+        var undo = await kiln.Run(() => Build.Undo("player:94018"));
+        Assert.True(undo!.Complete, undo.Reason); Assert.Equal(4, undo.WaterRestored);
+        Assert.True(f.Waits == waits, $"error undo spent {f.Waits - waits} steps walking unchanged water cells");
+        // Kiln.Quests has a public Journal too: reach Kiln.Build's internal one by its assembly.
+        var redo = (JournalEntry)typeof(Build).Assembly.GetType("Kiln.Journal")!.GetMethod("Last")!.Invoke(null, ["player:94018", true])!;
+        Assert.True(redo.Water.Count == 2, $"error undo kept {redo.Water.Count} redo patches, not one per column");
+        var redone = await kiln.Run(() => Build.Redo("player:94018"));
+        Assert.True(redone!.Complete, redone.Reason); Assert.Equal(1024, f.Wet.Values.Sum(x => (int)x));
+    }
+
+    [Fact]
+    public async Task A_not_loaded_answer_ends_at_the_timeout_and_names_both_meanings()
+    {
+        using var kiln = Start(out var f);
+        f.UnloadedWrites = int.MaxValue;
+        var r = await kiln.Run(() => Water.Fill(Box, new() { LoadTimeout = TimeSpan.Zero, Journal = false }));
+        Assert.False(r.Ok); Assert.Contains("timed out", r.Reason); Assert.Empty(f.Wet);
+        Assert.True(r.Reason.Contains("isn't running"), $"error the reason does not say the game's water may not be running: {r.Reason}");
+    }
+
+    [Fact]
+    public async Task Clear_walks_one_column_per_call_and_slices_calls_by_the_column_budget()
+    {
+        using var kiln = Start(out var f);
+        var r = await kiln.Run(() => Water.Clear(Box with { SizeX = 3, SizeZ = 2 }, new() { ColumnsPerStep = 2, Journal = false }));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(6, r.Columns); Assert.Equal(2, f.Waits);
+        Assert.Equal(6, f.Clears.Count); Assert.All(f.Clears, c => Assert.Equal((.5, .5), c));
     }
 }

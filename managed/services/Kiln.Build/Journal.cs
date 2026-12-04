@@ -66,23 +66,43 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
     public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
         + (WaterUnknownUnits + Kiln.Water.UnitsPerCell - 1) / Kiln.Water.UnitsPerCell;
 
+    // Patches by column: a big fill's undo or a large grouped fill adds thousands of patches, and a scan of every
+    // patch per addition would be quadratic. Rebuilt when Water was changed directly (Add/RemoveAll on an edit's entry).
+    private Dictionary<(int X, int Z), List<WaterPatch>>? _waterColumns;
+    private int _waterIndexed = -1;
+
     public void AddWater(WaterPatch patch)
     {
-        // As for voxel patches, compose overlapping grouped calls to first-before/final-after, not intermediate water.
-        foreach (var old in Water)
+        if (_waterColumns is null || _waterIndexed != Water.Count)
         {
-            if (old.Box.X != patch.Box.X || old.Box.Z != patch.Box.Z) continue;
+            _waterColumns = new();
+            foreach (var w in Water) WaterColumn(w.Box).Add(w);
+        }
+        var column = WaterColumn(patch.Box);
+        // As for voxel patches, compose overlapping grouped calls to first-before/final-after, not intermediate water.
+        foreach (var old in column)
+        {
             var lo = Math.Max(old.Box.Y, patch.Box.Y); var hi = Math.Min(old.Box.End.Y, patch.Box.End.Y);
+            var moved = false;
             for (var y = lo; y < hi; y++)
             {
                 var i = y - old.Box.Y; var j = y - patch.Box.Y;
                 if (old.Credits[i] == 0) continue;
                 patch.Before[j] = old.Before[i]; old.After[i] = old.Before[i];
                 patch.Credits[j] = (int)Math.Clamp((long)patch.Credits[j] + old.Credits[i], -int.MaxValue, int.MaxValue);
-                old.Credits[i] = 0;
+                old.Credits[i] = 0; moved = true;
             }
+            // The moved credit is reversed under the rules of every edit that contributed to it.
+            if (moved) patch.Rules = patch.Rules.Union(old.Rules).ToArray();
         }
+        column.Add(patch);
         Water.Add(patch);
+        _waterIndexed = Water.Count;
+    }
+    private List<WaterPatch> WaterColumn(CellBox box)
+    {
+        if (!_waterColumns!.TryGetValue((box.X, box.Z), out var list)) _waterColumns[(box.X, box.Z)] = list = new();
+        return list;
     }
 
     // Compose overlapping patches: the first before and final after win. Older overlap becomes a no-op. This prevents
@@ -219,6 +239,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 {
     private int _waterPatch = entry.Water.Count - 1, _waterOffset;
     private long _waterRestored, _waterMissing = entry.WaterUnknownUnits;
+    private WaterPatch? _waterInverse; // the current column's redo/undo record, added once the column is done
     internal bool WaitingForWater { get; private set; }
     internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner);
     private int _patch = entry.Cells.Count - 1, _offset;
@@ -304,23 +325,30 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 
     private int StepWater()
     {
+        // Unchanged cells need no read or write, so they take no step: a tall column with a little water costs its wet cells.
+        while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[_waterOffset] == 0) NextWaterCell();
+        if (_waterPatch < 0) return 1;
         var patch = entry.Water[_waterPatch];
         var box = patch.Box with { Y = patch.Box.Y + _waterOffset, SizeY = 1 };
         var before = patch.Before[_waterOffset];
         var credit = patch.Credits[_waterOffset];
         var amount = Math.Abs(credit);
-        if (amount > 0)
+        var sample = Kiln.Water.World.Sample(box);
+        if (sample.Units is null && sample.Reason is "BudgetExceeded" or "FrameBudget" or "WorldNotReady")
+        { WaitingForWater = true; return 0; }
+        if (sample.Units is null) { _waterMissing += amount; Incomplete(sample.Reason); }
+        else
         {
-            var sample = Kiln.Water.World.Sample(box);
-            if (sample.Units is null && sample.Reason is "BudgetExceeded" or "FrameBudget" or "WorldNotReady")
-            { WaitingForWater = true; return 0; }
-            if (sample.Units is null) { _waterMissing += amount; Incomplete(sample.Reason); }
+            var now = sample.Units[0];
+            // Removing cannot take more than the recorded addition still present. Adding never overwrites a
+            // later volume: restore only the missing part up to the recorded before level.
+            var desired = credit > 0 ? Math.Min(amount, now) : Math.Min(amount, Math.Max(0, before - now));
+            // Direct game calls skip the game's own protection checks, and a base or zone may have appeared since the
+            // edit. Re-apply the edit's rules to this write's footprint before every call, as the edit itself did.
+            var refusal = desired == 0 ? "" : Refusal(patch, box);
+            if (refusal.Length > 0) { _waterMissing += amount; Incomplete(refusal); }
             else
             {
-                var now = sample.Units[0];
-                // Removing cannot take more than the recorded addition still present. Adding never overwrites a
-                // later volume: restore only the missing part up to the recorded before level.
-                var desired = credit > 0 ? Math.Min(amount, now) : Math.Min(amount, Math.Max(0, before - now));
                 var result = desired == 0 ? (WaterStatus.Ok, 0) : credit > 0
                     ? Kiln.Water.Writes.Remove(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2)
                     : Kiln.Water.Writes.Add(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2, false);
@@ -332,14 +360,35 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 if (changed != amount) _complete = false;
                 if (changed > 0)
                 {
+                    // Consume the reversed volume now. A reversal that stops later (a timeout, an unload, a job's
+                    // partial rollback kept as history) must never reverse this volume a second time.
+                    patch.Credits[_waterOffset] = credit > 0 ? credit - changed : credit + changed;
                     var next = (ushort)(credit > 0 ? now - changed : now + changed);
-                    Inverse.AddWater(new(box, [now], [next]));
+                    var inverse = _waterInverse ??= new(patch.Box, new ushort[patch.Before.Length], new ushort[patch.Before.Length])
+                        { Rules = patch.Rules };
+                    inverse.Before[_waterOffset] = now; inverse.After[_waterOffset] = next;
+                    inverse.Credits[_waterOffset] = next - now;
                 }
             }
         }
-        _waterOffset++;
-        if (_waterOffset == patch.Before.Length) { _waterPatch--; _waterOffset = 0; }
+        NextWaterCell();
         return 1;
+    }
+
+    private void NextWaterCell()
+    {
+        if (++_waterOffset < entry.Water[_waterPatch].Before.Length) return;
+        if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
+        _waterPatch--; _waterOffset = 0;
+    }
+
+    private static string Refusal(WaterPatch patch, CellBox cell)
+    {
+        // The half-cell-radius write can reach the neighbouring columns, as Fill's pour can: check that fringe too.
+        var footprint = cell with { X = cell.X - 1, Z = cell.Z - 1, SizeX = 3, SizeZ = 3 };
+        foreach (var rules in patch.Rules.Length > 0 ? patch.Rules : [new WaterOptions()])
+            if (Kiln.Water.World.Check(footprint, rules) is { Length: > 0 } why) return why;
+        return "";
     }
 }
 
