@@ -283,7 +283,8 @@ class Runner {
     // first call, finish() when Kiln.Host's order names a mod that reads registry views ("views": true) whose base the stage
     // could not read (such a mod makes the stage decode it at resources-ready, as a registry user does). Nothing when
     // the base is not deferred, already prepared or being prepared, or the start cannot prepare it; during the live handoff
-    // the job waits for the handoff to end (review of J1b). Any thread.
+    // the job waits for the handoff to end (review of J1b). A failed job permits a new attempt after a one-second backoff,
+    // requested by a later read (no waiting or decoding on that reader's world thread). Any thread.
     void warm();
     // The deferred base is not prepared yet (and can be: a worker to prepare it, no failed start or preparation), so a resolved
     // or base read on a world's thread is refused now (kiln.registry status flag KILN_REGISTRY_STATUS_PREPARING, 0.2.0-dev.32.17).

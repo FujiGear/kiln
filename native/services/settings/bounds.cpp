@@ -416,8 +416,10 @@ BoundsStep registry_bounds_step(bool status_ok, uint32_t phase, uint32_t flags, 
     return BoundsStep::Read;
 }
 
-bool wait_for_prepared(bool refused, bool status_ok, uint32_t flags, bool asked) {
-    return refused && status_ok && ((flags & KILN_REGISTRY_STATUS_PREPARING) || !asked);
+bool wait_for_prepared(bool refused, bool status_ok, uint32_t /*flags*/, bool /*asked*/) {
+    // `refused` counts only fields whose mapping is available (or could not be checked). PREPARING clearing can
+    // mean failure, not readiness: keep those pending so recovery cannot freeze the readme's defaults in place.
+    return refused && status_ok;
 }
 
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi) {

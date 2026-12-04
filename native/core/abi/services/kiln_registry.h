@@ -136,7 +136,9 @@ enum {
      * until something reads them; preparing them reads the game's data, seconds on a slow drive). Until it clears, read and
      * select of those views on a thread that steps a world (the server's tick thread, a client's main thread) answer
      * KILN_ERR_UNAVAILABLE at once and have Kiln's worker prepare them; on any other thread they wait for the values. It
-     * clears when the values are ready, or when they cannot be prepared (kiln.log says why). An older Kiln never sets it. */
+     * clears when the values are ready, or when a preparation attempt fails (kiln.log says why). A later world-thread
+     * read may retry a failed attempt on the worker without waiting. A cleared flag alone does not prove that a field
+     * can be read. An older Kiln never sets it. */
     KILN_REGISTRY_STATUS_PREPARING = 1u << 1
 };
 

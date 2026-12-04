@@ -117,10 +117,12 @@ Since 0.2.0-dev.32.17 a `read` or `select` on a world's thread never waits for t
 first step waited 15.8 s for it on a player's slow drive). While the base is not prepared, such a call starts it on
 kiln.content's base worker (`Runner::warm`) and returns `KILN_ERR_UNAVAILABLE` at once; a later step reads the value. Off the worlds' threads `read` and `select` prepare the base and wait, as
 before. `status` sets `KILN_REGISTRY_STATUS_PREPARING` (`1u << 1`, since 0.2.0-dev.32.17) while a deferred base is
-neither prepared nor failed, so a caller can wait for it without asking again each step; the flag clears when the
-preparation is done or has failed (a failed warm job leaves the world-thread reads refused, a read off those threads
-tries again). kiln-settings applies its readme and schema bounds at once and the registry's difficulty bounds when
-`PREPARING` clears (one more read after a first refusal). The live back-end's begin/commit/read path
+neither prepared nor failed, so a caller can wait for it without asking again each step. The flag clears when an
+attempt succeeds or fails. A later world-thread read can retry a failed attempt on the worker, with a one-second
+backoff; reads on other threads can still prepare the base themselves. A cleared flag alone is not proof that every
+field can be read: use the result code and `field_info` to distinguish an unmapped field from a failed preparation.
+kiln-settings keeps mapped bounds pending through failures and applies them once they read successfully; unmapped
+fields keep their readme bounds. The live back-end's begin/commit/read path
 (`kiln.registry.live`, Kiln.Host's runtime passes) is unchanged: Kiln.Host flags the mods that use it, so their base is
 decoded at resources-ready, before a world.
 

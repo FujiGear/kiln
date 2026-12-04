@@ -395,7 +395,15 @@ void apply_registry_bounds() {
         const KilnStr f{field.data(), field.size()};
         if (!read_all([&](char* buf, size_t cap, size_t* len) { return R->read(KILN_REGISTRY_VIEW_RESOLVED, reg, id, f, buf, cap, len); },
                       &json, &r)) {
-            refused = refused || r == KILN_ERR_UNAVAILABLE;
+            if (r == KILN_ERR_UNAVAILABLE) {
+                KilnRegistryFieldInfo info{};
+                info.size = sizeof info;
+                const std::string qualified = "difficulty." + field;
+                const bool mapped = !R->field_info ||
+                    R->field_info(KilnStr{qualified.data(), qualified.size()}, &info) != KILN_OK ||
+                    info.mapping == KILN_REGISTRY_MAPPED;
+                refused = refused || mapped;  // an unmapped field is final; an unreadable mapped field is not
+            }
             return false;
         }
         char* end = nullptr;

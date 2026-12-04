@@ -18,7 +18,7 @@ namespace kc::registry {
 
 class ReportWriter {
 public:
-    enum class Job { Stage, Plan, Assets, Gate };
+    enum class Job { Stage, Plan, Assets, Gate, Base, Views };
     using Fail = std::function<void(const char* what)>;
     explicit ReportWriter(Fail fail = {}) : fail_(std::move(fail)) {}
     ReportWriter(const ReportWriter&) = delete;

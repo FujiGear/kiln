@@ -487,8 +487,8 @@ int main() {
         CHECK(kset::wait_for_prepared(true, true, prep, false) && kset::wait_for_prepared(true, true, prep, true) &&
                   !kset::wait_for_prepared(false, true, prep, false) && !kset::wait_for_prepared(true, false, prep, false),
               "a refused read waits while status says the values are being prepared");
-        CHECK(kset::wait_for_prepared(true, true, 0, false) && !kset::wait_for_prepared(true, true, 0, true),
-              "a first refusal with nothing being prepared reads once more; a second one is the field's own (not mapped)");
+        CHECK(kset::wait_for_prepared(true, true, 0, false) && kset::wait_for_prepared(true, true, 0, true),
+              "a mapped field remains pending after a failed preparation, even when PREPARING cleared");
         // one start, step by step, as apply_registry_bounds walks it: a deferred base, prepared on the worker meanwhile
         struct Step {
             uint32_t flags;      // status flags at the step
@@ -514,13 +514,15 @@ int main() {
         int reads = 0;
         CHECK(walk({{prep, true, prep}, {prep, false, 0}, {prep, false, 0}, {0, false, 0}}, &reads) && reads == 2,
               "refused while preparing, no reads while it lasts, the registry's bounds applied once ready (2 reads)");
-        CHECK(walk({{prep, true, prep}, {0, true, 0}}, &reads) && reads == 2,
-              "a preparation that failed (flag clear, still refused): the readme's ranges stand, no more waiting");
+        CHECK(!walk({{prep, true, prep}, {0, true, 0}}, &reads) && reads == 2,
+              "a preparation that failed keeps mapped fields pending");
+        CHECK(walk({{prep, true, prep}, {0, true, 0}, {prep, false, 0}, {0, false, 0}}, &reads) && reads == 3,
+              "mapped fields are applied after preparation recovers, without losing the later bounds");
         CHECK(walk({{0, false, 0}}, &reads) && reads == 1, "values already prepared: applied at the first read");
         CHECK(walk({{prep, true, 0}, {0, false, 0}}, &reads) && reads == 2,
               "the preparation ended between the refused read and the status: one more read takes the values");
-        CHECK(walk({{0, true, 0}, {0, true, 0}, {0, true, 0}}, &reads) && reads == 2,
-              "a field this build does not map stays refused: applied at the second read, never waiting forever");
+        CHECK(walk({{0, false, 0}}, &reads) && reads == 1,
+              "unmapped fields do not count as a deferred read and never wait forever");
     }
 
     std::printf("settings-bounds-test: %d checks, %d failed\n", checks, failed);

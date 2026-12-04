@@ -617,7 +617,8 @@ struct Runner::Impl {
     // One deferred-base preparation at a time, held without mu while it decodes (dev.32 J1b); lock order prep_mu, then mu.
     std::mutex prep_mu;
     bool warm_posted = false;  // warm() posted this start's preparation to env.post_work
-    bool warm_failed = false;  // ...and it failed (kiln.log says why): a world's thread is refused from then on, unflagged
+    bool warm_failed = false;  // the last attempt failed; a later world read may post a retry, never decode itself
+    std::chrono::steady_clock::time_point warm_retry{};
     std::unique_ptr<model::Source> lazy_source;
     OldWritesFn lazy_old;
     std::string lazy_error;
@@ -1512,6 +1513,7 @@ void Runner::warm() {
         // service asks once, right after phase start, which is where the handoff runs
         // base3 (J1b x G2): a data-only start's inputs wait for the whole base too (prepare_live composes them over it)
         if (phase_.load() < Phase::Start || d.full_live || d.warm_posted || (!d.inputs.empty() && !d.data_only) || !d.lazy_error.empty()) return;
+        if (std::chrono::steady_clock::now() < d.warm_retry) return;
         d.warm_posted = true;
     }
     // the runner outlives the job: kiln-content.dll's runner is never destroyed (a test joins its worker first)
@@ -1529,12 +1531,17 @@ void Runner::warm() {
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         if (ok) d_->log(0, "registry: the base was prepared on Kiln's worker for the first registry read (" + std::to_string(ms) + " ms)");
         else {
+            bool first_failure = false;
             {
                 std::lock_guard lk(d_->mu);
+                first_failure = !d_->warm_failed;
                 d_->warm_failed = true;
+                d_->warm_posted = false;
+                d_->warm_retry = std::chrono::steady_clock::now() + std::chrono::seconds(1);
             }
-            d_->log(1, "registry: the base could not be prepared ahead of the first registry read (" + why +
-                           "); a read off the worlds' threads prepares it, a read on one is refused");
+            if (first_failure)
+                d_->log(1, "registry: the base could not be prepared ahead of the first registry read (" + why +
+                               "); a later world read retries on Kiln's worker; reads off those threads may prepare it");
         }
     });
 }
@@ -1542,7 +1549,7 @@ void Runner::warm() {
 bool Runner::preparing() const {
     const Impl& d = *d_;
     std::lock_guard lk(d.mu);
-    return phase_.load() >= Phase::Start && d.env.prepare_live && d.env.post_work && !d.full_live && !d.warm_failed &&
+    return phase_.load() >= Phase::Start && d.env.prepare_live && d.env.post_work && !d.full_live && (!d.warm_failed || d.warm_posted) &&
            d.lazy_error.empty() && (d.inputs.empty() || d.data_only);
 }
 

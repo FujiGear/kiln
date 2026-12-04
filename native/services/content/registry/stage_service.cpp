@@ -601,7 +601,7 @@ Env make_env() {
     // a live report's JSON and file on a thread of its own, never on the world tick (owner 11-26)
     e.post_report = [](std::function<void()> fn) { report_writer().post(std::move(fn)); };
     e.post_plan = [](std::function<void()> fn) { report_writer().post(std::move(fn), ReportWriter::Job::Plan); };
-    e.post_work = [](std::function<void()> fn) { base_worker().post(std::move(fn)); };
+    e.post_work = [](std::function<void()> fn) { base_worker().post(std::move(fn), ReportWriter::Job::Base); };
     // 0.2.0-dev.32.17: a read on a thread that steps a world never waits for the deferred base (stage.h Env.on_world_thread)
     e.on_world_thread = [] {
         if (!g_api || !g_api->on_world_thread) return false;
@@ -609,7 +609,7 @@ Env make_env() {
             if (g_api->on_world_thread(kind)) return true;
         return false;
     };
-    e.warm_views = [] { base_worker().post([] { views::warm_catalog(); }); };  // review of J1d
+    e.warm_views = [] { base_worker().post([] { views::warm_catalog(); }, ReportWriter::Job::Views); };  // review of J1d
     e.write_data = [](const std::string& rel, const std::string& text) { return write_whole(data_root() / u8(rel), text); };
     e.read_data = [](const std::string& rel) { return read_whole(data_root() / u8(rel)); };
     e.data_exists = [](const std::string& rel) {

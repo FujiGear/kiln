@@ -172,10 +172,9 @@ enum class BoundsStep {
     Skip,  // the registry cannot say (no status): the readme's ranges stand for good
 };
 BoundsStep registry_bounds_step(bool status_ok, uint32_t phase, uint32_t flags, bool asked);
-// After a step's reads: true when kiln.settings reads again at a later step instead of taking the readme's ranges for good: a read
-// was refused UNAVAILABLE and status says the values are being prepared now (that read asked for them), or it is the first refusal
-// (the preparation may have ended between the read and the status: one more read tells). A refusal after that, with nothing being
-// prepared, is the field's own (not mapped on this build).
+// After a step's reads: true when a mapped field answered UNAVAILABLE and the registry still answers status. A failed
+// preparation also clears PREPARING: that is not proof that a mapped field's defaults are final. Unmapped fields do
+// not count as `refused`; settings checks field_info so they never keep a start waiting for preparation.
 bool wait_for_prepared(bool refused, bool status_ok, uint32_t flags, bool asked);
 
 // A field's range in kiln.registry's schema_json ({"registries": {"difficulty": {"fields": {"<field>": {"min", "max"}}}}}).

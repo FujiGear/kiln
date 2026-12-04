@@ -1073,8 +1073,16 @@ void failed_preparation_clears_preparing(const std::string& dir) {
     });
     tick2.join();
     check(again == KILN_ERR_UNAVAILABLE && opens == 1, "a world's thread is still refused (it never decodes)");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100)); // retry backoff, never a sleep on the world thread
+    std::thread retry([&] {
+        world_thread.store(std::this_thread::get_id());
+        again = runner.read(2, "items", "game:plank", "maxStack", &v);
+    });
+    retry.join();
+    if (worker.joinable()) worker.join();
+    check(opens == 2 && !runner.preparing(), "a later world read retries a failed preparation on the worker");
     check(runner.read(2, "items", "game:plank", "maxStack", &v) == KILN_OK && v == "20" && opens == 2,
-          "a read off the worlds' threads prepares the base itself, as before");
+          "after recovery the prepared base is available without an off-world first reader");
 }
 // G2 (start speed, owner 11-27): a start whose mods' code uses the registry API reads the whole base (the live back-end may read
 // or change any of it), so its order names such a mod; a data-only start reads only what its edits change, under its own cache
