@@ -451,6 +451,11 @@ this addition.
 | `BuildEditingEvent` : cancelable | before a Kiln edit changes anything (cells, shapes, pastes, props) | tick, inside the call | the edit is skipped; the call returns `BuildRefusal.Canceled` (props: `EntityId.None`) | `Kind`, `Box`, `Actor`, `Origin` (mod id), `Label`; read-only |
 | `BuildEditEvent` | after a Kiln edit (also when the world refused it: zone, base, not loaded; and when `WriteIfUnchanged` found the cells changed) | tick, inside the call | no | `Kind`, `Box`, `Actor`, `Origin`, `Label`, `Result`, `PropsPlaced`, `PropsRemoved`, `JournalId`, `Changed` |
 
+For an undo or a redo (`Kind` `Undo` or `Redo`), `PropsPlaced` lists the props it put back, by their new ids, and
+`PropsRemoved` the props it actually removed, by the id each had then: a prop an earlier undo or redo put back is listed
+under the id it came back as (since 0.2.0-dev.32.18; before, an undo listed no props put back and the ids its entry had
+placed, also those of props it did not remove).
+
 Player edits with the build hammer are Kiln.Gameplay's `BuildEvent`s, not these.
 
 ### Compare-and-write (since dev.28)

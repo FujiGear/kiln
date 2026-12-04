@@ -527,9 +527,12 @@ public static partial class Build
             Journal.Reversed(e, reversal.Inverse, redo, revision);
             var result = reversal.Result;
             var kind = redo ? BuildEditKind.Redo : BuildEditKind.Undo;
+            // The props this reversal put back (their new ids) and the ones it removed (by the id each had then: one an
+            // earlier undo or redo put back is listed as that prop). Before 0.2.0-dev.32.18 an undo listed none put back
+            // and the ids its entry had placed, whether or not they were removed.
             if (Events.HasSubscribers<BuildEditEvent>())
                 Events.Post(new BuildEditEvent(kind, e.Cells.Count > 0 ? e.Cells[0].Box : default, EntityId.None, Caller,
-                    (redo ? "redo " : "undo ") + e.Label, null, redo ? reversal.Inverse.Placed : [], redo ? reversal.Inverse.RemovedIds : e.Placed,
+                    (redo ? "redo " : "undo ") + e.Label, null, reversal.Inverse.Placed.ToList(), reversal.Inverse.RemovedIds,
                     0, historyChanged: redo && (result.CellsRestored > 0 || result.WaterRestored > 0)));
             return result;
         }
