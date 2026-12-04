@@ -184,13 +184,13 @@ Flame Altar trade-off. `GameSave` and `Transient` add no region. Unlike transien
 not restored by the disk voxel journal: water inside a base or an already kept box may still save. Water that flows
 outside the kept area is not guaranteed to survive a restart. Release regions with `Build.Release` as for voxels.
 The game saves each box's water with its terrain; kiln.build hands the game's water save of a Kiln box the box's chunk
-bounds (sigdb `build/WaterSaveRecord`, on all 7 builds), as the load reads them back: without it (up to
-0.2.0-dev.32.17, or on a build where the name does not resolve, with a kiln.log warning at start) the load dropped
-that water as corrupt and only the terrain came back. **The game's own base water:** a record's bounds are saved in
-whole half metres, rounded, and its water is saved from the unrounded bounds, so the water of a base whose edge lies
-on a half cell (a Flame Altar's zone centre sits a quarter metre off the grid) comes back half a metre further along
-+X and +Z at each load. Water next to a wall on that side runs into the wall and is lost: a lab basin of 6 x 6 columns
-kept 25 of them, 70% (docs/re/build.md §12).
+bounds (sigdb `build/WaterSaveRecord`, on all 7 builds), as the load reads them back. On a build where that name does
+not resolve (a kiln.log warning at start) the load drops that water as corrupt and only the terrain comes back.
+**The game's own base water:** a record's bounds are saved in whole half metres, rounded, and its water is saved from
+the unrounded bounds, so the water of a base whose edge lies on a half cell (a Flame Altar's zone centre sits a quarter
+metre off the grid) comes back half a metre further along each such axis (+X, +Z) at every load. Water next to a wall
+on that side runs into the wall and is lost: a lab basin of 6 x 6 columns kept about 70% at each restart, the same
+basin in a base whose edges lie on whole cells all of it (docs/re/build.md §12).
 
 Water patches join `BuildTransaction` through `WaterOptions.Transaction` (retain its actor). Await water edits
 before committing: `Commit` refuses while one is pending, and a job waits for water calls joined through its transaction.
