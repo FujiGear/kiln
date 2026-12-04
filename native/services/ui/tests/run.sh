@@ -127,6 +127,10 @@ fi
 # the middle and side mouse buttons and the wheel as key presses: twins of raw records and messages, notches (mouse_press.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/mouse_press_test.cpp" -o "$out/mouse_press_test"
 "$out/mouse_press_test"
+# the kiln.log line at the first wheel turn the game gets in play: the foreground window and the process's top-level windows
+# (process_windows.h; a mod with its own low-level mouse hook, such as Advanced Terrain Edit): plain logic
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/process_windows_test.cpp" -o "$out/process_windows_test"
+"$out/process_windows_test"
 # a game controller's buttons as key presses (0.2.0-dev.30.5): codes, pad modifiers, order, what the game keeps (pad_keys.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/pad_keys_test.cpp" -o "$out/pad_keys_test"
 "$out/pad_keys_test"
