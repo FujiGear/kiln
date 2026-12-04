@@ -125,7 +125,9 @@ public sealed class BuildJob
         Set(BuildJobState.Completed, _reason);
         _completed.TrySetResult(new(false, true, complete, 0, _reason) { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable });
     }
-    // split: budget is the whole per-tick budget, so a block bigger than it may go in parts (CellSlabs).
+    // split: budget is the whole per-tick budget, so a block bigger than it may go in parts (CellSlabs). Since
+    // 0.2.0-dev.32.18 a visit uses all of the budget it is given: more slices follow while it lasts, of whole blocks only
+    // (a leftover smaller than the next block waits for the next tick). Rollback water still goes one step a visit.
     internal int Tick(int budget, bool paused, bool split)
     {
         if (Completed.IsCompleted) return 0;
@@ -142,54 +144,16 @@ public sealed class BuildJob
             if (_rollbackRequested && _rollback is null) _rollback = new(_transaction.Entry);
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
-            if (_rollback is not null)
+            var used = 0;
+            for (var first = true; used < budget && !Completed.IsCompleted && !_transaction.PendingWater; first = false)
             {
-                Set(BuildJobState.RollingBack, _reason);
-                var count = _rollback.Step(budget, split);
-                if (_rollback.Done) Finish(false, _rollback.Result.Complete);
-                else if (count == 0 && _rollback.NeedsRoom) { }  // the rest of this tick's budget holds no whole block
-                else if (count == 0 && TileWaitExpired())
-                { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
-                else if (count > 0) _loadingSince = null;
-                return count;
+                var rollingBack = _rollback is not null;
+                var count = rollingBack ? RollbackSlice(budget - used, split && first) : WriteSlice(budget - used, split && first);
+                used += count;
+                // Stop at a wait, a water step or a change of phase (a rollback that began starts on the next visit).
+                if (count == 0 || rollingBack != (_rollback is not null) || rollingBack && _rollback!.StepWasWater) break;
             }
-            _slabs ??= new(_box, Build.BlockEdge);
-            if (_slabs.Finished) { Finish(true, true); return 0; }
-            if (!_slabs.TryNext(budget, split, out var box)) return 0;  // the rest of this tick's budget holds no whole block
-            var count0 = (int)box.Count;
-            if (!Build.IsLoaded(box))
-            {
-                Set(BuildJobState.Waiting, "waiting for voxel tiles");
-                if (TileWaitExpired()) BeginRollback("the voxel tiles did not stream in in time");
-                return 0;
-            }
-            var before = Build.Read(box);
-            var after = new Voxel[before.Length];
-            var mask = new bool[before.Length];
-            var any = false;
-            // x fastest within the slice; slices go block by block, so the order across the job's box is unspecified
-            for (int z = 0, i = 0; z < box.SizeZ; z++)
-            for (var y = 0; y < box.SizeY; y++)
-            for (var x = 0; x < box.SizeX; x++, i++)
-            {
-                after[i] = _edit!(new CellPos(box.X + x, box.Y + y, box.Z + z), before[i]);
-                any |= mask[i] = after[i] != before[i];
-            }
-            // A kernel or an editing handler can request cancel. Do not start another slice after the request.
-            if (_cancel) { BeginRollback("canceled"); return count0; }
-            // Address only the cells the kernel changed: a native write takes every addressed cell out of the transient
-            // journal (or makes it this session's), which an unchanged cell must not be. A slice with no change writes nothing.
-            var result = any ? Build.WriteIfUnchanged(box, after, before, _transaction.Options, mask)
-                : new BuildResult(0, 0, true, false, box, 0, BuildRefusal.None);
-            _slabs.Advance(box);
-            _offset = _slabs.Done; _changed += result.CellsChanged;
-            Set(BuildJobState.Running, "");
-            if (result.Refused || !result.Verified || result.Refusal == BuildRefusal.DryRun)
-                BeginRollback(result.Reason ?? "the write was not verified (or was a dry run)");
-            else if (_cancel) BeginRollback("canceled");
-            else if (_slabs.Finished && !_transaction.PendingWater) Finish(true, true);
-            _loadingSince = null;
-            return count0;
+            return used;
         }
         catch (Exception e)
         {
@@ -198,6 +162,57 @@ public sealed class BuildJob
             return budget; // charge attempted work even if a kernel/write threw
         }
         finally { ModContext.CurrentMod = previous; }
+    }
+    private int RollbackSlice(int budget, bool split)
+    {
+        Set(BuildJobState.RollingBack, _reason);
+        var count = _rollback!.Step(budget, split);
+        if (_rollback.Done) Finish(false, _rollback.Result.Complete);
+        else if (count == 0 && _rollback.NeedsRoom) { }  // the rest of this tick's budget holds no whole block
+        else if (count == 0 && TileWaitExpired())
+        { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
+        else if (count > 0) _loadingSince = null;
+        return count;
+    }
+    private int WriteSlice(int budget, bool split)
+    {
+        _slabs ??= new(_box, Build.BlockEdge);
+        if (_slabs.Finished) { Finish(true, true); return 0; }
+        if (!_slabs.TryNext(budget, split, out var box)) return 0;  // the rest of this tick's budget holds no whole block
+        var count0 = (int)box.Count;
+        if (!Build.IsLoaded(box))
+        {
+            Set(BuildJobState.Waiting, "waiting for voxel tiles");
+            if (TileWaitExpired()) BeginRollback("the voxel tiles did not stream in in time");
+            return 0;
+        }
+        var before = Build.Read(box);
+        var after = new Voxel[before.Length];
+        var mask = new bool[before.Length];
+        var any = false;
+        // x fastest within the slice; slices go block by block, so the order across the job's box is unspecified
+        for (int z = 0, i = 0; z < box.SizeZ; z++)
+        for (var y = 0; y < box.SizeY; y++)
+        for (var x = 0; x < box.SizeX; x++, i++)
+        {
+            after[i] = _edit!(new CellPos(box.X + x, box.Y + y, box.Z + z), before[i]);
+            any |= mask[i] = after[i] != before[i];
+        }
+        // A kernel or an editing handler can request cancel. Do not start another slice after the request.
+        if (_cancel) { BeginRollback("canceled"); return count0; }
+        // Address only the cells the kernel changed: a native write takes every addressed cell out of the transient
+        // journal (or makes it this session's), which an unchanged cell must not be. A slice with no change writes nothing.
+        var result = any ? Build.WriteIfUnchanged(box, after, before, _transaction.Options, mask)
+            : new BuildResult(0, 0, true, false, box, 0, BuildRefusal.None);
+        _slabs.Advance(box);
+        _offset = _slabs.Done; _changed += result.CellsChanged;
+        Set(BuildJobState.Running, "");
+        if (result.Refused || !result.Verified || result.Refusal == BuildRefusal.DryRun)
+            BeginRollback(result.Reason ?? "the write was not verified (or was a dry run)");
+        else if (_cancel) BeginRollback("canceled");
+        else if (_slabs.Finished && !_transaction.PendingWater) Finish(true, true);
+        _loadingSince = null;
+        return count0;
     }
     private bool TileWaitExpired()
     {

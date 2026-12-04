@@ -255,6 +255,8 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     private CellSlabs? _cells;  // the current patch's slices, whole engine blocks (since 0.2.0-dev.32.18)
     // The last step wrote nothing because the rest of the caller's budget holds no whole block (and it allowed no split).
     internal bool NeedsRoom { get; private set; }
+    // The last step was a water step (one cell of a column), not a voxel slice: callers pace water steps on their own.
+    internal bool StepWasWater { get; private set; }
     private bool _props;
     private long _restored, _kept;
     private int _removed, _putBack;
@@ -288,9 +290,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     // split: budget is the caller's whole per-tick budget, so a block bigger than it may go in parts (CellSlabs).
     internal int Step(int budget, bool split = true)
     {
-        WaitingForWater = false; NeedsRoom = false;
+        WaitingForWater = false; NeedsRoom = false; StepWasWater = false;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
-        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) return StepWater();
+        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) { StepWasWater = true; return StepWater(); }
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
@@ -351,7 +353,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             _props = true;
         }
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
-        return _waterPatch >= 0 ? StepWater() : 0;
+        if (_waterPatch < 0) return 0;
+        StepWasWater = true;
+        return StepWater();
     }
 
     private int StepWater()
