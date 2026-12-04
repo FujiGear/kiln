@@ -89,8 +89,15 @@ Kiln.NetDirection
 Kiln.NetDirection.Both = 3 -> Kiln.NetDirection
 Kiln.NetDirection.ToClient = 2 -> Kiln.NetDirection
 Kiln.NetDirection.ToServer = 1 -> Kiln.NetDirection
+Kiln.NetEntityHolds
 Kiln.NetFormatException
 Kiln.NetFormatException.NetFormatException(string! message) -> void
+Kiln.NetHoldResult
+Kiln.NetHoldResult.<Clone>$() -> Kiln.NetHoldResult!
+Kiln.NetHoldResult.Entity.get -> Kiln.EntityId
+Kiln.NetHoldResult.Equals(Kiln.NetHoldResult? other) -> bool
+Kiln.NetHoldResult.Ok.get -> bool
+Kiln.NetHoldResult.Reason.get -> string?
 Kiln.NetModpack
 Kiln.NetModpack.<Clone>$() -> Kiln.NetModpack!
 Kiln.NetModpack.Deconstruct(out string! Url, out string! Sha256, out string? Name, out string? Version, out long? Size) -> void
@@ -485,12 +492,16 @@ const Kiln.ConfigSync.ChannelName = "kiln:config" -> string!
 const Kiln.ConfigSync.ChannelVersion = "1" -> string!
 const Kiln.DirHash.Empty = "kdh1:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" -> string!
 const Kiln.DirHash.Prefix = "kdh1:" -> string!
+const Kiln.NetEntityHolds.Capability = "net.entity_hold" -> string!
 const Kiln.NetReader.MaxString = 1048576 -> int
 const Kiln.SteamMessages.Capability = "net.steam_messages" -> string!
 const Kiln.SteamMessages.MaxLeases = 16 -> int
 const Kiln.SteamMessages.MaxListedIds = 256 -> int
 const Kiln.SteamMessages.MaxMessageBytes = 524288 -> int
 override Kiln.NetChannel.ToString() -> string!
+override Kiln.NetHoldResult.Equals(object? obj) -> bool
+override Kiln.NetHoldResult.GetHashCode() -> int
+override Kiln.NetHoldResult.ToString() -> string!
 override Kiln.NetModpack.Equals(object? obj) -> bool
 override Kiln.NetModpack.GetHashCode() -> int
 override Kiln.NetModpack.ToString() -> string!
@@ -528,6 +539,12 @@ static Kiln.DirHash.Compute(string! root) -> string!
 static Kiln.DirHash.Files(string! root) -> System.Collections.Generic.List<(byte[]! Key, string! Path)>!
 static Kiln.DirHash.ModIdentity(string! root) -> string!
 static Kiln.DirHash.Signature(string! root) -> string!
+static Kiln.NetEntityHolds.Available.get -> bool
+static Kiln.NetEntityHolds.Hold(Kiln.EntityId entity, System.Collections.Generic.IReadOnlyCollection<Kiln.EntityId>? seenBy = null) -> Kiln.NetHoldResult!
+static Kiln.NetEntityHolds.IsHeld(Kiln.EntityId entity) -> bool
+static Kiln.NetEntityHolds.Release(Kiln.EntityId entity) -> bool
+static Kiln.NetHoldResult.operator !=(Kiln.NetHoldResult? left, Kiln.NetHoldResult? right) -> bool
+static Kiln.NetHoldResult.operator ==(Kiln.NetHoldResult? left, Kiln.NetHoldResult? right) -> bool
 static Kiln.NetModpack.operator !=(Kiln.NetModpack? left, Kiln.NetModpack? right) -> bool
 static Kiln.NetModpack.operator ==(Kiln.NetModpack? left, Kiln.NetModpack? right) -> bool
 static Kiln.NetRemoteMod.operator !=(Kiln.NetRemoteMod? left, Kiln.NetRemoteMod? right) -> bool

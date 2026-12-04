@@ -351,6 +351,8 @@ static Kiln.Markers.ClearSent(Kiln.EntityId player = default(Kiln.EntityId)) -> 
 static Kiln.Markers.Icons.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.MarkerIconInfo!>!
 static Kiln.Markers.Icons.IsReady.get -> bool
 static Kiln.Markers.Icons.Resolve(string! name) -> Kiln.MarkerIconResult!
+static Kiln.Markers.MapDeleteAvailable.get -> bool
+static Kiln.Markers.MapDeleteUnavailableReason.get -> string!
 static Kiln.Markers.Pins.CreateAsync(Kiln.PinSpec! spec) -> System.Threading.Tasks.Task<Kiln.PinResult!>!
 static Kiln.Markers.Pins.RemoveAsync(Kiln.PinId id) -> System.Threading.Tasks.Task<Kiln.PinResult!>!
 static Kiln.Markers.Pins.Snapshot() -> System.Collections.Generic.IReadOnlyList<Kiln.Pin!>!

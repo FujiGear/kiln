@@ -214,6 +214,16 @@ Kiln.GameplayStatus.WorldRunning.get -> bool
 Kiln.GameplayStatus.WorldRunning.init -> void
 Kiln.GameplayStatus.Zones.get -> int
 Kiln.GameplayStatus.Zones.init -> void
+Kiln.HammerMaterialResult
+Kiln.HammerMaterialResult.<Clone>$() -> Kiln.HammerMaterialResult!
+Kiln.HammerMaterialResult.Deconstruct(out bool Ok, out string? Reason) -> void
+Kiln.HammerMaterialResult.Equals(Kiln.HammerMaterialResult? other) -> bool
+Kiln.HammerMaterialResult.HammerMaterialResult(bool Ok, string? Reason) -> void
+Kiln.HammerMaterialResult.Ok.get -> bool
+Kiln.HammerMaterialResult.Ok.init -> void
+Kiln.HammerMaterialResult.Reason.get -> string?
+Kiln.HammerMaterialResult.Reason.init -> void
+Kiln.HammerMaterials
 Kiln.IEntityLifecycleEvent
 Kiln.IEntityLifecycleEvent.ByKiln.get -> bool
 Kiln.IEntityLifecycleEvent.Category.get -> Kiln.EntityCategories
@@ -385,6 +395,8 @@ Kiln.ProtectionZone.MinY.get -> double
 Kiln.ProtectionZone.MinY.init -> void
 Kiln.ProtectionZone.Name.get -> string!
 Kiln.ProtectionZone.Name.init -> void
+Kiln.ProtectionZone.Overlap.get -> Kiln.ZoneOverlap
+Kiln.ProtectionZone.Overlap.init -> void
 Kiln.ProtectionZone.ProtectionZone() -> void
 Kiln.ProtectionZone.Radius.get -> double
 Kiln.ProtectionZone.Radius.init -> void
@@ -411,10 +423,14 @@ Kiln.ZoneHandle.Dispose() -> void
 Kiln.ZoneHandle.Id.get -> uint
 Kiln.ZoneHandle.Update(Kiln.ProtectionZone! zone) -> void
 Kiln.ZoneHandle.Zone.get -> Kiln.ProtectionZone!
+Kiln.ZoneOverlap
+Kiln.ZoneOverlap.Combine = 0 -> Kiln.ZoneOverlap
+Kiln.ZoneOverlap.SmallestWins = 1 -> Kiln.ZoneOverlap
 Kiln.ZoneShape
 Kiln.ZoneShape.Box = 2 -> Kiln.ZoneShape
 Kiln.ZoneShape.Cylinder = 1 -> Kiln.ZoneShape
 Kiln.ZoneShape.Sphere = 0 -> Kiln.ZoneShape
+const Kiln.HammerMaterials.Capability = "gameplay.hammer_material" -> string!
 const Kiln.OfferSequences.ButtonPress = 2942390232 -> uint
 const Kiln.OfferSequences.Touch = 1045531071 -> uint
 const Kiln.OfferVerbs.Activate = 2166119838 -> uint
@@ -440,6 +456,9 @@ override Kiln.GameplayRecipe.ToString() -> string!
 override Kiln.GameplayStatus.Equals(object? obj) -> bool
 override Kiln.GameplayStatus.GetHashCode() -> int
 override Kiln.GameplayStatus.ToString() -> string!
+override Kiln.HammerMaterialResult.Equals(object? obj) -> bool
+override Kiln.HammerMaterialResult.GetHashCode() -> int
+override Kiln.HammerMaterialResult.ToString() -> string!
 override Kiln.OfferAccepted.GetHashCode() -> int
 override Kiln.OfferOptions.Equals(object? obj) -> bool
 override Kiln.OfferOptions.GetHashCode() -> int
@@ -474,6 +493,12 @@ static Kiln.GameplayRecipe.operator !=(Kiln.GameplayRecipe? left, Kiln.GameplayR
 static Kiln.GameplayRecipe.operator ==(Kiln.GameplayRecipe? left, Kiln.GameplayRecipe? right) -> bool
 static Kiln.GameplayStatus.operator !=(Kiln.GameplayStatus? left, Kiln.GameplayStatus? right) -> bool
 static Kiln.GameplayStatus.operator ==(Kiln.GameplayStatus? left, Kiln.GameplayStatus? right) -> bool
+static Kiln.HammerMaterialResult.operator !=(Kiln.HammerMaterialResult? left, Kiln.HammerMaterialResult? right) -> bool
+static Kiln.HammerMaterialResult.operator ==(Kiln.HammerMaterialResult? left, Kiln.HammerMaterialResult? right) -> bool
+static Kiln.HammerMaterials.Available.get -> bool
+static Kiln.HammerMaterials.Clear(Kiln.EntityId player) -> bool
+static Kiln.HammerMaterials.MaterialOf(Kiln.EntityId player) -> int?
+static Kiln.HammerMaterials.Set(Kiln.EntityId player, int cellId) -> Kiln.HammerMaterialResult!
 static Kiln.OfferAccepted.operator !=(Kiln.OfferAccepted left, Kiln.OfferAccepted right) -> bool
 static Kiln.OfferAccepted.operator ==(Kiln.OfferAccepted left, Kiln.OfferAccepted right) -> bool
 static Kiln.OfferOptions.operator !=(Kiln.OfferOptions? left, Kiln.OfferOptions? right) -> bool

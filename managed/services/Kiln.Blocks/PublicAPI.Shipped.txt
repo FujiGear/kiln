@@ -506,6 +506,23 @@ Kiln.BaseAltar.Entity.init -> void
 Kiln.BaseAltar.Equals(Kiln.BaseAltar other) -> bool
 Kiln.BaseAltar.Id.get -> Kiln.BaseId
 Kiln.BaseAltar.Id.init -> void
+Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.GroupRightUnknown = 6 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.Member = 2 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.NoGroupRight = 5 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.NotInBase = 0 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.NotMember = 4 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.Owner = 1 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.Unowned = 3 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildCheck
+Kiln.BaseBuildCheck.<Clone>$() -> Kiln.BaseBuildCheck!
+Kiln.BaseBuildCheck.Allowed.get -> bool
+Kiln.BaseBuildCheck.Answer.get -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildCheck.Base.get -> Kiln.BaseInfo?
+Kiln.BaseBuildCheck.DisplayName.get -> string!
+Kiln.BaseBuildCheck.Equals(Kiln.BaseBuildCheck? other) -> bool
+Kiln.BaseBuildCheck.Membership.get -> Kiln.BaseMembership?
+Kiln.BaseBuildCheck.Reason.get -> string!
 Kiln.BaseEnteredEvent
 Kiln.BaseEnteredEvent.Base.get -> Kiln.BaseId
 Kiln.BaseEnteredEvent.From.get -> Kiln.BaseId
@@ -562,6 +579,30 @@ Kiln.BaseLeftEvent.Base.get -> Kiln.BaseId
 Kiln.BaseLeftEvent.Player.get -> Kiln.EntityId
 Kiln.BaseLeftEvent.Reason.get -> Kiln.BaseLeaveReason
 Kiln.BaseLeftEvent.To.get -> Kiln.BaseId
+Kiln.BaseMembers
+Kiln.BaseMembership
+Kiln.BaseMembership.<Clone>$() -> Kiln.BaseMembership!
+Kiln.BaseMembership.Altar.get -> Kiln.BaseId
+Kiln.BaseMembership.By.get -> string!
+Kiln.BaseMembership.Changed.get -> System.DateTimeOffset
+Kiln.BaseMembership.DisplayName.get -> string!
+Kiln.BaseMembership.Equals(Kiln.BaseMembership? other) -> bool
+Kiln.BaseMembership.Has(ulong steamId) -> bool
+Kiln.BaseMembership.Kept.get -> bool
+Kiln.BaseMembership.Members.get -> System.Collections.Generic.IReadOnlyList<ulong>!
+Kiln.BaseMembership.Owner.get -> ulong
+Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipRefusal.Full = 2 -> Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipRefusal.None = 0 -> Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipRefusal.NotFound = 1 -> Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipRefusal.NotSaved = 3 -> Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipResult
+Kiln.BaseMembershipResult.<Clone>$() -> Kiln.BaseMembershipResult!
+Kiln.BaseMembershipResult.Equals(Kiln.BaseMembershipResult? other) -> bool
+Kiln.BaseMembershipResult.Membership.get -> Kiln.BaseMembership?
+Kiln.BaseMembershipResult.Ok.get -> bool
+Kiln.BaseMembershipResult.Reason.get -> string?
+Kiln.BaseMembershipResult.Refusal.get -> Kiln.BaseMembershipRefusal
 Kiln.BaseRulesBlock
 Kiln.BaseRulesBlock.<Clone>$() -> Kiln.BaseRulesBlock!
 Kiln.BaseRulesBlock.BaseRulesBlock() -> void
@@ -1814,6 +1855,32 @@ Kiln.Flipbook.Fps.get -> float?
 Kiln.Flipbook.Fps.init -> void
 Kiln.Flipbook.Rows.get -> int?
 Kiln.Flipbook.Rows.init -> void
+Kiln.GameShape
+Kiln.GameShape.<Clone>$() -> Kiln.GameShape!
+Kiln.GameShape.Cells.get -> int
+Kiln.GameShape.Cells.init -> void
+Kiln.GameShape.DebugName.get -> string!
+Kiln.GameShape.DebugName.init -> void
+Kiln.GameShape.Deconstruct(out string! Id, out string! DebugName, out System.Guid Item, out uint ItemId, out int SizeX, out int SizeY, out int SizeZ, out int Cells, out bool Terrain) -> void
+Kiln.GameShape.DisplayName.get -> string!
+Kiln.GameShape.Equals(Kiln.GameShape? other) -> bool
+Kiln.GameShape.GameShape(string! Id, string! DebugName, System.Guid Item, uint ItemId, int SizeX, int SizeY, int SizeZ, int Cells, bool Terrain) -> void
+Kiln.GameShape.Id.get -> string!
+Kiln.GameShape.Id.init -> void
+Kiln.GameShape.Item.get -> System.Guid
+Kiln.GameShape.Item.init -> void
+Kiln.GameShape.ItemId.get -> uint
+Kiln.GameShape.ItemId.init -> void
+Kiln.GameShape.PreviewCells.get -> int
+Kiln.GameShape.SizeX.get -> int
+Kiln.GameShape.SizeX.init -> void
+Kiln.GameShape.SizeY.get -> int
+Kiln.GameShape.SizeY.init -> void
+Kiln.GameShape.SizeZ.get -> int
+Kiln.GameShape.SizeZ.init -> void
+Kiln.GameShape.Terrain.get -> bool
+Kiln.GameShape.Terrain.init -> void
+Kiln.GameShape.WhyNotScale(int scale) -> string?
 Kiln.GameTreePlace
 Kiln.GameTreePlace.<Clone>$() -> Kiln.GameTreePlace!
 Kiln.GameTreePlace.Class.get -> string!
@@ -2215,6 +2282,107 @@ Kiln.LootBlock.StackMin.get -> int?
 Kiln.LootBlock.StackMin.init -> void
 Kiln.LootBlock.Tables.get -> System.Collections.Generic.IReadOnlyList<Kiln.DropPlace!>?
 Kiln.LootBlock.Tables.init -> void
+Kiln.LootChestEntry
+Kiln.LootChestEntry.<Clone>$() -> Kiln.LootChestEntry!
+Kiln.LootChestEntry.Chance.get -> double
+Kiln.LootChestEntry.Chance.init -> void
+Kiln.LootChestEntry.CountMax.get -> int?
+Kiln.LootChestEntry.CountMax.init -> void
+Kiln.LootChestEntry.CountMin.get -> int
+Kiln.LootChestEntry.CountMin.init -> void
+Kiln.LootChestEntry.Equals(Kiln.LootChestEntry? other) -> bool
+Kiln.LootChestEntry.Item.get -> Kiln.ItemId
+Kiln.LootChestEntry.Item.init -> void
+Kiln.LootChestEntry.LootChestEntry() -> void
+Kiln.LootChestEntry.Weight.get -> double
+Kiln.LootChestEntry.Weight.init -> void
+Kiln.LootChestFilledEvent
+Kiln.LootChestFilledEvent.Chest.get -> Kiln.EntityId
+Kiln.LootChestFilledEvent.Fills.get -> int
+Kiln.LootChestFilledEvent.Lost.get -> int
+Kiln.LootChestFilledEvent.Stacks.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootStack>!
+Kiln.LootChestInfo
+Kiln.LootChestInfo.<Clone>$() -> Kiln.LootChestInfo!
+Kiln.LootChestInfo.Active.get -> bool
+Kiln.LootChestInfo.Chest.get -> Kiln.EntityId
+Kiln.LootChestInfo.DisplayName.get -> string!
+Kiln.LootChestInfo.EmptySince.get -> System.DateTimeOffset?
+Kiln.LootChestInfo.Equals(Kiln.LootChestInfo? other) -> bool
+Kiln.LootChestInfo.Filling.get -> bool
+Kiln.LootChestInfo.Fills.get -> int
+Kiln.LootChestInfo.LastFill.get -> System.DateTimeOffset?
+Kiln.LootChestInfo.LockItemDisplayName.get -> string!
+Kiln.LootChestInfo.Locked.get -> bool
+Kiln.LootChestInfo.Owner.get -> string!
+Kiln.LootChestInfo.Policy.get -> Kiln.LootChestPolicy!
+Kiln.LootChestInfo.RefillDue.get -> System.DateTimeOffset?
+Kiln.LootChestInfo.UnlockedAt.get -> System.DateTimeOffset?
+Kiln.LootChestInfo.UnlockedBy.get -> ulong
+Kiln.LootChestInfo.Unlocking.get -> bool
+Kiln.LootChestInfo.Unlocks.get -> int
+Kiln.LootChestLock
+Kiln.LootChestLock.<Clone>$() -> Kiln.LootChestLock!
+Kiln.LootChestLock.Amount.get -> int
+Kiln.LootChestLock.Amount.init -> void
+Kiln.LootChestLock.Equals(Kiln.LootChestLock? other) -> bool
+Kiln.LootChestLock.Hint.get -> string?
+Kiln.LootChestLock.Hint.init -> void
+Kiln.LootChestLock.Item.get -> Kiln.ItemId
+Kiln.LootChestLock.Item.init -> void
+Kiln.LootChestLock.LootChestLock() -> void
+Kiln.LootChestLock.Mode.get -> Kiln.LootChestLockMode
+Kiln.LootChestLock.Mode.init -> void
+Kiln.LootChestLockMode
+Kiln.LootChestLockMode.OneShot = 0 -> Kiln.LootChestLockMode
+Kiln.LootChestLockMode.Repeating = 1 -> Kiln.LootChestLockMode
+Kiln.LootChestPolicy
+Kiln.LootChestPolicy.<Clone>$() -> Kiln.LootChestPolicy!
+Kiln.LootChestPolicy.Entries.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootChestEntry!>?
+Kiln.LootChestPolicy.Entries.init -> void
+Kiln.LootChestPolicy.Equals(Kiln.LootChestPolicy? other) -> bool
+Kiln.LootChestPolicy.GearLevel.get -> int
+Kiln.LootChestPolicy.GearLevel.init -> void
+Kiln.LootChestPolicy.Lock.get -> Kiln.LootChestLock?
+Kiln.LootChestPolicy.Lock.init -> void
+Kiln.LootChestPolicy.LootChestPolicy() -> void
+Kiln.LootChestPolicy.MaxRarity.get -> Kiln.ItemRarity?
+Kiln.LootChestPolicy.MaxRarity.init -> void
+Kiln.LootChestPolicy.Pick.get -> Kiln.LootPick
+Kiln.LootChestPolicy.Pick.init -> void
+Kiln.LootChestPolicy.RefillSeconds.get -> int
+Kiln.LootChestPolicy.RefillSeconds.init -> void
+Kiln.LootChestPolicy.Rolls.get -> int
+Kiln.LootChestPolicy.Rolls.init -> void
+Kiln.LootChestPolicy.Slots.get -> int
+Kiln.LootChestPolicy.Slots.init -> void
+Kiln.LootChestPolicy.Table.get -> string?
+Kiln.LootChestPolicy.Table.init -> void
+Kiln.LootChestRefusedEvent
+Kiln.LootChestRefusedEvent.Chest.get -> Kiln.EntityId
+Kiln.LootChestRefusedEvent.Have.get -> int
+Kiln.LootChestRefusedEvent.Item.get -> Kiln.ItemId
+Kiln.LootChestRefusedEvent.Need.get -> int
+Kiln.LootChestRefusedEvent.Player.get -> Kiln.EntityId
+Kiln.LootChestResult
+Kiln.LootChestResult.<Clone>$() -> Kiln.LootChestResult!
+Kiln.LootChestResult.Chest.get -> Kiln.EntityId
+Kiln.LootChestResult.Equals(Kiln.LootChestResult? other) -> bool
+Kiln.LootChestResult.Ok.get -> bool
+Kiln.LootChestResult.Reason.get -> string?
+Kiln.LootChestResult.Status.get -> Kiln.LootChestStatus
+Kiln.LootChestStatus
+Kiln.LootChestStatus.Busy = 5 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.NoLock = 4 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.NoPolicy = 3 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.NotAChest = 1 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.NotPersistent = 2 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.Ok = 0 -> Kiln.LootChestStatus
+Kiln.LootChestUnlockedEvent
+Kiln.LootChestUnlockedEvent.Amount.get -> int
+Kiln.LootChestUnlockedEvent.Chest.get -> Kiln.EntityId
+Kiln.LootChestUnlockedEvent.Item.get -> Kiln.ItemId
+Kiln.LootChestUnlockedEvent.Player.get -> Kiln.EntityId
+Kiln.LootChests
 Kiln.LootEntry
 Kiln.LootEntry.<Clone>$() -> Kiln.LootEntry!
 Kiln.LootEntry.Chance.get -> double
@@ -3665,6 +3833,24 @@ Kiln.SayOptions.Equals(Kiln.SayOptions? other) -> bool
 Kiln.SayOptions.Interrupt.get -> bool
 Kiln.SayOptions.Interrupt.init -> void
 Kiln.SayOptions.SayOptions(bool Interrupt = true) -> void
+Kiln.ScaledShapeBlock
+Kiln.ScaledShapeBlock.<Clone>$() -> Kiln.ScaledShapeBlock!
+Kiln.ScaledShapeBlock.Description.get -> string?
+Kiln.ScaledShapeBlock.Description.init -> void
+Kiln.ScaledShapeBlock.Equals(Kiln.ScaledShapeBlock? other) -> bool
+Kiln.ScaledShapeBlock.Name.get -> string?
+Kiln.ScaledShapeBlock.Name.init -> void
+Kiln.ScaledShapeBlock.Of.get -> string!
+Kiln.ScaledShapeBlock.Of.init -> void
+Kiln.ScaledShapeBlock.Recipe.get -> Kiln.RecipeBlock?
+Kiln.ScaledShapeBlock.Recipe.init -> void
+Kiln.ScaledShapeBlock.Scale.get -> int
+Kiln.ScaledShapeBlock.Scale.init -> void
+Kiln.ScaledShapeBlock.ScaledShapeBlock() -> void
+Kiln.ScaledShapeBlock.Tweak.get -> Kiln.FieldValues!
+Kiln.ScaledShapeBlock.Tweak.init -> void
+Kiln.ScaledShapeBlock.Was.get -> string?
+Kiln.ScaledShapeBlock.Was.init -> void
 Kiln.ScreenEffectBlock
 Kiln.ScreenEffectBlock.Comment.init -> void
 Kiln.ScreenEffectBlock.Equals(Kiln.ScreenEffectBlock? other) -> bool
@@ -5989,8 +6175,12 @@ abstract Kiln.UiStateValue.<Clone>$() -> Kiln.UiStateValue!
 const Kiln.Affixes.DataKey = "affixes" -> string!
 const Kiln.Affixes.DataMod = "kiln-affixes" -> string!
 const Kiln.Affixes.MaxPerItem = 8 -> int
+const Kiln.BaseMembers.Capability = "bases.members" -> string!
+const Kiln.BaseMembers.MaxMembers = 64 -> int
+const Kiln.BaseMembers.MaxRecords = 4096 -> int
 const Kiln.BaseRulesBlock.MaxAltars = 16 -> int
 const Kiln.Bases.Capability = "stations.read" -> string!
+const Kiln.Bases.MayBuildCapability = "bases.may_build" -> string!
 const Kiln.BlockUi.Bindings.Capability = "ui.blocks.bindings" -> string!
 const Kiln.BlockUi.StateCapability = "ui.blocks.state" -> string!
 const Kiln.ClientStations.Capability = "stations.client_view" -> string!
@@ -5999,12 +6189,17 @@ const Kiln.Crafting.LockSourcesCapability = "items.lock_sources" -> string!
 const Kiln.Crafting.RespecSourcesCapability = "crafting.respec_sources" -> string!
 const Kiln.Crafting.SourceUiCapability = "crafting.source_ui" -> string!
 const Kiln.Crafting.SourcesCapability = "crafting.sources" -> string!
+const Kiln.LootChests.Capability = "world.loot_chests" -> string!
+const Kiln.LootChests.LocksCapability = "world.loot_chests.locks" -> string!
 const Kiln.Notices.Capability = "ui.notices" -> string!
 const Kiln.Notices.MaxTextBytes = 512 -> int
 const Kiln.Notices.PerPlayerBurst = 4 -> int
 const Kiln.NpcTopic.MaxIdLength = 64 -> int
 const Kiln.NpcTopics.MaxTopics = 16 -> int
 const Kiln.Places.Capability = "world.places" -> string!
+const Kiln.ScaledShapeBlock.MaxPreviewCells = 4096 -> int
+const Kiln.ScaledShapeBlock.MaxScale = 4 -> int
+const Kiln.ScaledShapeBlock.MinScale = 2 -> int
 const Kiln.Stations.ControlCapability = "stations.control" -> string!
 const Kiln.Stations.CraftSourcesCapability = "stations.craft_sources" -> string!
 const Kiln.Stations.CraftUiCapability = "stations.craft_ui" -> string!
@@ -6026,6 +6221,8 @@ const Kiln.UiStateReasons.UnknownWindow = "UnknownWindow" -> string!
 const Kiln.UiStateReasons.Unloaded = "Unloaded" -> string!
 const Kiln.UpgradeAction.DefaultRange = 6 -> double
 const Kiln.UpgradeStation.Capability = "blocks.upgrade_station" -> string!
+const Kiln.WorldTables.LargeShapePreviewCapability = "worldtables.shape_preview_large" -> string!
+const Kiln.WorldTables.ScaledShapesCapability = "worldtables.scaled_shapes" -> string!
 const Kiln.WornAttach.ArmLeft = "ArmL" -> string!
 const Kiln.WornAttach.Chest = "Chest" -> string!
 const Kiln.WornAttach.FootLeft = "FootL" -> string!
@@ -6108,6 +6305,9 @@ override Kiln.AttackBlock.Equals(object? obj) -> bool
 override Kiln.AttackBlock.GetHashCode() -> int
 override Kiln.AttackBlock.ToString() -> string!
 override Kiln.BaseAltar.GetHashCode() -> int
+override Kiln.BaseBuildCheck.Equals(object? obj) -> bool
+override Kiln.BaseBuildCheck.GetHashCode() -> int
+override Kiln.BaseBuildCheck.ToString() -> string!
 override Kiln.BaseEnteredEvent.ToString() -> string!
 override Kiln.BaseId.GetHashCode() -> int
 override Kiln.BaseId.ToString() -> string!
@@ -6116,6 +6316,12 @@ override Kiln.BaseInfo.Equals(object? obj) -> bool
 override Kiln.BaseInfo.GetHashCode() -> int
 override Kiln.BaseInfo.ToString() -> string!
 override Kiln.BaseLeftEvent.ToString() -> string!
+override Kiln.BaseMembership.Equals(object? obj) -> bool
+override Kiln.BaseMembership.GetHashCode() -> int
+override Kiln.BaseMembership.ToString() -> string!
+override Kiln.BaseMembershipResult.Equals(object? obj) -> bool
+override Kiln.BaseMembershipResult.GetHashCode() -> int
+override Kiln.BaseMembershipResult.ToString() -> string!
 override Kiln.BaseRulesBlock.Equals(object? obj) -> bool
 override Kiln.BaseRulesBlock.GetHashCode() -> int
 override Kiln.BaseRulesBlock.ToString() -> string!
@@ -6315,6 +6521,9 @@ override Kiln.FleeBlock.ToString() -> string!
 override Kiln.Flipbook.Equals(object? obj) -> bool
 override Kiln.Flipbook.GetHashCode() -> int
 override Kiln.Flipbook.ToString() -> string!
+override Kiln.GameShape.Equals(object? obj) -> bool
+override Kiln.GameShape.GetHashCode() -> int
+override Kiln.GameShape.ToString() -> string!
 override Kiln.GameTreePlace.Equals(object? obj) -> bool
 override Kiln.GameTreePlace.GetHashCode() -> int
 override Kiln.GameTreePlace.ToString() -> string!
@@ -6391,6 +6600,24 @@ override Kiln.LightBlock.ToString() -> string!
 override Kiln.LootBlock.Equals(object? obj) -> bool
 override Kiln.LootBlock.GetHashCode() -> int
 override Kiln.LootBlock.ToString() -> string!
+override Kiln.LootChestEntry.Equals(object? obj) -> bool
+override Kiln.LootChestEntry.GetHashCode() -> int
+override Kiln.LootChestEntry.ToString() -> string!
+override Kiln.LootChestFilledEvent.ToString() -> string!
+override Kiln.LootChestInfo.Equals(object? obj) -> bool
+override Kiln.LootChestInfo.GetHashCode() -> int
+override Kiln.LootChestInfo.ToString() -> string!
+override Kiln.LootChestLock.Equals(object? obj) -> bool
+override Kiln.LootChestLock.GetHashCode() -> int
+override Kiln.LootChestLock.ToString() -> string!
+override Kiln.LootChestPolicy.Equals(object? obj) -> bool
+override Kiln.LootChestPolicy.GetHashCode() -> int
+override Kiln.LootChestPolicy.ToString() -> string!
+override Kiln.LootChestRefusedEvent.ToString() -> string!
+override Kiln.LootChestResult.Equals(object? obj) -> bool
+override Kiln.LootChestResult.GetHashCode() -> int
+override Kiln.LootChestResult.ToString() -> string!
+override Kiln.LootChestUnlockedEvent.ToString() -> string!
 override Kiln.LootEntry.Equals(object? obj) -> bool
 override Kiln.LootEntry.GetHashCode() -> int
 override Kiln.LootEntry.ToString() -> string!
@@ -6615,6 +6842,9 @@ override Kiln.RunningBlock.ToString() -> string!
 override Kiln.SayOptions.Equals(object? obj) -> bool
 override Kiln.SayOptions.GetHashCode() -> int
 override Kiln.SayOptions.ToString() -> string!
+override Kiln.ScaledShapeBlock.Equals(object? obj) -> bool
+override Kiln.ScaledShapeBlock.GetHashCode() -> int
+override Kiln.ScaledShapeBlock.ToString() -> string!
 override Kiln.ScreenEffectBlock.<Clone>$() -> Kiln.ScreenEffectBlock!
 override Kiln.ScreenEffectBlock.Equals(object? obj) -> bool
 override Kiln.ScreenEffectBlock.GetHashCode() -> int
@@ -7296,6 +7526,8 @@ static Kiln.Barber.Wear(Kiln.EntityId character, Kiln.BlockHandle! look) -> bool
 static Kiln.Barber.Wear(Kiln.EntityId character, uint item, bool beard) -> bool
 static Kiln.BaseAltar.operator !=(Kiln.BaseAltar left, Kiln.BaseAltar right) -> bool
 static Kiln.BaseAltar.operator ==(Kiln.BaseAltar left, Kiln.BaseAltar right) -> bool
+static Kiln.BaseBuildCheck.operator !=(Kiln.BaseBuildCheck? left, Kiln.BaseBuildCheck? right) -> bool
+static Kiln.BaseBuildCheck.operator ==(Kiln.BaseBuildCheck? left, Kiln.BaseBuildCheck? right) -> bool
 static Kiln.BaseId.None.get -> Kiln.BaseId
 static Kiln.BaseId.operator !=(Kiln.BaseId left, Kiln.BaseId right) -> bool
 static Kiln.BaseId.operator ==(Kiln.BaseId left, Kiln.BaseId right) -> bool
@@ -7303,6 +7535,16 @@ static Kiln.BaseIdChange.operator !=(Kiln.BaseIdChange left, Kiln.BaseIdChange r
 static Kiln.BaseIdChange.operator ==(Kiln.BaseIdChange left, Kiln.BaseIdChange right) -> bool
 static Kiln.BaseInfo.operator !=(Kiln.BaseInfo? left, Kiln.BaseInfo? right) -> bool
 static Kiln.BaseInfo.operator ==(Kiln.BaseInfo? left, Kiln.BaseInfo? right) -> bool
+static Kiln.BaseMembers.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BaseMembership!>!
+static Kiln.BaseMembers.Available.get -> bool
+static Kiln.BaseMembers.Get(Kiln.BaseId altar) -> Kiln.BaseMembership?
+static Kiln.BaseMembers.Of(Kiln.BaseInfo! base) -> Kiln.BaseMembership?
+static Kiln.BaseMembers.Remove(Kiln.BaseId altar) -> Kiln.BaseMembershipResult!
+static Kiln.BaseMembers.Set(Kiln.BaseId altar, ulong owner, System.Collections.Generic.IReadOnlyCollection<ulong>! members, bool keep = true) -> Kiln.BaseMembershipResult!
+static Kiln.BaseMembership.operator !=(Kiln.BaseMembership? left, Kiln.BaseMembership? right) -> bool
+static Kiln.BaseMembership.operator ==(Kiln.BaseMembership? left, Kiln.BaseMembership? right) -> bool
+static Kiln.BaseMembershipResult.operator !=(Kiln.BaseMembershipResult? left, Kiln.BaseMembershipResult? right) -> bool
+static Kiln.BaseMembershipResult.operator ==(Kiln.BaseMembershipResult? left, Kiln.BaseMembershipResult? right) -> bool
 static Kiln.BaseRulesBlock.operator !=(Kiln.BaseRulesBlock? left, Kiln.BaseRulesBlock? right) -> bool
 static Kiln.BaseRulesBlock.operator ==(Kiln.BaseRulesBlock? left, Kiln.BaseRulesBlock? right) -> bool
 static Kiln.Bases.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BaseInfo!>!
@@ -7311,6 +7553,9 @@ static Kiln.Bases.Available.get -> bool
 static Kiln.Bases.Chests(Kiln.BaseId id) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 static Kiln.Bases.FindRoomFor(Kiln.BaseId id, Kiln.ItemId item) -> Kiln.EntityId?
 static Kiln.Bases.Get(Kiln.BaseId id) -> Kiln.BaseInfo?
+static Kiln.Bases.MayBuild(Kiln.Player! player, Kiln.BaseInfo! base) -> Kiln.BaseBuildCheck!
+static Kiln.Bases.MayBuild(Kiln.Player! player, Kiln.WorldPosition position) -> Kiln.BaseBuildCheck!
+static Kiln.Bases.MayBuildAvailable.get -> bool
 static Kiln.Bases.Of(Kiln.EntityId entity) -> Kiln.BaseInfo?
 static Kiln.Bases.Stock(Kiln.BaseId id) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.ItemId, long>!
 static Kiln.Bases.Stock(Kiln.BaseId id, Kiln.ItemId item) -> long
@@ -7536,6 +7781,8 @@ static Kiln.FleeBlock.operator !=(Kiln.FleeBlock? left, Kiln.FleeBlock? right) -
 static Kiln.FleeBlock.operator ==(Kiln.FleeBlock? left, Kiln.FleeBlock? right) -> bool
 static Kiln.Flipbook.operator !=(Kiln.Flipbook? left, Kiln.Flipbook? right) -> bool
 static Kiln.Flipbook.operator ==(Kiln.Flipbook? left, Kiln.Flipbook? right) -> bool
+static Kiln.GameShape.operator !=(Kiln.GameShape? left, Kiln.GameShape? right) -> bool
+static Kiln.GameShape.operator ==(Kiln.GameShape? left, Kiln.GameShape? right) -> bool
 static Kiln.GameTreePlace.operator !=(Kiln.GameTreePlace? left, Kiln.GameTreePlace? right) -> bool
 static Kiln.GameTreePlace.operator ==(Kiln.GameTreePlace? left, Kiln.GameTreePlace? right) -> bool
 static Kiln.Goal.Build(Kiln.ItemRef prop, int count = 1) -> Kiln.ObjectiveBlock!
@@ -7604,6 +7851,25 @@ static Kiln.LightBlock.operator !=(Kiln.LightBlock? left, Kiln.LightBlock? right
 static Kiln.LightBlock.operator ==(Kiln.LightBlock? left, Kiln.LightBlock? right) -> bool
 static Kiln.LootBlock.operator !=(Kiln.LootBlock? left, Kiln.LootBlock? right) -> bool
 static Kiln.LootBlock.operator ==(Kiln.LootBlock? left, Kiln.LootBlock? right) -> bool
+static Kiln.LootChestEntry.operator !=(Kiln.LootChestEntry? left, Kiln.LootChestEntry? right) -> bool
+static Kiln.LootChestEntry.operator ==(Kiln.LootChestEntry? left, Kiln.LootChestEntry? right) -> bool
+static Kiln.LootChestInfo.operator !=(Kiln.LootChestInfo? left, Kiln.LootChestInfo? right) -> bool
+static Kiln.LootChestInfo.operator ==(Kiln.LootChestInfo? left, Kiln.LootChestInfo? right) -> bool
+static Kiln.LootChestLock.operator !=(Kiln.LootChestLock? left, Kiln.LootChestLock? right) -> bool
+static Kiln.LootChestLock.operator ==(Kiln.LootChestLock? left, Kiln.LootChestLock? right) -> bool
+static Kiln.LootChestPolicy.operator !=(Kiln.LootChestPolicy? left, Kiln.LootChestPolicy? right) -> bool
+static Kiln.LootChestPolicy.operator ==(Kiln.LootChestPolicy? left, Kiln.LootChestPolicy? right) -> bool
+static Kiln.LootChestResult.operator !=(Kiln.LootChestResult? left, Kiln.LootChestResult? right) -> bool
+static Kiln.LootChestResult.operator ==(Kiln.LootChestResult? left, Kiln.LootChestResult? right) -> bool
+static Kiln.LootChests.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootChestInfo!>!
+static Kiln.LootChests.Available.get -> bool
+static Kiln.LootChests.Clear(Kiln.EntityId chest) -> Kiln.LootChestResult!
+static Kiln.LootChests.Get(Kiln.EntityId chest) -> Kiln.LootChestInfo?
+static Kiln.LootChests.LocksAvailable.get -> bool
+static Kiln.LootChests.RefillNow(Kiln.EntityId chest) -> Kiln.LootChestResult!
+static Kiln.LootChests.Set(Kiln.EntityId chest, Kiln.LootChestPolicy! policy) -> Kiln.LootChestResult!
+static Kiln.LootChests.SetLocked(Kiln.EntityId chest, bool locked) -> Kiln.LootChestResult!
+static Kiln.LootChests.Waiting.get -> int
 static Kiln.LootEntry.operator !=(Kiln.LootEntry? left, Kiln.LootEntry? right) -> bool
 static Kiln.LootEntry.operator ==(Kiln.LootEntry? left, Kiln.LootEntry? right) -> bool
 static Kiln.LootStack.operator !=(Kiln.LootStack left, Kiln.LootStack right) -> bool
@@ -7845,6 +8111,8 @@ static Kiln.RunningBlock.operator !=(Kiln.RunningBlock? left, Kiln.RunningBlock?
 static Kiln.RunningBlock.operator ==(Kiln.RunningBlock? left, Kiln.RunningBlock? right) -> bool
 static Kiln.SayOptions.operator !=(Kiln.SayOptions? left, Kiln.SayOptions? right) -> bool
 static Kiln.SayOptions.operator ==(Kiln.SayOptions? left, Kiln.SayOptions? right) -> bool
+static Kiln.ScaledShapeBlock.operator !=(Kiln.ScaledShapeBlock? left, Kiln.ScaledShapeBlock? right) -> bool
+static Kiln.ScaledShapeBlock.operator ==(Kiln.ScaledShapeBlock? left, Kiln.ScaledShapeBlock? right) -> bool
 static Kiln.ScreenEffectBlock.operator !=(Kiln.ScreenEffectBlock? left, Kiln.ScreenEffectBlock? right) -> bool
 static Kiln.ScreenEffectBlock.operator ==(Kiln.ScreenEffectBlock? left, Kiln.ScreenEffectBlock? right) -> bool
 static Kiln.ScreenRef.implicit operator Kiln.ScreenRef!(Kiln.BlockHandle<Kiln.ScreenEffectBlock!>! handle) -> Kiln.ScreenRef!
@@ -8238,12 +8506,16 @@ static Kiln.WorldTables.CraftingPropIndex(System.Guid craftingProp) -> int
 static Kiln.WorldTables.CraftingProps.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldCraftingProp!>!
 static Kiln.WorldTables.Forget(System.Guid material) -> bool
 static Kiln.WorldTables.GameMaterialId(string! material) -> int
+static Kiln.WorldTables.GameShapes.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameShape!>!
 static Kiln.WorldTables.GetMaterialBudget(Kiln.WorldMaterialCategory category) -> Kiln.CapacityQueryResult!
 static Kiln.WorldTables.GetMaterialPoolRegistration(System.Guid registrationId) -> Kiln.DefinitionRegistrationResult!
 static Kiln.WorldTables.GetPoolBudget(string! pool) -> Kiln.CapacityQueryResult!
 static Kiln.WorldTables.Hash.get -> string!
+static Kiln.WorldTables.LargeShapePreviewAvailable.get -> bool
 static Kiln.WorldTables.Materials.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldMaterial!>!
 static Kiln.WorldTables.RemoveStoredMaterialPool(string! pool) -> bool
+static Kiln.WorldTables.ScaledShapesAvailable.get -> bool
+static Kiln.WorldTables.ShapePreviewCapacity.get -> int
 static Kiln.WorldTables.State.get -> string!
 static Kiln.WorldTables.StatusJson() -> string!
 static Kiln.WorldTables.Tweaks.get -> System.Collections.Generic.IReadOnlyList<(int CellId, string! Mod, string! Block)>!
