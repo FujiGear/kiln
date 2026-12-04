@@ -5537,6 +5537,13 @@
           "title": "Flame Altar pages and server-checked crafting screens",
           "text": "Mods can open a Flame Altar's pages directly, and crafting screens a mod opens are checked by the server first.",
           "area": "api"
+        },
+        {
+          "title": "No error box from a mod's menu",
+          "text": "A small mistake in a mod's menu no longer puts an error box over the game: Kiln logs it once, naming the mod, and the game and every other window carry on.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
