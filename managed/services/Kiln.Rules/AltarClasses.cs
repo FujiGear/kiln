@@ -85,6 +85,39 @@ public sealed record AltarClassInfo
     public bool Kept { get; internal init; }
 }
 
+/// <summary>How many more Flame Altars may be marked <see cref="AltarClass.Uncounted"/> now, and why not
+/// (<see cref="AltarClasses.Room"/>). The game keeps 16 base structures, so at most 16 - the altar limit at the world's
+/// Flame level altars are left out of its count. Since 0.2.0-dev.32.16.</summary>
+public sealed record AltarRoom
+{
+    internal AltarRoom() { }
+
+    /// <summary>True when Uncounted works here and its room could be read now; false: <see cref="Reason"/> says why.</summary>
+    public bool Available { get; internal init; }
+    /// <summary>How many more altars may be marked Uncounted now: <see cref="Total"/> - <see cref="Used"/>, never below 0;
+    /// 0 when not <see cref="Available"/>. <see cref="AltarClasses.Set"/> refuses an Uncounted class past it.</summary>
+    public int Room { get; internal init; }
+    /// <summary>How many altars may be left out at the altar limit now: <see cref="Hard"/> - <see cref="Limit"/>, never below
+    /// 0 (a higher Flame level leaves less).</summary>
+    public int Total { get; internal init; }
+    /// <summary>The altars marked Uncounted whose mod is loaded: each takes one place of <see cref="Total"/>. It can be above
+    /// <see cref="Total"/> after the Flame level rose: the ones past it count again.</summary>
+    public int Used { get; internal init; }
+    /// <summary>The altars Kiln took off the game's count in its last server step (0 before the first). It can be below
+    /// <see cref="Used"/>: an altar the game does not count (abandoned), the ones past <see cref="Total"/>, or a class
+    /// set since that step.</summary>
+    public int LeftOut { get; internal init; }
+    /// <summary>The game's altar limit at the world's Flame level; -1 when it cannot be read.</summary>
+    public int Limit { get; internal init; } = -1;
+    /// <summary>The game's base structures, the hard cap on altars (16 on every build so far); -1 when unknown.</summary>
+    public int Hard { get; internal init; } = -1;
+    /// <summary>Why no more altar may be marked Uncounted now, in plain words (Uncounted is off here, the limit cannot be
+    /// read, or the room is used up); null when <see cref="Room"/> is above 0.</summary>
+    public string? Reason { get; internal init; }
+
+    internal static AltarRoom Unavailable(string reason) => new() { Reason = reason };
+}
+
 /// <summary>A player was refused a fast travel to an altar whose class has <see cref="AltarClass.NoTeleport"/> (the
 /// teleport was canceled; the player stays where they are). Tick thread. Since 0.2.0-dev.32.16.</summary>
 [ServerOnly]
@@ -110,7 +143,8 @@ public sealed class AltarTeleportRefusedEvent : KilnEvent
 /// <para><see cref="AltarClass.Uncounted"/> takes the altar back off the game's own altar count in every server step
 /// (<see cref="UncountedAvailable"/>); the count every player's build cursor reads is the server's, so it holds for
 /// players with Kiln or without. The game keeps 16 base structures, so at most 16 - the altar limit at the world's Flame
-/// level altars are left out (a higher Flame level leaves less room: the ones past it count again).
+/// level altars are left out (a higher Flame level leaves less room: the ones past it count again); <see cref="Room"/>
+/// says how many more may be marked now.
 /// <see cref="AltarClass.Hidden"/> holds the altar back from other players' games (<see cref="HiddenAvailable"/>,
 /// <see cref="NetEntityHolds"/>).</para>
 /// <para>A class goes with its altar: once the altar is destroyed (entity ids are reused) the class is dropped within
@@ -143,6 +177,13 @@ public static class AltarClasses
 
     /// <summary>True when <see cref="AltarClass.Hidden"/> works here (<see cref="HiddenCapability"/>).</summary>
     public static bool HiddenAvailable => AltarClassRuntime.Available() && Capabilities.Is(HiddenCapability);
+
+    /// <summary>How many more altars may be marked <see cref="AltarClass.Uncounted"/> now (for a "3 more altars can be left
+    /// out" line), with the altar limit, the game's base structures and the reason when none may. Never throws: where
+    /// Uncounted is off (<see cref="UncountedAvailable"/>), off the tick thread or on a joined game the result is not
+    /// <see cref="AltarRoom.Available"/> and says why. Since 0.2.0-dev.32.16.</summary>
+    [TickThreadOnly]
+    public static AltarRoom Room() => AltarClassRuntime.Room();
 
     /// <summary>Marks <paramref name="altar"/> with <paramref name="value"/> (replacing its class, whoever set it).</summary>
     /// <returns>Ok; <see cref="AltarClassStatus.NotAnAltar"/>; <see cref="AltarClassStatus.PartUnavailable"/> (the reason

@@ -145,6 +145,7 @@ refuses taking (the zone's `Loot`/`Transfer` deny); a mod that wants such chests
 | `AltarClassInfo` | `Altar`, `Owner`, `DisplayName` (the name, else "altar" and the entity), `Class`, `Active` (its mod is loaded), `Kept` (kept with the altar for a restart) |
 | `AltarTeleportRefusedEvent` | a fast travel was refused: `Player`, `Altar`, `From` |
 | `AltarClasses.UncountedAvailable`, `HiddenAvailable` | capabilities `rules.altar_classes.uncounted` and `.hidden` (since 0.2.0-dev.32.16, below) |
+| `AltarClasses.Room()` | how many more altars may be marked `Uncounted` now (since 0.2.0-dev.32.16): an `AltarRoom` with `Room` (more allowed), `Total` (16 - the altar limit), `Used` (marked, mod loaded), `LeftOut` (taken off the game's count in the last step), `Limit`, `Hard` and a plain `Reason` when none may. It never throws: where Uncounted is off, off the tick thread or on a joined game `Available` is false and `Reason` says why |
 
 A class is kept with its altar in kiln.saves' entity data (strict identity: the altar is matched by its template and
 place after a restart, never to a look-alike); `Kept` is false for an altar kiln.saves cannot keep. The teleport gate

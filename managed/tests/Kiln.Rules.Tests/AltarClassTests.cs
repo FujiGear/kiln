@@ -188,6 +188,84 @@ public class AltarClassTests
     }
 
     [Fact]
+    public void TheRoomSaysHowManyMoreAltarsMayBeLeftOutOfTheCount()
+    {
+        var (c, g) = Make();
+        var altars = Enumerable.Range(0, 7).Select(i => new EntityId((uint)(620 + i))).ToArray();
+        foreach (var a in altars) g.Altars.Add(a);
+        // the altar limit 10 of 16: 6 may be left out, none is yet
+        var room = c.Room();
+        Assert.True(room.Available);
+        Assert.Equal((6, 6, 0, 0, 10, 16), (room.Room, room.Total, room.Used, room.LeftOut, room.Limit, room.Hard));
+        Assert.Null(room.Reason);
+        // two marked; the stage took one off the game's count in its last step (the other is not counted by the game yet)
+        Assert.True(c.Set("mod-a", altars[0], new AltarClass { Uncounted = true }).Ok);
+        Assert.True(c.Set("mod-a", altars[1], new AltarClass { Uncounted = true, Name = "hub" }).Ok);
+        Assert.True(c.Set("mod-a", altars[2], new AltarClass { NoTeleport = true }).Ok);  // a class without the part
+        g.Count = new AltarBaseCount(AltarBaseCount.Active, 10, 16, 6, "", LeftOut: 1);
+        room = c.Room();
+        Assert.Equal((4, 6, 2, 1), (room.Room, room.Total, room.Used, room.LeftOut));
+        Assert.Null(room.Reason);
+        // its mod is not loaded: its altars count again and take no room
+        g.Loaded.Remove("mod-a");
+        Assert.Equal((6, 0), (c.Room().Room, c.Room().Used));
+        g.Loaded.Add("mod-a");
+        // the room is full: the same reason Set gives
+        for (var i = 2; i < 6; i++) Assert.True(c.Set("mod-a", altars[i], new AltarClass { Uncounted = true }).Ok);
+        room = c.Room();
+        Assert.True(room.Available);
+        Assert.Equal((0, 6, 6), (room.Room, room.Total, room.Used));
+        var refused = c.Set("mod-a", altars[6], new AltarClass { Uncounted = true });
+        Assert.Equal($"Uncounted: {room.Reason}", refused.Reason);
+        Assert.Contains("6 altars are left out already", room.Reason);
+        // a higher Flame level: the limit 13 leaves room for 3, the 6 marked stay marked (the stage counts 3 of them again)
+        g.Count = new AltarBaseCount(AltarBaseCount.Active, 13, 16, 3, "", LeftOut: 3);
+        room = c.Room();
+        Assert.Equal((0, 3, 6, 3), (room.Room, room.Total, room.Used, room.LeftOut));
+        // the limit reaches the base structures
+        g.Count = new AltarBaseCount(AltarBaseCount.Active, 16, 16, 0, "");
+        room = c.Room();
+        Assert.True(room.Available);
+        Assert.Equal((0, 0, 16, 16), (room.Room, room.Total, room.Limit, room.Hard));
+        Assert.Contains("altar limit (16)", room.Reason);
+        Assert.Contains("16 base structures", room.Reason);
+    }
+
+    [Fact]
+    public void TheRoomIsUnavailableWithItsReasonAndNeverThrows()
+    {
+        var (c, g) = Make();
+        // the limit cannot be read
+        g.Count = new AltarBaseCount(AltarBaseCount.Idle, -1, 16, 0, "");
+        var room = c.Room();
+        Assert.False(room.Available);
+        Assert.Equal((0, 0, -1, 16), (room.Room, room.Total, room.Limit, room.Hard));
+        Assert.Equal("the game's altar limit cannot be read now", room.Reason);
+        // kiln.rules.base_count is not here (an older Kiln)
+        g.Count = null;
+        room = c.Room();
+        Assert.False(room.Available);
+        Assert.Equal((0, -1, -1), (room.Room, room.Limit, room.Hard));
+        Assert.Contains("kiln.rules.base_count", room.Reason);
+        // the part's row is off: its reason
+        g.Count = new AltarBaseCount(AltarBaseCount.Off, -1, -1, 0, "kiln.world has no program wraps here");
+        ReportParts(g);
+        room = c.Room();
+        Assert.False(room.Available);
+        Assert.Equal(0, room.Room);
+        Assert.Equal("rules.altar_classes.uncounted is off: kiln.world has no program wraps here", room.Reason);
+        // a joined game (the server keeps the classes): the classes' row is off, and so is the part
+        var joined = AltarClassRows.Base(RuleZoneSide.Joined, g.Row);
+        Report(g, AltarClasses.UncountedCapability, AltarClassRows.Uncounted(joined, g.Row, new AltarBaseCount(AltarBaseCount.Idle, 10, 16, 6, "")));
+        Assert.Contains("kept by the server", c.Room().Reason);
+        // the public call with no game behind it (the TestKit checks it off the tick thread): unavailable with its reason
+        room = AltarClasses.Room();
+        Assert.False(room.Available);
+        Assert.Equal(0, room.Room);
+        Assert.False(string.IsNullOrEmpty(room.Reason));
+    }
+
+    [Fact]
     public void AHiddenAltarIsSeenOnlyByExemptPlayers()
     {
         var (c, g) = Make();
