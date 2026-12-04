@@ -211,11 +211,11 @@ void preview_sync() {
     // preview render or allocation exists when no preview is requested; the hooks only load an atomic then.
     if (!g_preview_client) return;
     KilnClientState s{}; s.size = sizeof s;
-    if (g_preview_client->state(&s) == KILN_OK) {
-        const bool in_world = s.session == KILN_SESSION_HOST || s.session == KILN_SESSION_REMOTE;
-        g_previews.bind(in_world ? s.client_session : 0, in_world ? s.local_player : 0, in_world ? s.generation : 0);
-        update_preview_demand();
-    }
+    // a read kiln.client cannot answer (KILN_ERR_UNAVAILABLE after Kiln's tick faulted) is no world, as the menu is
+    const bool answered = g_preview_client->state(&s) == KILN_OK;
+    const bool in_world = answered && (s.session == KILN_SESSION_HOST || s.session == KILN_SESSION_REMOTE);
+    g_previews.bind(in_world ? s.client_session : 0, in_world ? s.local_player : 0, in_world ? s.generation : 0);
+    update_preview_demand();
 }
 
 // g_preview_mu held. Main/client thread only. A fresh, completely owned copy under SEH; false leaves it empty.
