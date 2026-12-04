@@ -473,10 +473,12 @@ fn a_kiln_install_on_a_host_that_refuses_one_temporary_name_puts_that_file_and_t
     for direct in [EW, "kiln/sigdb/server.json", "kiln/.install.json"] {
         assert!(ops.contains(&format!("put {direct}@0")), "{direct}: {ops:?}");
     }
-    // remembered: the next install goes direct from the start, and its plan says so
+    // remembered (the file went up under its own name), by this launcher: the next install goes direct from the start,
+    // and its plan says so
     let q = super::quirks::Quirks::load(&layout);
     assert!(q.direct_upload);
     assert_eq!(q.refused.as_deref(), Some(EW));
+    assert_eq!(q.learned_by.as_deref(), Some(crate::VERSION));
     let v2 = bundle_ew(&dirs, t.path(), "b");
     let p = super::kiln::plan_at(&dirs, "gp", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
     assert!(p.notes.iter().any(|n| n.contains("refuses temporary file names")), "{:?}", p.notes);
@@ -510,6 +512,8 @@ fn a_file_the_host_refuses_under_its_own_name_too_is_named_and_nothing_stays_cha
     let files = |v: Vec<String>| v.into_iter().filter(|p| !p.ends_with('/')).collect::<Vec<_>>();
     assert_eq!(files(f.tree()), files(before), "every file that went up under its own name was taken back");
     assert!(!layout.journal().exists());
+    // the upload under its own name did not help: nothing is learned, the next change offers temporary names again
+    assert!(!super::quirks::Quirks::load(&layout).direct_upload, "{:?}", super::quirks::Quirks::load(&layout));
 }
 
 #[test]
@@ -641,4 +645,120 @@ fn staged_paths_in_errors_read_as_the_game_folder_path() {
     let e = crate::Error::new(ErrorCode::ConsentRequired, "trust?").with_detail(serde_json::json!({ "trust": { "fingerprint": "SHA256:x" } }));
     let n = push::named("kiln/x.dll", push::with_remote(e, "kiln/x.dll"), "-");
     assert_eq!(n.detail.as_ref().and_then(|d| d["trust"]["fingerprint"].as_str()), Some("SHA256:x"), "{n:?}");
+}
+
+// ---------------------------------------------------------------- ftp-gportal follow-ups (32.18)
+
+fn learned_direct(layout: &Layout) {
+    std::fs::create_dir_all(&layout.root).unwrap();
+    std::fs::write(layout.root.join("host.json"), serde_json::json!({ "directUpload": true, "refused": EW, "learnedBy": crate::VERSION }).to_string()).unwrap();
+}
+
+/// The update's (or install's) last file, the receipt, never gets through, and the host refuses every `.kiln-rm-` name
+/// the put-back moves the new copies to.
+fn receipt_fails_and_parked_names_are_refused(f: &Fake, receipt: &str) {
+    f.fail(Fail { op: "put", path: format!("={receipt}"), times: super::transport::PATIENT_ATTEMPTS, code: ErrorCode::Timeout, after: None, skip: 0 });
+    f.fail(Fail { op: "rename_to", path: "/.kiln-rm-".into(), times: 1000, code: ErrorCode::Permission, after: None, skip: 0 });
+}
+
+fn files_of(v: Vec<String>) -> Vec<String> {
+    v.into_iter().filter(|p| !p.ends_with('/')).collect()
+}
+
+#[test]
+fn a_direct_update_on_a_host_that_refuses_the_parked_names_too_is_put_back_whole_the_loader_too() {
+    let (f, t, layout, dirs) = ew_host();
+    let v1 = bundle_ew(&dirs, t.path(), "a");
+    // learned: the host refused a temporary name once, and that file went up under its own name
+    f.fail(Fail { op: "put", path: format!("/{EW}"), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    install(&f, &layout, &dirs, &v1).unwrap();
+    assert!(super::quirks::Quirks::load(&layout).direct_upload);
+    let (old_loader, old_receipt) = (f.read("dinput8.dll").unwrap(), f.read("kiln/.install.json").unwrap());
+    let v2 = bundle_ew(&dirs, t.path(), "b");
+    receipt_fails_and_parked_names_are_refused(&f, "kiln/.install.json");
+    let before = f.tree();
+    f.clear_ops();
+    let e = install(&f, &layout, &dirs, &v2).unwrap_err();
+    assert!(e.message.ends_with("Nothing on the server changed: every step was put back."), "{}", e.message);
+    // inside kiln/ the new copies were deleted under their own names and the old ones moved back; the game folder's
+    // loader was neither parked beside itself nor deleted by name: the old one's bytes went back over the new one
+    assert_eq!(f.read("dinput8.dll").as_deref(), Some(&old_loader[..]));
+    assert_eq!(f.read("kiln/.install.json").as_deref(), Some(&old_receipt[..]));
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core a");
+    assert_eq!(f.read(EW).unwrap(), b"v1.0.0-alpha.14\na\n");
+    assert_eq!(files_of(f.tree()), files_of(before));
+    assert!(!layout.journal().exists(), "nothing left for the next connection to put back");
+    let ops = f.ops();
+    assert!(!ops.iter().any(|o| o == "rm dinput8.dll" || o.starts_with("rename dinput8.dll -> .kiln-")), "{ops:?}");
+    assert!(ops.iter().any(|o| o.starts_with("get kiln/backups/.kiln-up-") && o.ends_with("/dinput8.dll@0")), "{ops:?}");
+    assert_eq!(ops.iter().filter(|o| *o == "put dinput8.dll@0").count(), 2, "the update's copy, then the old one written back: {ops:?}");
+    assert!(ops.contains(&"rm kiln/kiln-core.dll".to_string()), "{ops:?}");
+    // and the next install is not held by an earlier change that could not be put back
+    f.0.lock().unwrap().fails.clear();
+    install(&f, &layout, &dirs, &v2).unwrap();
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core b");
+    no_temp_names(&f);
+}
+
+#[test]
+fn a_direct_mod_push_on_a_host_that_refuses_the_parked_names_too_is_put_back_whole() {
+    let (f, t, layout) = host_with_v1();
+    learned_direct(&layout);
+    let work = t.path().join("work");
+    plan::snapshot(&layout.mirror(), &work).unwrap();
+    write(&work, "kiln/mods/night-owl/NightOwl.dll", b"v2 dll");
+    write(&work, "kiln/mods/night-owl/extra.txt", b"x");
+    write(&work, "kiln/state/server-library.json", b"{}");
+    let p = plan_of(&layout.mirror(), &work, &f);
+    assert_eq!(p.changes.len(), 2, "{:?}", p.changes);
+    receipt_fails_and_parked_names_are_refused(&f, "kiln/state/server-library.json");
+    let before = f.tree();
+    let e = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
+    assert!(e.message.ends_with("Nothing on the server changed: every step was put back."), "{}", e.message);
+    // the new folder, uploaded under its own name, was deleted under it (files first), and the old one moved back
+    assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v1 dll");
+    assert!(f.read("kiln/mods/night-owl/extra.txt").is_none());
+    assert_eq!(files_of(f.tree()), files_of(before));
+    assert!(!layout.journal().exists());
+    no_temp_names(&f);
+}
+
+#[test]
+fn a_first_direct_install_whose_loader_the_host_will_not_move_aside_says_it_stays() {
+    let (f, t, layout, dirs) = ew_host();
+    learned_direct(&layout);
+    let v1 = bundle_ew(&dirs, t.path(), "a");
+    receipt_fails_and_parked_names_are_refused(&f, "kiln/.install.json");
+    let before = f.tree();
+    let e = install(&f, &layout, &dirs, &v1).unwrap_err();
+    // no old loader to write back, and the game folder's file is never deleted by name: it stays, and the message says so
+    assert!(e.message.ends_with("Every step was put back except dinput8.dll: the host refused to move the new copy aside, so it stays on the server."), "{}", e.message);
+    let d = e.detail.unwrap();
+    assert_eq!((d["putBack"].as_bool(), d["kept"].clone()), (Some(true), serde_json::json!(["dinput8.dll"])));
+    let mut want = files_of(before);
+    want.push("dinput8.dll".into());
+    want.sort();
+    assert_eq!(files_of(f.tree()), want, "every file in kiln/ was taken back");
+    assert!(!layout.journal().exists());
+    // nothing holds the next install: the loader there is Kiln's own, replaced as on a server unzipped by hand
+    f.0.lock().unwrap().fails.clear();
+    install(&f, &layout, &dirs, &v1).unwrap();
+    assert!(f.read("kiln/.install.json").is_some());
+    no_temp_names(&f);
+}
+
+#[test]
+fn a_file_that_appears_where_one_is_moved_into_place_teaches_nothing_and_is_left_alone() {
+    let (f, t, layout, dirs) = ew_host();
+    let v1 = bundle_ew(&dirs, t.path(), "a");
+    // someone uploads a receipt by hand just as the launcher moves its staged one into place: RNTO "550 exists"
+    f.0.lock().unwrap().race = Some(("kiln/.install.json".into(), b"by hand".to_vec()));
+    let e = install(&f, &layout, &dirs, &v1).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "{}", e.message);
+    assert!(e.message.contains("appeared on the server meanwhile"), "{}", e.message);
+    assert!(e.message.ends_with("Nothing on the server changed: every step was put back."), "{}", e.message);
+    assert_eq!(f.read("kiln/.install.json").unwrap(), b"by hand", "the other upload is left as it is");
+    assert!(!layout.journal().exists(), "nothing holds the next change");
+    assert!(!super::quirks::Quirks::load(&layout).direct_upload, "a race is no refusal of temporary names");
+    no_temp_names(&f);
 }

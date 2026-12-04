@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone)]
 pub struct Fail {
-    /// "put", "get", "rename", "remove_file", "remove_dir", "mkdir", "list", "stat", "reconnect"
+    /// "put", "get", "rename", "rename_to", "remove_file", "remove_dir", "mkdir", "list", "stat", "reconnect"
     pub op: &'static str,
-    /// The path (the source of a rename) must contain this.
+    /// The path (the source of a rename; its target for "rename_to") must contain this.
     pub path: String,
     /// How many times it fails.
     pub times: u32,
@@ -35,6 +35,9 @@ pub struct State {
     pub reconnects: u32,
     /// Listings give times to the minute only (FTP's LIST); stat stays exact (MDTM).
     pub coarse_list: bool,
+    /// A rename onto this path (exactly) finds that someone put a file there just before (these bytes): refused as
+    /// FTP's RNTO answers it ("550 exists", which the client reads as Permission). Once.
+    pub race: Option<(String, Vec<u8>)>,
 }
 
 #[derive(Clone)]
@@ -218,6 +221,16 @@ impl Transport for Fake {
         s.ops.push(format!("rename {f} -> {t}"));
         if let Some(x) = take_fail(&mut s, "rename", &f) {
             return Err(Error::new(x.code, "injected: rename refused"));
+        }
+        if let Some(x) = take_fail(&mut s, "rename_to", &t) {
+            return Err(Error::new(x.code, "injected: the new name refused"));
+        }
+        if s.race.as_ref().is_some_and(|(p, _)| *p == t) {
+            let (_, data) = s.race.take().unwrap();
+            s.clock += 1;
+            let at = s.clock;
+            s.files.insert(t.clone(), (data, at));
+            return Err(Error::new(ErrorCode::Permission, format!("moving {f} to {t}: RNTO: the server answered 550 exists")));
         }
         if !exists(&s, &f) || f.is_empty() {
             return Err(Error::not_found(format!("{f}")));

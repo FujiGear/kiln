@@ -12,13 +12,16 @@
 //!
 //! A host that refuses a temporary name (STOR of the `.kiln-up-` copy, or the RNTO into place; 32.18, G-Portal) gets
 //! that unit uploaded under its own name in the swap instead ([`Step::Stored`]: put back by moving it to a `.kiln-rm-`
-//! name and deleting that), and the server's [`Quirks`] remember it: its later changes upload every unit that way.
+//! name and deleting that), and once that worked the server's [`Quirks`] remember it: its later changes upload every
+//! unit that way. A host that refuses the `.kiln-rm-` name too gets the same fallback when the change is put back:
+//! the unit is deleted under its own name inside `kiln/` and `mods/`; the game folder's `dinput8.dll` never is (its
+//! old copy's bytes are written back over it, or a new one stays and the message says so).
 
 use super::mirror::Layout;
 use super::path::RPath;
 use super::plan::{Change, Plan};
 use super::quirks::Quirks;
-use super::transport::{Kind, Session};
+use super::transport::{may_delete_stored, Kind, Session};
 use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
@@ -62,6 +65,11 @@ pub struct Journal {
     /// The steps may move the game folder's dinput8.dll (a Kiln install): putting them back may too.
     #[serde(default)]
     pub proxy: bool,
+    /// Units uploaded under their own names that putting the change back left in place so far (the host refused to
+    /// move them to their `.kiln-rm-` name, and the launcher never deletes them by name there): an old copy the change
+    /// moved aside is written back over one, else it stays and the message names it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
 }
 
 pub(crate) fn save(layout: &Layout, j: &Journal) -> Result<()> {
@@ -115,17 +123,30 @@ pub fn upload_tree(s: &mut Session, from: &Path, to: &RPath, progress: &mut dyn 
 /// Puts one step back, from what the host has now: a step that never ran (the launcher stopped between writing the
 /// journal and the step, or the host refused it) or that was put back already is left as it is, so every step can be
 /// put back again after any interruption.
-fn undo(s: &mut Session, step: &Step) -> Result<()> {
+///
+/// A unit uploaded under its own name ([`Step::Stored`]) whose `.kiln-rm-` name the host refuses (32.18) falls back as
+/// the upload did, to its own name: inside `kiln/` and `mods/` it is deleted under that name
+/// ([`Session::remove_stored`]); anywhere else (the game folder's `dinput8.dll`), or when the host refuses that too, it
+/// stays and goes into `kept`. When the change had moved an old copy of a kept file aside (the [`Step::Renamed`]
+/// before it), that copy's bytes are written over it under its own name, and the moved-aside copy is deleted.
+fn undo(s: &mut Session, layout: &Layout, step: &Step, kept: &mut Vec<String>) -> Result<()> {
     match step {
         Step::Renamed { from, to } => {
             let (f, t) = (RPath::new(from)?, RPath::new(to)?);
-            match (s.stat(&f)?.is_some(), s.stat(&t)?.is_some()) {
-                (false, true) => s.rename(&t, &f),
+            match (s.stat(&f)?, s.stat(&t)?) {
+                (None, Some(_)) => s.rename(&t, &f),
                 // never moved, or moved back already
-                (true, false) => Ok(()),
-                (true, true) => Err(Error::new(ErrorCode::Conflict, format!("both {f} and {t} are on the server: put back by hand"))),
+                (Some(_), None) => Ok(()),
+                // the change's own upload stayed at `from` (see Stored): the old copy goes back over it
+                (Some(a), Some(b)) if kept.contains(from) && a.kind == Kind::File && b.kind == Kind::File => {
+                    write_back(s, layout, &t, &f)?;
+                    s.remove_tree(&t)?;
+                    kept.retain(|k| k != from);
+                    Ok(())
+                }
+                (Some(_), Some(_)) => Err(Error::new(ErrorCode::Conflict, format!("both {f} and {t} are on the server: put back by hand"))),
                 // neither: nothing is left to move back
-                (false, false) => Ok(()),
+                (None, None) => Ok(()),
             }
         }
         Step::Touched { path } => {
@@ -141,15 +162,35 @@ fn undo(s: &mut Session, step: &Step) -> Result<()> {
             if s.stat(&p)?.is_some() {
                 match s.rename(&p, &k) {
                     Ok(()) => {}
-                    // a host that refuses the parked name too: the new copy stays (no receipt names it; the next plan
-                    // sees it as the server's file) rather than lock the server out of every later change
-                    Err(e) if e.code == ErrorCode::Permission => return Ok(()),
+                    // a host that refuses the parked name: deleted under its own name where the launcher may (the
+                    // journal says this change put it there, where nothing was), else it stays
+                    Err(e) if e.code == ErrorCode::Permission => {
+                        let gone = may_delete_stored(&p) && match s.remove_stored(&p) {
+                            Ok(()) => true,
+                            Err(e) if e.code == ErrorCode::Permission => false,
+                            Err(e) => return Err(e),
+                        };
+                        if !gone && !kept.contains(path) {
+                            kept.push(path.clone());
+                        }
+                    }
                     Err(e) => return Err(e),
                 }
             }
             if s.stat(&k)?.is_some() { s.remove_tree(&k) } else { Ok(()) }
         }
     }
+}
+
+/// Writes the host's file `old` over `live` (the change's own upload there, which the host would not let the launcher
+/// move aside), through a copy on this PC.
+fn write_back(s: &mut Session, layout: &Layout, old: &RPath, live: &RPath) -> Result<()> {
+    let tmp = layout.root.join("put-back.tmp");
+    let size = s.stat(old)?.map(|e| e.size);
+    s.download(old, &tmp, size)?;
+    let r = s.overwrite(&tmp, live);
+    let _ = std::fs::remove_file(&tmp);
+    r.map(|_| ())
 }
 
 /// Where a unit uploaded under its own name is parked when the change is put back: beside it, or for the game folder's
@@ -224,9 +265,19 @@ pub(crate) fn staging_failed(e: Error, back: bool) -> Error {
     Error { message: msg, ..e }
 }
 
-/// The error's detail with `putBack` (whether every step was put back) added.
-pub(crate) fn put_back_detail(detail: Option<serde_json::Value>, back: bool) -> serde_json::Value {
-    detail_with(detail, "putBack", back.into())
+/// The error's detail with `putBack` (whether every step was put back) added, and `kept` (what stays as uploaded).
+pub(crate) fn put_back_detail(detail: Option<serde_json::Value>, back: bool, kept: &[String]) -> serde_json::Value {
+    let d = detail_with(detail, "putBack", back.into());
+    if kept.is_empty() { d } else { detail_with(Some(d), "kept", kept.into()) }
+}
+
+/// The end of a failed swap's message: what putting it back did.
+pub(crate) fn put_back_words(back: bool, kept: &[String]) -> String {
+    match (back, kept) {
+        (false, _) => "Some steps could not be put back yet; the next connection tries again.".into(),
+        (true, []) => "Nothing on the server changed: every step was put back.".into(),
+        (true, k) => format!("Every step was put back except {}: the host refused to move the new copy aside, so it stays on the server.", k.join(", ")),
+    }
 }
 
 fn lower_first(s: &str) -> String {
@@ -260,13 +311,16 @@ pub(crate) fn roll_back(s: &mut Session, layout: &Layout, j: &mut Journal, progr
 
 fn roll_back_steps(s: &mut Session, layout: &Layout, j: &mut Journal, progress: &mut dyn Progress) -> Result<bool> {
     while let Some(step) = j.done.last().cloned() {
-        if let Err(e) = undo(s, &step) {
+        if let Err(e) = undo(s, layout, &step, &mut j.kept) {
             progress.report(None, &format!("could not put back {step:?}: {}", e.message));
             save(layout, j)?;
             return Ok(false);
         }
         j.done.pop();
         save(layout, j)?;
+    }
+    for k in &j.kept {
+        progress.report(None, &format!("{k} stays on the server as uploaded: the host refused to move it aside"));
     }
     for st in j.staged.clone() {
         let p = RPath::new(&st)?;
@@ -318,13 +372,23 @@ pub fn recover(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) ->
     Ok(())
 }
 
-/// A rename written to the journal before it runs (and taken out again when the host refused it).
-/// The step stays in the journal whatever the answer: a rename whose answer was lost may have happened, and putting it
-/// back ([`undo`]) looks at the host first.
+/// A rename written to the journal before it runs. The step stays in the journal whatever the answer: a rename whose
+/// answer was lost may have happened, and putting it back ([`undo`]) looks at the host first. (A move into place the
+/// host refused is taken out by the caller that falls back on it: [`refused_move`].)
 pub(crate) fn journaled_rename(s: &mut Session, layout: &Layout, j: &mut Journal, from: &RPath, to: &RPath) -> Result<()> {
     j.done.push(Step::Renamed { from: from.as_str().into(), to: to.as_str().into() });
     save(layout, j)?;
     s.rename(from, to)
+}
+
+/// The move of a staged copy into place that [`journaled_rename`] just wrote to the journal, refused by the host: the
+/// host answered (550/553 to RNTO, its source still there), so nothing moved, and the step comes out. Left in, it would
+/// hold the put-back when a file had appeared at the place meanwhile (the reason a host answers "550 exists"): both
+/// names on the server, the server locked out of every later change.
+pub(crate) fn refused_move(layout: &Layout, j: &mut Journal) -> Result<()> {
+    debug_assert!(matches!(j.done.last(), Some(Step::Renamed { .. })));
+    j.done.pop();
+    save(layout, j)
 }
 
 /// What the push did.
@@ -369,7 +433,8 @@ fn push_with(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, q: &mut
         return Err(Error::new(ErrorCode::Conflict, "The server's files changed since this plan was made (someone else, or the host). Review the change again."));
     }
     let r = token()?;
-    let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: Vec::new(), done: Vec::new(), parked: Vec::new(), proxy: false };
+    let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: Vec::new(), done: Vec::new(), parked: Vec::new(), proxy: false,
+        kept: Vec::new() };
     save(layout, &j)?;
     let mut tmp: Option<std::path::PathBuf> = None;
     let out = push_steps(s, layout, plan, work, q, &r, &mut j, &mut tmp, progress);
@@ -392,7 +457,7 @@ fn push_steps(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, q: &mu
             if let Change::Add { path, .. } | Change::Replace { path, .. } = c {
                 let p = RPath::new(path)?;
                 s.mkdir_all(&p.parent().unwrap_or_default())?;
-                if q.direct_upload {
+                if q.goes_direct() {
                     direct.insert(path.clone());
                     continue;
                 }
@@ -473,6 +538,7 @@ fn push_steps(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, q: &mu
                             Ok(()) => false,
                             Err(e) if refused(&e) => {
                                 progress.report(None, &format!("the server refused to move {path} into place ({}): it goes up under its own name", e.message));
+                                refused_move(layout, j)?;
                                 q.refused_temp(path);
                                 j.parked.push(up.as_str().into());
                                 true
@@ -483,6 +549,7 @@ fn push_steps(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, q: &mu
                     if put {
                         let src = source(&p, work, layout, tmp)?;
                         uploaded += store_direct(s, layout, j, &src, &p, r, progress).map_err(|e| named(path, e, MOD_BY_HAND))?;
+                        q.stored_direct(path);
                     }
                 }
             }
@@ -492,8 +559,8 @@ fn push_steps(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, q: &mu
     })();
     if let Err(e) = swapped {
         let back = roll_back(s, layout, j, progress)?;
-        let how = if back { "Nothing on the server changed: every step was put back." } else { "Some steps could not be put back yet; the next connection tries again." };
-        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(put_back_detail(e.detail, back)));
+        let how = put_back_words(back, &j.kept);
+        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(put_back_detail(e.detail, back, &j.kept)));
     }
     // 3. clean up
     let leftovers = clean(s, layout, j, progress)?;
