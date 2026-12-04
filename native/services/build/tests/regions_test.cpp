@@ -706,6 +706,67 @@ int main() {
         kb::g_chunks = kept;
         kb::g_boxes_stale = true;
     }
+    {
+        // ---- the water save of each record (docs/re/build.md §12, "Water per record"). The save counts the record's
+        // water columns from the bounds it is handed: floor(2 min), then trunc(2 (max - min)) a side. The save file keeps
+        // a record's bounds in whole half metres, rounded half away from zero, and the load counts its columns from those:
+        // a different count drops the record's water ("Water savegame size does not mach column count").
+        auto as_kept = [](float m) {  // what the save file keeps of a bound, as the load reads it back
+            const float twice = m * 2.f;
+            return static_cast<float>(static_cast<int32_t>(twice + (twice > 0.f ? 0.5f : twice < 0.f ? -0.5f : 0.f))) * 0.5f;
+        };
+        auto columns = [](const float* b) {  // {first x, x count, first z, z count}
+            return std::array<int64_t, 4>{static_cast<int64_t>(std::floor(b[0] * 2.f)), static_cast<int32_t>((b[4] - b[0]) * 2.f),
+                                          static_cast<int64_t>(std::floor(b[2] * 2.f)), static_cast<int32_t>((b[6] - b[2]) * 2.f)};
+        };
+        auto record = [](const uint8_t* e) {
+            alignas(16) std::array<float, 8> b{};
+            std::memcpy(b.data(), e + 0x10, 12);
+            std::memcpy(b.data() + 4, e + 0x20, 12);
+            return b;
+        };
+        std::vector<uint8_t> store;
+        const kb::ChunkSet chunks{{231, 62, 73}, {232, 62, 73}, {-3, 0, -5}, {-3, 0, -4}, {0, 0, 0}};
+        kb::g_chunks = chunks;
+        kb::g_boxes_stale = true;
+        FakeList l = regions_test::make_list(store);
+        const float blo[3] = {3620.25f, 978.55f, 1151.25f}, bhi[3] = {3660.25f, 1018.55f, 1191.25f};
+        regions_test::add_entry(l, base_id, blo, bhi);
+        kb::after_save_regions(0x1000, ok, &l.a, sites);
+        bool all_kiln = regions_test::kiln_entries(l.a) >= 3, matched = true, aligned = true, broken_before = true;
+        for (uint64_t i = 1; i < l.a.count; ++i) {
+            const auto b = record(l.a.data + i * 0x30);
+            alignas(16) std::array<float, 8> w{};
+            if (!kb::water_save_bounds(b.data(), w.data())) {
+                matched = false;
+                continue;
+            }
+            alignas(16) std::array<float, 8> loaded = b;
+            for (int k : {0, 1, 2, 4, 5, 6}) loaded[k] = as_kept(b[k]);
+            aligned = aligned && columns(w.data()) == columns(loaded.data()) && w[3] == b[3] && w[7] == b[7];
+            for (int k = 0; k < 3; ++k)
+                aligned = aligned && std::fmod(w[k], 16.f) == 0.f && std::fmod(w[4 + k], 16.f) == 0.f && w[k] < b[k] &&
+                          w[4 + k] > b[4 + k] && b[k] - w[k] < 0.1f && w[4 + k] - b[4 + k] < 0.1f;
+            broken_before = broken_before && columns(b.data()) != columns(loaded.data());
+        }
+        check(all_kiln && broken_before,
+              "a Kiln box's own bounds (0.05 m inside its chunks) give its water save a column count its load rejects");
+        check(matched, "the water save of every Kiln box gets bounds of its own");
+        check(aligned,
+              "those bounds are the box's chunk bounds: the save writes exactly the columns its load reads back");
+        alignas(16) std::array<float, 8> w{};
+        const auto base = record(l.a.data);
+        check(!kb::water_save_bounds(base.data(), w.data()), "a base's record keeps the game's own water save");
+        alignas(16) const float near[8] = {3696.1f, 992.05f, 1168.05f, 0.f, 3711.95f, 1007.95f, 1183.95f, 0.f};
+        alignas(16) const float off_grid[8] = {3696.05f, 992.05f, 1168.05f, 0.f, 3712.f, 1007.95f, 1183.95f, 0.f};
+        alignas(16) const float inverted[8] = {3712.05f, 992.05f, 1168.05f, 0.f, 3695.95f, 1007.95f, 1183.95f, 0.f};
+        check(!kb::water_save_bounds(near, w.data()) && !kb::water_save_bounds(off_grid, w.data()) &&
+                  !kb::water_save_bounds(inverted, w.data()),
+              "bounds a hair off a Kiln box's, on the chunk grid, or inverted are not a Kiln box's");
+        const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+        alignas(16) const float odd[8] = {nan, 992.05f, 1168.05f, 0.f, inf, 1007.95f, 1183.95f, 0.f};
+        check(!kb::water_save_bounds(odd, w.data()), "bounds that are not finite are not a Kiln box's");
+    }
     kb::g_chunks = kept;
     kb::g_boxes_stale = true;
     kb::regions_flush();

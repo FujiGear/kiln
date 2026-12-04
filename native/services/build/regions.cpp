@@ -640,6 +640,8 @@ bool append(GameArray* a, const Box& b, uint32_t index) {
     return true;
 }
 
+bool water_save_bounds(const float* /*box*/, float* /*out*/) { return false; }
+
 struct HookCtx {
     GameArray* list;
     const std::vector<Box>* boxes;
