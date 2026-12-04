@@ -228,6 +228,9 @@ test.describe("Windows panel goldens (new baselines only)", () => {
     const panel = await open(page, "client", holds);
     await panel.locator("summary").click();
     await page.evaluate(() => document.fonts.ready);
+    // the panel has no background of its own, and on Play the fire (Stage.tsx's WebGL canvas) moves behind it: 3-7
+    // pixels differed in 2 of 8 runs on win1. Hidden here only, so the golden compares the panel.
+    await page.addStyleTag({ content: ".k-stage-gl { visibility: hidden !important; }" });
     await expect(panel).toHaveScreenshot("play-holds.png", { animations: "disabled" });
   });
 });
