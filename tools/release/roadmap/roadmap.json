@@ -5518,6 +5518,13 @@
           "text": "Building mods such as Shaper can place props (furniture, decorations, chests) bigger or smaller, and undo and redo keep the size. Kiln keeps the size across restarts while the mod is installed.",
           "area": "api",
           "gamePending": true
+        },
+        {
+          "title": "No pause every 10 seconds",
+          "text": "Hosted and dedicated servers with many mods loaded no longer pause briefly every 10 seconds.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
