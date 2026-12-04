@@ -678,7 +678,8 @@ def cases(client, server):
             self.assertEqual(dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source)), {"kHudNone": "0", "kHudInGame": "1"})
             self.assertIn('kHudNoUiName = "NoUi"', source)
             names = re.findall(r'"([A-Za-z]+)"', re.search(r"kHudNames\[\] = \{([^}]*)\}", source).group(1))
-            self.assertEqual(names, ["NpcCrafting", "StationBasedCrafting", "StorageChest", "FactoryCrafting", "FlameAltar"])
+            # since 0.2.0-dev.32.17 the altar's pages follow (ui_entity_screens_v2_sigdb_test.py checks them)
+            self.assertEqual(names[:5], ["NpcCrafting", "StationBasedCrafting", "StorageChest", "FactoryCrafting", "FlameAltar"])
             # on this build the reflection names exactly the numbers the game's code uses (decoded by the tests above)
             dump = ROOT / "sigdb/types/client" / f"{self.sha}.json"
             if dump.is_file():

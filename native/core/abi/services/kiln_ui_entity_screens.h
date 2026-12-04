@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
- * kiln.ui.entityscreens v3, client only, v1 since 0.2.0-dev.32.2, v2 since 0.2.0-dev.32.3 (EMBER #14d), v3 since
- * 0.2.0-dev.32.16 (kiln#181). Opens one of the game's own screens about
+ * kiln.ui.entityscreens v4, client only, v1 since 0.2.0-dev.32.2, v2 since 0.2.0-dev.32.3 (EMBER #14d), v3 since
+ * 0.2.0-dev.32.16 (kiln#181), v4 since 0.2.0-dev.32.17 (EMBER #14d follow-ups). Opens one of the game's own screens about
  * an entity for the local player, the screen the game opens itself when the player talks to that NPC or uses that
  * station: an NPC's crafting screen (KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) or a crafting station's
  * (KILN_UI_ENTITY_SCREEN_STATION_CRAFTING); since v2 a storage chest (STORAGE_CHEST), a factory (FACTORY) or a Flame
@@ -54,6 +54,24 @@
  * after a UI frame (never inside the game's update or drawing). When the owner is revoked its requests go without a
  * call. Any thread.
  *
+ * v4 (since 0.2.0-dev.32.17, EMBER #14d follow-ups):
+ *  - The Flame Altar's subpages are kinds of their own (ALTAR_UPGRADE .. ALTAR_ITEM_PICKUP): opened and confirmed like
+ *    FLAME_ALTAR (the server's yes, the client's view, the altar's data), shown on the page itself. Their screens are the
+ *    running build's by name (kiln.types keen::HudScreenType AltarUpgrade, FlameUpgrade, AltarDeactivate, AltarReskill,
+ *    AltarItemPickup), each inside the altar UI's own range of its subpages (sigdb feature ui.entity_screens.altar_pages,
+ *    measured on clients 26430625, 27054636, 27063612 and 27093864). The page draws what the game has for the altar:
+ *    every action on it stays the server's decision.
+ *  - The two crafting kinds are asked to the server first as well, where it can check them (a server with Kiln
+ *    0.2.0-dev.32.17 or newer: its interaction checks, as for the v2 kinds, without the screen the press opens, since an
+ *    NPC's press opens its dialog). A refusal ends the request NOT_OPENED with the server's why. Where no server can
+ *    check them (a vanilla server, an older Kiln, or a server whose check is off on its build) they open on the client's
+ *    own checks as before, and the result says so: KILN_UI_ENTITY_SCREEN_F_UNCHECKED. The v2 kinds and the pages never
+ *    open without the server's yes.
+ *  - On a Kiln server the check also asks Kiln's own protection (kiln.gameplay.protect: a protected object or a zone
+ *    that denies Interact to the player, as for the player's own press): WHY_PROTECTED.
+ *  - KilnUiEntityScreenResult.flags (was reserved, 0): for OPENED, F_CONFIRMED (the server checked it and said yes) or
+ *    F_UNCHECKED (a crafting kind no server could check); 0 otherwise.
+ *
  * v3 (since 0.2.0-dev.32.16, kiln#181): a navigation session (nav_status, nav_begin, nav_set, nav_switch, nav_end). A
  * mod's own entries in the top navigation bar of an NPC's or a station's crafting screen, in place of the game's (the
  * NPC's name | Item Upgrades | Manual Crafting | Backpack | Skills): the game draws them with its look, and its own
@@ -75,7 +93,7 @@
 extern "C" {
 #endif
 #define KILN_UI_ENTITY_SCREENS_SERVICE "kiln.ui.entityscreens"
-#define KILN_UI_ENTITY_SCREENS_VERSION 3u
+#define KILN_UI_ENTITY_SCREENS_VERSION 4u
 
 #define KILN_UI_ENTITY_SCREENS_WAITING 16u  /* requests open at once (asked or waiting), process-wide */
 #define KILN_UI_ENTITY_SCREENS_FRAMES 30u   /* UI frames each step may take (to be asked, to be seen) */
@@ -90,6 +108,12 @@ extern "C" {
 #define KILN_UI_ENTITY_SCREEN_STORAGE_CHEST 3u     /* v2: a storage container's screen (after the server's yes) */
 #define KILN_UI_ENTITY_SCREEN_FACTORY 4u           /* v2: a production station's screen (inside its base) */
 #define KILN_UI_ENTITY_SCREEN_FLAME_ALTAR 5u       /* v2: a Flame Altar's screen */
+/* v4 (since 0.2.0-dev.32.17): a Flame Altar's subpages, each opened on its own (after the server's yes) */
+#define KILN_UI_ENTITY_SCREEN_ALTAR_UPGRADE 6u     /* the altar's upgrade page (AltarUpgrade) */
+#define KILN_UI_ENTITY_SCREEN_FLAME_UPGRADE 7u     /* the Flame's upgrade page (FlameUpgrade) */
+#define KILN_UI_ENTITY_SCREEN_ALTAR_DEACTIVATE 8u  /* the page that abandons the base (AltarDeactivate) */
+#define KILN_UI_ENTITY_SCREEN_ALTAR_RESKILL 9u     /* the skill reset page (AltarReskill) */
+#define KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP 10u /* the item pickup page (AltarItemPickup) */
 
 /* KilnUiEntityScreenResult.status */
 #define KILN_UI_ENTITY_SCREEN_OPENED 1u       /* the game shows the screen about the entity */
@@ -123,6 +147,13 @@ extern "C" {
 #define KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU 18u    /* NPC or station crafting (since 0.2.0-dev.32.11, kiln#179): the
                                                               game set the screen up but its crafting menu was not drawn
                                                               for the entity's workshop; Kiln put the HUD back */
+#define KILN_UI_ENTITY_SCREEN_WHY_PROTECTED 19u           /* v4: Kiln's protection on the server refuses the player the
+                                                              entity (a protected object or a zone denying Interact) */
+
+/* KilnUiEntityScreenResult.flags (v4; OPENED only, 0 otherwise) */
+#define KILN_UI_ENTITY_SCREEN_F_CONFIRMED 0x1u /* the server checked the open and said yes */
+#define KILN_UI_ENTITY_SCREEN_F_UNCHECKED 0x2u /* a crafting kind opened on the client's own checks: no server could check
+                                                  it (vanilla, Kiln older than 0.2.0-dev.32.17, or its check is off) */
 
 typedef struct KilnUiEntityScreenStatus {
     uint32_t size;       /* sizeof(KilnUiEntityScreenStatus): set by the caller */
@@ -139,7 +170,7 @@ typedef struct KilnUiEntityScreenResult {
     KilnEntity target;  /* the entity it was about */
     uint32_t screen;    /* the KILN_UI_ENTITY_SCREEN_* kind */
     uint32_t why;       /* KILN_UI_ENTITY_SCREEN_WHY_* for NOT_OPENED; 0 otherwise */
-    uint32_t reserved;  /* 0 */
+    uint32_t flags;     /* v4: KILN_UI_ENTITY_SCREEN_F_* for OPENED; 0 otherwise (and from an older Kiln) */
     char reason[KILN_UI_ENTITY_SCREENS_REASON]; /* NOT_OPENED, CANCELLED, UNAVAILABLE, FAILED: why; "" for OPENED */
 } KilnUiEntityScreenResult;
 
@@ -265,6 +296,7 @@ static_assert(offsetof(KilnUiEntityScreenResult, id) == 8);
 static_assert(offsetof(KilnUiEntityScreenResult, target) == 16);
 static_assert(offsetof(KilnUiEntityScreenResult, screen) == 20);
 static_assert(offsetof(KilnUiEntityScreenResult, why) == 24);
+static_assert(offsetof(KilnUiEntityScreenResult, flags) == 28);
 static_assert(offsetof(KilnUiEntityScreenResult, reason) == 32);
 static_assert(sizeof(KilnUiEntityNavStatus) == 208);
 static_assert(offsetof(KilnUiEntityNavStatus, open) == 12);

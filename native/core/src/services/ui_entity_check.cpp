@@ -3,7 +3,10 @@
 // server, read only: the query's candidate test called from the game's query update, the press's lock rules with its
 // helpers, the press's sequence decoded for the screen it opens; nothing is written; DESIGN 8.1 G15)
 // kiln.ui.entitycheck v1 (abi/services/kiln_ui_entity_check.h, since 0.2.0-dev.32.3; EMBER #14d v2): the server's yes or
-// no before a client opens a storage chest, a factory or a Flame Altar screen for its player. The rules over CheckEnv
+// no before a client opens a storage chest, a factory or a Flame Altar screen for its player; since 0.2.0-dev.32.17 also
+// an altar's subpages (the altar's checks: the press opens the altar, the page is reached from it) and an NPC's or a
+// station's crafting screen (parts 1 and 2, and Kiln's protection; not part 3: an NPC's press opens its dialog, the
+// client sees the crafting menu drawn itself). The rules over CheckEnv
 // (host test: native/core/tests/ui_entity_check_test.cpp); the game's side: ui_entity_check_service.cpp. Evidence:
 // sigdb/symbols/server.d/ui-entity-check.json (and client.d for hosted worlds; native/services/ui/tests/
 // ui_entity_check_sigdb_test.py), docs/re/game-ui.md "Entity screens v2".
@@ -25,7 +28,10 @@
 //   3. the screen: the sequence the press would play (the offer's override or default; unlocked with no item pending,
 //      the lock's successfulAttempt through GuidToSeq) looked up in the server's ActionSequenceRegistry, every track's
 //      events walked as the client's actor_client_play and the event walker do; the kind's screen must be the only one
-//      its OpenHudScreen events name (22, 28, 12).
+//      its OpenHudScreen events name (22, 28, 12; an altar page: 12).
+//   4. since 0.2.0-dev.32.17, Kiln's protection (kiln.gameplay.protect host_denies with Interact, where it runs): a
+//      protected object or a zone at the entity that denies the player Interact refuses (WHY_PROTECTED), as it declines
+//      the player's own press. Without kiln.gameplay nothing more is checked.
 // done() runs on the server tick thread, never inside the game's step; a fault of the game's code Kiln calls turns it
 // off for the session (open checks end NOT_CONFIRMED).
 #include "ui_entity_check.h"
@@ -215,12 +221,22 @@ bool refuse(const std::string& why) {
     return false;
 }
 
+// The screen the press must open for `kind` (0: no screen test, or not a kind check() takes). An altar's page (since
+// 0.2.0-dev.32.17) is reached from the altar's screen.
 uint8_t hud_of(uint32_t kind) {
     return kind == KILN_UI_ENTITY_SCREEN_STORAGE_CHEST ? kHudChest
            : kind == KILN_UI_ENTITY_SCREEN_FACTORY     ? kHudFactory
-           : kind == KILN_UI_ENTITY_SCREEN_FLAME_ALTAR ? kHudAltar
+           : kind >= KILN_UI_ENTITY_SCREEN_FLAME_ALTAR && kind <= KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP ? kHudAltar
                                                        : 0;
 }
+// since 0.2.0-dev.32.17: the two crafting kinds (no screen test)
+bool crafting(uint32_t kind) {
+    return kind == KILN_UI_ENTITY_SCREEN_NPC_CRAFTING || kind == KILN_UI_ENTITY_SCREEN_STATION_CRAFTING;
+}
+// The kinds check() takes (status().screens): bits 1..10.
+constexpr uint32_t kKinds = ((1u << (KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP + 1)) - 1) & ~1u;
+bool takes(uint32_t kind) { return kind < 32 && (kKinds & (1u << kind)) != 0; }
+static_assert(KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP == 10 && kKinds == 0x7FEu);
 
 // ---- the game's query update (the server world's step; any of its threads) ----
 
@@ -320,6 +336,27 @@ bool screens_of(uintptr_t res, std::vector<uint8_t>* out) {
     return true;
 }
 
+// The game's target selection, from its own test; then (since 0.2.0-dev.32.17) Kiln's protection, as for the press.
+Verdict selected(const Check& c) {
+    if (!c.passed)
+        return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
+                  c.spark ? "the player flies the building spark: the game offers no interaction then"
+                          : "the game's interaction checks refuse this entity for the player (a knowledge lock, an NPC's "
+                            "dialogue condition, a verb, its collider or a permission rule)");
+    uint32_t object = 0, zone = 0;
+    if (env().protect_denies && env().protect_denies(c.player, c.target, &object, &zone)) {
+        char text[160];
+        if (object)
+            std::snprintf(text, sizeof text, "Kiln's protection refuses the player this entity (protected object %u)",
+                          object);
+        else
+            std::snprintf(text, sizeof text, "Kiln's protection refuses the player this entity (zone %u denies Interact)",
+                          zone);
+        return no(KILN_UI_ENTITY_SCREEN_WHY_PROTECTED, text);
+    }
+    return {};
+}
+
 Verdict decide(const Check& c, uintptr_t world) {
     CheckEnv& e = env();
     auto comp = [&](uint32_t hash, uint32_t entity) { return e.component ? e.component(world, hash, entity) : 0; };
@@ -382,7 +419,8 @@ Verdict decide(const Check& c, uintptr_t world) {
             if (!w || u8at(w)) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's water lock refuses now");
         }
     }
-    // the sequence the press would play, and the screens it opens
+    // the sequence the press would play, and the screens it opens (not for the crafting kinds)
+    if (crafting(c.kind)) return selected(c);
     uint32_t seq = 0;
     rd(offer + static_cast<uintptr_t>(g_l.override_seq()), &seq);
     if (!seq) rd(offer + static_cast<uintptr_t>(g_l.default_seq()), &seq);
@@ -407,17 +445,10 @@ Verdict decide(const Check& c, uintptr_t world) {
         if (s != want) {
             char text[128];
             std::snprintf(text, sizeof text, "the entity's interaction opens another screen (%u, not %u)", s, want);
-            return no(c.kind == KILN_UI_ENTITY_SCREEN_FLAME_ALTAR ? KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR
-                                                                   : KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED,
+            return no(want == kHudAltar ? KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR : KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED,
                       text);
         }
-    // the game's target selection, from its own test
-    if (!c.passed)
-        return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
-                  c.spark ? "the player flies the building spark: the game offers no interaction then"
-                          : "the game's interaction checks refuse this entity for the player (a knowledge lock, an NPC's "
-                            "dialogue condition, a verb, its collider or a permission rule)");
-    return {};
+    return selected(c);
 }
 
 void install_on_tick();
@@ -559,7 +590,7 @@ void install_on_tick() {
         g_on.store(true, std::memory_order_release);
     }
     logf(KILN_LOG_INFO, "ui.entity_check: kiln-core hooks the game's interaction query (the server's yes or no before a "
-                        "client opens a chest, factory or altar screen)");
+                        "client opens a chest, factory, altar or crafting screen, or an altar page)");
 }
 
 void copy_reason(char (&out)[KILN_UI_ENTITY_SCREENS_REASON], std::string_view why) {
@@ -577,7 +608,7 @@ KilnResult KILN_CALL status(KilnUiEntityCheckStatus* out) {
         std::lock_guard lk(g->mu);
         out->available = on && g->ready >= 0 ? 1 : 0;
         out->pending = static_cast<uint32_t>(g->pending.size());
-        out->reserved = 0;
+        out->screens = out->available ? kKinds : 0;  // since 0.2.0-dev.32.17 (was reserved, 0)
         copy_reason(out->reason, out->available ? std::string_view() : std::string_view(why.empty() ? g->reason : why));
         return KILN_OK;
     } catch (...) {
@@ -592,7 +623,7 @@ KilnResult KILN_CALL check(KilnOwner owner, KilnEntity player, KilnEntity target
     if (!owner || !player || !target || !screen || !done) return KILN_ERR_INVALID_ARGUMENT;
     try {
         if (!env().owner_alive || !env().owner_alive(owner)) return KILN_ERR_REVOKED;
-        if (!hud_of(screen)) return KILN_ERR_UNAVAILABLE;
+        if (!takes(screen)) return KILN_ERR_UNAVAILABLE;
         std::string why;
         if (!ensure(&why)) return KILN_ERR_UNAVAILABLE;
         std::lock_guard lk(g->mu);

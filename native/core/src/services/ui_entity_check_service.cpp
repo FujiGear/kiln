@@ -6,7 +6,10 @@
 // ui_entity_check.cpp. Published on a dedicated server and on a game client (which hosts single player and co-op worlds
 // with the same server-world code); the measured builds and their values are the logic's (ui_entity_check.cpp:
 // kBuilds). GetComponent (dynamic components) and GetTemplateComponent (template data) are the core's sigdb
-// names; the server world and its singletons come from KilnApi.
+// names; the server world and its singletons come from KilnApi. Since 0.2.0-dev.32.17 Kiln's protection is asked too
+// (kiln.gameplay.protect host_denies with Interact, looked up until found; without it nothing more is checked).
+#include <atomic>
+#include <cstddef>
 #include <cstring>
 
 #include "../api.h"
@@ -21,6 +24,7 @@
 #include "hooks_internal.h"
 #include "service.h"
 #include "ui_entity_check.h"
+#include "services/kiln_gameplay_protect.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -129,6 +133,23 @@ KilnResult hook_mid(uintptr_t target, const char* label, KilnMidFn fn) {
     return hooks::chain::install_mid(0, target, o, fn, nullptr, &h);
 }
 
+// kiln.gameplay.protect (kiln-gameplay, which may load after the core): looked up until found, then kept; tick thread
+std::atomic<const KilnGameplayProtectApi*> g_protect{nullptr};
+const KilnGameplayProtectApi* protect() {
+    const KilnGameplayProtectApi* t = g_protect.load(std::memory_order_acquire);
+    if (t) return t;
+    t = static_cast<const KilnGameplayProtectApi*>(api()->service(
+        KilnStr{KILN_GAMEPLAY_PROTECT_SERVICE, sizeof(KILN_GAMEPLAY_PROTECT_SERVICE) - 1}, KILN_GAMEPLAY_PROTECT_VERSION));
+    if (!t || t->header.size < offsetof(KilnGameplayProtectApi, host_denies) + sizeof(void*) || !t->host_denies)
+        return nullptr;  // not there (yet), or older than 0.2.0-dev.32.17
+    g_protect.store(t, std::memory_order_release);
+    return t;
+}
+bool protect_denies(uint32_t player, uint32_t target, uint32_t* object, uint32_t* zone) {
+    const KilnGameplayProtectApi* t = protect();
+    return t && t->host_denies(player, target, KILN_GAMEPLAY_DENY_INTERACT, object, zone);
+}
+
 void (*g_tick_fn)(void*) = nullptr;
 void* g_tick_user = nullptr;
 void KILN_CALL on_tick(const KilnTickInfo*, void*) {
@@ -162,6 +183,7 @@ void wire() {
     e.call_guid_to_seq = &call_guid_to_seq;
     e.call_sequence = &call_sequence;
     e.call_done = &call_done;
+    e.protect_denies = &protect_denies;
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
 }
 

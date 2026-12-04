@@ -41,6 +41,9 @@ struct CheckEnv {
     //   the sequence lookup fn(id, registry)
     bool (*call_sequence)(uintptr_t fn, uint32_t id, uintptr_t registry, uintptr_t* out) = nullptr;
     bool (*call_done)(KilnUiEntityCheckDoneFn fn, uint64_t id, uint32_t why, const char* reason, void* user) = nullptr;
+    // since 0.2.0-dev.32.17: Kiln's protection (kiln.gameplay.protect host_denies with Interact; tick thread): true when
+    // a protected object (*object) or a zone (*zone) denies `player` the entity `target`. nullptr or false: nothing more
+    bool (*protect_denies)(uint32_t player, uint32_t target, uint32_t* object, uint32_t* zone) = nullptr;
     void (*log)(int level, const char* text) = nullptr;
 };
 CheckEnv& env();

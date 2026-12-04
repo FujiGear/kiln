@@ -368,9 +368,9 @@ bool kiln_bar(const Nav& n, uint32_t selected) {
 void nav_table_and_install() {
     setup();
     CHECK(T()->header.size == sizeof(KilnUiEntityScreensApi) && sizeof(KilnUiEntityScreensApi) == 88 &&
-              T()->header.version == 3 && T()->nav_status && T()->nav_begin && T()->nav_set && T()->nav_switch &&
+              T()->header.version >= 3 && T()->nav_status && T()->nav_begin && T()->nav_set && T()->nav_switch &&
               T()->nav_end,
-          "entity nav: the entity screens' table v3 {%u, %u} ends with nav_status, nav_begin, nav_set, nav_switch, nav_end",
+          "entity nav: the entity screens' table v3 (v4 since 0.2.0-dev.32.17, its size unchanged) {%u, %u} ends with nav_status, nav_begin, nav_set, nav_switch, nav_end",
           T()->header.size, T()->header.version);
     CHECK(fake::raws.empty() && fake::mids.empty() && estest::tick_subscriptions == 0,
           "entity nav: nothing is hooked or subscribed before the first call");

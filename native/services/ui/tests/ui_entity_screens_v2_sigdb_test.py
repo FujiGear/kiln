@@ -66,6 +66,11 @@ def features(chest_window, altar_ui, o):
             {"ui/EntityViewPermissions": o["perms"], "ui/EntityViewCall": o["view_call"]},
             {"ui/EntityViewPermissionsCall": o["perms"]},
             {}),
+        # since 0.2.0-dev.32.17: the altar UI's own range of its subpage screens (lea eax,[rcx-0xd]; cmp al,4)
+        "ui.entity_screens.altar_pages": (
+            {"ui/EntityAltarUi": altar_ui, "ui/EntityAltarPages": o["pages"]},
+            {},
+            {"ui/entity_altar.pages_from": 0xF3, "ui/entity_altar.pages_span": 4}),
     }
 
 
@@ -78,7 +83,7 @@ BUILDS = {
     SHA: dict(chest_window=0xB9D0F0, altar_ui=0xBC3F70, player_ui=0x2B8430, merge=0x2B8A22, strategy=0,
               f=features(0xB9D0F0, 0xBC3F70, dict(models=0xB9D13E, refusal=0xB9EEBF, cases=0xC61163, toggle=0xD74850,
                                                      entity=0x18, row=0xB9D1FB, silent=0xB9EEAD, base=0x2BD402,
-                                                     find=0x3BF700, base_valid=0x83C, gate=0xBC3FA6, altar_refusal=0xBC6E33,
+                                                     find=0x3BF700, base_valid=0x83C, gate=0xBC3FA6, altar_refusal=0xBC6E33, pages=0xBC3FB3,
                                                      level=0x2CAC, perms=0x3B8410, view_call=0x2BAA56)),
               psu=dict(at=0xC61135, table=(0xC6129C, 0xC612B4), jmp=0xC61161, chest=0xC61163, factory=0xC61175,
                        cmp=0xC61181, mov=0xC61186, call=0xC61188),
@@ -100,7 +105,7 @@ BUILDS = {
     SHA2: dict(chest_window=0xBA7CA0, altar_ui=0xBCEF20, player_ui=0x2BB1F0, merge=0x2BB7E5, strategy=1,
                f=features(0xBA7CA0, 0xBCEF20, dict(models=0xBA7CEE, refusal=0xBA9987, cases=0xC71473, toggle=0xD8DCA0,
                                                       entity=0x20, row=0xBA7DAB, silent=0xBA996D, base=0x2C0246,
-                                                      find=0x3C4960, base_valid=0x844, gate=0xBCEF54, altar_refusal=0xBD1D7A,
+                                                      find=0x3C4960, base_valid=0x844, gate=0xBCEF54, altar_refusal=0xBD1D7A, pages=0xBCEF60,
                                                       level=0x2CB0, perms=0x3BD4E0, view_call=0x2BD842)),
                psu=dict(at=0xC71445, table=(0xC715AC, 0xC715C4), jmp=0xC71471, chest=0xC71473, factory=0xC71485,
                         cmp=0xC71491, mov=0xC71496, call=0xC71498),
@@ -123,7 +128,7 @@ BUILDS = {
     SHA3: dict(chest_window=0xBA7C50, altar_ui=0xBCEEC0, player_ui=0x2BB1F0, merge=0x2BB7E5, strategy=2,
                f=features(0xBA7C50, 0xBCEEC0, dict(models=0xBA7C9E, refusal=0xBA9937, cases=0xC71303, toggle=0xD8DB90,
                                                       entity=0x20, row=0xBA7D5B, silent=0xBA991D, base=0x2C0246,
-                                                      find=0x3C4960, base_valid=0x844, gate=0xBCEEF4, altar_refusal=0xBD1D1A,
+                                                      find=0x3C4960, base_valid=0x844, gate=0xBCEEF4, altar_refusal=0xBD1D1A, pages=0xBCEF00,
                                                       level=0x2CB0, perms=0x3BD4E0, view_call=0x2BD842)),
                psu=dict(at=0xC712D5, table=(0xC7143C, 0xC71454), jmp=0xC71301, chest=0xC71303, factory=0xC71315,
                         cmp=0xC71321, mov=0xC71326, call=0xC71328),
@@ -146,7 +151,7 @@ BUILDS = {
     SHA4: dict(chest_window=0xBA81B0, altar_ui=0xBCF420, player_ui=0x2BB320, merge=0x2BB915, strategy=3,
                f=features(0xBA81B0, 0xBCF420, dict(models=0xBA81FE, refusal=0xBA9E97, cases=0xC71903, toggle=0xD8E220,
                                                       entity=0x20, row=0xBA82BB, silent=0xBA9E7D, base=0x2C0376,
-                                                      find=0x3C4A90, base_valid=0x844, gate=0xBCF454, altar_refusal=0xBD227A,
+                                                      find=0x3C4A90, base_valid=0x844, gate=0xBCF454, altar_refusal=0xBD227A, pages=0xBCF460,
                                                       level=0x2CB0, perms=0x3BD610, view_call=0x2BD972)),
                psu=dict(at=0xC718D5, table=(0xC71A3C, 0xC71A54), jmp=0xC71901, chest=0xC71903, factory=0xC71915,
                         cmp=0xC71921, mov=0xC71926, call=0xC71928),
@@ -175,6 +180,9 @@ UNSCOPED = {"ui/EntityChestWindow", "ui/EntityChestCases", "ui/EntityFactoryBase
 VIEW = {"ClientInteractionOffer": (0x8598AD86, {"isOffered": 0x8}), "ClientInteractionLock": (0xF4158D17, {"itemUsed": 0}),
         "InteractionLock": (0xFBA1F222, {"requiredItem": 0x10, "requiredPermission": 0x14})}
 HUD_CHEST, HUD_FACTORY, HUD_ALTAR, HUD_INGAME = 22, 28, 12, 1
+PAGES = "ui.entity_screens.altar_pages"
+# the altar's subpage kinds (6..10, since 0.2.0-dev.32.17) by their keen::HudScreenType names, in kind order
+PAGE_NAMES = ["AltarUpgrade", "FlameUpgrade", "AltarDeactivate", "AltarReskill", "AltarItemPickup"]
 
 
 def fnv(text):
@@ -284,9 +292,10 @@ def cases(client, server):
             for name, definition in self.tree.doc["features"].items():
                 used = set(definition.get("symbols", [])) | set(definition.get("constants", []))
                 # the game screen rows (0.2.0-dev.32.15) find their altar stat-list sites inside ui/EntityAltarUi: that
-                # function is their scope, they patch none of the altar feature's bytes
-                shared = {"ui/EntityAltarUi"} if name.startswith("ui.screen_rows.") else set()
+                # function is their scope, they patch none of the altar feature's bytes; the altar's subpages (32.17)
+                # read their range from the same function
                 for feature, names in mine.items():
+                    shared = {"ui/EntityAltarUi"} if name.startswith("ui.screen_rows.") or PAGES in (name, feature) else set()
                     # view_item adds only a qualification to the client view's call anchor
                     if name != feature and not (name == "ui.entity_screens.view_item" and feature == "ui.entity_screens.view"):
                         with self.subTest(feature=name, of=feature):
@@ -384,6 +393,29 @@ def cases(client, server):
             self.assertIn(f"[rsi + {level:#x}]", pui[l1].op_str)
             self.assertIn(f"[rsi + {level:#x}]", pui[l2].op_str)
             self.assertTrue(self.B["merge"] < b1 < l2)
+
+        def test_altar_ui_draws_its_subpages_13_to_17(self):
+            # since 0.2.0-dev.32.17: the altar UI's gate takes HUD 12, then 13..17 (its subpages: lea eax,[rcx-0xd];
+            # cmp al,4; jbe), then 11; Kiln opens a subpage kind only when kiln.types' value of its name lies in the range
+            self.require("ui.entity_screens.altar_pages")
+            A = self.B["altar"]
+            pages = self.F["ui.entity_screens.altar_pages"][0]["ui/EntityAltarPages"]
+            code = self.code(A["cmp"], 0x20)
+            self.at(code, A["cmp"], "cmp", "cl, 0xc")
+            self.assertEqual(pages, A["cmp"] + 5)
+            self.at(code, pages, "lea", "eax, [rcx - 0xd]")
+            self.at(code, pages + 3, "cmp", "al, 4")
+            self.assertEqual(code[pages + 5].mnemonic, "jbe")
+            self.at(code, pages + 7, "cmp", "cl, 0xb")
+            consts = self.F["ui.entity_screens.altar_pages"][2]
+            first = -struct.unpack("b", bytes([consts["ui/entity_altar.pages_from"]]))[0]
+            self.assertEqual((first, first + consts["ui/entity_altar.pages_span"]), (13, 17))
+            dump = ROOT / "sigdb/types/client" / f"{self.sha}.json"
+            if dump.is_file():  # the reflection's names of 13..17 are the kinds' names in the adapter
+                types = json.loads(dump.read_text())["types"]
+                hud = next(t for t in types if isinstance(t, dict) and t.get("qualifiedName") == "keen::HudScreenType")
+                values = {v["name"]: v["value"] for v in hud["values"]}
+                self.assertEqual([values[n] for n in PAGE_NAMES], list(range(13, 18)))
 
         # ---- the client's own view of the press rules (review-es2) ----
 
@@ -488,8 +520,11 @@ def cases(client, server):
                     self.assertFalse(features[feature], features)
                     self.assertTrue(features["fixture.unrelated"])
                     for other in FEATURES:
+                        # the altar's subpages are read inside the altar UI's gate (their pattern overlaps it): either
+                        # anchor changed, both are off (a page needs the altar kind anyway)
                         if other != feature and not (feature == "ui.entity_screens.chest" and
-                                                     other == "ui.entity_screens.factory"):
+                                                     other == "ui.entity_screens.factory") and \
+                                {feature, other} != {"ui.entity_screens.altar", PAGES}:
                             self.assertEqual(features[other], self.features[other], (name, other))
 
         def test_ambiguous_anchors(self):
@@ -521,6 +556,8 @@ def cases(client, server):
             self.assertEqual(dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source)).get("kHudInGame"), str(HUD_INGAME))
             names = re.findall(r'"([A-Za-z]+)"', re.search(r"kHudNames\[\] = \{([^}]*)\}", source).group(1))
             self.assertTrue({"StorageChest", "FactoryCrafting", "FlameAltar"} <= set(names))
+            if "AltarUpgrade" in names:  # since 0.2.0-dev.32.17: the subpage kinds 6..10, after the altar
+                self.assertEqual(names[names.index("FlameAltar") + 1:], PAGE_NAMES)
             dump = ROOT / "sigdb/types/client" / f"{self.sha}.json"
             if dump.is_file():  # the reflection names exactly the numbers the game's code uses (decoded above)
                 types = json.loads(dump.read_text())["types"]

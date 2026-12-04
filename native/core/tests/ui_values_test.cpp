@@ -310,7 +310,9 @@ void reset() {
     pointer_user = nullptr;
     cursor_ok = true;
     huds = {{"Invalid", 0},     {"InGame", 1},           {"FlameAltar", 12},      {"StorageChest", 22},
-            {"StationBasedCrafting", 25}, {"NpcDialog", 26}, {"NpcCrafting", 27}, {"FactoryCrafting", 28}, {"NoUi", 51}};
+            {"StationBasedCrafting", 25}, {"NpcDialog", 26}, {"NpcCrafting", 27}, {"FactoryCrafting", 28}, {"NoUi", 51},
+            {"AltarUpgrade", 13}, {"FlameUpgrade", 14}, {"AltarDeactivate", 15}, {"AltarReskill", 16},
+            {"AltarItemPickup", 17}};
     type_fields = {{"keen::ecs::ClientInteractionOffer.isOffered", {0x8, 1}},
                    {"keen::ecs::InteractionLock.requiredItem", {0x10, 4}},
                    {"keen::ecs::InteractionLock.requiredPermission", {0x14, 1}},
