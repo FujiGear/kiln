@@ -96,7 +96,7 @@ fn record(dir: &str, pid: u32, start: &str) -> RunRecord {
         started: None,
         run_id: Some("run-1".into()),
         via: Some("launcher".into()),
-        kept: false,
+        kept: false, kiln_expected: None,
         by: "start".into(),
         at: crate::util::rfc3339(T0),
     }

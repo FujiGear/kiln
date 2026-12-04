@@ -2,8 +2,7 @@
 // kiln_manage::server::run::kiln_silent_of): Kiln's dinput8.dll writes kiln/logs/proxy.log first thing in every start,
 // and this start left none. Said plainly at the top of the server's pages with Repair: stop, install Kiln again (the
 // install reads every file back), start again. On Windows the start goes from the desktop when the launcher has the
-// "prefer system images" rule (run::spawn_windowless), which a player's launcher had from the program that started its
-// installer: the cause is named when Windows tells it.
+// "prefer system images" rule (run::spawn_windowless): a possible cause, named only when Windows reports the rule.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../../api/commands";
 import type { KilnSilent, RuntimeBundle } from "../../api/commands";

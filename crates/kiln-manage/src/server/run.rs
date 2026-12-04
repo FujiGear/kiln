@@ -122,7 +122,8 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
     let installed = installed_kiln(dir);
     let proxy_log = std::fs::metadata(dir.join(crate::paths::game::PROXY_LOG)).and_then(|m| m.modified()).ok();
     let kiln_silent = match (pid, installed.as_deref()) {
-        (Some(p), Some(v)) if kiln_silent_of(state, up, boot.is_some() || endpoint.is_some(), proxy_log, started) => Some(super::KilnSilent {
+        (Some(p), Some(v)) if matches!(&found, super::adopt::Found::Ours { record, .. } if record.kiln_expected == Some(true))
+            && kiln_silent_of(state, up, boot.is_some() || endpoint.is_some(), proxy_log, started) => Some(super::KilnSilent {
             pid: p,
             installed: v.to_string(),
             started: started.map(rfc3339_of),
@@ -280,7 +281,12 @@ fn kiln_world_started(log: &str) -> bool {
 /// and a start that ended on it must not read as starting again afterwards. A kiln.log not written since the process
 /// started (`started`; None: unknown) is the last run's and counts for nothing.
 pub(super) fn world_runs(instance: &ServerInstance, dir: &Path, started: Option<SystemTime>) -> bool {
-    let log = log_path(instance).ok().and_then(|p| super::game::read_log(&p));
+    let log = log_path(instance).ok().and_then(|p| {
+        // A previous run's ready line is not evidence about the new process (nor a reason to warn before 45 s).
+        let written = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+        if started.is_some_and(|s| written.is_none_or(|w| w < s)) { return None; }
+        super::game::read_log(&p)
+    });
     if log.as_deref().and_then(super::game::last_state).is_some_and(|s| s.contains("Run"))
         || log.as_deref().is_some_and(|t| t.contains(super::game::READY))
     {

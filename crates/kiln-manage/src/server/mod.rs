@@ -88,7 +88,7 @@ pub struct ServerStatus {
     pub kiln_silent: Option<KilnSilent>,
 }
 
-/// (since 0.2.0-dev.32.17) A running local server with Kiln in its folder whose run never loaded Kiln: Kiln's
+/// (since 0.2.0-dev.32.17) A running managed local server whose run expected Kiln but never loaded it: Kiln's
 /// dinput8.dll writes `kiln/logs/proxy.log` first thing in every start, and this run has none (and no boot.json or
 /// Kiln.Admin endpoint either) once its world runs or [`run::KILN_SILENT_AFTER_S`] passed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -252,7 +252,7 @@ mod tests {
     fn every_stop_action_rechecks_the_original_identity() {
         let f = Fake { stamp: Cell::new("linux:boot:100"), program: Cell::new(Some(true)) };
         let record = RunRecord { format: 1, server: "fake".into(), dir: "/fake".into(), exe: "/fake/enshrouded_server.exe".into(),
-            pid: 77, start: f.stamp.get().into(), started: None, run_id: None, via: None, kept: false, by: "test".into(), at: "".into() };
+            pid: 77, start: f.stamp.get().into(), started: None, run_id: None, via: None, kept: false, kiln_expected: None, by: "test".into(), at: "".into() };
         let calls = Cell::new(0);
         act_with(&record, &f, || { calls.set(calls.get() + 1); Ok(()) }).unwrap();
         // The graceful stop / save / wait ended; the pid is now a different run of the same program.
