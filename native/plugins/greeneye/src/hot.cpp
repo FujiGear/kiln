@@ -58,6 +58,7 @@
 #include <vector>
 #include <greeneye/jumppatch.h>
 
+#include "bridge.h"
 #include "greeneye_internal.h"
 #include "original_code.h"
 #include "start_notes.h"
@@ -147,6 +148,7 @@ std::atomic<bool> g_initialized{false}, g_starting{true}, g_stopping{false};
 HANDLE g_watcherStop = nullptr;
 std::vector<std::unique_ptr<Slot>> g_retiredSlots; // mod threads may retain returned trampolines after failed starts
 std::unique_ptr<Mod> g_loaderMod;               // the loader's own safe-point hook
+kgreeneye::bridge::Tokens g_tokens;             // every mod generation's GreeneyeHost.token (kiln_greeneye_bridge)
 
 // --- leases ---------------------------------------------------------------------------------
 
@@ -641,6 +643,7 @@ Generation* Load(Mod& mod, std::string& why)
     EnterCriticalSection(&g_pendingLock);
     mod.generations.push_back(std::move(g)); // retained even if it never starts
     LeaveCriticalSection(&g_pendingLock);
+    g_tokens.add(raw, mod.info.id); // kiln_greeneye_bridge knows the token from now on (its own lock, taken alone)
     return raw;
 }
 
@@ -1303,5 +1306,7 @@ void ReadForTest(const void* p, void* out, size_t n)
 {
     Read(p, out, n);
 }
+
+bool ModOfToken(const void* token, std::string* mod_id) { return g_tokens.find(token, mod_id); }
 
 } // namespace hot

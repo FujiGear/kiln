@@ -19,6 +19,8 @@ void image_preview_resize(KilnHandle, uint32_t, uint32_t) {}
 void image_free(KilnHandle h) { images.erase(h); }
 uint64_t vk_presents() { return 0; }
 }
+// kiln.render's GPU frame clock (gpu_frames.cpp): the entry link's application (character_preview_backend_test checks it)
+void kui::gpu_frames::note_application(uintptr_t) {}
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)

@@ -262,6 +262,24 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<FacesStatus*, int> GetFacesStatus;
     }
 
+    /// <summary>KilnRenderGpuFrames (168 bytes): the game's GPU frame clock.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GpuFrames
+    {
+        public uint Size, Available;
+        public ulong Next, Submitted, Completed;
+        public uint FramesInFlight, Reserved;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>v8 (0.2.0-dev.32.17): the GPU frame clock appended at offset 304, after v7's world faces.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV8
+    {
+        public TableV7 Base;
+        public delegate* unmanaged[Cdecl]<GpuFrames*, int> GetGpuFrames;
+    }
+
     // Publish the completed lookup once; another thread must never observe "tried" before the pointer. A new Lazy (tests
     // only) looks again.
     private static Lazy<nint> _tableAddress = new(Lookup);
@@ -333,6 +351,32 @@ internal static unsafe class RenderNative
 
     /// <summary>kiln.render has the v7 tail: world faces (since 0.2.0-dev.32.16).</summary>
     public static bool HasFaces => T7 != null;
+
+    /// <summary>The v8 table (the GPU frame clock), or null without its non-null tail. Probed apart from <see cref="T7"/>:
+    /// each tail degrades on its own.</summary>
+    public static TableV8* T8
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Version < 8 || t->Header.Size < (uint)sizeof(TableV8)) return null;
+            var t8 = (TableV8*)t;
+            return t8->GetGpuFrames != null ? t8 : null;
+        }
+    }
+
+    /// <summary>kiln.render has the v8 tail: the GPU frame clock (since 0.2.0-dev.32.17).</summary>
+    public static bool HasGpuFrames => T8 != null;
+
+    /// <summary>gpu_frames, or null without the v8 table or when it fails.</summary>
+    public static GpuFrames? ReadGpuFrames()
+    {
+        var t = T8;
+        if (t == null) return null;
+        GpuFrames g = default;
+        g.Size = (uint)sizeof(GpuFrames);
+        return t->GetGpuFrames(&g) == 0 ? g : null;
+    }
 
     /// <summary>faces_status, or null without the v7 table or when it fails.</summary>
     public static FacesStatus? ReadFacesStatus()

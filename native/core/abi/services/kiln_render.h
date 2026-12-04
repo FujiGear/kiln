@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.render v7 (client only): per-frame drawing for mods on top of the game's picture, in screen space and at world
+ * kiln.render v8 (client only): per-frame drawing for mods on top of the game's picture, in screen space and at world
  * positions; v2 (0.2.0-dev.30.3, appended) outlines an entity's model with the game's own highlight. Registered by kiln-ui.dll next to kiln.ui (native/core/abi/services/kiln_ui.h), whose overlay frame it
  * draws into. Usage: docs/kiln/render.md. RE: docs/re/client-render.md ("The camera").
  *
@@ -57,11 +57,12 @@ extern "C" {
 #endif
 
 #define KILN_RENDER_SERVICE "kiln.render"
-#define KILN_RENDER_VERSION 7u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
+#define KILN_RENDER_VERSION 8u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
                                   (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2); v5: outline_shape
                                   and outline_shape_status, the model shape of a through-walls request (0.2.0-dev.32.13);
                                   v6: image_quad and render textures with frame capture (0.2.0-dev.32.14); v7: world
-                                  faces tested against the scene depth (0.2.0-dev.32.16) */
+                                  faces tested against the scene depth (0.2.0-dev.32.16); v8: gpu_frames, the game's GPU
+                                  frame clock (0.2.0-dev.32.17) */
 
 /* text flags */
 enum {
@@ -451,6 +452,41 @@ typedef struct KilnRenderFacesStatus {
     char depth_detail[128]; /* why the last frame had no depth (or the tap is off); "" when it had */
 } KilnRenderFacesStatus;    /* 312 bytes */
 
+/* ---- the GPU frame clock (v8, since 0.2.0-dev.32.17) ----
+ * The game's own frame counters on its graphics device, read (never written) wherever this is called: which frame the
+ * game's renderer builds now, which it handed to the GPU last, and up to which one the GPU has finished. A mod that
+ * draws through the game's own UI images (a native widget image it fills itself) stamps each image with `next` in every
+ * frame that draws it, and may overwrite or reuse it once `completed` has reached that stamp: every GPU command of the
+ * frame the stamp names has finished then. These are the numbers the game's own fence wait keeps (BeginFrame waits
+ * for a frame slot's last frame before it reuses that slot), not a guess such as frames_in_flight + 2.
+ *  - next: the frame the game's renderer builds now; work queued for the GPU now (a draw, an image upload) belongs to
+ *    it. submitted: the last frame handed to the GPU (next - 1 once a frame was submitted). completed: every frame up
+ *    to and including this one has finished on the GPU. completed <= submitted <= next; all three only grow.
+ *  - frames_in_flight: how many frames the GPU may work on at once (the game's frame slots; 2 on the builds measured).
+ *  - When a replaced image shows: an upload through the game's own image upload lands in the frame being built (`next`
+ *    at the time) and the game orders it after every earlier frame's GPU work, so a draw recorded in an earlier frame
+ *    never sees the new pixels, but every draw recorded in the frame the upload lands in and in every later frame does.
+ *    Replace an image only when no draw with its old meaning is recorded in that frame or later (stamp every frame that
+ *    draws it). That upload discards the image's old contents first: upload whole images. Kiln never calls it; see
+ *    docs/kiln/render.md "GPU frame clock" for what it does when the game runs out of upload memory.
+ *  - available 0: no numbers (all zero) and detail says why: the sigdb feature render.gpu_frames off on this build,
+ *    the character preview's frame link (the way Kiln finds the game's graphics device) not in, no frame recorded yet,
+ *    or the device not as Kiln measured it (then the feature is lowered for the session). A dedicated server has no
+ *    kiln.render at all (the service lookup gives NULL; the row render.gpu_frames says wrong-side there). Any thread;
+ *    cheap and lock-free (a few reads of the game's memory, no lock of Kiln's or the game's). next is 0 while not
+ *    available: stamp only with an available clock (the game's first frame is 1, so completed 0 means none finished).
+ */
+typedef struct KilnRenderGpuFrames {
+    uint32_t size;             /* set to sizeof(KilnRenderGpuFrames) before calling */
+    uint32_t available;        /* 1: the numbers below are the game's own; 0: detail says why (the numbers are 0) */
+    uint64_t next;             /* the frame the game's renderer builds now (stamp each use of an image with it) */
+    uint64_t submitted;        /* the last frame handed to the GPU */
+    uint64_t completed;        /* every frame up to this one has finished on the GPU */
+    uint32_t frames_in_flight; /* frames the GPU may work on at once */
+    uint32_t reserved;         /* 0 */
+    char detail[128];          /* why, in words, NUL-terminated; "" when available */
+} KilnRenderGpuFrames;         /* 168 bytes */
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -572,6 +608,10 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* faces_release)(KilnHandle batch);
     KilnResult(KILN_CALL* faces_clear)(KilnOwner owner);
     KilnResult(KILN_CALL* faces_status)(KilnRenderFacesStatus* out);
+    /* ---- v8 (since 0.2.0-dev.32.17; check header.size >= offsetof(KilnRenderApi, gpu_frames) + sizeof(void*)) ----
+     * gpu_frames: the GPU frame clock (KilnRenderGpuFrames above). KILN_OK with available 1 or 0 (detail says why);
+     *   KILN_ERR_INVALID_ARGUMENT: out NULL or out->size short. Any thread. */
+    KilnResult(KILN_CALL* gpu_frames)(KilnRenderGpuFrames* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -589,8 +629,13 @@ static_assert(offsetof(KilnRenderApi, outline_shape) == 160, "v5 mesh shapes are
 static_assert(offsetof(KilnRenderApi, outline_shape_status) == 168, "v5 ends at 176 bytes");
 static_assert(offsetof(KilnRenderApi, image_quad) == 176, "v6 image_quad and render textures are appended at 176");
 static_assert(offsetof(KilnRenderApi, texture_status) == 240, "kiln.render v6 ends at 248 bytes");
-static_assert(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRenderApi, faces_status) == 296 &&
-              sizeof(KilnRenderApi) == 304, "kiln.render v7 world faces are appended at 248 (304 bytes)");
+static_assert(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRenderApi, faces_status) == 296,
+              "kiln.render v7 world faces are appended at 248 (v7 ends at 304 bytes)");
+static_assert(offsetof(KilnRenderApi, gpu_frames) == 304 && sizeof(KilnRenderApi) == 312,
+              "kiln.render v8's GPU frame clock is appended at 304 (312 bytes)");
+static_assert(offsetof(KilnRenderGpuFrames, next) == 8 && offsetof(KilnRenderGpuFrames, frames_in_flight) == 32 &&
+              offsetof(KilnRenderGpuFrames, detail) == 40 && sizeof(KilnRenderGpuFrames) == 168,
+              "KilnRenderGpuFrames is 168 bytes");
 static_assert(sizeof(KilnRenderFace) == 40, "KilnRenderFace is 40 bytes");
 static_assert(offsetof(KilnRenderFaceBatch, origin) == 8 && offsetof(KilnRenderFaceBatch, depth_mode) == 32 &&
               offsetof(KilnRenderFaceBatch, priority) == 48 && sizeof(KilnRenderFaceBatch) == 64, "KilnRenderFaceBatch is 64 bytes");

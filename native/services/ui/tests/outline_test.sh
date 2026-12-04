@@ -17,5 +17,6 @@ for f in imgui imgui_draw imgui_tables imgui_widgets; do
     g++ "${flags[@]}" -w -I"$imgui" -c "$imgui/$f.cpp" -o "$KILN_OUT/$f.o"
     objs+=("$KILN_OUT/$f.o")
 done
-g++ "${flags[@]}" -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" "$here/render_host_test.cpp" "${objs[@]}" -o "$KILN_OUT/render_host_test"
+g++ "${flags[@]}" -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" -I"$imgui/vulkan-headers/include" "$here/render_host_test.cpp" \
+    "${objs[@]}" -o "$KILN_OUT/render_host_test"
 "$KILN_OUT/render_host_test"

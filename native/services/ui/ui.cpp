@@ -31,6 +31,7 @@
 #include "character_preview.h"
 #include "render_texture.h"
 #include "faces.h"
+#include "gpu_frames.h"
 #include "load_hook.h"
 #include "slider.h"
 #include "overlay_guard_runtime.h"
@@ -946,6 +947,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->on_ready = [](void*) {
         game_ready();
         preview_ready(g_api, g_owner);
+        gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
     };

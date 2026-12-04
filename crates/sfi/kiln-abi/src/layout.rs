@@ -5543,7 +5543,17 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderFacesStatus, frames) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderFacesStatus, detail) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderFacesStatus, depth_detail) == 184);
-    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 304);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderGpuFrames>() == 168);
+    assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderGpuFrames>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderGpuFrames, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderGpuFrames, available) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderGpuFrames, next) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderGpuFrames, submitted) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderGpuFrames, completed) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderGpuFrames, frames_in_flight) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderGpuFrames, reserved) == 36);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderGpuFrames, detail) == 40);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 312);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, status) == 8);
@@ -5583,6 +5593,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, faces_release) == 280);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, faces_clear) == 288);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, faces_status) == 296);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, gpu_frames) == 304);
     assert!(core::mem::size_of::<crate::services::kiln_repl::KilnReplPeerStats>() == 120);
     assert!(core::mem::align_of::<crate::services::kiln_repl::KilnReplPeerStats>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplPeerStats, size) == 0);

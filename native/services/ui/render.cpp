@@ -26,6 +26,7 @@
 #include "services/kiln_render.h"
 #include "render_texture.h"
 #include "faces.h"
+#include "gpu_frames.h"
 #include "ui.h"
 
 namespace kui {
@@ -375,8 +376,9 @@ const KilnRenderApi kTable = {
     // v7 (0.2.0-dev.32.16): world faces (faces.cpp, faces_depth.cpp)
     &kui::faces::create, &kui::faces::set, &kui::faces::options, &kui::faces::info, &kui::faces::release, &kui::faces::clear,
     &kui::faces::status,
+    &kui::gpu_frames::query,  // v8 (0.2.0-dev.32.17): the GPU frame clock (gpu_frames.cpp)
 };
-static_assert(sizeof(kTable) == 304 && offsetof(KilnRenderApi, faces_status) == 296, "kiln.render v7: 304 bytes");
+static_assert(sizeof(kTable) == 312 && offsetof(KilnRenderApi, gpu_frames) == 304, "kiln.render v8: 312 bytes");
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; }
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }

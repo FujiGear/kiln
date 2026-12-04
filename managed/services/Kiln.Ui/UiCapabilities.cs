@@ -33,6 +33,17 @@ internal static unsafe class UiCaps
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
 
+    /// <summary>Tests only: stands in for kiln.client's answer to "is this a dedicated server" (null: ask kiln.client).</summary>
+    internal static bool? ServerForTests;
+
+    /// <summary>This process is a dedicated server, as kiln.client says (false without kiln.client: a test kit, a tool).
+    /// Any thread.</summary>
+    internal static bool DedicatedServer => ServerForTests ?? (Client.Available && Client.IsDedicatedServer);
+
+    /// <summary>render.gpu_frames' reason in a dedicated server (its row and <see cref="Kiln.Render.GpuFrames"/>' Detail).</summary>
+    internal const string GpuFramesServerText =
+        "a dedicated server has no graphics device: the GPU frame clock reads the game client's";
+
     private static void Report()
     {
         if (UiNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
@@ -93,9 +104,15 @@ internal static unsafe class UiCaps
         GameScreenRowsNative.ReportRows();
         // Collected lines have one production consumer: the overlay's Item details window.
         ServiceCaps.LowerFeatures(Service, "ui.values.tooltip_lines");
-        if (!RenderNative.Available) ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability);
+        if (!RenderNative.Available)
+            ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability, Kiln.Render.GpuFramesCapability);
         else
         {
+            // the GPU frame clock (0.2.0-dev.32.17) is kiln.render v8's; kiln-ui itself lowers the feature when its checks,
+            // the character preview's frame link or a sample fail
+            if (!RenderNative.HasGpuFrames)
+                ServiceCaps.LowerOff(Kiln.Render.GpuFramesCapability, CapabilityReason.ServiceOlder,
+                    "kiln.render has no GPU frame clock (older than 0.2.0-dev.32.17)");
             if (RenderNative.ReadStatus() is { Camera: 0 })
                 ServiceCaps.LowerOff("render.camera", CapabilityReason.Faulted, "kiln.render's camera hook is off (see kiln.log)");
             // outlines (0.2.0-dev.30.3) are kiln.render v2's; kiln.render itself lowers the feature when its hooks fail
@@ -103,6 +120,11 @@ internal static unsafe class UiCaps
                 ServiceCaps.LowerOff(Ui.World.OutlineCapability, CapabilityReason.ServiceOlder,
                     "kiln.render has no outlines (v1: an older kiln-core)");
         }
+        // the GPU frame clock in a dedicated server: sigdb has render.gpu_frames on no server build, so the core has no
+        // row of it there (it would read as unknown); the row says wrong-side
+        if (DedicatedServer)
+            ServiceCaps.Report(Kiln.Render.GpuFramesCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide,
+                GpuFramesServerText);
         if (RenderNative.HasTextStyles)
             Capabilities.Report("ui.text_styles", CapabilityState.Available);
         else
