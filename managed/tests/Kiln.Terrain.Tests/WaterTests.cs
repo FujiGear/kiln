@@ -21,6 +21,9 @@ public sealed class WaterTests
         internal WaterStatus RetryStatus = WaterStatus.ChunkNotLoaded;
         internal Action? WaterWriting;
         internal bool ReadBackFails;
+        // The game's Remove lowers a column's surface, whatever cell it aims at (kw-lab, server 27054986).
+        internal bool ColumnRemove;
+        internal readonly List<double> Radii = new();
         internal Action? Waiting;
         internal Task? WaitTask;
         internal Func<CellBox, string?>? SampleRefusal;
@@ -39,7 +42,7 @@ public sealed class WaterTests
         public Task NextTick() { Waits++; Loaded = true; Waiting?.Invoke(); return WaitTask ?? Task.CompletedTask; }
         public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere)
         {
-            Calls.Add("water add");
+            Calls.Add("water add"); Radii.Add(radius);
             if (UnloadedWrites-- > 0) return (RetryStatus, 0);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
@@ -54,9 +57,20 @@ public sealed class WaterTests
         }
         public (WaterStatus Status, int Units) Remove(WorldPosition at, int units, double radius)
         {
-            Calls.Add("water remove");
+            Calls.Add("water remove"); Radii.Add(radius);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
+            if (ColumnRemove)
+            {
+                var left = units;
+                foreach (var k in Wet.Keys.Where(k => k.X == p.X && k.Z == p.Z && Wet[k] > 0).OrderByDescending(k => k.Y).ToArray())
+                {
+                    var m = Math.Min(Wet[k], left);
+                    Wet[k] = (ushort)(Wet[k] - m); left -= m;
+                    if (left == 0) break;
+                }
+                return (WaterStatus.Ok, units - left);
+            }
             var n = Math.Min(Wet.GetValueOrDefault(p), units);
             Wet[p] = (ushort)(Wet.GetValueOrDefault(p) - n);
             return (WaterStatus.Ok, n);
@@ -435,5 +449,45 @@ public sealed class WaterTests
         Assert.True(bases(new(new(8), default, default, false)));
         Assert.False(bases(new(new(7), default, default, false))); Assert.False(bases(new(new(9), default, default, false)));
         Assert.Null(merged.Single(r => r.Flags == BuildFlags.RespectZones).Options.BasePermission);
+    }
+
+    [Fact]
+    public async Task Undo_and_redo_reverse_whole_columns_when_the_game_takes_water_from_the_surface()
+    {
+        // kw-lab: a 4-cell column's undo walked its cells bottom-up, and each Remove lowered the surface instead, so the
+        // upper cells read dry before their turn: half of a filled basin stayed. Removals now go top-down.
+        using var kiln = Start(out var f);
+        f.ColumnRemove = true;
+        var box = Box with { SizeY = 4 };
+        var options = new WaterOptions { Actor = new(94030) };
+        int Units() => Enumerable.Range(0, 4).Sum(i => f.Wet.GetValueOrDefault(new(box.X, box.Y + i, box.Z)));
+        var fill = await kiln.Run(() => Water.Fill(box, options));
+        Assert.Equal(4, fill.CellsAdded);
+        var undo = await kiln.Run(() => Build.Undo("player:94030"));
+        Assert.True(undo!.Complete, undo.Reason); Assert.Equal(4, undo.WaterRestored); Assert.Equal(0, Units());
+        var redo = await kiln.Run(() => Build.Redo("player:94030"));
+        Assert.True(redo!.Complete, redo.Reason); Assert.Equal(4, redo.WaterRestored); Assert.Equal(1024, Units());
+        var clear = await kiln.Run(() => Water.Clear(box, options));
+        Assert.Equal(4, clear.CellsRemoved);
+        undo = await kiln.Run(() => Build.Undo("player:94030"));
+        Assert.True(undo!.Complete, undo.Reason); Assert.Equal(4, undo.WaterRestored); Assert.Equal(1024, Units());
+        redo = await kiln.Run(() => Build.Redo("player:94030"));
+        Assert.True(redo!.Complete, redo.Reason); Assert.Equal(4, redo.WaterRestored); Assert.Equal(0, Units());
+    }
+
+    [Fact]
+    public async Task A_radius_below_half_a_cell_reaches_the_target_column_as_half_a_cell_does()
+    {
+        // kw-lab: the game's Add and Remove reach no column with a radius under half a cell (0.249 m added and removed
+        // nothing and answered OK); 0.25 m reaches the target column.
+        using var kiln = Start(out var f);
+        var options = new WaterOptions { Actor = new(94031) };
+        var pour = await kiln.Run(() => Water.Pour(new(32.25, 52.25, 32.25), 1, .1, options));
+        Assert.True(pour.Ok, pour.Reason);
+        var draw = await kiln.Run(() => Water.Draw(new(32.25, 52.25, 32.25), 1, .01, options));
+        Assert.True(draw.Ok, draw.Reason);
+        Assert.Equal([.25, .25], f.Radii);
+        pour = await kiln.Run(() => Water.Pour(new(32.25, 52.25, 32.25), 1, .75, options));
+        Assert.Equal(.75, f.Radii[^1]);
     }
 }
