@@ -265,7 +265,7 @@ export interface StepRule {
   /** default 1 */
   step?: number;
   integer?: boolean;
-  /** where a step from "nothing set" lands; default the lower end, else 0 */
+  /** where a step from an empty box lands; default the lower end, else 0 */
   start?: number;
 }
 
