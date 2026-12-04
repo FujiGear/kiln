@@ -230,9 +230,18 @@ pub struct BootJson {
     #[serde(default)]
     pub abi: Option<u32>,
     pub pid: u32,
+    /// When the game started, to the second (RFC 3339 UTC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
     pub written: String,
     #[serde(default)]
     pub boot_ms: Option<f64>,
+    /// This boot's random id, which its `capabilities.json` repeats (since 0.2.0-dev.32.17; absent before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_id: Option<String>,
+    /// `started` to the millisecond (RFC 3339 UTC; since 0.2.0-dev.32.17), the same in its `capabilities.json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_started: Option<String>,
     pub side: RunSide,
     #[serde(default)]
     pub exe: Option<ExeInfo>,
@@ -630,6 +639,11 @@ pub struct CapabilitiesJson {
     pub kiln: String,
     pub pid: u32,
     pub written: String,
+    /// The boot this report belongs to: its boot.json's `bootId` and `bootStarted` (since 0.2.0-dev.32.17; absent before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_started: Option<String>,
     pub side: RunSide,
     pub exe: ExeInfo,
     pub hooks: bool,
@@ -642,6 +656,9 @@ pub struct CapabilitiesJson {
 /// Read-only launcher snapshot, paired to a boot that the caller has checked is current.
 /// Missing, malformed, future-format or another run's files mean unknown, never zero holds.
 /// Bound the read: a plugin can register rows, so this is not a trusted-size input.
+/// Since 0.2.0-dev.32.17 both files carry the boot's id: when boot.json has one, the report must carry the same (one
+/// without, or with another, is another boot's). Older cores write none: the report must then be no older than boot.json
+/// (second-resolution times, so a boot.json rewritten later in the run, at a stop, turns the report unknown).
 pub fn read_capabilities_for(game_dir: &Path, boot: &BootJson) -> Option<CapabilitiesJson> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -652,9 +669,13 @@ pub fn read_capabilities_for(game_dir: &Path, boot: &BootJson) -> Option<Capabil
     let exe = boot.exe.as_ref()?;
     let sha = exe.sha256.as_deref().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))?;
     if boot.format != 1 || c.format != 1 || c.generation == 0 || c.pid == 0 || c.pid != boot.pid || c.side != boot.side
-        || c.kiln != boot.kiln || !c.exe.sha256.as_deref()?.eq_ignore_ascii_case(sha) || c.exe.verified != exe.verified
-        || crate::util::parse_rfc3339(&c.written)? < crate::util::parse_rfc3339(&boot.written)? {
+        || c.kiln != boot.kiln || !c.exe.sha256.as_deref()?.eq_ignore_ascii_case(sha) || c.exe.verified != exe.verified {
         return None;
+    }
+    match (boot.boot_id.as_deref().filter(|id| !id.is_empty()), c.boot_id.as_deref()) {
+        (Some(id), Some(other)) => if id != other { return None },
+        (Some(_), None) | (None, Some(_)) => return None,
+        (None, None) => if crate::util::parse_rfc3339(&c.written)? < crate::util::parse_rfc3339(&boot.written)? { return None },
     }
     let mut names = std::collections::HashSet::new();
     if c.capabilities.iter().any(|r| r.name.is_empty() || !names.insert(&r.name)) { return None; }

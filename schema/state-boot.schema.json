@@ -32,12 +32,26 @@
       "minimum": 1,
       "description": "Windows pid of the game process (as Wine reports it)."
     },
+    "started": {
+      "$ref": "common.schema.json#/$defs/time",
+      "description": "When the boot started, to the second."
+    },
     "written": {
       "$ref": "common.schema.json#/$defs/time"
     },
     "bootMs": {
       "type": "number",
       "minimum": 0
+    },
+    "bootId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "Since 0.2.0-dev.32.17: this boot's random id (128 bits as lower-case hex), new at every start. state/capabilities.json carries the same bootId, so a reader can tell that the two files belong to one boot without comparing their second-resolution times. Absent from older cores."
+    },
+    "bootStarted": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Since 0.2.0-dev.32.17: started, to the millisecond (RFC 3339 UTC, e.g. 2026-12-03T16:00:00.250Z; state/progress.json's started). state/capabilities.json carries the same. Absent from older cores."
     },
     "side": {
       "$ref": "common.schema.json#/$defs/runSide"
