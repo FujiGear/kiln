@@ -26,35 +26,24 @@ internal enum WaterWriteStatus
     NotLoaded,
     /// <summary>Add only: the game had no memory for the fill.</summary>
     OutOfMemory,
-    /// <summary>A number out of range: not finite or past the game's range, a radius not above 0 or above
-    /// <see cref="WaterWrites.MaxRadius"/>, units not 1 to <see cref="WaterWrites.MaxUnits"/>, a box's min above its max
-    /// or an X or Z side above <see cref="WaterWrites.MaxBoxSide"/>.</summary>
+    /// <summary>A number Kiln cannot hand the game: not finite or past the game's coordinate range, a radius not above 0
+    /// or without a float value (the game takes an f32), units below 1, or a box's min above its max. There is no cap on
+    /// the radius, the units or the box's size.</summary>
     BadArgs,
     /// <summary>The game's call faulted or answered what Kiln does not know: the water may have changed in part, and the
     /// writes are off for the process.</summary>
     Fault,
     /// <summary>No server world yet, or the game has not updated its water in it yet.</summary>
     NotReady,
-    /// <summary>The server step's <see cref="WaterWrites.CallsPerStep"/> write calls (every caller together) are used up:
-    /// ask again next step.</summary>
-    Budget,
 }
 
 /// <summary>The game's own water writes on the server, for Kiln.Build. Each returns how it ended and the units the game
-/// added or removed (1/256 of a 0.5 m cell); none throws. Tick thread, between two of the game's water updates.</summary>
+/// added or removed (1/256 of a 0.5 m cell); none throws. Tick thread, between two of the game's water updates. Kiln
+/// puts no cap on a radius, an amount or a box and counts no calls a step: a large write is the game's work.</summary>
 internal static unsafe class WaterWrites
 {
     /// <summary>Units in one full 0.5 m cell (0.125 m3).</summary>
     public const int UnitsPerCell = 256;
-    /// <summary>The largest radius of an <see cref="Add(WorldPosition, int, double, bool)"/> or
-    /// <see cref="Remove(WorldPosition, int, double)"/>, in metres (the game's fill queue grows with its cube).</summary>
-    public const double MaxRadius = 8;
-    /// <summary>The most units one call moves: 1024 cells.</summary>
-    public const int MaxUnits = 262144;
-    /// <summary>The longest X or Z side of a <see cref="ClearBox(WorldPosition, WorldPosition)"/> box, as asked, in metres.</summary>
-    public const double MaxBoxSide = 128;
-    /// <summary>Write calls kiln.queries takes a server step, every caller together.</summary>
-    public const int CallsPerStep = 256;
 
     /// <summary>True when the writes work here: <c>queries.water_write</c> is on and kiln.queries has the members.</summary>
     public static bool Available => Capabilities.Is(QueriesCaps.WaterWrite) && QueriesNative.WaterWritten != null;
@@ -128,10 +117,9 @@ internal static unsafe class WaterWrites
             0 => WaterWriteStatus.Ok,
             1 => WaterWriteStatus.Outside,
             2 => WaterWriteStatus.NotLoaded,
-            3 => WaterWriteStatus.OutOfMemory,
+            3 => WaterWriteStatus.OutOfMemory,  // the game's own out-of-memory answer (a very large radius): a status
             4 => WaterWriteStatus.NotReady,
-            5 => WaterWriteStatus.Budget,
-            _ => WaterWriteStatus.Fault,  // 6, or one this Kiln does not know
+            _ => WaterWriteStatus.Fault,  // 6; 5 (BUDGET) is reserved and never answered; or one this Kiln does not know
         },
         QueriesNative.InvalidArgument => WaterWriteStatus.BadArgs,
         QueriesNative.Unavailable => WaterWriteStatus.Off,
@@ -150,13 +138,16 @@ internal static unsafe class WaterWrites
         Size = (uint)sizeof(QueriesNative.WaterWriteRequest), Flags = flags, At = new(at), Radius = radius, Units = (uint)units,
     };
 
-    // kiln.queries' own rules (water_core.h), so a bad number never crosses
+    // kiln.queries' own rules (water_core.h), so a bad number never crosses. Safety only, no caps: NaN and infinity are
+    // refused and a coordinate must fit the game's 32.32 fixed point (2^31 m); the radius must have a float value (the
+    // game takes an f32); units at least 1 (an int, so within the i32 the game reports Add's units in); a box's min at
+    // most its max, any size (kiln.queries clamps it to the simulation's area).
     private static bool Coord(double v) => double.IsFinite(v) && Math.Abs(v) < 2147483647.0;
     private static bool ValidWrite(WorldPosition at, int units, double radius) =>
-        Coord(at.X) && Coord(at.Y) && Coord(at.Z) && double.IsFinite(radius) && radius > 0 && radius <= MaxRadius && units >= 1 && units <= MaxUnits;
+        Coord(at.X) && Coord(at.Y) && Coord(at.Z) && double.IsFinite(radius) && radius > 0 && radius <= float.MaxValue && units >= 1;
     private static bool ValidBox(WorldPosition min, WorldPosition max) =>
         Coord(min.X) && Coord(min.Y) && Coord(min.Z) && Coord(max.X) && Coord(max.Y) && Coord(max.Z) &&
-        min.X <= max.X && min.Y <= max.Y && min.Z <= max.Z && max.X - min.X <= MaxBoxSide && max.Z - min.Z <= MaxBoxSide;
+        min.X <= max.X && min.Y <= max.Y && min.Z <= max.Z;
 
     private static QueriesNative.TableWaterWrites* Table() => Capabilities.Is(QueriesCaps.WaterWrite) ? QueriesNative.WaterWritten : null;
 }

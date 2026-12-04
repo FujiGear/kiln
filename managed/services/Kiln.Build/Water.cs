@@ -8,10 +8,6 @@ public static class Water
 {
     /// <summary>Internal water units in one full voxel cell. API amounts use full cells.</summary>
     public const int UnitsPerCell = 256;
-    /// <summary>Safety bound for the game's cubic temporary queue, in metres.</summary>
-    public const double MaxRadius = 8;
-    // A whole column must fit the native water probe budget even when re-read after a write.
-    internal const int MaxColumnHeight = 128;
     internal static IWaterWrites Writes = new NativeWaterWrites();
     internal static IWaterWorld World = new BuildWaterWorld();
     internal static bool RawAvailable => Build.Available && Capabilities.Is("build.read") && Queries.WaterAvailable && Writes.Available;
@@ -43,40 +39,42 @@ public static class Water
         return new(checked((int)Math.Floor((p.X - g.Origin.X) / g.CellSize)),
             checked((int)Math.Floor((p.Y - g.Origin.Y) / g.CellSize)), checked((int)Math.Floor((p.Z - g.Origin.Z) / g.CellSize)));
     }
+    // No water cap on the box (the old 128-cell column height is gone): Kiln.Build's own box rule, and cell coordinates
+    // that must not overflow an int (CellBox's own fields).
     internal static void CheckBox(CellBox box)
     {
         Build.CheckBox(box);
         if ((long)box.X + box.SizeX > int.MaxValue || (long)box.Y + box.SizeY > int.MaxValue || (long)box.Z + box.SizeZ > int.MaxValue)
             throw new ArgumentException("water box coordinates overflow", nameof(box));
-        if (box.SizeY > MaxColumnHeight)
-            throw new ArgumentException($"water columns are at most {MaxColumnHeight} cells tall per edit (sampling safety budget)", nameof(box));
     }
     private static WaterOptions Options(WaterOptions? options)
     {
         var o = options ?? new();
         const BuildFlags allowed = BuildFlags.InBases | BuildFlags.RespectZones | BuildFlags.Transient | BuildFlags.GameSave | BuildFlags.DryRun;
         if ((o.Flags & ~allowed) != 0 || (o.Flags & (BuildFlags.Transient | BuildFlags.GameSave)) == (BuildFlags.Transient | BuildFlags.GameSave)
-            || o.LoadTimeout < TimeSpan.Zero || o.ColumnsPerStep is < 1 or > 64)
-            throw new ArgumentException("invalid water flags, timeout or column budget", nameof(options));
+            || o.LoadTimeout < TimeSpan.Zero || o.ColumnsPerStep < 1)
+            throw new ArgumentException("invalid water flags, timeout or columns per step (1 or more)", nameof(options));
         o.Transaction?.Validate(o.BuildOptions);
         return o;
     }
 
     /// <summary>Calls the game's Add with a full-cell volume and radius in metres. Water can leave the affected box.
-    /// Radius is above 0 through MaxRadius; one under half a cell acts as half a cell (the target column), the smallest
-    /// the game reaches. Amounts are rounded to 1/256 cell. The sampled affected box is at most 128 cells tall.
+    /// Radius is above 0, with no cap (a large one is the game's work); one under half a cell acts as half a cell (the
+    /// target column), the smallest the game reaches. Amounts are rounded to 1/256 cell.
     /// Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static Task<WaterResult> Pour(WorldPosition at, double cells, double radius = .5, WaterOptions? options = null) => Point(at, cells, radius, options, false);
-    /// <summary>Calls the game's Remove with a full-cell volume and radius in metres. Same safety bounds as Pour.
+    /// <summary>Calls the game's Remove with a full-cell volume and radius in metres. Same rules as Pour.
     /// Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static Task<WaterResult> Draw(WorldPosition at, double cells, double radius = .5, WaterOptions? options = null) => Point(at, cells, radius, options, true);
     private static async Task<WaterResult> Point(WorldPosition at, double cells, double radius, WaterOptions? options, bool draw)
     {
+        // Safety only, no caps: NaN and infinity are refused; the amount in units must fit the int the game's call takes
+        // (and the i32 its Add reports); the radius must have a float value (the game takes an f32).
         if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !double.IsFinite(at.Z)
-            || !double.IsFinite(cells) || cells < 0 || cells * UnitsPerCell > Writes.MaxUnits
-            || !double.IsFinite(radius) || radius <= 0 || radius > MaxRadius)
+            || !double.IsFinite(cells) || cells < 0 || cells * UnitsPerCell > int.MaxValue
+            || !double.IsFinite(radius) || radius <= 0 || radius > float.MaxValue)
             throw new ArgumentException("water position, amount or radius is invalid");
         Ensure(); var o = Options(options);
         // The game's Add and Remove reach no column with a radius under half a cell: they change nothing and answer OK
@@ -105,17 +103,17 @@ public static class Water
     {
         Ensure(); CheckBox(box); return await Run(box, Options(options), Mode.Clear, default, 0, 0);
     }
-    /// <summary>Samples one XZ column over [yMin, yMax), at most 128 cells. No writes or waits.
+    /// <summary>Samples one XZ column over [yMin, yMax). No writes or waits.
     /// Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static WaterColumn Column(int x, int z, int yMin, int yMax)
     {
         Ensure();
         var size = (long)yMax - yMin;
-        if (size <= 0 || size > MaxColumnHeight) throw new ArgumentException("invalid water column height");
+        if (size <= 0 || size > int.MaxValue) throw new ArgumentException("invalid water column height");  // CellBox's int size
         var box = new CellBox(x, yMin, z, 1, (int)size, 1); CheckBox(box);
         var (units, why) = World.Sample(box);
-        if (Retry(why)) why = why == "WorldNotReady" ? "the server's water is not ready yet" : "the step's water read budget is spent; ask next step";
+        if (Retry(why)) why = why == "WorldNotReady" ? "the server's water is not ready yet" : "this mod's frame-read budget for the step is spent; ask next step";
         return new(units is not null, why, box, units is null ? Array.Empty<ushort>() : Array.AsReadOnly(units));
     }
     /// <summary>Reads the current WaterWorldResource and its reflected enum by name; Unknown if unavailable or unfamiliar.
@@ -214,7 +212,7 @@ public static class Water
                 {
                     if (attempted)
                     {
-                        // A water-chunk/budget wait crosses a simulation step. Re-plan from the new world, not the
+                        // A water-chunk or refused-read wait crosses a simulation step. Re-plan from the new world, not the
                         // volume and voxel occupancy seen before the wait (which could otherwise overfill a column).
                         if (mode == Mode.Fill && !World.IsLoaded(column)) return (WaterStatus.NotReady, 0);
                         var current = World.Sample(column);
@@ -351,7 +349,7 @@ public static class Water
     }
     private static bool SessionEnded(long generation) => generation != Lifecycle.ServerSession
         || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle || ModContext.CurrentMod?.Unloading == true;
-    private static bool Retry(string why) => why is "BudgetExceeded" or "FrameBudget" or "WorldNotReady";
+    private static bool Retry(string why) => why is "FrameBudget" or "WorldNotReady";
     private static async Task<(WaterStatus Status, int Units, string Refusal)> Write(Func<(WaterStatus Status, int Units)> write, WaterOptions options, CellBox box, long generation)
     {
         var start = DateTime.UtcNow;
@@ -376,7 +374,7 @@ public static class Water
         WaterStatus.ChunkNotLoaded => "that water isn't loaded yet, or the game's water isn't running (timed out)",
         WaterStatus.OutOfMemory => "the game ran out of room for water",
         WaterStatus.NotReady => "the server's water is not ready yet (timed out)",
-        WaterStatus.Budget => "the step's water write budget is spent (timed out)",
+        WaterStatus.Budget => "the water could not be read again before the timeout",
         WaterStatus.BadArguments => "the game refused the water position, amount or radius",
         _ => "the game's water operation faulted",
     };

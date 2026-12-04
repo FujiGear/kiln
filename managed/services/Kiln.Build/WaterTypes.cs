@@ -30,9 +30,9 @@ public sealed record WaterOptions
     public bool Journal { get; init; } = true;
     /// <summary>History label; null is treated as an empty label.</summary>
     public string Label { get; init; } = "";
-    /// <summary>Maximum wait for each missing chunk or water-read budget. Default 20 seconds.</summary>
+    /// <summary>Maximum wait for each missing chunk or refused water read. Default 20 seconds.</summary>
     public TimeSpan LoadTimeout { get; init; } = TimeSpan.FromSeconds(20);
-    /// <summary>Maximum columns processed before yielding to the next update (1 to 64). Default 1.</summary>
+    /// <summary>Maximum columns processed before yielding to the next update (1 or more, no upper limit). Default 1.</summary>
     public int ColumnsPerStep { get; init; } = 1;
     /// <summary>Optional additional check on every touched base (including with InBases). False refuses the edit.
     /// Can call Kiln.Blocks' Bases.MayBuild for an own-bases-only policy. Null adds no check.</summary>
@@ -77,7 +77,6 @@ internal enum WaterStatus { Ok, Off, WrongThread, OutsideArea, ChunkNotLoaded, O
 internal interface IWaterWrites
 {
     bool Available { get; }
-    int MaxUnits => int.MaxValue;
     (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere);
     (WaterStatus Status, int Units) Remove(WorldPosition at, int units, double radius);
     (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max);

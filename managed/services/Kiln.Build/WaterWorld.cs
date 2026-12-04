@@ -91,7 +91,6 @@ internal sealed class BuildWaterWorld : IWaterWorld
 internal sealed class NativeWaterWrites : IWaterWrites
 {
     public bool Available => WaterWrites.Available;
-    public int MaxUnits => WaterWrites.MaxUnits;
     public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere) => Map(WaterWrites.Add(at, units, radius, sphere));
     public (WaterStatus Status, int Units) Remove(WorldPosition at, int units, double radius) => Map(WaterWrites.Remove(at, units, radius));
     public (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max) => Map(WaterWrites.ClearBox(min, max));
@@ -105,7 +104,6 @@ internal sealed class NativeWaterWrites : IWaterWrites
         WaterWriteStatus.OutOfMemory => WaterStatus.OutOfMemory,
         WaterWriteStatus.BadArgs => WaterStatus.BadArguments,
         WaterWriteStatus.NotReady => WaterStatus.NotReady,
-        WaterWriteStatus.Budget => WaterStatus.Budget,
         _ => WaterStatus.Fault,
     }, result.Units);
 }

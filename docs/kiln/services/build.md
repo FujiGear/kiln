@@ -160,15 +160,19 @@ but the underlying `Queries.WaterDepth` has about 2 cm precision: these are esti
 
 `WaterOptions` carries `Actor`, `Flags`, `Transaction`, `Journal`, `Label`, `LoadTimeout`, `ColumnsPerStep` and
 `BasePermission`. Pours never use the game's sphere fill: in a lab it added 2 or 3 of 10 cells.
-The default is one column per step. Missing voxel/water chunks and spent read/write budgets wait for later ticks,
-up to the timeout (default 20 seconds); wrong-thread, outside-area, memory and fault refusals have plain reasons.
+The default is one column per step (`ColumnsPerStep`: 1 or more, no upper limit). Missing voxel/water chunks, and water
+reads the server's strict frame-read budget refuses, wait for later ticks, up to the timeout (default 20 seconds);
+wrong-thread, outside-area, memory and fault refusals have plain reasons.
 The game answers "not loaded" both for an inactive water chunk and when its water is not running at all, so a pour
 that keeps getting that answer ends at the timeout with "that water isn't loaded yet, or the game's water isn't running".
 `Draw` cannot distinguish an inactive water chunk from a dry one: the game's Remove returns zero for both, while
 requesting an inactive chunk. A zero-volume draw therefore does not prove the water chunk was loaded.
 `Clear` does not wait for voxel tiles; the game's clear supports inactive water chunks too.
-Radius must be above zero and at most 8 metres, and sampled columns are limited to 128 cells of height per edit.
-These are bounds for the game's cubic queue and the per-step water probe budget, not mod selection policy.
+Kiln puts no cap on the radius, the amount or a column's height, and no per-step budget on water reads or writes: a
+large request is the game's work (its fill grows with the radius cubed; when it runs out of room, the edit ends with
+"the game ran out of room for water"). Only safety checks stay: finite numbers, a radius above zero that fits a float,
+an amount that fits a 32-bit count, and Kiln.Build's own box rule, the same as for voxel edits (at most 4096 cells an
+axis and 4,194,304 cells a box; a pour's or draw's box spans its radius and volume).
 A radius under half a cell (0.25 m) acts as half a cell, the target column alone: the game's Add and Remove reach no
 column with less (they change nothing and answer OK).
 A partial operation returns its actual added/removed amounts and retains its successful patches for undo.

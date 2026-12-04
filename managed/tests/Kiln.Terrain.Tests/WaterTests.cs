@@ -332,8 +332,29 @@ public sealed class WaterTests
         var r = await kiln.Run(() => Water.Fill(Box with { SizeX = 3 }, new() { ColumnsPerStep = 1, Journal = false }));
         Assert.True(r.Ok, r.Reason); Assert.Equal(3, r.Columns); Assert.Equal(2, f.Waits);
         await Assert.ThrowsAsync<ArgumentException>(() => kiln.Run(() => Water.Pour(new(32, 52, 32), double.NaN)));
-        await Assert.ThrowsAsync<ArgumentException>(() => kiln.Run(() => Water.Draw(new(32, 52, 32), 1, 100)));
+        await Assert.ThrowsAsync<ArgumentException>(() => kiln.Run(() => Water.Draw(new(32, 52, 32), 1, double.PositiveInfinity)));
+        await Assert.ThrowsAsync<ArgumentException>(() => kiln.Run(() => Water.Fill(Box, new() { ColumnsPerStep = 0 })));
         Assert.NotNull(r.DisplayName); Assert.NotNull(r.Reason); Assert.NotNull(new WaterOptions().DisplayName);
+    }
+
+    [Fact]
+    public async Task Large_requests_go_through_past_the_old_caps()
+    {
+        using var kiln = Start(out var f);
+        // a radius past the old 8 m cap reaches the game as asked
+        var r = await kiln.Run(() => Water.Pour(new(32, 52, 32), 4, 12, new() { Journal = false, ColumnsPerStep = 10_000 }));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(12, f.Radii[^1]); Assert.Equal(4, r.CellsAdded);
+        r = await kiln.Run(() => Water.Draw(new(32, 52, 32), 4, 20, new() { Journal = false, ColumnsPerStep = 10_000 }));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(20, f.Radii[^1]);
+        // a column taller than the old 128 cells
+        var column = kiln.Run(() => Water.Column(64, 64, 0, 200));
+        Assert.True(column.Ok, column.Reason); Assert.Equal(200, column.Units.Count);
+        // more than the old 64 columns a step, each 200 cells tall: one step, no yield
+        var waits = f.Waits;
+        r = await kiln.Run(() => Water.Clear(new CellBox(64, 0, 64, 10, 200, 10), new() { ColumnsPerStep = 100, Journal = false }));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(100, r.Columns); Assert.Equal(waits, f.Waits);
+        r = await kiln.Run(() => Water.Fill(new CellBox(200, 0, 200, 9, 200, 9), new() { ColumnsPerStep = 81, Journal = false, Flags = BuildFlags.DryRun }));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(81, r.Columns); Assert.Equal(waits, f.Waits);
     }
     [Fact]
     public async Task Undo_and_redo_recheck_the_edit_rules_before_writing_water()
@@ -391,7 +412,7 @@ public sealed class WaterTests
         var r = await kiln.Run(() => Water.Fill(Box, new() { Actor = new(94016) }));
         Assert.True(r.Ok, r.Reason);
         var top = Box.Min with { Y = Box.Y + 1 };
-        f.SampleRefusal = b => b.SizeY == 1 && b.Contains(Box.Min) ? "BudgetExceeded" : null;
+        f.SampleRefusal = b => b.SizeY == 1 && b.Contains(Box.Min) ? "FrameBudget" : null;
         await Assert.ThrowsAsync<BuildException>(() => kiln.Run(() => Build.Undo("player:94016", TimeSpan.Zero)));
         Assert.Equal(0, f.Wet[top]); // the top cell was drawn back before the stall (removals go from the surface down)
         f.SampleRefusal = null;

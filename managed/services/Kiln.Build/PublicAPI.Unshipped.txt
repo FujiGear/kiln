@@ -70,7 +70,6 @@ Kiln.WaterResult.Ok.init -> void
 Kiln.WaterResult.Reason.get -> string!
 Kiln.WaterResult.Reason.init -> void
 Kiln.WaterResult.WaterResult(bool Ok, string! Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId) -> void
-const Kiln.Water.MaxRadius = 8 -> double
 const Kiln.Water.UnitsPerCell = 256 -> int
 override Kiln.WaterColumn.Equals(object? obj) -> bool
 override Kiln.WaterColumn.GetHashCode() -> int
