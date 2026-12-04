@@ -101,6 +101,7 @@ enum: Off, Unlimited, BuildingArea
 - `static Default { get; } -> GlideBoostRule` — The default boost: every value at its default.
 - `Lift { get; init; } -> double` — Upward acceleration while boosting, m/s2 (default 0: the boost goes where the glider points; a "jetpack" might use...
 - `MaxSpeed { get; init; } -> double` — The boost accelerates up to this speed, m/s (default 35).
+- `MaxStrength { get; init; } -> double?` `upcoming` — The highest glider boost strength a player may pick in creative mode, 1 to 50; null (the default) = 50.
 - `const SpeedLimit = 120 -> double` — The fastest any rule may make a boosted glider, m/s.
 - `Thrust { get; init; } -> double` — Acceleration along the glider's heading (it turns toward where the player looks) while sprint is held, m/s2.
 
