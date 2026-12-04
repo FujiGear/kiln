@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 using Kiln.Host;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace Kiln.Host.Tests;
@@ -21,6 +24,42 @@ public sealed class PreTimingHostTests : ModsFixture
     {
         PreTiming.ResetForTests();
         base.Dispose();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void* NoTimingTable(KilnStr name, uint version) => null;
+
+    [Fact]
+    public unsafe void The_first_slow_step_resolves_its_native_table_without_allocating()
+    {
+        var api = new KilnApi { Service = &NoTimingTable };
+        _ = api.Service(default, 1); // warm the reverse P/Invoke thunk, outside the measurement
+        var runtime = (HostRuntime)RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
+        typeof(HostRuntime).GetField("_api", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(runtime, Pointer.Box(&api, typeof(KilnApi*)));
+        var note = typeof(HostRuntime).GetMethod("NoteSlowest", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<Action>(runtime);
+        var label = new PreTiming.Label("kiln first note");
+        _ = label.Utf8;
+        PreTiming.Account(label, PreTiming.TicksOf(60));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        note();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void A_mods_timing_label_is_ready_before_its_first_Pre()
+    {
+        InstallHello();
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var mod = mods.Find("hello")!;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _ = mod.PreLabel.Utf8;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
     }
 
     [Fact]

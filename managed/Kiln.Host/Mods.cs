@@ -605,6 +605,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 Manifest = manifest, Directory = directory, Context = alc, Instance = instance, ModContext = context,
                 Owner = owner, ResolvedDependencies = dependencies,
             };
+            _ = mod.PreLabel; // prepare timing identity/UTF-8 at load, not at the first Pre
             _mods.Add(mod);
             _byId[mod.Id] = mod;
             var record = RecordById(manifest.Id);

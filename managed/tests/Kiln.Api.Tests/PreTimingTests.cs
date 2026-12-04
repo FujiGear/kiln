@@ -93,6 +93,45 @@ public sealed class PreTimingTests : KilnTest
         Assert.True(Backend.Logged("tick boom"));
     }
 
+    private sealed class AllocationQueuedEvent : KilnEvent;
+
+    [Fact]
+    public void Timing_the_first_queued_dispatch_does_not_allocate_a_label()
+    {
+        Events.On<AllocationQueuedEvent>(_ => Spend(60));
+        Events.Post(new AllocationQueuedEvent()); // warm the event bus, but not its queued timing label
+        Events.Enqueue(new AllocationQueuedEvent());
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Events.DrainQueued();
+        _ = PreTiming.Worst(out _)?.Utf8;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void Writing_a_slow_warning_is_not_charged_to_the_next_handler()
+    {
+        PreTiming.Warn = text => { _warned.Add(text); Spend(800); };
+        ServiceTick.Add("kiln slow", (in TickInfo _) => Spend(300));
+        ServiceTick.Add("kiln fast after warning", (in TickInfo _) => Spend(1));
+        PreTiming.BeginStep();
+        Step();
+        Assert.Equal(new[] { "kiln slow took 300 ms in Pre" }, _warned);
+        Assert.Equal("kiln slow", PreTiming.Worst(out _)?.Name);
+    }
+
+    [Fact]
+    public void The_first_slow_note_does_not_allocate_its_encoded_name()
+    {
+        var warm = new PreTiming.Label("warm");
+        _ = warm.Utf8;
+        var label = new PreTiming.Label("kiln cold note");
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _ = label.Utf8;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
+    }
+
     [Fact]
     public void Timing_a_call_allocates_nothing()
     {

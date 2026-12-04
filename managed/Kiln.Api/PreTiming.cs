@@ -13,8 +13,8 @@ namespace Kiln;
 /// tick-stats.jsonl's worst step (<c>worst.hostSlow</c>).
 /// </summary>
 /// <remarks>The thread that drives the mods (Kiln.Host drives one world at a time, under its drive lock). A timed call
-/// costs one <see cref="Stopwatch.GetTimestamp"/> and a compare and allocates nothing: a handler's name is made once,
-/// its UTF-8 copy at its first note, a log line only when it warns.</remarks>
+/// uses <see cref="Stopwatch.GetTimestamp"/> and compares and allocates nothing: a handler's name is made once,
+/// its UTF-8 copy alongside it, a log line only when it warns.</remarks>
 internal static class PreTiming
 {
     /// <summary>One timed handler: its name, made once, and the session it last warned in.</summary>
@@ -22,10 +22,8 @@ internal static class PreTiming
     {
         public readonly string Name = name;
         internal int WarnedIn = -1;
-        private byte[]? _utf8;
-
-        /// <summary>The name as UTF-8 (for the core's note), made at the first use.</summary>
-        public byte[] Utf8 => _utf8 ??= Encoding.UTF8.GetBytes(Name);
+        /// <summary>The name as UTF-8, prepared with the label, never on its first slow note.</summary>
+        public byte[] Utf8 { get; } = Encoding.UTF8.GetBytes(name);
     }
 
     /// <summary>A call longer than this logs once per handler per session.</summary>
@@ -55,7 +53,7 @@ internal static class PreTiming
     {
         var now = Now();
         Account(label, now - start);
-        return now;
+        return Now(); // warning output can block: never charge its time to the next handler
     }
 
     /// <summary>One call of <paramref name="label"/> that took <paramref name="ticks"/> Stopwatch ticks.</summary>

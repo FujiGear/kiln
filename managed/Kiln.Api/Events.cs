@@ -454,6 +454,7 @@ public static class Events
         ArgumentNullException.ThrowIfNull(ev);
         RequireTickDispatch(ev);
         if (Queued.Count >= 65536) throw new InvalidOperationException("more than 65536 events are waiting for the tick thread");
+        _ = QueuedLabel(ev.GetType()); // prepare an unseen derived event's timing name before the tick's drain
         Queued.Enqueue(ev);
     }
 
@@ -591,24 +592,19 @@ public static class Events
             {
                 Backend.Current.Log(0, LogLevel.Error, $"events: queued {ev.GetType().Name} failed: {e.Message}");
             }
-            // each queued event's dispatch is timed (PreTiming); its name is made only for a slow one
+            // each queued event's dispatch is timed; its name was prepared at registration or enqueue
             var now = PreTiming.Now();
             if (now - t >= PreTiming.NoteTicks) PreTiming.Account(QueuedLabel(ev.GetType()), now - t);
-            t = now;
+            t = PreTiming.Now(); // exclude timing/warning output from the next event's dispatch
         }
     }
 
-    // The tick thread's names for slow queued events (DrainQueued), one per event type.
-    private static readonly Dictionary<Type, PreTiming.Label> QueuedLabels = new();
+    // Names are prepared before dispatch, without keeping a collectible mod's event type alive after unload.
+    private static readonly ConditionalWeakTable<Type, PreTiming.Label> QueuedLabels = new();
 
     private static PreTiming.Label QueuedLabel(Type type)
     {
-        lock (QueuedLabels)
-        {
-            if (!QueuedLabels.TryGetValue(type, out var label))
-                QueuedLabels[type] = label = new PreTiming.Label("kiln queued event " + type.Name);
-            return label;
-        }
+        return QueuedLabels.GetValue(type, static t => new PreTiming.Label("kiln queued event " + t.Name));
     }
 
     /// <summary>Makes <paramref name="mod"/>'s unload drop its subscriptions and the bus's caches of its types.</summary>
@@ -627,6 +623,7 @@ public static class Events
         Action<object> invoke, object? target, EventFilter? filter = null)
     {
         if (!typeof(KilnEvent).IsAssignableFrom(type)) throw new ArgumentException($"{type} is not a KilnEvent");
+        _ = QueuedLabel(type);
         var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         EventSubscription sub;

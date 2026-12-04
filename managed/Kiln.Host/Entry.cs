@@ -726,8 +726,13 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         if (!_tickStatsHostLooked)
         {
             _tickStatsHostLooked = true;
-            var table = (TickStatsHostApi*)Service("kiln.internal.tickstats.host", 1);
-            if (table != null && table->Size >= (uint)sizeof(TickStatsHostApi) && table->NoteSlow != null) _tickStatsHost = table;
+            // A static UTF-8 literal, not Service()/NativeCalls.WithUtf8: even this first slow step allocates nothing.
+            ReadOnlySpan<byte> service = "kiln.internal.tickstats.host"u8;
+            fixed (byte* p = service)
+            {
+                var table = (TickStatsHostApi*)_api->Service(new KilnStr { Ptr = p, Len = (nuint)service.Length }, 1);
+                if (table != null && table->Size >= (uint)sizeof(TickStatsHostApi) && table->NoteSlow != null) _tickStatsHost = table;
+            }
         }
         if (_tickStatsHost == null) return;
         var name = label.Utf8;
