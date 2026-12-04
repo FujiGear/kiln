@@ -43,8 +43,8 @@ public sealed unsafe class WaterWritesTests
     [InlineData(3, 0u, WaterWriteStatus.Off)]      // KILN_ERR_UNAVAILABLE
     [InlineData(4, 0u, WaterWriteStatus.WrongThread)]
     [InlineData(7, 0u, WaterWriteStatus.Fault)]    // any other code
-    public void Every_native_answer_is_one_status(int rc, uint status, WaterWriteStatus want) =>
-        Assert.Equal(want, WaterWrites.Map(rc, status));
+    public void Every_native_answer_is_one_status(int rc, uint status, object want) =>  // object: the enum is internal
+        Assert.Equal((WaterWriteStatus)want, WaterWrites.Map(rc, status));
 
     [Fact]
     public void The_numbers_are_checked_before_the_table_is_asked()
