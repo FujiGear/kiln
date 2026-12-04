@@ -683,13 +683,14 @@ bool water_save_bounds(const float* box, float* out) {
 
 // One bound of a record as the save file keeps it and its load reads it back (docs/re/build.md §12): the save writes
 // trunc(2 v + 0.5 sign(v)) as an i32 of half metres (server 27054986 0x6fccd0: mulss 2.0, addss the sign times 0.5,
-// cvttss2si), the load reads i * 0.5. In float, as the game computes it. False when that i32 cannot hold it (or v is
-// not finite): the game's own value then stands.
+// cvttss2si), the load reads i * 0.5. In float, as the game computes it. False when that i32 cannot hold it (2 v from
+// -2^31 up to below 2^31; past it cvttss2si gives its "integer indefinite") or v is not finite: the game's own value
+// then stands.
 bool kept_bound(float v, float* out) {
     if (!std::isfinite(v)) return false;
     float twice = v * 2.0f;
     twice += v > 0.f ? 0.5f : v < 0.f ? -0.5f : 0.f;
-    if (!(twice > -2147483648.f && twice < 2147483648.f)) return false;
+    if (!(twice >= -2147483648.f && twice < 2147483648.f)) return false;
     *out = static_cast<float>(static_cast<int32_t>(twice)) * 0.5f;
     return true;
 }
@@ -712,19 +713,33 @@ WaterSave water_save_box(const float* box, bool fix_bases, float* out) {
 }
 
 // kiln/config/build.json {"fixBaseWaterSave": false}: the server admin's switch for the base water fix (read once, at
-// start). The value when the file says it, nothing otherwise (no file, another type, a typo: the default, on). A tiny
-// reader for one boolean key, as combat.json's: whitespace-tolerant, no comments, the first "fixBaseWaterSave" key wins.
+// start). The value when the file says it, nothing otherwise (no file, another type, a typo: the default, on). A small
+// reader for one key of the top-level object: strings (with their escapes) and nested objects or arrays are stepped
+// over, the first such key wins, its value must be exactly true or false; no comments.
 std::optional<bool> fix_base_water_save_setting(std::string_view text) {
-    const std::string_view key = "\"fixBaseWaterSave\"";
-    const size_t k = text.find(key);
-    if (k == std::string_view::npos) return std::nullopt;
-    size_t i = k + key.size();
-    auto ws = [&] { while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n')) ++i; };
-    ws();
-    if (i >= text.size() || text[i] != ':') return std::nullopt;
-    ++i, ws();
-    if (text.substr(i, 4) == "true") return true;
-    if (text.substr(i, 5) == "false") return false;
+    constexpr std::string_view ws = " \t\r\n";
+    int depth = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c == '{' || c == '[') ++depth;
+        else if (c == '}' || c == ']') --depth;
+        if (c != '"') continue;
+        const size_t start = ++i;
+        while (i < text.size() && text[i] != '"') i += text[i] == '\\' ? 2 : 1;
+        if (i >= text.size()) return std::nullopt;
+        if (depth != 1 || text.substr(start, i - start) != "fixBaseWaterSave") continue;
+        size_t j = text.find_first_not_of(ws, i + 1);
+        if (j == std::string_view::npos || text[j] != ':') continue;  // a string value, not the key
+        j = text.find_first_not_of(ws, j + 1);
+        if (j == std::string_view::npos) return std::nullopt;
+        auto word = [&](std::string_view w) {
+            const size_t end = j + w.size();
+            return text.substr(j, w.size()) == w && (end == text.size() || std::string_view(" \t\r\n,}").find(text[end]) != std::string_view::npos);
+        };
+        if (word("true")) return true;
+        if (word("false")) return false;
+        return std::nullopt;
+    }
     return std::nullopt;
 }
 
@@ -936,13 +951,21 @@ void read_build_config() {
 
 #ifndef KILN_REGIONS_HOST_TEST
 bool regions_install() {
-    if (!F.persist) return false;
+    if (!F.persist) {
+        KB_W("save regions: off on this game build (build.persist): Kiln's edits outside bases are not kept across a "
+             "restart, and the water save fixes are off (Kiln's boxes, fixBaseWaterSave)");
+        return false;
+    }
     char buf[1024];
     size_t len = 0;
     if (g_api->path(KILN_PATH_DATA, buf, sizeof buf, &len) == KILN_OK)
         g_dir = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(buf), len)) / "kiln.build" / "regions";  // UTF-8
     uintptr_t a = 0;
-    if (g_api->symbol(kstr("build/SaveRegions"), &a) != KILN_OK || !a) return F.persist = false;
+    if (g_api->symbol(kstr("build/SaveRegions"), &a) != KILN_OK || !a) {
+        KB_W("save regions: sigdb name build/SaveRegions not resolved on this game build: Kiln's edits outside bases are "
+             "not kept across a restart, and the water save fixes are off (Kiln's boxes, fixBaseWaterSave)");
+        return F.persist = false;
+    }
     // The builder's three callers (docs/re/build.md §12): only the world save gets Kiln's boxes, or every caller when the
     // world save's site does not resolve. Read before the hook is installed.
     auto site = [](const char* name) {
@@ -953,7 +976,8 @@ bool regions_install() {
     g_sites.base_zones = site("build/RetSaveRegionsBaseZones");
     g_sites.base_query = site("build/RetSaveRegionsBaseQuery");
     if (!g_hook.install(g_api, g_owner, a, reinterpret_cast<void*>(&hk_save_regions), "build/SaveRegions")) {
-        KB_E("hooking the save-region builder failed: Kiln edits outside bases are not saved");
+        KB_E("hooking the save-region builder failed: Kiln edits outside bases are not saved, and the water save fixes are "
+             "off (Kiln's boxes, fixBaseWaterSave)");
         return F.persist = false;
     }
     announce_sites(g_sites);

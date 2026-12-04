@@ -199,7 +199,7 @@
       ]
     },
     "build/WaterSaveRecord": {
-      "comment": "u8 (void* blob, u32* out, const f32 box[8], Handle* sim): the world save's water save of one record, called once per entry of the save-region list after its voxel blob; box = {min xyz, pad, max xyz, pad} in world metres, 16-byte aligned. It counts the record's water columns from box (floor of 2 min, then trunc of 2 (max - min) a side); the load counts them from the bounds the save file keeps, in whole half metres (docs/re/build.md §12). kiln.build hands a Kiln box's save the box's chunk bounds; optional (no feature): without it water inside Kiln's boxes is not kept",
+      "comment": "u8 (void* blob, u32* out, const f32 box[8], Handle* sim): the world save's water save of one record, called once per entry of the save-region list after its voxel blob; box = {min xyz, pad, max xyz, pad} in world metres, 16-byte aligned. It counts the record's water columns from box (floor of 2 min, then trunc of 2 (max - min) a side); the load counts them from the bounds the save file keeps, in whole half metres (docs/re/build.md §12). kiln.build hands a Kiln box's save the box's chunk bounds and, with kiln/config/build.json fixBaseWaterSave on (the default), every other record's (every base's) its bounds as the save file keeps them, so base water comes back where it was; optional (no feature): without it water inside Kiln's boxes is not kept and bases keep the game's own water save",
       "find": [
         { "pattern": "48 8B C4 55 48 8D 68 A1 48 81 EC 90 00 00 00 F3 0F 10 15 ?? ?? ?? ?? 41 0F 28 08 41 0F 28 60 10 4D 8B 01 4C 8D 4D E7 0F 29 70 E8 0F 29 4D 07 F3 0F 10 6D 0F F2 41 0F 10 80 ?? ?? ?? ??" }
       ]

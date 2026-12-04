@@ -633,7 +633,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
          static_cast<long long>(L.level),
          L.base_size, static_cast<unsigned long long>(L.world_store), d[0] ? "; " : "", d);
     if (!F.read) return KILN_ERR_UNAVAILABLE;
-    if (F.persist) regions_install();
+    regions_install();  // says in kiln.log when build.persist is off
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     return api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);
