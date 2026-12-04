@@ -50,6 +50,8 @@ void service_dll(const std::filesystem::path& file, std::string_view status, con
 void service_internal_refused(const std::filesystem::path& file, const std::string& text);
 bool service_dll_other_side(const std::filesystem::path& file, std::string_view manifest);
 bool flush();  // a last write of capabilities.json when something is dirty; waits about 2 s at most
+void exit_begins();  // a normal exit begins: capabilities.json keeps the rows as they are now (caps.cpp "The exit")
+void exit_plugins_begin();  // Kiln's own exit steps are over: what plugins report from now on reaches the file
 }  // namespace kiln::caps
 
 #include "kiln_version.h"
@@ -1007,7 +1009,13 @@ void unload_run(uint32_t exit_code, const char* via) {
     // heap is never touched); a normal exit also cancels the queued tasks and signals the running ones (model lock).
     // Neither waits; the pool's park, later in the sequence, is the one bounded wait for its running callbacks.
     tasks_svc::exit_begins();
-    if (exit_code == 0) tasks_svc::exiting();
+    if (exit_code == 0) {
+        // Before anything is told to stop: capabilities.json keeps every row as it is now, so the teardown below
+        // (services take their hooks out and close their rows) does not turn the run's rows off in the file the
+        // launcher and support reports read afterwards. Once per process; waits at most 1 s for the registry.
+        caps::exit_begins();
+        tasks_svc::exiting();
+    }
     if (!g_unload_over) return;
     if (exit_code != 0) {
         // A crash may have stranded the heap or the logger's mutex. Do not allocate, log, poll, or wait, even when
@@ -1059,9 +1067,13 @@ void unload_run(uint32_t exit_code, const char* via) {
     const double park0 = now_ms();
     tasks_svc::park(kUnloadParkMs);   // no task body or done runs from here; the plugins' handlers come after
     c.t0 += now_ms() - park0;         // the park's wait is not the handlers' time
+    // Kiln's own steps are over: a row a plugin reports in its on_unload is its own last word and reaches the file as
+    // reported; the rows only Kiln's own steps changed stay as caps::exit_begins kept them.
+    caps::exit_plugins_begin();
     call_jobs(c, Pick::Plugins);
     // The handlers may have reported rows (kiln.caps): capabilities.json is written a last time when something is
-    // dirty. Its worker's whole wait is bounded at 2 s, outside the handlers' limits.
+    // dirty: the rows of the exit's start, with what the plugins reported in their handlers and any name first
+    // reported during the exit. Its worker's whole wait is bounded at 2 s, outside the handlers' limits.
     if (!unload_flush()) KLOG_W("unload: capabilities.json could not be written a last time");
     std::snprintf(line, sizeof line,
                   "unload: done in %.0f ms (%u faulted, %u given up, %u not called); the process exits",
