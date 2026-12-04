@@ -404,7 +404,12 @@ game would not take back (no room, refused), an inventory not set up in time, a 
 read (it comes back at its level and rarity only), and a gem that sat in a gem slot (it comes back beside its gear, in
 the container, not in the slot). Not kept: the item entities themselves (gear comes back as new items with the same
 values, so data kept on the old item entity, such as Kiln.Saves' instance data, does not follow it) and the prop's own
-water (a barrel's). A prop placed and removed in one entry records neither.
+water (a barrel's). A prop placed and removed in one entry records neither. Where items cannot be read at all, a prop
+whose template has no inventory (game data: no `InventorySetup`; a rock, a tree) records nothing, so its undo stays
+complete and its redo works; any other prop is named as above. The undo is in history (`RedoHistory`) as soon as the
+props are back, before the gives end, and the gives run on Kiln's own ticks: a caller that unloads meanwhile does not
+stop them, and the container is left alone by redo while what it holds was not read after them. A job's rollback
+(`StartJob`) waits for a container's inventory up to the job's `LoadTimeout`.
 
 **State another Kiln service keeps (since 0.2.0-dev.32.17).** An entry can also hold per-entity state that is not cells or
 props: today a loot chest's policy ([`LootChests.SetPolicy`/`ClearPolicy`](loot-chests.md#undo-and-redo-since-020-dev3217)).

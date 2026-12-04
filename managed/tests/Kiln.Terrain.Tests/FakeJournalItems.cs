@@ -2,8 +2,8 @@
 // The items service as Build's history uses it (IJournalItems; since 0.2.0-dev.32.18), for the journal tests: a prop of a
 // container template has one 8-slot inventory (its own entity), empty until the test puts items in. A prop put back is set
 // up after ReadyAfter reads, as the game sets up a new prop's inventory a frame or so later. Gives run at the next tick,
-// as kiln.items runs them in its program and answers then. What Kiln.Items does in the game is lab evidence
-// (out/prop-journal).
+// as kiln.items runs them in its program and answers then. What Kiln.Items does in the game is checked in a running game,
+// not here.
 using Kiln;
 
 namespace TerrainTests;
@@ -40,6 +40,8 @@ internal sealed class FakeJournalItems : IJournalItems
     public bool RealTicks;
     /// <summary>Calls made off the tick thread, where kiln.items refuses to read or give.</summary>
     public int OffTick;
+    /// <summary>Runs at each tick after the gives due then: what a player does in between.</summary>
+    public Action? AfterTick;
     public int Ticks;
     private readonly object _lock = new();
     private readonly List<Action> _due = new();
@@ -151,6 +153,7 @@ internal sealed class FakeJournalItems : IJournalItems
             _due.Clear();
         }
         foreach (var a in due) a();
+        AfterTick?.Invoke();
         return RealTicks ? Build.NextServiceTick() : Task.CompletedTask;
     }
 }

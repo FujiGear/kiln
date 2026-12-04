@@ -197,9 +197,16 @@ internal static class JournalItems
         return new(why, fingerprint);
     }
 
-    private static SlotId SlotOf(InventoryContents now, JournalStack s) =>
-        s.Inventory >= 0 && s.Inventory < now.Inventories.Count && s.Index is >= 0 and <= 7
-            ? SlotId.Of(now.Inventories[s.Inventory].Inventory, s.Index) : default;
+    // The slot the stack was in, as the container put back has it (same inventory position, same index); none when it has
+    // no such slot (a template changed since), and the give goes to any slot.
+    private static SlotId SlotOf(InventoryContents now, JournalStack s)
+    {
+        if (s.Inventory < 0 || s.Inventory >= now.Inventories.Count) return default;
+        var inventory = now.Inventories[s.Inventory].Inventory;
+        foreach (var slot in now.Slots)
+            if (slot.Slot.Inventory == inventory && slot.Slot.Index == s.Index) return slot.Slot;
+        return default;
+    }
 
     private static Task<JournalGive> Give(IJournalItems io, EntityId container, JournalStack s, SlotId slot)
     {

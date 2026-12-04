@@ -2,9 +2,9 @@
 // Undo and redo of journaled prop removals and placements (since 0.2.0-dev.32.18): a removed prop comes back at the scale
 // it had (also one Kiln never set, such as a scattered prop's random size), with the items it held (FakeJournalItems
 // stands in for Kiln.Items) and with the state another service keeps on it (a loot chest's policy in production;
-// MemStatePatch here), and the events list the props a reversal actually put back and removed. The fake kiln.build table stands in for the engine (FakeBuildTable.TemplateScales: the
-// templates' own scales, as game data has them); what the game does with a put-back prop is lab evidence
-// (out/prop-journal).
+// MemStatePatch here), and the events list the props a reversal actually put back and removed. The fake kiln.build table
+// stands in for the engine (FakeBuildTable.TemplateScales: the templates' own scales, as game data has them); what the game
+// does with a put-back prop is checked in a running game, not here.
 using System.Numerics;
 using Kiln;
 using Kiln.TestKit;
@@ -438,6 +438,35 @@ public sealed class BuildPropJournalTests
         Assert.Contains("could not be checked", redo.Reason);
         Assert.Equal(20, kiln.Run(() => items.Of(y).Slots[0].Count));
         Assert.Empty(Build.History(owner));                            // nothing to put back a second time
+    }
+
+    // Item safety: a player who takes items from the chest while the undo gives them back keeps those, and the chest holds
+    // the rest. Redo removes the chest with what it holds then (read at that removal), so a second undo does not give back
+    // what the player took.
+    [Fact]
+    public async Task A_player_who_takes_items_while_they_are_given_back_does_not_get_them_twice()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        const string owner = "player:95041";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95041))));
+        items.AfterTick = () =>                                        // takes 5 right after the gives land
+        {
+            foreach (var (e, inv) in items.Inventories)
+                if (e != x && inv.Slots[0].Item == Wood && inv.Slots[0].Count == 20) inv.Slots[0].Count = 15;
+        };
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        items.AfterTick = null;
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Equal(15, items.Of(FakeBuildTable.LastPlaced).Slots[0].Count);
+
+        var redo = await kiln.Run(() => Build.Redo(owner));            // it holds what the undo saw right after: removed
+        Assert.Equal(1, redo!.PropsRemoved);
+        var again = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(again!.Complete, again.Reason);
+        Assert.Equal(15, items.Of(FakeBuildTable.LastPlaced).Slots[0].Count);
     }
 
     [Fact]
