@@ -154,8 +154,9 @@ bool g_verified = false;
 std::string g_safe_idle;
 std::string g_boot_id, g_boot_started;  // set_boot(): boot.json's bootId and bootStarted, repeated in the file
 // exit_begins(): the rows readers saw when the exit began, by name, which the file keeps from then on (see "The exit")
-std::atomic<bool> g_exit_began{false};  // exit_begins() ran: once per process (a second exit call keeps the first rows)
-bool g_exit_kept = false;               // under g_mutex: g_exit_rows holds them
+std::timed_mutex& g_exit_mutex = *new std::timed_mutex;  // exit_begins(): a concurrent exit call waits for the first's rows
+bool g_exit_began = false;  // under g_exit_mutex: exit_begins() ran, once per process (a second exit call keeps the first rows)
+bool g_exit_kept = false;   // under g_mutex: g_exit_rows holds them
 std::map<std::string, Shown, std::less<>> g_exit_rows;  // under g_mutex
 std::vector<std::string> g_feature_names;
 // Mod fragments' rows (fragment_rows): a fragment's id -> the names its last load reported, as the core's feature rows.
@@ -1273,12 +1274,16 @@ void boot_complete() {
 
 // api.cpp's unload_run at a normal exit (code 0), before kiln.tasks cancels anything and before the first on_unload
 // handler: from now on the file keeps every row as readers see it now (see "The exit"). Once per process: a later call
-// (another exit call during the sequence) keeps the first call's rows, never the teardown's. Waits at most 1 s for the
-// registry (as flush); when it is not had in time, or memory runs out, nothing is kept and the file follows the
-// registry as before. The registry itself is not changed: readers in the process go on seeing what is true now.
+// (another exit call during the sequence) keeps the first call's rows, never the teardown's, and an exit call on
+// another thread at the same time waits until they are kept (it could otherwise run the sequence, and with it the
+// teardown, before they are). Waits at most 1 s for the registry (as flush); when it is not had in time, or memory
+// runs out, nothing is kept and the file follows the registry as before. The registry itself is not changed: readers
+// in the process go on seeing what is true now.
 void exit_begins() {
-    if (g_exit_began.exchange(true, std::memory_order_acq_rel)) return;
     try {
+        std::unique_lock once(g_exit_mutex, std::defer_lock);  // held by the first call for its 1 s at most
+        if (!once.try_lock_for(std::chrono::milliseconds(2000)) || g_exit_began) return;
+        g_exit_began = true;
         std::map<std::string, Shown, std::less<>> rows;  // declared before the lock: the old map goes unlocked
         std::unique_lock lock(g_mutex, std::defer_lock);
         if (!lock.try_lock_for(std::chrono::milliseconds(1000))) {
