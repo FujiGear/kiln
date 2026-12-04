@@ -2398,3 +2398,53 @@ fn a_server_upgrade_replaces_kilns_own_proxy_and_never_chains_it() {
     assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), kiln_proxy("0.2.0-dev+b"));
     install::verify_tree(&game, &server_files(&b)).unwrap();
 }
+
+#[test]
+fn a_readback_failure_rolls_back_the_upgrade_and_its_receipt() {
+    let t = tmp("readback-rollback");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out-b"), &opts(1_793_880_000, "bbbbbbb")).unwrap();
+    let game = t.0.join("EnshroudedServer");
+    put(&game, "enshrouded_server.exe", b"MZ");
+    install::install(&dirs, &server(&game), &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let receipt = std::fs::read(game.join("kiln/.install.json")).unwrap();
+    let mut tamper = |_: Option<f32>, m: &str| {
+        if m == "checking the installed files" {
+            std::fs::write(game.join("dinput8.dll"), b"changed after placement").unwrap();
+        }
+    };
+    let e = install::install(&dirs, &server(&game), &b, &InstallOptions::default(), &mut tamper).unwrap_err();
+    assert_eq!(e.code, ErrorCode::HashMismatch);
+    assert!(e.message.contains("dinput8.dll"), "{}", e.message);
+    assert_eq!(std::fs::read(game.join("kiln/.install.json")).unwrap(), receipt);
+    install::verify_tree(&game, &server_files(&a)).unwrap();
+}
+
+/// Archive streams are not payload. The extractor writes a new primary stream, rather than asking Explorer to
+/// extract or copying a file (which can carry ADS). Check both a tagged zip and a tagged unpacked source on NTFS.
+#[cfg(windows)]
+#[test]
+fn motw_on_a_bundle_or_folder_source_does_not_propagate_to_deployed_files() {
+    let t = tmp("motw");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let ads = |p: &Path| { let mut s = p.as_os_str().to_os_string(); s.push(":Zone.Identifier"); PathBuf::from(s) };
+    std::fs::write(ads(&b), b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+    let folder = t.0.join("folder-source");
+    // Use Windows' built-in archive reader only on this fixture archive, never on a player archive.
+    let output = std::process::Command::new("tar.exe").args(["-xf"]).arg(&b).arg("-C").arg({std::fs::create_dir(&folder).unwrap(); &folder}).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    for f in bundle::read(&folder).unwrap().files {
+        std::fs::write(ads(&folder.join(f.path)), b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+    }
+    for (name, source) in [("zip", &b), ("folder", &folder)] {
+        let game = t.0.join(name);
+        put(&game, "enshrouded_server.exe", b"MZ");
+        let r = install::install(&dirs, &server(&game), source, &InstallOptions::default(), &mut NoProgress).unwrap();
+        for f in &r.files {
+            assert!(!ads(&game.join(&f.path)).exists(), "Zone.Identifier propagated to {}", f.path);
+        }
+        install::verify_tree(&game, &server_files(source)).unwrap();
+    }
+}
