@@ -1938,7 +1938,7 @@
       "version": "0.2.0-dev.31.4",
       "date": "2026-11-25",
       "title": "Crucible codes without a profile",
-      "summary": "Got a code and an empty local profile when no profile is loaded, and new profiles never take over another folder’s profile.",
+      "summary": "Got a code and an empty local profile when no profile is loaded, and new profiles never take over another folder\u2019s profile.",
       "patch": true,
       "features": [
         {
@@ -3496,7 +3496,7 @@
         },
         {
           "title": "A mod's gem stays itself",
-          "text": "A gem from a removed mod stays in your inventory or socket as a \"[Missing: …]\" placeholder instead of turning into its base gem.",
+          "text": "A gem from a removed mod stays in your inventory or socket as a \"[Missing: \u2026]\" placeholder instead of turning into its base gem.",
           "area": "content",
           "kind": "fix"
         },
@@ -5396,14 +5396,13 @@
       "version": "0.2.0-dev.32.17",
       "status": "next",
       "title": "Safe teleports, glider boost strength and more EMF support",
-      "summary": "Mods can teleport players safely: the player waits until the ground at the destination has loaded, then lands without fall damage. Creative's glider boost gets a strength slider that servers can cap, and EMF mods now see who joins, leaves and dies, show item names in your language and can check a player's game permissions.",
+      "summary": "Mods can teleport players safely: the player waits until the ground at the destination has loaded, then lands without fall damage. Creative's glider boost gets a strength slider that servers can cap, and EMF mods now see who joins, leaves and dies, show item names in your language and can check a player's game permissions. Short freezes are fixed, Kiln's menus follow a Windows display-scale change, and the launcher marks mods built before the latest game update.",
       "patch": true,
       "features": [
         {
           "title": "Protected teleport for mods",
           "text": "Town portal, waypoint and home mods built on Kiln's protected teleport hold the player in place until the ground at the destination has loaded, then let them land without fall damage or the glider opening; if it never loads, the player is brought back. Built for GitHub #183.",
           "area": "api",
-          "kind": "new",
           "gamePending": true
         },
         {
@@ -5418,6 +5417,71 @@
           "area": "compat",
           "kind": "improved",
           "gamePending": true
+        },
+        {
+          "title": "Harvesting for mods",
+          "text": "Mods can give a plant, bush, tree, rock or ore vein a player's harvesting hit, so the drops are the game's own: the same items, amounts and skill bonuses as when the player harvests it.",
+          "area": "api"
+        },
+        {
+          "title": "GPU frame clock",
+          "text": "Mods that fill the game's own UI images, such as map tiles, know when the game is done with an image before they refill it, instead of guessing a number of frames. Built for GitHub #184.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Experience guard details and map discoveries",
+          "text": "Mods see what the experience guard held back, id by id, for knowledge XP as well as quest rewards, and a Discovery category names the ids the game sets when a player comes near a named place on the world map.",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
+          "title": "Greeneye mods can use Kiln",
+          "text": "A Greeneye Loader mod running on Kiln can reach Kiln's services with an owner of its own, without linking Kiln; under Greeneye's own loader it keeps its own path.",
+          "area": "compat",
+          "gamePending": true
+        },
+        {
+          "title": "No more short freezes",
+          "text": "Fixed short freezes when Kiln's background-task watchdog reported a slow task, and a long pause while loading on slow drives.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Menus follow the display scale",
+          "text": "Kiln's menus follow a Windows display-scale change right away, and no longer come out too small or clipped at high display scaling.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Back during a screen switch",
+          "text": "Pressing Back while a mod's queued screen switch waits now closes the screen instead of opening the queued one. Built for GitHub #181.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Windows dedicated servers start with Kiln",
+          "text": "After a launcher update, a Windows dedicated server could start without Kiln. The launcher now handles the Windows setting behind it, checks installed files after writing them, and offers Repair for a server that started without Kiln.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "One Build & features block",
+          "text": "Servers > Overview shows one Build & features block for the current run, instead of copies with old numbers when the web panel mod is installed; client-only features no longer count as off on a dedicated server.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Mods built before the game update",
+          "text": "The launcher marks a mod that lists only older game versions, so you know it may need an update from its author. It is only a note, never a block.",
+          "area": "launcher"
+        },
+        {
+          "title": "Remove replaced versions",
+          "text": "The launcher can remove a mod's old version from the Library when an update replaces it, once no profile uses it and it is not kept for Roll back. Off by default.",
+          "area": "launcher"
         }
       ]
     },
