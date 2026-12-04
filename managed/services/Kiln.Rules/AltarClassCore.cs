@@ -216,6 +216,23 @@ internal static class AltarClassRuntime
         Report();
     }
 
+    /// <summary>AltarClasses.Room: never throws; off the tick thread (the rules and kiln.rules.base_count are read there)
+    /// and where the part is off it answers unavailable with the reason.</summary>
+    internal static AltarRoom Room()
+    {
+        if (!Game.IsTickThread) return AltarRoom.Unavailable("AltarClasses.Room reads the world on the server's tick thread: call it there");
+        try
+        {
+            Boot();
+            Report();
+            return _core is { } core ? core.Room() : AltarRoom.Unavailable("altar classes did not start here");
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            return AltarRoom.Unavailable($"altar classes cannot be read now: {e.Message}");
+        }
+    }
+
     /// <summary>The three rows now (reported when they changed).</summary>
     internal static RuleZoneRow Report()
     {

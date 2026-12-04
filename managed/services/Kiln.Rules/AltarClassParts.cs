@@ -18,7 +18,8 @@ namespace Kiln;
 /// <param name="Hard">The game's base structures (16); -1 when unknown.</param>
 /// <param name="Room">Altars that may be left out: max(0, Hard - Limit); 0 when either is unknown.</param>
 /// <param name="Detail">Why it does not work, in words; empty when it does.</param>
-internal sealed record AltarBaseCount(uint State, int Limit, int Hard, int Room, string Detail)
+/// <param name="LeftOut">Altars the stage took off the count in its last step (0 before one).</param>
+internal sealed record AltarBaseCount(uint State, int Limit, int Hard, int Room, string Detail, int LeftOut = 0)
 {
     internal const uint Off = 0, Idle = 1, Pending = 2, Active = 3, Stopped = 4;  // KILN_BASE_COUNT_*. kiln-game-value: not a game value: Kiln's own C ABI states (kiln_base_count.h)
 
@@ -71,17 +72,30 @@ internal sealed partial class AltarClassCore
 {
     /// <summary>Why <paramref name="altar"/> cannot be left out of the count now (no room under the game's base
     /// structures), or null.</summary>
-    private string? NoRoom(EntityId altar)
+    private string? NoRoom(EntityId altar) => RoomFor(altar) is { Room: <= 0 } r ? r.Reason : null;
+
+    /// <summary>AltarClasses.Room: how many more altars may be marked Uncounted now, or why none may (the part's row
+    /// first, as <see cref="Set"/> checks it).</summary>
+    public AltarRoom Room() => Off(AltarClasses.UncountedCapability) is { } off ? AltarRoom.Unavailable(off) : RoomFor(EntityId.None);
+
+    // The room under the game's base structures, the place of `except` (an altar being set again) left to it.
+    private AltarRoom RoomFor(EntityId except)
     {
-        if (game.BaseCount() is not { } n) return "kiln.rules.base_count is not here";
-        if (n.Limit < 0 || n.Hard <= 0) return "the game's altar limit cannot be read now";
-        if (n.Room <= 0)
-            return $"the altar limit ({n.Limit}) at the world's Flame level already reaches the game's {n.Hard} base structures: " +
-                   "an altar left out of the count could let the world pass them";
-        var others = _altars.Count(a => a.Key != altar && a.Value.Class.Uncounted && Loaded(a.Value.Owner));
-        return others >= n.Room
-            ? $"{others} altars are left out already: at the altar limit {n.Limit}, the game's {n.Hard} base structures leave room for {n.Room}"
-            : null;
+        if (game.BaseCount() is not { } n) return AltarRoom.Unavailable("kiln.rules.base_count is not here");
+        var used = _altars.Count(a => a.Key != except && a.Value.Class.Uncounted && Loaded(a.Value.Owner));
+        var leftOut = Math.Max(0, n.LeftOut);
+        if (n.Limit < 0 || n.Hard <= 0)
+            return AltarRoom.Unavailable("the game's altar limit cannot be read now") with { Limit = n.Limit, Hard = n.Hard, Used = used, LeftOut = leftOut };
+        var room = Math.Max(0, n.Room - used);
+        var reason = room > 0 ? null
+            : n.Room <= 0 ? $"the altar limit ({n.Limit}) at the world's Flame level already reaches the game's {n.Hard} base structures: " +
+                            "an altar left out of the count could let the world pass them"
+            : $"{used} altars are left out already: at the altar limit {n.Limit}, the game's {n.Hard} base structures leave room for {n.Room}";
+        return new AltarRoom
+        {
+            Available = true, Room = room, Total = Math.Max(0, n.Room), Used = used, LeftOut = leftOut, Limit = n.Limit, Hard = n.Hard,
+            Reason = reason,
+        };
     }
 
     /// <summary>The altars to leave out of the count: Uncounted classes whose mod is loaded, in id order.</summary>
@@ -158,7 +172,7 @@ internal static unsafe class AltarClassParts
         if (!Game.IsTickThread) return Volatile.Read(ref _baseCount) ?? new AltarBaseCount(AltarBaseCount.Idle, -1, -1, 0, "");
         var s = new BaseCountNative.State { Size = (uint)sizeof(BaseCountNative.State) };
         if (t->StateFn(&s) != 0) return Volatile.Read(ref _baseCount) ?? new AltarBaseCount(AltarBaseCount.Idle, -1, -1, 0, "");
-        var read = new AltarBaseCount(s.Status, s.Limit, s.Hard, s.Room, Marshal.PtrToStringUTF8((nint)s.Detail) ?? "");
+        var read = new AltarBaseCount(s.Status, s.Limit, s.Hard, s.Room, Marshal.PtrToStringUTF8((nint)s.Detail) ?? "", s.LeftOut);
         Volatile.Write(ref _baseCount, read);
         return read;
     }

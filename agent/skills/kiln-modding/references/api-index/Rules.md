@@ -18,6 +18,7 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 - `static HiddenAvailable { get; } -> bool` — True when `AltarClass.Hidden` works here (`AltarClasses.HiddenCapability`).
 - `const HiddenCapability = "rules.altar_classes.hidden" -> string` — The capability of `AltarClass.Hidden`.
 - `static Remove(EntityId altar) -> AltarClassResult` — Removes `altar`'s class (from the altar's kept data too).
+- `static Room() -> AltarRoom` — How many more altars may be marked `AltarClass.Uncounted` now (for a "3 more altars can be left out" line), with the...
 - `static Set(EntityId altar, AltarClass value) -> AltarClassResult` — Marks `altar` with `value` (replacing its class, whoever set it).
 - `static UncountedAvailable { get; } -> bool` — True when `AltarClass.Uncounted` works here (`AltarClasses.UncountedCapability`).
 - `const UncountedCapability = "rules.altar_classes.uncounted" -> string` — The capability of `AltarClass.Uncounted`.
@@ -38,6 +39,16 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 
 ## AltarClassStatus `upcoming` — What an `AltarClasses` call did.
 enum: Ok, NotFound, NotAnAltar, PartUnavailable
+
+## AltarRoom `upcoming` — How many more Flame Altars may be marked `AltarClass.Uncounted` now, and why not (`AltarClasses.Room`).
+- `Available { get; } -> bool` — True when Uncounted works here and its room could be read now; false: `AltarRoom.Reason` says why.
+- `Hard { get; } -> int` — The game's base structures, the hard cap on altars (16 on every build so far); -1 when unknown.
+- `LeftOut { get; } -> int` — The altars Kiln took off the game's count in its last server step (0 before the first).
+- `Limit { get; } -> int` — The game's altar limit at the world's Flame level; -1 when it cannot be read.
+- `Reason { get; } -> string?` — Why no more altar may be marked Uncounted now, in plain words (Uncounted is off here, the limit cannot be read, or...
+- `Room { get; } -> int` — How many more altars may be marked Uncounted now: `AltarRoom.Total` - `AltarRoom.Used`, never below 0; 0 when not...
+- `Total { get; } -> int` — How many altars may be left out at the altar limit now: `AltarRoom.Hard` - `AltarRoom.Limit`, never below 0 (a...
+- `Used { get; } -> int` — The altars marked Uncounted whose mod is loaded: each takes one place of `AltarRoom.Total`.
 
 ## AltarTeleportRefusedEvent `upcoming` — A player was refused a fast travel to an altar whose class has `AltarClass.NoTeleport` (the teleport was canceled; the player stays where they are).
 - `Altar { get; } -> AltarClassInfo` — The altar and its class.

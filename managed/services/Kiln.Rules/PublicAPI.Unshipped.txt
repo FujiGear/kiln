@@ -35,6 +35,17 @@ Kiln.AltarClassStatus.NotFound = 1 -> Kiln.AltarClassStatus
 Kiln.AltarClassStatus.Ok = 0 -> Kiln.AltarClassStatus
 Kiln.AltarClassStatus.PartUnavailable = 3 -> Kiln.AltarClassStatus
 Kiln.AltarClasses
+Kiln.AltarRoom
+Kiln.AltarRoom.<Clone>$() -> Kiln.AltarRoom!
+Kiln.AltarRoom.Available.get -> bool
+Kiln.AltarRoom.Equals(Kiln.AltarRoom? other) -> bool
+Kiln.AltarRoom.Hard.get -> int
+Kiln.AltarRoom.LeftOut.get -> int
+Kiln.AltarRoom.Limit.get -> int
+Kiln.AltarRoom.Reason.get -> string?
+Kiln.AltarRoom.Room.get -> int
+Kiln.AltarRoom.Total.get -> int
+Kiln.AltarRoom.Used.get -> int
 Kiln.AltarTeleportRefusedEvent
 Kiln.AltarTeleportRefusedEvent.Altar.get -> Kiln.AltarClassInfo!
 Kiln.AltarTeleportRefusedEvent.From.get -> Kiln.WorldPosition
@@ -177,6 +188,9 @@ override Kiln.AltarClassInfo.ToString() -> string!
 override Kiln.AltarClassResult.Equals(object? obj) -> bool
 override Kiln.AltarClassResult.GetHashCode() -> int
 override Kiln.AltarClassResult.ToString() -> string!
+override Kiln.AltarRoom.Equals(object? obj) -> bool
+override Kiln.AltarRoom.GetHashCode() -> int
+override Kiln.AltarRoom.ToString() -> string!
 override Kiln.RuleExemptions.Equals(object? obj) -> bool
 override Kiln.RuleExemptions.GetHashCode() -> int
 override Kiln.RuleExemptions.ToString() -> string!
@@ -200,8 +214,11 @@ static Kiln.AltarClasses.Available.get -> bool
 static Kiln.AltarClasses.Get(Kiln.EntityId altar) -> Kiln.AltarClassInfo?
 static Kiln.AltarClasses.HiddenAvailable.get -> bool
 static Kiln.AltarClasses.Remove(Kiln.EntityId altar) -> Kiln.AltarClassResult!
+static Kiln.AltarClasses.Room() -> Kiln.AltarRoom!
 static Kiln.AltarClasses.Set(Kiln.EntityId altar, Kiln.AltarClass! value) -> Kiln.AltarClassResult!
 static Kiln.AltarClasses.UncountedAvailable.get -> bool
+static Kiln.AltarRoom.operator !=(Kiln.AltarRoom? left, Kiln.AltarRoom? right) -> bool
+static Kiln.AltarRoom.operator ==(Kiln.AltarRoom? left, Kiln.AltarRoom? right) -> bool
 static Kiln.RuleExemptions.None.get -> Kiln.RuleExemptions!
 static Kiln.RuleExemptions.operator !=(Kiln.RuleExemptions? left, Kiln.RuleExemptions? right) -> bool
 static Kiln.RuleExemptions.operator ==(Kiln.RuleExemptions? left, Kiln.RuleExemptions? right) -> bool
