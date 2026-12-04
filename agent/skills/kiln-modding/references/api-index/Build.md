@@ -592,10 +592,9 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 - `static Available { get; } -> bool` — Whether the Build water API and its voxel/water readers and native writes are present.
 - `static BehaviourOf(byte material) -> WaterBehaviour` — Reads the current WaterWorldResource and its reflected enum by name; Unknown if unavailable or unfamiliar.
 - `static Clear(CellBox box, WaterOptions? options = null) -> Task<WaterResult>` — Clears water inside the box with the game's altar operation, sliced by column.
-- `static Column(int x, int z, int yMin, int yMax) -> WaterColumn` — Samples one XZ column over [yMin, yMax), at most 128 cells.
+- `static Column(int x, int z, int yMin, int yMax) -> WaterColumn` — Samples one XZ column over [yMin, yMax).
 - `static Draw(WorldPosition at, double cells, double radius = 0.5, WaterOptions? options = null) -> Task<WaterResult>` — Calls the game's Remove with a full-cell volume and radius in metres.
 - `static Fill(CellBox box, WaterOptions? options = null) -> Task<WaterResult>` — Pours the box's empty-cell volume minus existing sampled water, column by column at the lowest empty cell.
-- `const MaxRadius = 8 -> double` — Safety bound for the game's cubic temporary queue, in metres.
 - `static Pour(WorldPosition at, double cells, double radius = 0.5, WaterOptions? options = null) -> Task<WaterResult>` — Calls the game's Add with a full-cell volume and radius in metres.
 - `const UnitsPerCell = 256 -> int` — Internal water units in one full voxel cell.
 
@@ -614,12 +613,12 @@ enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
 ## WaterOptions `upcoming` — Settings for a simulated-water edit.
 - `Actor { get; init; } -> EntityId` — Player for protection checks and history ownership; none means the calling mod.
 - `BasePermission { get; init; } -> Func<PlayerBase, bool>?` — Optional additional check on every touched base (including with InBases).
-- `ColumnsPerStep { get; init; } -> int` — Maximum columns processed before yielding to the next update (1 to 64).
+- `ColumnsPerStep { get; init; } -> int` — Maximum columns processed before yielding to the next update (1 or more, no upper limit).
 - `DisplayName { get; } -> string` — Never-null label for a UI.
 - `Flags { get; init; } -> BuildFlags` — InBases, RespectZones, DryRun, Transient or GameSave.
 - `Journal { get; init; } -> bool` — Record sampled before/after columns for best-effort undo.
 - `Label { get; init; } -> string` — History label; null is treated as an empty label.
-- `LoadTimeout { get; init; } -> TimeSpan` — Maximum wait for each missing chunk or water-read budget.
+- `LoadTimeout { get; init; } -> TimeSpan` — Maximum wait for each missing chunk or refused water read.
 - `Transaction { get; init; } -> BuildTransaction?` — Optional explicit journal group, with the same actor/caller.
 
 ## WaterResult `upcoming` — Outcome of a water edit; counts include successful work before a partial refusal.
