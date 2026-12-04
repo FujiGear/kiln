@@ -1150,10 +1150,10 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/rules.json:333-356",
-        "sigdb/symbols/server.d/rules.json:507-512",
+        "sigdb/symbols/server.d/rules.json:513-518",
         "native/services/rules/landing.cpp:105-147",
         "native/services/rules/landing.cpp:151-197",
-        "native/services/rules/rules_sigdb_test.py:562-633"
+        "native/services/rules/rules_sigdb_test.py:596-667"
       ],
       "note": "since 0.2.0-dev.32.17. A read only: MovementCollider.isWorldColliderReady (the byte the collision step tests before its sweep; kiln.types' field offset checked equal to sigdb's rules/collider.ready) and TeleportCount.counter of a player in the server world; in a game the local player's readiness in its prediction world and its TeleportCount in its client world (the server's, replicated: the game's usage rule, pinned by rules/ComponentUsage and its probes, gives the replication bit to a type a server program writes and a client program reads; rules_sigdb_test reads both from each build's program record), through GetComponent under SEH. The table member refuses (KILN_UNAVAILABLE) while this row is off, so it carries this row's class; rules.protected_teleport (class 3) lists it as an input for the protection it lifts."
     },
@@ -1613,7 +1613,7 @@
         "managed/services/Kiln.Rules/ProtectedTrips.cs:232-233",
         "managed/services/Kiln.Rules/ProtectedTrips.cs:287-312",
         "managed/services/Kiln.Rules/ProtectedTrips.cs:406-440",
-        "managed/services/Kiln.Rules/RulesCapabilities.cs:42-65"
+        "managed/services/Kiln.Rules/RulesCapabilities.cs:51-74"
       ],
       "note": "since 0.2.0-dev.32.17. The game writes are the input rows' (rules.no_glider, rules.fall_speed, combat.falls, world.teleport); this row only decides when they start and end. Off, with each missing input named, while any input is off; a joined client without kiln:rules v4's landing report fails a trip closed (Refused with the reason), never a blind wait."
     },
