@@ -163,6 +163,17 @@ size_t store_flush(std::string*) { return 0; }
 // G6: newcontent's drop copies and item clones follow a replayed package's stand-ins (store.cpp); none here
 size_t store_follow_stand_ins(uintptr_t, uintptr_t, uint8_t, const uint32_t*) { return 0; }
 bool store_game_original(uintptr_t, uint8_t, uint8_t*) { return false; }
+// Since 0.2.0-dev.32.17 (host10s's export_fingerprint case with emf-w2's text paths): under _GLIBCXX_ASSERTIONS, the
+// default of Ubuntu's g++ on win1, the link keeps sync_world's clone and registry paths; their kitbash, registry and
+// registry_live.cpp pieces are not built here (the same stubs as bootpack_test.cpp and lateref_test.cpp)
+void set_kitbash_item(const uint8_t*) {}
+size_t placeholder_clear_programs(KitbashOut*) { return 0; }
+void Registry::add(Entry) {}
+const Entry* Registry::get(uint32_t) const { return nullptr; }
+bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
+bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
+    return true;
+}
 }  // namespace kc
 
 // ============================================================================================= the cases =========
