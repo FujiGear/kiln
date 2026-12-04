@@ -3,6 +3,8 @@
 // a chest is recorded as one state patch (Kiln.Build's JournalStates.cs): the chest's kept record before and after. Undo puts
 // the record from before back, redo the one after, each only while the chest's owner and policy are still what the other
 // left; the inverse records what was actually put back, so redo follows the same rule. A refused call records nothing.
+// Since 0.2.0-dev.32.18 a journaled prop removal that takes a chest records its kept record too (Removing), so undo of the
+// removal brings the chest back with its policy.
 namespace Kiln;
 
 internal static class LootChestHistory
@@ -21,6 +23,14 @@ internal static class LootChestHistory
         if (r.Ok) JournalStates.Record(options, entry, new LootChestPatch(later, chest, before, core.Snapshot(chest)), SetLabel);
         return r;
     }
+
+    /// <summary>A chest Build's history is removing (Kiln.Build's JournalStates.OnRemoval): its kept record, as a patch
+    /// to none, so undo puts it on the chest it recreates. Null when it has none or loot chests have not started. Since
+    /// 0.2.0-dev.32.18; before, undo brought a removed chest back without its policy.</summary>
+    internal static JournalStatePatch? Removing(EntityId chest) => Removing(LootChestRuntime.Core, Live, chest);
+
+    internal static JournalStatePatch? Removing(LootChestCore? core, Func<LootChestCore?> later, EntityId chest) =>
+        core?.Snapshot(chest) is { } before ? new LootChestPatch(later, chest, before, null) : null;
 
     internal static LootChestResult Clear(LootChestCore core, Func<LootChestCore?> later, EntityId chest, BuildOptions options)
     {

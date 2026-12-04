@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Undo and redo of journaled prop removals and placements (since 0.2.0-dev.32.18): a removed prop comes back at the scale
-// it had (also one Kiln never set, such as a scattered prop's random size), and the events list the props a reversal
-// actually put back and removed. The fake kiln.build table stands in for the engine (FakeBuildTable.TemplateScales: the
+// it had (also one Kiln never set, such as a scattered prop's random size) and with the state another service keeps on it
+// (a loot chest's policy in production; MemStatePatch here), and the events list the props a reversal actually put back
+// and removed. The fake kiln.build table stands in for the engine (FakeBuildTable.TemplateScales: the
 // templates' own scales, as game data has them); what the game does with a put-back prop is lab evidence
 // (out/prop-journal).
 using System.Numerics;
@@ -94,6 +95,79 @@ public sealed class BuildPropJournalTests
         Assert.Contains("build.prop_scale", undo.Reason);
         Assert.Equal(0f, FakeBuildTable.LastPlaceScale);
         Assert.Equal(Vector3.One, FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
+    }
+
+    // A service whose state is lost with its prop (as a loot chest's policy), registered as Kiln.Blocks registers its own.
+    private static IDisposable StateGoesWithProps() =>
+        JournalStates.OnRemoval(e => MemStatePatch.State.TryGetValue(e, out var v) ? new MemStatePatch(e, v, null, prop: true) : null);
+
+    private static void Removed(EntityId e) => MemStatePatch.Set(e, null);  // the service drops a gone prop's state
+
+    [Fact]
+    public async Task A_removed_props_state_comes_back_with_it_and_redo_takes_it_off_again()
+    {
+        using var kiln = Start();
+        MemStatePatch.State.Clear();
+        using var registered = StateGoesWithProps();
+        const string owner = "player:95020";
+        var x = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        MemStatePatch.Set(x, "loot a");
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95020))));
+        Removed(x);
+
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(undo!.Complete, undo.Reason);
+        var y = FakeBuildTable.LastPlaced;
+        Assert.Equal("loot a", MemStatePatch.State.GetValueOrDefault(y));
+
+        var redo = await kiln.Run(() => Build.Redo(owner));    // takes the state off, then removes the prop
+        Assert.True(redo!.Complete, redo.Reason);
+        Assert.Equal(1, redo.PropsRemoved);
+        Assert.Null(kiln.Run(() => Build.Prop(y)));
+        Assert.False(MemStatePatch.State.ContainsKey(y));
+
+        var again = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(again!.Complete, again.Reason);
+        Assert.Equal("loot a", MemStatePatch.State.GetValueOrDefault(FakeBuildTable.LastPlaced));
+    }
+
+    [Fact]
+    public async Task A_prop_without_state_and_a_prop_placed_and_removed_in_one_entry_record_none()
+    {
+        using var kiln = Start();
+        MemStatePatch.State.Clear();
+        using var registered = StateGoesWithProps();
+        var plain = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        Assert.True(kiln.Run(() => Build.RemoveProp(plain, Options(95021))));
+        var undo = await kiln.Run(() => Build.Undo("player:95021"));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Empty(MemStatePatch.State);
+
+        kiln.Run(() =>
+        {
+            using var t = Build.BeginTransaction(Options(95022));
+            var p = Build.PlaceProp(Guid.NewGuid(), At, options: t.Options);
+            MemStatePatch.Set(p, "loot b");
+            Assert.True(Build.RemoveProp(p, t.Options));
+            Assert.False(t.Entry.HasContent);
+            Assert.Equal(0L, t.Commit());
+        });
+        Assert.Empty(Build.History("player:95022"));
+    }
+
+    [Fact]
+    public void An_unjournaled_removal_reads_no_state()
+    {
+        using var kiln = Start();
+        MemStatePatch.State.Clear();
+        var reads = 0;
+        using var registered = JournalStates.OnRemoval(_ => { reads++; return null; });
+        var p = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        Assert.True(kiln.Run(() => Build.RemoveProp(p, new BuildOptions { Journal = false })));
+        Assert.Equal(0, reads);
+        var q = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        Assert.True(kiln.Run(() => Build.RemoveProp(q, Options(95023))));
+        Assert.Equal(1, reads);
     }
 
     [Fact]

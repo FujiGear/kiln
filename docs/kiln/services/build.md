@@ -392,7 +392,10 @@ props: today a loot chest's policy ([`LootChests.SetPolicy`/`ClearPolicy`](loot-
 Undo puts the state from before back only while the entity still has what the edit left (`Reason` says so otherwise), and
 redo follows the same rule. State goes back before the entry's props are removed; state on a prop the reversal puts back
 follows the prop's new identity. Such an edit with no transaction is an entry of kind `BuildEditKind.State` (15), and every
-recorded one posts a `BuildEditEvent` of that kind.
+recorded one posts a `BuildEditEvent` of that kind. Since 0.2.0-dev.32.18 a journaled prop removal (`RemoveProp`, a paste's
+`ClearProps`, an undo or redo that removes a prop) also records the state that goes with the prop, read right before the
+game destroys it: undo puts it on the prop it brings back, and redo takes it off again before it removes the prop. A loot
+chest comes back with its policy ([loot-chests.md](loot-chests.md#undo-and-redo-since-020-dev3217)).
 
 **A prop that undo or redo put back stands for the old one (since 0.2.0-dev.32.17).** A prop comes back from undo or redo
 as a new entity. While history still names the old one, later undos and redos of other entries use the new one: undo of

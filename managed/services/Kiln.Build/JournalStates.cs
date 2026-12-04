@@ -13,6 +13,11 @@
 // followed) while an entry still names the old id, so a later reversal of any entry (a placement, a state patch) finds
 // the prop under its new identity. An entry's own id comes first: it is used whenever that entity is still there.
 //
+// State that goes with a prop (since 0.2.0-dev.32.18): a service whose state on an entity is lost with the entity (a loot
+// chest's policy) registers a snapshot (OnRemoval). A journaled removal reads it before the game destroys the prop and
+// records it as a patch from the state to none, so undo puts it on the prop it recreates and redo takes it off again
+// before it removes the prop. A prop placed and removed in one entry records neither (ForgetPlaced).
+//
 // Open transactions: a prop an open transaction placed and that is then removed outside it (Journal=false, another entry,
 // a paste that clears props) is forgotten by that transaction, with its state patches, so a failed setup (place,
 // configure, remove on failure) leaves no empty history entry. Committed history is never changed by this.
@@ -102,6 +107,39 @@ internal sealed class JournalStateReversal(JournalEntry entry, JournalEntry inve
 
 internal static class JournalStates
 {
+    // The services whose state goes with a removed prop (OnRemoval); copied on change, read without the lock.
+    private static Func<EntityId, JournalStatePatch?>[] _removal = [];
+    private static readonly object RemovalLock = new();
+
+    /// <summary>Registers a service's state that is lost with its entity: <paramref name="snapshot"/> returns the patch
+    /// from the entity's state to none (null: it has none), read by a journaled prop removal right before the game
+    /// destroys the prop. Registering the same delegate again does nothing; disposing the result unregisters it. Any
+    /// thread. Since 0.2.0-dev.32.18.</summary>
+    internal static IDisposable OnRemoval(Func<EntityId, JournalStatePatch?> snapshot)
+    {
+        lock (RemovalLock)
+            if (!_removal.Contains(snapshot)) _removal = [.. _removal, snapshot];
+        return new Unregister(snapshot);
+    }
+
+    private sealed class Unregister(Func<EntityId, JournalStatePatch?> snapshot) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (RemovalLock) _removal = _removal.Where(f => f != snapshot).ToArray();
+        }
+    }
+
+    /// <summary>The state patches of every registered service for <paramref name="entity"/>, which is about to be removed;
+    /// null when none has state on it. Tick thread.</summary>
+    internal static List<JournalStatePatch>? Removing(EntityId entity)
+    {
+        List<JournalStatePatch>? patches = null;
+        foreach (var snapshot in _removal)
+            if (snapshot(entity) is { } patch) (patches ??= new()).Add(patch);
+        return patches;
+    }
+
     // Weak: a transaction dropped without Commit/Dispose (and with no mod whose unload closes it) is not kept alive here.
     private static readonly List<WeakReference<BuildTransaction>> Open = new();
     // Old id -> the identity undo/redo put that prop back as, flattened (every key points at the newest identity).

@@ -137,10 +137,13 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
         if (Build.Prop(id) is { } p) PlacedState[id] = p;
     }
 
-    public void AddRemoved(PlacedProp p)
+    // states: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval), recorded with its removal.
+    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null)
     {
         // Placed then removed in one entry: neither is recorded, nor state patches on it (JournalStates.cs).
-        if (!ForgetPlaced(p.Entity)) Removed.Add(p);
+        if (ForgetPlaced(p.Entity)) return;
+        if (states is not null) States.AddRange(states);
+        Removed.Add(p);
     }
 
     public void Append(JournalEntry other)

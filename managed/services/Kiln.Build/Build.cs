@@ -718,10 +718,13 @@ public static partial class Build
     internal static unsafe bool RemovePropCore(PlacedProp info, JournalEntry? into)
     {
         var t = Require("Build.RemoveProp");
+        // A journaled removal records what goes with the prop (a loot chest's policy; since 0.2.0-dev.32.18), read before
+        // the game destroys it, so undo puts it back on the prop it recreates.
+        var states = into is null ? null : JournalStates.Removing(info.Entity);
         var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (rc == BuildNative.NotFound) return false;
         Check(rc, "remove prop");
-        into?.AddRemoved(info);
+        into?.AddRemoved(info, states);
         return true;
     }
 
