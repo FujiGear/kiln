@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Loot chest policy edits in Build's history (LootChests.SetPolicy/ClearPolicy, since 0.2.0-dev.32.17): undo and redo put
 // the policy back only where the chest still has the one the edit left; a failed or refused edit records nothing. The
-// chests are LootFakeWorld's; the history is Build's own journal entry and reversal (no props here, so no game).
+// chests are LootFakeWorld's; the history is Build's own journal entry and reversal (no props here, so no game). Since
+// 0.2.0-dev.32.18 a journaled removal of a chest records its policy too (LootChestHistory.Removing), so undo of the
+// removal brings the chest back with it.
 using Xunit;
 
 namespace Kiln;
@@ -238,5 +240,98 @@ public sealed class LootChestHistoryTests
         Assert.Equal(6, CountOf(e));
         Assert.Equal(1, core.Get(e)!.Policy.Lock!.Amount);
         Assert.Equal(2, redo.States.Count);
+    }
+
+    // A journaled removal of ChestA as Build records it (Build.RemovePropCore): the policy read before the chest goes, then
+    // the chest gone. Build puts the chest back as another entity; JournalStateReversal is told so (PutBack).
+    private JournalEntry RemoveChestA()
+    {
+        var entry = new JournalEntry(BuildEditKind.RemoveProp, Owner);
+        if (LootChestHistory.Removing(core, () => core, ChestA) is { } patch) entry.States.Add(patch);
+        world.Chests.Remove(ChestA.Value);
+        return entry;
+    }
+
+    private static (JournalEntry Inverse, List<string> Why) PutBack(JournalEntry entry, EntityId was, EntityId now)
+    {
+        var inverse = new JournalEntry(entry.Kind, entry.Owner);
+        var why = new List<string>();
+        var states = new JournalStateReversal(entry, inverse, why.Add);
+        states.Before();          // the chest is gone: its policy waits for the props
+        states.PutBack(was, now);
+        states.After();
+        return (inverse, why);
+    }
+
+    [Fact]
+    public void Undo_of_a_chests_removal_puts_its_policy_and_lock_state_on_the_chest_it_brings_back_and_redo_takes_it_off()
+    {
+        Assert.True(core.Set(ChestA, Loot(4, Pick(2)), "m").Ok);
+        Assert.True(core.SetLocked(ChestA, false).Ok);            // opened before the removal
+        var entry = RemoveChestA();
+        Assert.Single(entry.States);
+        core.Tick(check: true);                                   // the next check drops the gone chest's record
+        Assert.Null(core.Get(ChestA));
+
+        world.Chests[ChestC.Value] = new LootFakeWorld.Chest();   // the undo put it back as ChestC
+        var (inverse, why) = PutBack(entry, ChestA, ChestC);
+        Assert.Empty(why);
+        var back = core.Get(ChestC)!;
+        Assert.Equal(4, back.Policy.Entries![0].CountMin);
+        Assert.Equal(2, back.Policy.Lock!.Amount);
+        Assert.Equal("m", back.Owner);
+        Assert.False(back.Locked);                                // as it was: open
+        Assert.True(store.Records.ContainsKey(ChestC.Value));
+
+        // redo: the policy comes off before the chest is removed again (Build's reversal runs states before props)
+        var redo = Reverse(inverse, out var again);
+        Assert.True(redo.Complete, redo.Reason);
+        Assert.Null(core.Get(ChestC));
+        Assert.False(store.Records.ContainsKey(ChestC.Value));
+        Assert.Single(again.States);
+    }
+
+    [Fact]
+    public void A_chest_without_a_policy_records_nothing_when_removed()
+    {
+        Assert.Null(LootChestHistory.Removing(core, () => core, ChestB));
+        Assert.Null(LootChestHistory.Removing(null, () => null, ChestB));  // loot chests not started
+    }
+
+    [Fact]
+    public void A_policy_given_to_the_brought_back_chest_since_is_left_alone()
+    {
+        Assert.True(core.Set(ChestA, Loot(4), "m").Ok);
+        var entry = RemoveChestA();
+        var brought = new EntityId(2402);
+        world.Chests[brought.Value] = new LootFakeWorld.Chest();
+        Assert.True(core.Set(brought, Loot(9), "other").Ok);      // something set one on the new chest first
+        var (inverse, why) = PutBack(entry, ChestA, brought);
+        Assert.Contains("a loot chest's policy changed since and was left alone", why);
+        Assert.Equal(9, CountOf(brought));
+        Assert.Empty(inverse.States);
+    }
+
+    [Fact]
+    public void Loot_chests_register_the_removal_snapshot_with_builds_history_when_they_start()
+    {
+        Assert.True(core.Set(ChestA, Loot(4), "m").Ok);
+        var json = core.Snapshot(ChestA);
+        var saved = ServiceEntityData.Store;
+        ServiceEntityData.Store = null;                           // no records of other tests handed over
+        var live = LootChestRuntime.StartForTests(world);
+        try
+        {
+            live.Loaded(ChestA, json);
+            var patch = Assert.Single(JournalStates.Removing(ChestA)!);
+            Assert.IsType<LootChestPatch>(patch);
+            Assert.Equal(ChestA, patch.Entity);
+            Assert.Null(JournalStates.Removing(ChestB));
+        }
+        finally
+        {
+            LootChestRuntime.ResetForTests();
+            ServiceEntityData.Store = saved;
+        }
     }
 }

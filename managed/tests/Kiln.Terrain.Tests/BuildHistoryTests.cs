@@ -176,19 +176,19 @@ public sealed class BuildHistoryTests
     }
 
     [Fact]
-    public async Task Undo_puts_a_removed_prop_whose_scale_kiln_did_not_set_back_at_its_templates_own()
+    public async Task Undo_puts_a_removed_prop_whose_scale_kiln_did_not_set_back_at_that_scale()
     {
         using var kiln = Start();
         kiln.Capabilities.Override("build.prop_scale", true);
         var prop = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: new BuildOptions { Journal = false }));
-        FakeBuildTable.ScaleProp(prop, 2);  // not through Kiln (a template's own scale reads the same)
+        FakeBuildTable.ScaleProp(prop, 2);  // not through Kiln
         Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(91012))));
         var undo = await kiln.Run(() => Build.Undo("player:91012"));
-        // since 0.2.0-dev.32.17 undo restores the scales Kiln set (BuildPropScaleTests); any other is the template's own
+        // 0.2.0-dev.32.17 put it back at its template's own (1); since 0.2.0-dev.32.18 a prop comes back at the scale it had
         Assert.Equal(1, undo!.PropsRestored);
         Assert.True(undo.Complete, undo.Reason);
         Assert.Equal("", undo.Reason);
-        Assert.Equal(0f, FakeBuildTable.LastPlaceScale);
+        Assert.Equal(2f, FakeBuildTable.LastPlaceScale);
         kiln.Run(() => Build.Write(Box, [Voxel.Of(4), Voxel.Of(4)], Options(91013)));
         var clean = await kiln.Run(() => Build.Undo("player:91013"));
         Assert.True(clean!.Complete);

@@ -156,12 +156,18 @@ pub enum KapErrorCode {
     AuthFailed,
     Version,
     UnknownOp,
+    /// `res`: the op refused before it changed anything (Kiln 0.2.0-dev.32.18 on; `op_failed`: it may have).
+    Refused,
     OpFailed,
     Busy,
     UnknownTopic,
     Timeout,
     ShuttingDown,
     Internal,
+    /// A code from a newer server that this crate does not know: its frame still decodes (before, a `res` with such a
+    /// code was a bad frame and closed the connection).
+    #[serde(other)]
+    Other,
 }
 
 /// `kiln/data/kiln-admin/endpoint.json` (schema/admin-endpoint.schema.json).
@@ -245,7 +251,9 @@ pub fn decode_known(payload: &[u8]) -> Result<Option<Frame>> {
 /// A KAP error code as the crate's error code (for `res{ok: false, code}` and fatal `error` frames).
 pub fn error_code(code: Option<KapErrorCode>) -> ErrorCode {
     match code {
-        None | Some(KapErrorCode::OpFailed) | Some(KapErrorCode::UnknownOp) | Some(KapErrorCode::TooLarge) => ErrorCode::OpFailed,
+        // refused is an op failure with its own text too; detail.kapCode tells it apart (nothing changed)
+        None | Some(KapErrorCode::OpFailed) | Some(KapErrorCode::UnknownOp) | Some(KapErrorCode::TooLarge) | Some(KapErrorCode::Refused)
+        | Some(KapErrorCode::Other) => ErrorCode::OpFailed,
         Some(KapErrorCode::Busy) => ErrorCode::Busy,
         Some(KapErrorCode::Timeout) => ErrorCode::Timeout,
         Some(KapErrorCode::AuthFailed) | Some(KapErrorCode::AuthRequired) => ErrorCode::AuthFailed,

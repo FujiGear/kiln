@@ -468,11 +468,11 @@ void sync_profile(const kcompat::EnginePlan& plan, const fs::path& mods, bool as
 
 // --- the loader --------------------------------------------------------------------------------------------------
 
+// The bundled loader's version: its tag file's first line (logic.h: the new name, then the old one).
 std::string read_version_file(const fs::path& dir) {
-    std::string text;
-    if (!kcompat::read_file(dir / L"enshwick-version.txt", &text)) return {};
-    const auto nl = text.find('\n');
-    return text.substr(0, nl);
+    return read_loader_tag([&](const wchar_t* name, std::string* text) {
+        return kcompat::read_file(dir / name, text);
+    });
 }
 
 uint32_t __stdcall kiln_release() {

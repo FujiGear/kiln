@@ -2808,6 +2808,7 @@
         "noKeyring": "Ten system nie ma pęku kluczy: launcher pamięta hasło do zamknięcia."
       },
       "failed": "Nie udało się dotrzeć do serwera",
+      "writeFailed": "Zmiana nie została zapisana",
       "refresh": "Odczytaj ponownie",
       "edit": "Połączenie",
       "hostTitle": "Ten serwer prowadzi twój hosting",

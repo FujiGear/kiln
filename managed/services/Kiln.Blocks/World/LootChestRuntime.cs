@@ -140,6 +140,7 @@ internal static class LootChestRuntime
         _registered = true;
         _core ??= new LootChestCore(new GameWorld(), new SavedStore());
         ServiceEntityData.Register(LootChestCore.Scope, Consumer());
+        JournalStates.OnRemoval(LootChestHistory.Removing);  // a removed chest's policy, for undo (since 0.2.0-dev.32.18)
     }
 
     private static ServiceEntityData.Consumer Consumer() => new()
@@ -281,6 +282,7 @@ internal static class LootChestRuntime
         _core = new LootChestCore(world, new SavedStore(), random);
         _registered = true;
         ServiceEntityData.Register(LootChestCore.Scope, Consumer());
+        JournalStates.OnRemoval(LootChestHistory.Removing);
         return _core;
     }
 

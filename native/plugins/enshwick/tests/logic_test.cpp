@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <chrono>
+#include <map>
 #include <thread>
 
 using namespace kenshwick;
@@ -71,6 +72,38 @@ int main() {
     CHECK(pick_loader("Bundled", true, true) == LoaderPick::Bundled);
     CHECK(pick_loader("bundled", true, false) == LoaderPick::None);
     CHECK(pick_loader("game", false, true) == LoaderPick::None);
+
+    // the bundled loader's tag file (tag, then commit): the new name first, the old name for older bundles and hand
+    // uploads, "" with neither
+    {
+        const std::wstring tag_name = kTagFile, old_name = kOldTagFile;
+        CHECK(tag_name.find(L"version") == std::wstring::npos);  // FTP hosts that refuse "*version.txt" (G-Portal)
+        CHECK(tag_name != old_name);
+        std::map<std::wstring, std::string> files;
+        std::vector<std::wstring> asked;
+        auto read = [&](const wchar_t* name, std::string* text) {
+            asked.push_back(name);
+            const auto it = files.find(name);
+            if (it == files.end()) return false;
+            *text = it->second;
+            return true;
+        };
+        CHECK(read_loader_tag(read).empty());  // neither
+        CHECK(asked == (std::vector<std::wstring>{tag_name, old_name}));
+        files[old_name] = "v1.0.0-alpha.13\r\n0123abcd\r\n";  // old name only; a text-mode FTP upload's CRLF
+        CHECK(read_loader_tag(read) == "v1.0.0-alpha.13");
+        files[tag_name] = "v1.0.0-alpha.14\n8fa38294\n";  // both: the new name wins, the old one is not read
+        asked.clear();
+        CHECK(read_loader_tag(read) == "v1.0.0-alpha.14");
+        CHECK(asked == std::vector<std::wstring>{tag_name});
+        files.erase(old_name);  // new name only
+        CHECK(read_loader_tag(read) == "v1.0.0-alpha.14");
+        files[tag_name] = "v1.0.0-alpha.15";  // no line end
+        CHECK(read_loader_tag(read) == "v1.0.0-alpha.15");
+        files[tag_name] = "";  // an empty new file is read as it is: no tag, never the old file's
+        files[old_name] = "v1.0.0-alpha.13\n";
+        CHECK(read_loader_tag(read).empty());
+    }
 
     // step aside
     CHECK(step_aside_reason({}).empty());

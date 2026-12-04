@@ -26,8 +26,10 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     bool Complete)
 {
     /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
-    /// back without the scale Kiln gave it: since 0.2.0-dev.32.17 only one that is not uniform, or while
-    /// <c>build.prop_scale</c> is off); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
+    /// back without the scale it had: since 0.2.0-dev.32.17 only one that is not uniform, or one other than its
+    /// template's own while <c>build.prop_scale</c> is off; since 0.2.0-dev.32.18 a removed container's items that could
+    /// not be read or put back, or a container left alone because its items changed since); empty when complete. Never
+    /// null. Since 0.2.0-dev.32.16.</summary>
     public string Reason { get; init; } = "";
     /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.17.</summary>
     public double WaterRestored { get; init; }
@@ -65,6 +67,10 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
     public IReadOnlyList<EntityId> RemovedIds => Removed.Select(r => r.Entity).ToList();
     public readonly List<WaterPatch> Water = new();
     public long WaterUnknownUnits;
+    // Since 0.2.0-dev.32.18 (JournalItems.cs): the items each removed container held, by the id it had; and for a container
+    // this entry's reversal put back, what it held right after (null: not known), compared before it is removed again.
+    public readonly Dictionary<EntityId, JournalInventory> RemovedItems = new();
+    public readonly Dictionary<EntityId, string?> PlacedItems = new();
     public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
         || States.Count > 0;
     public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
@@ -150,10 +156,15 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
         if (Build.Prop(id) is { } p) PlacedState[id] = p;
     }
 
-    public void AddRemoved(PlacedProp p)
+    // states, items: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval, JournalItems.Snapshot),
+    // recorded with its removal.
+    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null)
     {
-        // Placed then removed in one entry: neither is recorded, nor state patches on it (JournalStates.cs).
-        if (!ForgetPlaced(p.Entity)) Removed.Add(p);
+        // Placed then removed in one entry: neither is recorded, nor state patches or items on it (JournalStates.cs).
+        if (ForgetPlaced(p.Entity)) return;
+        if (states is not null) States.AddRange(states);
+        if (items is not null) RemovedItems[p.Entity] = items;
+        Removed.Add(p);
     }
 
     public void Append(JournalEntry other)
@@ -165,9 +176,10 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
         {
             Placed.Add(id);
             if (other.PlacedState.TryGetValue(id, out var p)) PlacedState[id] = p;
+            if (other.PlacedItems.TryGetValue(id, out var items)) PlacedItems[id] = items;
         }
         States.AddRange(other.States);
-        foreach (var p in other.Removed) AddRemoved(p);
+        foreach (var p in other.Removed) AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity));
     }
 }
 
@@ -274,7 +286,15 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     private int _removed, _putBack;
     private bool _complete = true;
     private readonly List<string> _why = new();
-    internal bool Done => _patch < 0 && _props && _waterPatch < 0;
+    // Since 0.2.0-dev.32.18 (JournalItems.cs): the containers this reversal put back whose items are being given back.
+    private readonly List<(EntityId Container, Task<JournalItems.Outcome> Task)> _restores = new();
+    private bool _itemsDone;
+    /// <summary>The props are back and the items of a container put back are still being given back (they wait for its
+    /// inventory, then a tick or two for the gives).</summary>
+    internal bool WaitingForItems { get; private set; }
+    /// <summary>How long a container put back may take to set up its inventory before its items are given up on.</summary>
+    internal TimeSpan ItemsTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _itemsDone;
     internal UndoResult Result
     {
         get
@@ -302,7 +322,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     // split: budget is the caller's whole per-tick budget, so a block bigger than it may go in parts (CellSlabs).
     internal int Step(int budget, bool split = true)
     {
-        WaitingForWater = false; NeedsRoom = false; StepWasWater = false;
+        WaitingForWater = false; WaitingForItems = false; NeedsRoom = false; StepWasWater = false;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
         if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) { StepWasWater = true; return StepWater(); }
         if (_patch >= 0)
@@ -345,13 +365,16 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
                 // decides, as before 0.2.0-dev.32.16.
                 if (p.Entity == id && entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { Incomplete("a placed prop changed since and was left alone"); continue; }
+                // A container whose items this history put back is removed again only while it holds exactly those (since
+                // 0.2.0-dev.32.18): items put in or taken out since are a later change, which wins.
+                if (entry.PlacedItems.TryGetValue(id, out var items) && JournalItems.Changed(p.Entity, items) is { } changed) { Incomplete(changed); continue; }
                 if (Build.RemovePropCore(p, Inverse)) _removed++; else Incomplete("a placed prop could not be removed");
             }
             foreach (var p in entry.Removed)
             {
-                // Never duplicate a still-existing identity. Since 0.2.0-dev.32.17 a prop Kiln scaled comes back at that
-                // scale (BuildOptions.Scale); any other comes back at its template's own, untouched. A scale a placement
-                // cannot set is put back at the template's own, and the result says so rather than hiding the loss.
+                // Never duplicate a still-existing identity. A prop comes back at the scale it had (since 0.2.0-dev.32.18;
+                // 0.2.0-dev.32.17: only a scale Kiln set). A scale a placement cannot set is put back at the template's
+                // own, and the result says so rather than hiding the loss.
                 if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
                 var (scale, lost) = Build.PutBackScale(p);
                 var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
@@ -359,15 +382,55 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
                 states.PutBack(p.Entity, id);
+                // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs). What it
+                // holds is not known until its restore ends (StepItems): until then the inverse leaves it alone.
+                if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
+                {
+                    Inverse.PlacedItems[id] = null;
+                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, Build.Until(DateTime.UtcNow, ItemsTimeout))));
+                }
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
             states.After();
             _props = true;
         }
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
-        if (_waterPatch < 0) return 0;
+        if (_waterPatch < 0) return StepItems();
         StepWasWater = true;
         return StepWater();
+    }
+
+    // The items of the containers put back: done once every restore has ended (each ends itself: given, refused, or its
+    // container's inventory not ready in time). What a container holds right after goes into the inverse, for its redo.
+    private int StepItems()
+    {
+        if (_itemsDone) return 0;
+        foreach (var r in _restores)
+            if (!r.Task.IsCompleted) { WaitingForItems = true; return 0; }
+        foreach (var (container, task) in _restores)
+        {
+            var o = task.IsCompletedSuccessfully ? task.Result
+                : new JournalItems.Outcome([$"the items of a container put back could not all be given back ({task.Exception?.GetBaseException().Message ?? "canceled"})"], null);
+            foreach (var why in o.Why) Incomplete(why);
+            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = o.After;
+        }
+        _itemsDone = true;
+        return 0;
+    }
+
+    /// <summary>Stops waiting for the items still being given back: each container left is named in the result, and
+    /// redo leaves it alone (its items are not known).</summary>
+    internal void GiveUpItems(string why)
+    {
+        if (_itemsDone) return;
+        foreach (var (container, task) in _restores)
+        {
+            if (task.IsCompleted) continue;
+            Incomplete(why);
+            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = null;
+        }
+        _restores.RemoveAll(r => !r.Task.IsCompleted);
+        StepItems();
     }
 
     private int StepWater()
@@ -451,20 +514,43 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 
 public static partial class Build
 {
-    // The scale undo/redo puts a removed prop back at (since 0.2.0-dev.32.17), and why it is lost when it is. Null: the
-    // template's own, untouched (no build.prop_scale, nothing kept beside the save). Kiln restores the scales Kiln set
-    // (BuildOptions.Scale, World.SetTransformScale, a kept scale set again after a restart): any other uniform scale is
-    // the template's own. A placement sets one uniform scale, and only while build.prop_scale is on.
+    // The scale undo/redo puts a removed prop back at, and why it is lost when it is. Null: the template's own, untouched
+    // (no build.prop_scale, nothing kept beside the save). Since 0.2.0-dev.32.18 a prop comes back at the scale it had when
+    // it was removed (read from the game then), whoever set it: Kiln (BuildOptions.Scale, World.SetTransformScale) or the
+    // game (a scattered prop's random size). 0.2.0-dev.32.17 restored only the scales Kiln set. A scale that is its
+    // template's own (game data: the template's ScaleComponent, else 1) needs nothing. A placement sets one uniform scale,
+    // and only while build.prop_scale is on.
     internal static (float? Scale, string? Lost) PutBackScale(PlacedProp p)
     {
         var s = p.Scale;
         var uniform = s.X == s.Y && s.Y == s.Z && float.IsFinite(s.X) && s.X > 0f;
         if (!uniform) return (null, $"its scale {s.X:0.###}x{s.Y:0.###}x{s.Z:0.###} is not uniform (a placement sets one)");
-        if (!TransformScaleKeeper.SetByKiln(p.Entity)) return (null, null);
+        // A scale Kiln keeps beside the save is restored as such. Any other scale that is the template's own comes back
+        // untouched; when the template's own cannot be read, the scale is put back as it was.
+        if (!TransformScaleKeeper.SetByKiln(p.Entity) && TemplateScale(p.Template) is { } own && SameScale(s.X, own)) return (null, null);
         if (!PropScaleAvailable)
             return (null, $"its scale {s.X:0.###} needs {Caps.PropScale}, which is off ({Capabilities.Why(Caps.PropScale)})");
         return (s.X, null);
     }
+
+    private static bool SameScale(float a, float b) => Math.Abs(a - b) <= 1e-4f * Math.Max(1f, Math.Abs(b));
+
+    // A template's own scale (its ScaleComponent's uniformScale; 1 without one), from kiln.gamedata. Null when it cannot be
+    // read: the prop's scale is then put back as it was (an explicit scale). Tests replace it.
+    internal static Func<Guid, float?> TemplateScale = static template =>
+    {
+        try
+        {
+            if (!Capabilities.Is("kiln.gamedata") || Content.Templates.Get(template.ToString("D")) is not { } t) return null;
+            try { return (float)t.GetNumber("ScaleComponent.uniformScale"); }
+            catch (KeyNotFoundException) { return 1f; }  // no ScaleComponent: the game's default transform scale
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException or FormatException
+            or KeyNotFoundException)
+        {
+            return null;
+        }
+    };
 
     /// <summary>The session journal, newest first (all owners, or one mod id/player:&lt;entity&gt;).</summary>
     public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(owner);
@@ -550,9 +636,10 @@ public static partial class Build
             Ensure("Build history");
             // Loading can yield: an edit/configuration may have evicted or invalidated this record in the meantime.
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
-            var reversal = new JournalReversal(e, redo);
+            var reversal = new JournalReversal(e, redo) { ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20) };
             var waitStart = DateTime.UtcNow;
             DateTime? tilesSince = null;
+            var recorded = false;
             var waterSteps = 0;
             var left = _jobSettings.CellsPerTick;
             while (!reversal.Done)
@@ -562,6 +649,21 @@ public static partial class Build
                 var count = reversal.Step(Math.Max(left, 0), left >= _jobSettings.CellsPerTick);
                 if (count == 0 && !reversal.Done)
                 {
+                    if (reversal.WaitingForItems)
+                    {
+                        // Everything but the gives is done: history records the reversal now (the inverse leaves each
+                        // container whose items are not known yet alone), so that nothing (the calling mod unloading
+                        // while the gives run, which drops this method's continuation and gives up its turn: ItemsTick)
+                        // leaves the entry to be reversed, and its props and items put back, a second time by the run
+                        // that gets the turn. Since 0.2.0-dev.32.18.
+                        if (!recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); recorded = true; }
+                        // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
+                        // for the gives); this bound only stops a give whose answer never comes.
+                        if (DateTime.UtcNow - waitStart >= Twice(limit))
+                            reversal.GiveUpItems("the items of a container put back were not all given back in time");
+                        else await ItemsTick(run);
+                        continue;
+                    }
                     if (reversal.WaitingForWater)
                     {
                         if (DateTime.UtcNow - waitStart >= limit)
@@ -586,12 +688,15 @@ public static partial class Build
                 // Bound water reversal work too, including histories joined to ordinary voxel transactions.
                 else if (++waterSteps >= 128 && !reversal.Done) { waterSteps = 0; await WaterTick(run); }
             }
-            Journal.Reversed(e, reversal.Inverse, redo, revision);
+            if (!recorded) Journal.Reversed(e, reversal.Inverse, redo, revision);
             var result = reversal.Result;
             var kind = redo ? BuildEditKind.Redo : BuildEditKind.Undo;
+            // The props this reversal put back (their new ids) and the ones it removed (by the id each had then: one an
+            // earlier undo or redo put back is listed as that prop). Before 0.2.0-dev.32.18 an undo listed none put back
+            // and the ids its entry had placed, whether or not they were removed.
             if (Events.HasSubscribers<BuildEditEvent>())
                 Events.Post(new BuildEditEvent(kind, e.Cells.Count > 0 ? e.Cells[0].Box : default, EntityId.None, origin,
-                    (redo ? "redo " : "undo ") + e.Label, null, redo ? reversal.Inverse.Placed : [], redo ? reversal.Inverse.RemovedIds : e.Placed,
+                    (redo ? "redo " : "undo ") + e.Label, null, reversal.Inverse.Placed.ToList(), reversal.Inverse.RemovedIds,
                     0, historyChanged: redo && (result.CellsRestored > 0 || result.WaterRestored > 0)));
             return result;
         }
@@ -602,6 +707,12 @@ public static partial class Build
         }
     }
 
+    // Twice a timeout, held inside TimeSpan's range (its limit, not Kiln's): TimeSpan.MaxValue ("until it is done", as
+    // Build.Load takes it) stays a wait without an end; doubled, it threw OverflowException.
+    // Timeout.InfiniteTimeSpan (a job's LoadTimeout may be it since 0.2.0-dev.32.18) is no end too, not a wait already over.
+    private static TimeSpan Twice(TimeSpan t) =>
+        t == Timeout.InfiniteTimeSpan ? TimeSpan.MaxValue : t.Ticks > long.MaxValue / 2 ? TimeSpan.MaxValue : t.Ticks < long.MinValue / 2 ? TimeSpan.MinValue : TimeSpan.FromTicks(t.Ticks * 2);
+
     private static bool Ended(HistoryRun run, long session) =>
         run.Queue.Ended || session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
 
@@ -610,14 +721,29 @@ public static partial class Build
     // ever comes back it queues for the turn again rather than interleave with the run that has it.
     private static async Task WaterTick(HistoryRun run)
     {
-        run.WaterWait = run.Mod is not null;
+        run.ModWait = run.Mod is not null;
         var previous = ModContext.CurrentMod;
         ModContext.CurrentMod = run.Mod;
         Task tick;
         try { tick = Kiln.Water.World.NextTick(); }
         finally { ModContext.CurrentMod = previous; }
         await tick;
-        run.WaterWait = false;
+        run.ModWait = false;
+        // (an ended queue: the caller's next check fails the run)
+        if (!run.Queue.Ended && !run.Queue.Holds(run) && !run.Queue.TryEnter(run)) await new HistoryWait(run);
+    }
+
+    // The wait for the gives of a container put back (since 0.2.0-dev.32.18; JournalItems.cs): JournalItems.IO's next
+    // tick, awaited in the caller's context, so the starting mod's scheduler drops the continuation when that mod unloads.
+    // As for water, the run then gives up its turn (HistoryRun.Retired), and never holds the queue for good: its entry is
+    // in history before this wait (ReverseEntry), so the run that gets the turn never reverses it a second time, and the
+    // restores go on on Kiln's own ticks (JournalItems.Restore). A continuation that does come back (no mod scheduler
+    // under it) queues for the turn again before it goes on.
+    private static async Task ItemsTick(HistoryRun run)
+    {
+        run.ModWait = run.Mod is not null;
+        await JournalItems.IO.NextTick();
+        run.ModWait = false;
         // (an ended queue: the caller's next check fails the run)
         if (!run.Queue.Ended && !run.Queue.Holds(run) && !run.Queue.TryEnter(run)) await new HistoryWait(run);
     }
@@ -657,13 +783,14 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod)
     internal readonly HistoryQueue Queue = queue;
     // The mod that started it, while loaded: its steps run as that mod (null: as Kiln).
     internal ModContext? Mod = mod;
-    internal bool WaterWait;
+    // It waits on that mod's scheduler (WaterTick) or in its context (ItemsTick), which drop the continuation when it unloads.
+    internal bool ModWait;
     internal Action? Resume;  // parked while it waits for its turn
     internal void Retired()
     {
         Mod = null;
-        // That mod's scheduler drops the water wait's continuation: give the turn to the next run.
-        if (WaterWait) Queue.Release(this);
+        // That mod's scheduler drops the water or items wait's continuation: give the turn to the next run.
+        if (ModWait) Queue.Release(this);
     }
 }
 

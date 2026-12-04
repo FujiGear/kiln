@@ -110,11 +110,14 @@ public sealed class BuildEditEvent : KilnEvent
     public BuildResult? Result { get; }
 
     /// <summary>The props the edit placed. They are taken from the journal entry, so the list is empty when the edit was not
-    /// journaled (<see cref="BuildOptions.Journal"/> false).</summary>
+    /// journaled (<see cref="BuildOptions.Journal"/> false). For an undo or a redo: the props it put back, by their new
+    /// ids (since 0.2.0-dev.32.18; before, an undo listed none).</summary>
     public IReadOnlyList<EntityId> PropsPlaced { get; }
 
     /// <summary>The props the edit removed. Like <see cref="PropsPlaced"/> it is empty when the edit was not journaled. For
-    /// an undo it lists the props that edit had placed.</summary>
+    /// an undo or a redo: the props it actually removed, by the id each had then, so a prop an earlier undo or redo put
+    /// back is listed under the id it came back as (since 0.2.0-dev.32.18; before, an undo listed the ids its entry had
+    /// placed, also those of props it did not remove).</summary>
     public IReadOnlyList<EntityId> PropsRemoved { get; }
 
     /// <summary>The journal entry (0 = not journaled).</summary>

@@ -207,6 +207,21 @@ internal static unsafe class ItemSockets
         return rx;
     }
 
+    /// <summary>A give of one item like <paramref name="g"/> into <paramref name="slot"/> first (Kiln.Build's undo of a
+    /// container's removal, since 0.2.0-dev.32.18): <see cref="RecreateRequest"/> without the take, never merged into a
+    /// stack, all or nothing, with a gem slot when <paramref name="g"/> had one. Pure.</summary>
+    internal static ItemsNative.RequestEx GiveLikeRequest(EntityId holder, GearState g, ItemRarity? rarity, SlotId slot)
+    {
+        var rx = RecreateRequest(holder, g, rarity, g.HasSocket);
+        rx.Base.Flags = (rx.Base.Flags & ~ItemsNative.Replace) | ItemsNative.NoMerge;
+        rx.Base.Slot = slot.Value;
+        return rx;
+    }
+
+    /// <summary>Gives one item like <paramref name="g"/> (<see cref="GiveLikeRequest"/>). Needs v7 (<see cref="HasV7"/>).</summary>
+    internal static Task<ItemsResult> GiveLike(EntityId holder, GearState g, ItemRarity? rarity, SlotId slot) =>
+        Items.SubmitEx(false, GiveLikeRequest(holder, g, rarity, slot), "Build.Undo");
+
     /// <summary>Re-creates the item entity <paramref name="pide"/> in its slot (one transaction: take, then give).</summary>
     internal static Task<ItemsResult> Recreate(EntityId holder, EntityId pide, ItemsNative.RequestEx rx)
     {

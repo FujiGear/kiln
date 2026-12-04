@@ -122,6 +122,56 @@ public sealed class KapTests : AdminTest
         Assert.True(Backend.Logged("login secret minted for kiln-webadmin by kiln-launcher/0.2.0"));
     }
 
+    // KAP code refused (since 0.2.0-dev.32.18): the op provably changed nothing. Clients such as Kilnwarden take refused,
+    // unknown_op and busy as "nothing happened" and op_failed as "uncertain". bases_remove_altar refuses each error it raises
+    // before anything is removed, and leaves op_failed to a failure of the game while removing. Fails on 0.2.0-dev.32.17:
+    // every failed op answered op_failed (there was no refused), and that Remove asked placing's gate first.
+    [Fact]
+    public void Bases_remove_altar_answers_refused_when_nothing_changed_and_op_failed_when_the_altar_may_be_gone()
+    {
+        var altar = Guid.Parse("10000000-0000-0000-0000-000000000001");
+        var world = new BaseWorldFake();
+        var bases = world.Bases!;
+        bases.Add(BaseWorldFake.Base(altar, 300, new WorldPosition(-20, 80, -20), new WorldPosition(20, 120, 20)));
+        var game = new AltarGameFake();
+        Ops.RegisterBases(_bridge, Log, Ops.RegisterTeams(_bridge, Log), world, () => 1_700_000_000_000, new BaseMembersFake(), game);
+        using var c = Connect();
+        JsonObject Remove(JsonNode? which) => c.Call("bases_remove_altar", new JsonObject { ["altar"] = which }, () => _tcp.Drain());
+        void Refused(JsonObject r, string error)
+        {
+            Assert.False(r["ok"]!.GetValue<bool>(), r.ToJsonString());
+            Assert.Equal("refused", r["code"]!.GetValue<string>());
+            Assert.Contains(error, r["error"]!.GetValue<string>());
+        }
+
+        Refused(Remove("x"), "altar:");
+        world.Bases = null;  // stations.read off, or no server world
+        Refused(Remove(altar.ToString()), "the bases cannot be read");
+        world.Bases = bases;
+        game.RemoveOffWhy = "kiln.build is unavailable on this server build: Flame Altars can't be removed";
+        Refused(Remove(altar.ToString()), "kiln.build is unavailable");
+        Refused(Remove(300), "kiln.build is unavailable");
+        game.RemoveOffWhy = null;
+        Refused(Remove(999), "no Flame Altar has the entity 999");
+        Refused(Remove(Guid.NewGuid().ToString()), "no base has");
+        game.RefuseRemove = true;  // a mod's BuildEditingEvent handler
+        Refused(Remove(altar.ToString()), "a mod refused it");
+        game.RefuseRemove = false;
+        Assert.Empty(game.Removed);
+        // the game threw while removing: the altar may be gone (the fake took it), so the answer is uncertain
+        game.RemoveThrows = new BuildException("remove prop: the game's destroy failed", -1);
+        var failed = Remove(altar.ToString());
+        Assert.False(failed["ok"]!.GetValue<bool>());
+        Assert.Equal("op_failed", failed["code"]!.GetValue<string>());
+        Assert.Contains("kiln.build:", failed["error"]!.GetValue<string>());
+        // the file bridge's result carries the same code
+        JsonObject? viaFile = null;
+        _bridge.Execute(new JsonObject { ["op"] = "bases_remove_altar", ["altar"] = "x" }, r => viaFile = r);
+        Assert.Equal("refused", viaFile!["code"]!.GetValue<string>());
+        // an unknown op is still unknown_op (op_failed without a refusal: A_login_secret_is_redeemed_once_...)
+        Assert.Equal("unknown_op", c.Call("no_such_op", null, () => _tcp.Drain())["code"]!.GetValue<string>());
+    }
+
     [Fact]
     public void A_restart_says_so_in_bye()
     {

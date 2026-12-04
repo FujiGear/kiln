@@ -36,7 +36,9 @@ export const KAP_PROTOCOL = "kap/1";
 
 export type KapErrorCode =
   | "bad_frame" | "too_large" | "auth_required" | "auth_failed" | "version" | "unknown_op" | "op_failed" | "busy"
-  | "unknown_topic" | "timeout" | "shutting_down" | "internal";
+  | "unknown_topic" | "timeout" | "shutting_down" | "internal"
+  // the op refused before it changed anything (Kiln 0.2.0-dev.32.18 on): an op failure with its text, like op_failed
+  | "refused";
 
 export interface KapLimits {
   maxFrame: number;

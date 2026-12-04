@@ -70,6 +70,21 @@ public sealed record TemplateInfo(Guid Id, string Name, string DisplayName, Temp
     /// <see cref="DisplayNameSource.Derived"/>. Since 0.2.0-dev.31.35.</summary>
     public DisplayNameSource DisplayNameSource => DisplayNames.Clean(_catalogName) is null ? DisplayNameSource.Derived : DisplayNameSource.Catalog;
 
+    private readonly string _family = "";
+
+    /// <summary>The family the game itself files the template under, by the name the running build gives it
+    /// (<c>"Container"</c>, <c>"Plant"</c>, <c>"LootPickup"</c>, <c>"Npc"</c>, <c>"None"</c> ...: kiln.types' names for the
+    /// game's template families), or "" when it could not be read: the build's sigdb does not place the family, kiln.types
+    /// is not running or does not name the value, or two names share it. Unlike <see cref="Kind"/> (judged from the
+    /// template's name) it is the game's own record; the names are the game's, so compare them as text and expect a game
+    /// update to add some. Never null. Since 0.2.0-dev.32.18.</summary>
+    /// <remarks>Any thread.</remarks>
+    public string Family
+    {
+        get => _family;
+        init => _family = value ?? "";
+    }
+
     /// <summary>The template's name, followed by its catalog name in brackets when it has one.</summary>
     public override string ToString() => _catalogName.Length > 0 ? $"{Name} ({_catalogName})" : Name;
 }
@@ -287,6 +302,9 @@ public static unsafe partial class Spawn
         public fixed byte Display[64];
         public uint Source;
         public uint Flags;
+        // appended in 0.2.0-dev.32.18 (an older kiln.spawn leaves them 0: no KILN_TEMPLATE_FLAG_FAMILY)
+        public uint Family;
+        public uint Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -790,7 +808,8 @@ public static unsafe partial class Spawn
         var b = Utf8(name);
         int rc;
         fixed (byte* p = b) rc = t->TemplateFind(new NativeStr { Ptr = p, Len = (nuint)b.Length }, &info);
-        return rc == Ok ? ToInfo(&info) : null;
+        IReadOnlyDictionary<long, string>? families = null;
+        return rc == Ok ? ToInfo(&info, ref families) : null;
     }
 
     /// <summary>A template by GUID; null if unknown.</summary>
@@ -802,7 +821,8 @@ public static unsafe partial class Spawn
         var g = default(GuidBytes);
         WriteGuid(id, &g);
         var info = new NativeTemplate { Size = (uint)sizeof(NativeTemplate) };
-        return t->TemplateGet(&g, &info) == Ok ? ToInfo(&info) : null;
+        IReadOnlyDictionary<long, string>? families = null;
+        return t->TemplateGet(&g, &info) == Ok ? ToInfo(&info, ref families) : null;
     }
 
     /// <summary>Every known template (the game's loaded templates plus Kiln's catalog), sorted by name.</summary>
@@ -815,10 +835,11 @@ public static unsafe partial class Spawn
             if (t == null) return [];
             var n = (int)t->TemplateCount();
             var list = new List<TemplateInfo>(n);
+            IReadOnlyDictionary<long, string>? families = null;  // looked up once for the list, not once per template
             for (var i = 0; i < n; i++)
             {
                 var info = new NativeTemplate { Size = (uint)sizeof(NativeTemplate) };
-                if (t->TemplateAt((nuint)i, &info) == Ok) list.Add(ToInfo(&info));
+                if (t->TemplateAt((nuint)i, &info) == Ok) list.Add(ToInfo(&info, ref families));
             }
             return list;
         }
@@ -986,7 +1007,70 @@ public static unsafe partial class Spawn
         return Encoding.UTF8.GetString(p, n);
     }
 
-    private static TemplateInfo ToInfo(NativeTemplate* t) =>
-        new(ReadGuid(&t->Guid), Text(t->Name, 128), Text(t->Display, 64), (TemplateKind)t->Kind, (t->Source & 1) != 0,
-            (t->Source & 2) != 0, (t->Flags & 1) != 0 ? (t->Flags & 2) != 0 : null, (t->Flags & 4) != 0);
+    // families: the family names, looked up at the first template that has a family (null until then)
+    private static TemplateInfo ToInfo(NativeTemplate* t, ref IReadOnlyDictionary<long, string>? families)
+    {
+        var family = "";
+        if ((t->Flags & FlagFamily) != 0 && (families ??= FamilyNames()).TryGetValue(t->Family, out var name)) family = name;
+        return new(ReadGuid(&t->Guid), Text(t->Name, 128), Text(t->Display, 64), (TemplateKind)t->Kind, (t->Source & 1) != 0,
+            (t->Source & 2) != 0, (t->Flags & 1) != 0 ? (t->Flags & 2) != 0 : null, (t->Flags & 4) != 0) { Family = family };
+    }
+
+    // ---- TemplateInfo.Family (since 0.2.0-dev.32.18) ----
+    // kiln.spawn hands over the game's family value (KILN_TEMPLATE_FLAG_FAMILY, from the build's sigdb); its name is the one
+    // the running build's kiln.types gives the value in the game's family enum. No value or name is compiled in. The index
+    // is made once per type (or test list) and kept: the type table never changes in a process.
+
+    private const uint FlagFamily = 1u << 4;  // KILN_TEMPLATE_FLAG_FAMILY
+    private const string FamilyType = "keen::ecs::TemplateFamily";
+
+    private sealed record FamilyIndex(object? Source, IReadOnlyDictionary<long, string> Names);
+
+    private static FamilyIndex? _families;
+
+    /// <summary>Tests: the family enum's values (name, value) in place of kiln.types' (null: kiln.types).</summary>
+    internal static IReadOnlyList<(string Name, long Value)>? FamilyValuesOverride;
+
+    private static IReadOnlyDictionary<long, string> FamilyNames()
+    {
+        var values = FamilyValuesOverride;
+        object? source = values;
+        if (values is null)
+        {
+            try
+            {
+                var type = GameTypes.Find(FamilyType)?.Resolved;
+                source = type;
+                values = type is { Kind: GameTypeKind.Enum } ? type.EnumValues : null;
+            }
+            catch (Exception e) when (e is NotSupportedException or InvalidOperationException)  // KilnUnavailableException is a NotSupportedException
+            {
+                source = null;
+                values = null;
+            }
+        }
+        var known = Volatile.Read(ref _families);
+        if (known is not null && ReferenceEquals(known.Source, source)) return known.Names;
+        var index = new FamilyIndex(source, FamilyMap(values));
+        Volatile.Write(ref _families, index);
+        return index.Names;
+    }
+
+    // One name per value; a value two names share gets none (which one the game means cannot be told), and an empty name
+    // is no name.
+    internal static Dictionary<long, string> FamilyMap(IReadOnlyList<(string Name, long Value)>? values)
+    {
+        var names = new Dictionary<long, string>();
+        if (values is null) return names;
+        var shared = new HashSet<long>();
+        foreach (var (name, value) in values)
+        {
+            if (string.IsNullOrWhiteSpace(name) || shared.Contains(value)) continue;
+            if (names.TryAdd(value, name)) continue;
+            if (names[value] == name) continue;  // the same name listed twice is still one name
+            names.Remove(value);
+            shared.Add(value);
+        }
+        return names;
+    }
 }

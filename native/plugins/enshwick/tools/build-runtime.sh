@@ -11,7 +11,7 @@
 # working tree. Submodules, symlinks and LFS inputs need a separate pinning policy and are refused here.
 # KILN_OUT (default native/build) holds the checkout ($KILN_OUT/runtime-src/enshwick-<tag>); the cargo target dir is
 # CARGO_TARGET_DIR (default $KILN_OUT/cargo). The result goes to DIR (default $KILN_OUT/enshwick-runtime/):
-# enshwick.dll, Enshwick's LICENSE, enshwick-version.txt (tag, then commit; kiln-enshwick logs the first line).
+# enshwick.dll, Enshwick's LICENSE, enshwick.tag (tag, then commit; kiln-enshwick logs the first line).
 # tools/package/stage.sh runs this for the runtime bundle's "enshwick" component (kiln/plugins/enshwick/).
 # --examples also builds the example mods the plugin's lab test runs (hello-c).
 set -euo pipefail
@@ -133,5 +133,5 @@ export CARGO_ENCODED_RUSTFLAGS
 mkdir -p "$OUT"
 install -m 644 "$CARGO_TARGET_DIR/$TARGET/release/enshwick_loader.dll" "$OUT/enshwick.dll"
 install -m 644 "$build_src/LICENSE" "$OUT/LICENSE"
-printf '%s\n%s\n' "$TAG" "$head" > "$OUT/enshwick-version.txt"
+printf '%s\n%s\n' "$TAG" "$head" > "$OUT/enshwick.tag"
 echo "wrote $OUT/enshwick.dll"

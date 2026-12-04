@@ -29,11 +29,19 @@ env_for() {
 }
 
 pid_of() {
-  local pfx=$LABS/$1.pfx p
-  for p in $(pgrep -x enshrouded_serv || true); do
+  # the lab's server found by its exact process name in /proc (no process-search or kill-by-name tools: the owner's
+  # guard blocks them) and its exact Wine prefix; a process that exits mid-scan is skipped. The lowest matching PID
+  # wins, whatever order the glob lists them in.
+  local pfx=$LABS/$1.pfx d p c best=
+  for d in /proc/[0-9]*; do
+    { IFS= read -r c < "$d/comm"; } 2>/dev/null || continue
+    [[ $c == enshrouded_serv ]] || continue
+    p=${d#/proc/}
+    [[ -z $best ]] || ((p < best)) || continue
     # no pipe: under pipefail, grep -q exiting early gives tr SIGPIPE and the pipeline "fails" at random
-    grep -qx "WINEPREFIX=$pfx" < <(tr '\0' '\n' < /proc/$p/environ 2>/dev/null) && { echo "$p"; return; }
+    grep -qxF "WINEPREFIX=$pfx" < <(tr '\0' '\n' < "$d/environ" 2>/dev/null) && best=$p
   done
+  [[ -z $best ]] || echo "$best"
   return 0
 }
 

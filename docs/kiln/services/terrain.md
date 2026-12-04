@@ -186,7 +186,9 @@ fractions from 0 to 1: the exact-match share when a decision used sampling. Resu
 means no sampling decision was used. The result reason and the log give counts, the share and the heuristic limit.
 
 `TerrainApplyOptions`: `InstallChoice` (default `Automatic`), `CellsPerTick`, `InBases` (default false: a block inside a player base's build zone is not
-written and is listed as a conflict), `LoadTimeout` (default 20 s per batch), `Cancel` (checked between batches),
+written and is listed as a conflict), `LoadTimeout` (default 20 s per batch; any wait above 0, and since 0.2.0-dev.32.18 one
+longer than the clock's dates reach, such as `TimeSpan.MaxValue`, waits without an end: before, the apply failed with
+`ArgumentOutOfRangeException`), `Cancel` (checked between batches),
 `Progress` (`IProgress<TerrainProgress>`: batches and cells so far; progress is not a change event).
 
 A bad patch (empty, too big, outside the grid, a height that is not a number, a palette number with no entry, a bad

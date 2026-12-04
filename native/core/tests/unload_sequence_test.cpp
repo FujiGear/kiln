@@ -91,7 +91,10 @@ void report(const Capture&, const char*, const void*) {}
 namespace log {
 void write(int, const char*, std::string_view) { ++logs; if (throw_log) throw std::runtime_error("log fault"); }
 }
-namespace caps { bool flush() { ++flushes; return true; } }
+namespace caps {
+bool flush() { ++flushes; return true; }
+void exit_begins();  // below: it notes how far kiln.tasks' exit had got
+}
 // kiln.tasks (services/tasks.cpp): the exit closes task admission first, for a normal exit only
 std::vector<std::string> order;  // what the sequence did, in order: handler names, "park"
 namespace tasks_svc {
@@ -105,6 +108,22 @@ void park(uint32_t wait_ms) {
     park_wait = wait_ms;
     clock_now += park_takes_ms;
     order.push_back("park");
+}
+}
+// kiln.caps (services/caps.cpp, since 0.2.0-dev.32.18): a normal exit keeps the rows capabilities.json shows, before
+// anything is told to stop (kiln.tasks' cancel, the handlers' teardown)
+namespace caps {
+int kept = 0, exits_when_kept = -1;  // calls; tasks_svc::exits at the last one
+void exit_begins() {
+    ++kept;
+    exits_when_kept = tasks_svc::exits;
+}
+// after Kiln's own steps, before the plugins' handlers: what a plugin reports in its on_unload reaches the file
+int plugin_phase = 0;
+size_t order_at_plugin_phase = 99;  // order.size() at the last call: Kiln's own steps done, no plugin handler yet
+void exit_plugins_begin() {
+    ++plugin_phase;
+    order_at_plugin_phase = order.size();
 }
 }
 #define KLOG_I(...) log::write(KILN_LOG_INFO, "kiln", "test log")
@@ -144,6 +163,10 @@ void prepare(void (KILN_CALL* handler)(void*)) {
     secondary_waits.clear();
     throw_log = false;
     logs = file_reads = real_exits = flushes = clock_reads = 0;
+    caps::kept = 0;
+    caps::exits_when_kept = -1;
+    caps::plugin_phase = 0;
+    caps::order_at_plugin_phase = 99;
     stall_flush = false;
     flush_wait = 0;
     unload_prepare(true);
@@ -154,10 +177,11 @@ void cleanup() { delete[] kiln::g_unload_jobs; kiln::g_unload_jobs = nullptr; }
 void KILN_CALL marker(void*) {}
 int tasks_exits_at_handler = -1;
 void KILN_CALL tasks_marker(void*) { tasks_exits_at_handler = kiln::tasks_svc::exits; }
-int exits_at_service = -1, refusals_at_service = -1;
+int exits_at_service = -1, refusals_at_service = -1, kept_at_service = -1;
 void KILN_CALL record_service(void*) {
     exits_at_service = kiln::tasks_svc::exits;
     refusals_at_service = kiln::tasks_svc::refusals;
+    kept_at_service = kiln::caps::kept;
     kiln::order.push_back("service");
 }
 void KILN_CALL record_plugin(void*) { kiln::order.push_back("plugin"); }
@@ -180,7 +204,7 @@ void prepare_two(bool plugins, void (KILN_CALL* service)(void*) = &record_servic
     g_modules[0].info.on_unload = service;
     g_modules[1].info.on_unload = &record_plugin;
     tasks_svc::exits = tasks_svc::refusals = 0;
-    exits_at_service = refusals_at_service = -1;
+    exits_at_service = refusals_at_service = kept_at_service = -1;
     unload_prepare(plugins);
     sequence_event = g_unload_over;
 }
@@ -197,6 +221,8 @@ int main() {
     kiln::exit_call(0);
     check(kiln::tasks_svc::exits == 1 && kiln::tasks_svc::refusals == 1 && tasks_exits_at_handler == 1,
           "kiln.tasks: a normal exit closes task admission once, before the on_unload handlers");
+    check(kiln::caps::kept == 1 && kiln::caps::exits_when_kept == 0,
+          "kiln.caps: a normal exit keeps capabilities.json's rows once, before kiln.tasks cancels and before any handler");
     cleanup();
     prepare(&marker);
     kiln::g_unload_count = 0;  // nothing registered an on_unload
@@ -209,6 +235,8 @@ int main() {
     kiln::exit_call(42);
     check(kiln::tasks_svc::exits == 0 && kiln::tasks_svc::refusals == 1,
           "kiln.tasks: a non-zero exit only closes admission (lock-free); it does not seal the pool");
+    check(kiln::caps::kept == 0 && kiln::caps::plugin_phase == 0,
+          "kiln.caps: a non-zero exit does not touch the registry (no lock, no allocation)");
     cleanup();
     prepare(&reexit);
     kiln::exit_call(0);
@@ -259,6 +287,12 @@ int main() {
           "Kiln's own steps first: its service's handler, then the task pool parks (500 ms), then the plugin's handler");
     check(exits_at_service == 1 && refusals_at_service == 1 && kiln::tasks_svc::exits == 1,
           "task admission closed and every owner sealed once, before Kiln's service handler");
+    check(kept_at_service == 1 && kiln::caps::kept == 1,
+          "capabilities.json's rows kept before Kiln's service handler takes its hooks out (32.17: build.paid_terrain "
+          "and tools.material_lookup read 'hooks stopped' in a server's last file)");
+    check(kiln::caps::plugin_phase == 1 && kiln::caps::order_at_plugin_phase == 2,
+          "after Kiln's service handler and the park, before the plugin's handler: what the plugin reports in its "
+          "on_unload reaches capabilities.json (its own last word, not Kiln's teardown)");
     cleanup();
     prepare_two(false);
     kiln::exit_call(0);

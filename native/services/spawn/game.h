@@ -55,7 +55,8 @@ static_assert(kCurrentTransform == 0x027ac564u && kSpawnTime == 0x583963a3u);
 struct TemplateRow {
     Guid guid;
     std::string name;
-    uint8_t family = 0;
+    uint8_t family = 0;        // the game's TemplateFamily value (meaningful only with family_known)
+    bool family_known = false; // since 0.2.0-dev.32.18: the build's sigdb resolved spawn/template.family
     bool flags_known = false;  // the per-template component bits below were read
     bool do_not_save = false;  // the template itself carries DoNotSave: its entities are never saved
     bool lifetime = false;     // LifeTime: the game removes its entities after a while

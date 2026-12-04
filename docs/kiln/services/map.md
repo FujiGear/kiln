@@ -220,17 +220,24 @@ states separate internally. A mod needing the raw refusal reason can ask `Querie
 resolved range with no crossing returns `null` without loading or waiting. An unresolved search can ask `Build.Load`
 once for the bounded column, recheck from the top after loading, and wait for the ray cache on later mod steps. Budget
 refusals resume at the unqueried segment/cell on the next step rather than restarting an already clear prefix forever;
-loading that later becomes necessary still rechecks the prefix. There are at most 50 retries, bounded also by `timeout`
-(default `TimeLeft`). No mod context, a failed load, persistent unresolved data or an expired budget returns `null`.
+loading that later becomes necessary still rechecks the prefix. It retries on each mod step until the column answers or
+`timeout` (default `TimeLeft`) runs out: Kiln sets no retry count of its own (since 0.2.0-dev.32.18; before, it gave up
+after 50 retries, which on ground nobody had visited could be about 2 seconds while time was left). No mod context, a
+failed load, data still unresolved at the deadline or an expired budget returns `null`. `Timeout.InfiniteTimeSpan` is
+no deadline, as in .NET's own waits: the search goes on until the column answers, and its `Build.Load` waits without an
+end too (since 0.2.0-dev.32.18; before, it returned `null` at once with `reason=deadline`). Any other negative timeout
+has already run out.
 The budget includes the initial scan, with the deadline checked between rays as well as waits. No ray starts after the
 deadline; an in-flight native ray cannot be cancelled, but a result that arrives after the deadline is discarded. Like
 every world query, the result is not an atomic snapshot across steps.
 
 Every `null` from `FindGroundAsync` writes one debug-level log line (the mod's log, `kiln.map:`), for example
-`FindGroundAsync null: reason=retry-cap first=NotLoaded last=NotLoaded load=ok retries=50 elapsed=810ms budget=4000ms`.
-`reason` is `no-crossing`, `invalid-range`, `refused` (the retries ran out on a lasting refusal such as `OutOfGrid`),
-`exception:<type>`, `no-mod-context`, `load-failed` (`Build.Load` said no or timed out), `deadline` (the caller's
-budget) or `retry-cap` (50 retries on `NotLoaded` or budget refusals); `first`/`last` are the first and last ray refusal
+`FindGroundAsync null: reason=deadline first=NotLoaded last=NotLoaded load=ok retries=401 elapsed=4000ms budget=4000ms`.
+`reason` is `no-crossing`, `invalid-range`, `refused` (the deadline came on a lasting refusal such as `OutOfGrid`),
+`exception:<type>`, `no-mod-context`, `load-failed` (`Build.Load` said no or timed out) or `deadline` (the caller's
+budget ran out with the data still `NotLoaded` or budget-limited). `budget` is `infinite` under `Timeout.InfiniteTimeSpan`
+(since 0.2.0-dev.32.18). `retry-cap` is no longer given (since
+0.2.0-dev.32.18; it meant 50 retries on `NotLoaded` or budget refusals); `first`/`last` are the first and last ray refusal
 reasons, `load` is `not-run`, `ok`, `failed` or `threw`. The line has no coordinates and no player data; a found
 surface writes nothing (kiln#177, 32.11).
 

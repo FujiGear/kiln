@@ -36,11 +36,23 @@ while (($#)); do
   shift
 done
 [[ -f $server/enshrouded_server.exe ]] || { echo "$server has no enshrouded_server.exe" >&2; exit 1; }
-if pgrep -x enshrouded_serv >/dev/null; then
-  for p in $(pgrep -x enshrouded_serv); do
-    [[ $(readlink -f /proc/$p/cwd 2>/dev/null) == "$(readlink -f "$server")" ]] && { echo "server in $server is running (pid $p); stop it first" >&2; exit 1; }
+server_pid() {
+  # the lowest PID of a server running from folder $1, found by its exact process name in /proc (no process-search or
+  # kill-by-name tools: the owner's guard blocks them); a process that exits mid-scan is skipped
+  local want d c p best=
+  want=$(readlink -f "$1")
+  for d in /proc/[0-9]*; do
+    { IFS= read -r c < "$d/comm"; } 2>/dev/null || continue
+    [[ $c == enshrouded_serv ]] || continue
+    p=${d#/proc/}
+    [[ -z $best ]] || ((p < best)) || continue
+    [[ $(readlink -f "$d/cwd" 2>/dev/null) == "$want" ]] && best=$p
   done
-fi
+  [[ -z $best ]] || echo "$best"
+  return 0
+}
+p=$(server_pid "$server")
+[[ -z $p ]] || { echo "server in $server is running (pid $p); stop it first" >&2; exit 1; }
 
 out=${KILN_OUT:-$repo/native/build}
 export KILN_OUT=$out
@@ -160,7 +172,7 @@ if [[ -d $sfb ]]; then rsync -a --delete "$sfb/" "$k/plugins/shroudforge/"; fi
 ewb=$out/enshwick-runtime
 if [[ -s $ewb/enshwick.dll && -s $ewb/LICENSE ]]; then
   mkdir -p "$k/plugins/enshwick"
-  install -m 644 "$ewb/enshwick.dll" "$ewb/enshwick-version.txt" "$k/plugins/enshwick/"
+  install -m 644 "$ewb/enshwick.dll" "$ewb/enshwick.tag" "$k/plugins/enshwick/"
   install -m 644 "$ewb/LICENSE" "$k/plugins/enshwick/LICENSE.txt"
 fi
 

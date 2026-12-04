@@ -251,14 +251,58 @@ public sealed class FindGroundTests
         Assert.Equal(0, c.Ticks);
     }
 
+    // 32.18 (world_ground on ground nobody visited): the rays' cell cache can take seconds after the load. The search
+    // keeps retrying until the caller's timeout; Kiln has no retry count of its own (before: 50, "retry-cap").
     [Fact]
-    public async Task Persistently_unknown_data_is_bounded_by_fifty_retry_steps()
+    public async Task Data_that_needs_more_than_fifty_retries_is_still_found_within_the_timeout()
+    {
+        var c = new Column();
+        c.Override = (_, _) => c.Ticks < 160 ? Refused("NotLoaded") : null;  // 160 steps of 10 ms: 1.6 s after the load
+        c.Solids.Add((-200, 800));
+        Assert.Equal(800, (await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)))!.Value.Y);
+        Assert.Single(c.Loads);
+        Assert.Equal(160, c.Ticks);
+        Assert.Empty(c.Lines);
+    }
+
+    [Fact]
+    public async Task World_grounds_search_on_unvisited_ground_keeps_going_past_fifty_retries()
+    {
+        // Kiln.Admin's world_ground calls this same finder with its own label and the request's timeoutMs.
+        var c = new Column();
+        c.Override = (_, _) => c.Ticks < 200 ? Refused("NotLoaded") : null;
+        c.Solids.Add((-200, 412.5));
+        var outcome = await MapGroundFinder.FindAsync(new WorldPosition(1, 0, 2), 1500, TimeSpan.FromMilliseconds(10_000), c,
+            load: true, label: "world_ground");
+        Assert.Equal(412.5, outcome.Ground!.Value.Y);
+        Assert.True(outcome.Resolved);
+        Assert.Null(outcome.NullReason);
+        Assert.Single(c.Loads);
+    }
+
+    // 32.18: Timeout.InfiniteTimeSpan (-1 ms) is .NET's "no end". The finder read it as a budget already spent: null with
+    // reason=deadline at once, no load and no retry, so on the old code the first assert fails (null). It searches without
+    // a deadline now and hands Build.Load no deadline either (InfiniteTimeSpan, not a number of milliseconds).
+    [Fact]
+    public async Task An_infinite_timeout_searches_without_a_deadline()
+    {
+        var c = new Column();
+        c.Override = (_, _) => c.Ticks < 500 ? Refused("NotLoaded") : null;  // 5 s of steps after the load
+        c.Solids.Add((-200, 800));
+        Assert.Equal(800, (await Request(c).FindGroundAsync(timeout: Timeout.InfiniteTimeSpan))!.Value.Y);
+        Assert.Equal(Timeout.InfiniteTimeSpan, Assert.Single(c.Loads));
+        Assert.Equal(500, c.Ticks);
+        Assert.Empty(c.Lines);
+    }
+
+    [Fact]
+    public async Task Persistently_unknown_data_retries_until_the_callers_timeout()
     {
         var c = new Column { Override = (_, _) => Refused("NotLoaded") };
-        Assert.Null(await Request(c).FindGroundAsync());
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
         Assert.Single(c.Loads);
-        Assert.InRange(c.Ticks, 49, 50);
-        Assert.InRange(c.Rays.Count, 50, 51);
+        Assert.Equal(400, c.Ticks);   // every 10 ms step up to the 4 s the caller gave
+        Assert.True(c.NowMs >= 4000);
     }
 
     [Fact]
@@ -371,11 +415,11 @@ public sealed class FindGroundTests
     }
 
     [Fact]
-    public async Task The_retry_cap_logs_retry_cap_with_its_count()
+    public async Task Persistently_unknown_data_logs_deadline_with_its_retry_count()
     {
         var c = new Column { Override = (_, _) => Refused("NotLoaded") };
         Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
-        Assert.Equal("FindGroundAsync null: reason=retry-cap first=NotLoaded last=NotLoaded load=ok retries=50 elapsed=490ms budget=4000ms", Line(c));
+        Assert.Equal("FindGroundAsync null: reason=deadline first=NotLoaded last=NotLoaded load=ok retries=401 elapsed=4000ms budget=4000ms", Line(c));
     }
 
     [Fact]
@@ -384,7 +428,17 @@ public sealed class FindGroundTests
         var c = new Column();
         c.Override = (_, _) => Refused(c.Loads.Count == 0 ? "NotLoaded" : "OutOfGrid");
         Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
-        Assert.StartsWith("FindGroundAsync null: reason=refused first=NotLoaded last=OutOfGrid load=ok retries=50 ", Line(c));
+        Assert.Equal("FindGroundAsync null: reason=refused first=NotLoaded last=OutOfGrid load=ok retries=401 elapsed=4000ms budget=4000ms", Line(c));
+    }
+
+    [Fact]
+    public async Task A_refusal_that_clears_after_fifty_retries_is_not_reported_as_refused()
+    {
+        var c = new Column();
+        c.Override = (_, _) => c.Ticks < 80 ? Refused(c.Loads.Count == 0 ? "NotLoaded" : "OutOfGrid") : null;
+        c.Solids.Add((-200, 800));
+        Assert.Equal(800, (await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)))!.Value.Y);
+        Assert.Empty(c.Lines);
     }
 
     [Fact]
@@ -411,6 +465,16 @@ public sealed class FindGroundTests
         var c = new Column { Override = (_, _) => Refused("NotLoaded"), CanWait = false };
         Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
         Assert.StartsWith("FindGroundAsync null: reason=no-mod-context first=NotLoaded last=NotLoaded load=not-run retries=0 ", Line(c));
+    }
+
+    // 32.18: a null under an infinite timeout says budget=infinite (and its real reason). Old code: reason=deadline
+    // first=- last=- ... budget=0ms, since -1 ms was read as no time at all.
+    [Fact]
+    public async Task An_infinite_timeouts_null_line_says_its_budget_is_infinite()
+    {
+        var c = new Column { Override = (_, _) => Refused("NotLoaded"), CanWait = false };
+        Assert.Null(await Request(c).FindGroundAsync(timeout: Timeout.InfiniteTimeSpan));
+        Assert.Equal("FindGroundAsync null: reason=no-mod-context first=NotLoaded last=NotLoaded load=not-run retries=0 elapsed=0ms budget=infinite", Line(c));
     }
 
     [Fact]

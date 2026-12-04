@@ -219,7 +219,7 @@ public sealed class BuildJob
                 Set(BuildJobState.Waiting, "waiting for the transaction's water edit");
                 return 0;
             }
-            if (_rollbackRequested && _rollback is null) _rollback = new(_transaction.Entry);
+            if (_rollbackRequested && _rollback is null) _rollback = Rollback();
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
             var used = 0;
@@ -252,7 +252,7 @@ public sealed class BuildJob
         if (_rollback.Done) Finish(false, _rollback.Result.Complete);
         else if (count == 0 && _rollback.NeedsRoom) { }  // the rest of this tick's budget holds no whole block
         else if (count == 0 && TileWaitExpired())
-        { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
+        { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : _rollback.WaitingForItems ? "; rollback could not give a container's items back in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
         else if (count > 0) _loadingSince = null;
         return count;
     }
@@ -296,8 +296,14 @@ public sealed class BuildJob
         _loadingSince = null;
         return count0;
     }
+    // A container a rollback puts back may take until the job's LoadTimeout (the caller's) to set up its inventory, the same
+    // wait as its tiles get (since 0.2.0-dev.32.18).
+    private JournalReversal Rollback() => new(_transaction.Entry) { ItemsTimeout = _transaction.Options.LoadTimeout };
     private bool TileWaitExpired()
     {
+        // Timeout.InfiniteTimeSpan is no deadline, as for Build.Load and the edits that wait through it (since
+        // 0.2.0-dev.32.18; before, StartJob refused it as a negative timeout)
+        if (_transaction.Options.LoadTimeout == Timeout.InfiniteTimeSpan) return false;
         var now = DateTime.UtcNow;
         _loadingSince ??= now;
         return now - _loadingSince.Value >= _transaction.Options.LoadTimeout;
@@ -312,7 +318,7 @@ public sealed class BuildJob
         _rollbackRequested = true;
         // Joined water calls append their successful slices when their async scope ends. Constructing the reversal
         // earlier would capture a zero water-patch count and silently omit those writes from rollback.
-        if (!_transaction.PendingWater) _rollback = new(_transaction.Entry);
+        if (!_transaction.PendingWater) _rollback = Rollback();
         _loadingSince = null;
         Set(BuildJobState.RollingBack, reason);
     }
@@ -360,8 +366,9 @@ public static partial class Build
     /// <summary>Queues a cell transform. Reads/loads each bounded slice first, then calls edit on the tick
     /// thread and compares the read cells after editing handlers. Successful jobs make one history entry; failures and
     /// cancellation roll back in budgeted slices. The callback must not itself mutate the world. No nested transaction,
-    /// Journal=false, DryRun or Unloaded options. Since 0.2.0-dev.32.16. Since 0.2.0-dev.32.18 slices are whole engine
-    /// blocks, so the order in which edit sees cells is unspecified (each cell of the box exactly once); edit must not
+    /// Journal=false, DryRun or Unloaded options, and no negative LoadTimeout other than <see cref="Timeout.InfiniteTimeSpan"/>
+    /// (no deadline for its tiles, since 0.2.0-dev.32.18). Since 0.2.0-dev.32.16. Since 0.2.0-dev.32.18 slices are whole
+    /// engine blocks, so the order in which edit sees cells is unspecified (each cell of the box exactly once); edit must not
     /// depend on it. Since 0.2.0-dev.32.18 a job can have its own pace (<see cref="BuildOptions.CellsPerTick"/>,
     /// <see cref="BuildOptions.MillisecondsPerTick"/>) instead of sharing the server's, and <see cref="BuildJob.Hold"/>
     /// keeps its edit open for the caller's later calls.</summary>
@@ -376,8 +383,11 @@ public static partial class Build
             (long)box.X + box.SizeX > int.MaxValue || (long)box.Y + box.SizeY > int.MaxValue || (long)box.Z + box.SizeZ > int.MaxValue)
             throw new ArgumentException("job box is empty or its coordinates overflow", nameof(box));
         var o = options ?? BuildOptions.Default;
-        if (!o.Journal || o.Transaction is not null || (o.Flags & (BuildFlags.Unloaded | BuildFlags.DryRun)) != 0 || o.LoadTimeout < TimeSpan.Zero)
-            throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout and no dry run", nameof(options));
+        // a negative LoadTimeout means nothing, except Timeout.InfiniteTimeSpan: no deadline (since 0.2.0-dev.32.18)
+        if (!o.Journal || o.Transaction is not null || (o.Flags & (BuildFlags.Unloaded | BuildFlags.DryRun)) != 0
+            || (o.LoadTimeout < TimeSpan.Zero && o.LoadTimeout != Timeout.InfiniteTimeSpan))
+            throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout (or Timeout.InfiniteTimeSpan) " +
+                                        "and no dry run", nameof(options));
         CheckJobPace(o);
         EnsurePump();
         var job = new BuildJob(box, edit, o);

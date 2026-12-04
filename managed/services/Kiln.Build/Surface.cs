@@ -313,16 +313,22 @@ public static partial class Build
     }
 
     /// <summary>Waits for the box and its immediate neighbour slabs with one shared timeout, then calls Surface.
-    /// Default timeout 20 seconds; waits run on the existing Build.Load tick scheduler. Since 0.2.0-dev.32.16.</summary>
+    /// Default timeout 20 seconds; waits run on the existing Build.Load tick scheduler. Since 0.2.0-dev.32.16. The timeout
+    /// reads as Build.Load's: since 0.2.0-dev.32.18 one longer than the clock's dates reach (such as
+    /// <see cref="TimeSpan.MaxValue"/>) and <see cref="Timeout.InfiniteTimeSpan"/> wait without an end (before, the first
+    /// threw <see cref="ArgumentOutOfRangeException"/> and the second had already run out); any other negative timeout has
+    /// already run out.</summary>
     [TickThreadOnly, RequiresCapability(Caps.Surface)]
     public static async Task<BuildSurface> SurfaceAsync(CellBox box, BuildSurfaceMask mask, int faceBudget = 50_000, TimeSpan? timeout = null)
     {
         Services.RequireTickThread("Build.SurfaceAsync");
         var boxes = SurfaceBoxes(box, mask, faceBudget);
         if (!SurfaceAvailable) throw ServiceCaps.Unavailable(Caps.Surface, Capabilities.Why("build.read"));
-        var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(20));
+        // one deadline for all seven boxes, held inside DateTime's range like Load's (before 0.2.0-dev.32.18, now + a
+        // timeout past the year 9999 threw ArgumentOutOfRangeException here)
+        var until = Until(DateTime.UtcNow, timeout ?? TimeSpan.FromSeconds(20));
         foreach (var part in boxes)
-            if (!await Load(part, until - DateTime.UtcNow))
+            if (!await Load(part, Left(until)))
                 throw new BuildException($"voxel tiles under surface {box} and its neighbours did not load", BuildNative.Unavailable);
         return Surface(box, mask, faceBudget);
     }

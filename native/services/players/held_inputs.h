@@ -139,22 +139,27 @@ public:
 private:
     struct Passed {
         uint32_t entity, index, version;
+        uint32_t consumed;  // the consumed version it was released over
         HeldOwner owner;
     };
 
-    bool passed(uint32_t e, uint32_t index, uint32_t version, const HeldOwner& owner) const {
+    // A released version is passed while the consumed version is still the one it was released over (its program has
+    // not run it yet, or leaves it pending). The game runs any version that differs from the consumed one, so once
+    // another version was consumed (run or canceled), a version that differs from it is new input, whatever its number.
+    bool passed(uint32_t e, uint32_t index, uint32_t version, uint32_t consumed, const HeldOwner& owner) const {
         for (const Passed& x : passed_)
-            if (x.entity == e && x.index == index) return x.version == version && x.owner == owner;
+            if (x.entity == e && x.index == index) return x.version == version && x.consumed == consumed && x.owner == owner;
         return false;
     }
-    void remember_passed(uint32_t e, uint32_t index, uint32_t version, const HeldOwner& owner) {
+    void remember_passed(uint32_t e, uint32_t index, uint32_t version, uint32_t consumed, const HeldOwner& owner) {
         for (Passed& x : passed_)
             if (x.entity == e && x.index == index) {
                 x.version = version;
+                x.consumed = consumed;
                 x.owner = owner;
                 return;
             }
-        passed_.push_back({e, index, version, owner});
+        passed_.push_back({e, index, version, consumed, owner});
     }
     static bool held_in(uint32_t e, uint32_t index, const std::vector<Held>& in) {
         for (const Held& h : in)
@@ -193,7 +198,7 @@ private:
                 if (!p.copy(pi + a.offset, h.bytes.data(), a.bytes)) return;
             }
             ++stats.ran;
-            remember_passed(h.entity, h.index, h.version, h.owner);
+            remember_passed(h.entity, h.index, h.version, c, h.owner);
             if (newer) keep.push_back(next);
         } else {
             if (!p.copy(sc + a.consumed, &h.version, 4)) return;
@@ -216,7 +221,7 @@ private:
             if (!holdable(i) || !leases.covers(e, i) || held_in(e, i, keep)) continue;
             uint32_t v = 0, c = 0;
             if (!p.copy(&v, pi + a.version, 4) || !p.copy(&c, sc + a.consumed, 4)) return;
-            if (v == c || passed(e, i, v, owner)) continue;
+            if (v == c || passed(e, i, v, c, owner)) continue;
             Held h;
             h.entity = e;
             h.index = i;
@@ -231,7 +236,7 @@ private:
     }
 
     std::vector<Held> held_;     // the server world's thread only
-    std::vector<Passed> passed_;  // released versions: one a program leaves pending for a while is not held again
+    std::vector<Passed> passed_;  // released versions: one a program leaves pending for a while is not held again (passed)
 };
 
 }  // namespace kiln::playerstate

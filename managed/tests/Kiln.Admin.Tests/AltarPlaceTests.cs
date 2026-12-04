@@ -2,7 +2,9 @@
 // bases_place_altar and bases_remove_altar (since 0.2.0-dev.32.17, Kilnwarden's KILN-ASK item 2): the game's own placement
 // checks answer with a refusal code and place nothing; dryRun answers the same without placing; a placed altar's base is
 // founded with its owner in the server step the base first shows; the owner is checked before anything is placed; the
-// remove takes the altar and its owner record together. The game is a fake (IAltarGame), the bases BaseWorldFake.
+// remove takes the altar and its owner record together, and asks only for what it uses (since 0.2.0-dev.32.18: a read of
+// the bases now and, for a standing altar, kiln.build; not the placement checks or the item data). The game is a fake
+// (IAltarGame), the bases BaseWorldFake.
 using System.Numerics;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -248,6 +250,128 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.Null(_guard.Founded(new EntityId(_game.LastEntity)));
     }
 
+    // 32.18: the wait for the base added timeoutMs to the clock. A timeoutMs past the year 9999 (KAP takes any a TimeSpan
+    // holds; 9e14 ms is about 28,500 years) threw ArgumentOutOfRangeException there, after the altar was placed: the caller
+    // got an error for an altar that stood. Old code: Place throws, so this fails at its first line. The deadline is held
+    // inside DateTime's range now (never reached), and the base is founded with its owner in the step it shows.
+    [Fact]
+    public void A_wait_longer_than_a_date_can_hold_founds_the_base_with_its_owner()
+    {
+        var a = Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":900000000000000,"owner":{"players":["{{{Ann}}}"]}}""");
+        Assert.True(a["ok"]!.GetValue<bool>(), a.ToJsonString());
+        Assert.Equal(New.ToString(), a["altar"]!.GetValue<string>());
+        Assert.Equal(Ann.ToString(), a["owner"]!["players"]![0]!.GetValue<string>());
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+        Assert.Single(_game.Placed);
+        Assert.Empty(_game.Removed);
+    }
+
+    // 32.18: a throw after the altar was placed and before its base was founded left the altar standing, with the caller
+    // told only the bare error (and a later bases check could still give it the owner). Old code: the step's
+    // InvalidOperationException comes out as it is (not an AdminError) and nothing is removed, so Assert.Throws<AdminError>
+    // fails, as would the Removed and record checks. Now the altar is taken away again and nothing waits for its base.
+    [Fact]
+    public void A_failure_before_the_base_shows_takes_the_altar_away_again()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        Assert.Contains("removed again", e.Message);
+        Assert.Contains("the step broke", e.Message);
+        var entity = _game.LastEntity;
+        Assert.Equal([entity], _game.Removed);
+        Assert.False(_game.Exists(new EntityId(entity)));
+        Assert.True(Backend.Logged($"Flame Altar entity {entity}: removed again"));
+        // nothing waits for it: a base that lists that entity later is founded with no record
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
+    // 32.18: when the altar cannot be taken away again (a mod refused the removal), it stays expected, so the bases check
+    // that first lists it founds its base with the request's owner, and the error says so. Old code: the bare
+    // InvalidOperationException (Assert.Throws<AdminError> fails); the expectation was left by accident there, so the record
+    // part alone would pass on the old code.
+    [Fact]
+    public void A_failure_whose_altar_cannot_be_removed_still_founds_its_base_with_the_requests_owner()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        _game.RefuseRemove = true;
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}"""));
+        Assert.Contains("could not be removed", e.Message);
+        Assert.Contains("the step broke", e.Message);
+        var entity = _game.LastEntity;
+        Assert.Empty(_game.Removed);
+        Assert.True(_game.Exists(new EntityId(entity)));
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+        Assert.Equal(Bo, _store.FounderOf(New.ToString()));
+        Assert.NotNull(_guard.Founded(new EntityId(entity)));
+    }
+
+    // 32.18 (kap-timeouts review): the removal after a failure may itself throw once the altar is gone (the game failed
+    // part way). Gone is gone: nothing may stay expected for that entity, or a later base listing it would get the request's
+    // owner. Before this review the throw alone counted as "not removed": the error said the altar stands and the entity
+    // stayed expected, so the message and record asserts fail on that code.
+    [Fact]
+    public void A_removal_that_throws_after_the_altar_went_leaves_nothing_expected()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        _game.RemoveThrows = new BuildException("remove prop: the game's destroy failed", -1);
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        Assert.Contains("removed again", e.Message);
+        Assert.Contains("the step broke", e.Message);
+        var entity = _game.LastEntity;
+        Assert.False(_game.Exists(new EntityId(entity)));
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
+    // 32.18: a throw after the base was founded (here the answer's counts) keeps the altar and its owner record: undoing
+    // then would leave a record without its altar. The error names the altar and says its owner is recorded, so a caller
+    // does not place it again. Old code: the bare InvalidOperationException (Assert.Throws<AdminError> fails).
+    [Fact]
+    public void A_failure_after_the_base_is_founded_keeps_the_altar_and_its_owner_and_says_so()
+    {
+        var first = _game.OnStep!;
+        _game.OnStep = n =>
+        {
+            first(n);
+            if (n == 2) _game.CountsThrow = new InvalidOperationException("the counts broke");
+        };
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        Assert.Contains($"the Flame Altar {New} was placed", e.Message);
+        Assert.Contains("founded with its owner", e.Message);
+        Assert.Contains("the counts broke", e.Message);
+        Assert.Empty(_game.Removed);
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+    }
+
+    // 32.18: KAP/1 gave bases_place_altar the 30 s every op gets, while the op waits up to its timeoutMs three times (the
+    // ground search, the tiles' load, the new base): a placement still waiting was answered "timeout" at 30 s, and its
+    // answer (the altar's id and owner) dropped while the altar went on to be placed. Old code: 30 000 for every request
+    // here, so the first four asserts fail.
+    [Fact]
+    public void Over_kap_the_answer_waits_for_the_requests_three_waits()
+    {
+        static JsonObject Args(string json) => (JsonObject)JsonNode.Parse(json)!;
+        Assert.Equal(30_000 + 3 * 60_000, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":60000}""")));
+        Assert.Equal(30_000 + 3 * AltarPlaceRequest.DefaultTimeoutMs, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2}""")));
+        Assert.Equal(30_000 + 3 * 1, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":0.5}""")));
+        Assert.Equal(30_000 + 3 * 900_000_000_000_000L,
+            TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":900000000000000}""")));
+        // what the op refuses adds nothing: it answers that at once
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":0}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":"60000"}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":1e300}""")));
+        // world_ground keeps its own: its timeoutMs once, its 10 s default inside the 30 s
+        Assert.Equal(30_000 + 60_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2,"timeoutMs":60000}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2}""")));
+    }
+
     [Fact]
     public void Removing_an_altar_takes_its_owner_record_and_founder_with_it()
     {
@@ -298,6 +422,134 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.Equal([Ann], _store.Get(other.ToString())!.Players);
     }
 
+    // Removal asks only for what it uses (0.2.0-dev.32.18). The reasons are the ones GameAltars.Off gives when placing can't
+    // run (build.placement off; no item data). Fails on 0.2.0-dev.32.17: its Remove asked Off() first and threw that reason
+    // before it read anything, so neither remove below ran.
+    [Theory]
+    [InlineData("the game's placement checks are off on this server build (build.placement: the game's no-build query does not resolve on this game build)")]
+    [InlineData("kiln.gamedata is unavailable: the altar's item data can't be read")]
+    public void Removing_needs_neither_the_placement_checks_nor_the_item_data(string placingOff)
+    {
+        var other = Guid.Parse("30000000-0000-0000-0000-000000000003");
+        _world.Bases!.Add(BaseWorldFake.Base(other, 301, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}"""), Old.ToString(), _ => true);
+        _game.OffWhy = placingOff;
+        // placing refuses with it, as before
+        Assert.Equal(placingOff, Assert.Throws<AdminError>(() => Place("""{"x":500,"z":500,"y":100}""")).Message);
+        Assert.Empty(_game.Placed);
+        // removing uses neither: the altar goes with its owner record and founder, by id ...
+        var r = _placer.Remove(J.O($$$"""{"altar":"{{{Old}}}"}"""));
+        Assert.True(r["removed"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.True(r["record"]!.GetValue<bool>());
+        Assert.Null(_store.Get(Old.ToString()));
+        Assert.Null(_store.FounderOf(Old.ToString()));
+        // ... and by entity
+        r = _placer.Remove(J.O("""{"altar":301}"""));
+        Assert.True(r["removed"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.Equal(other.ToString(), r["altar"]!.GetValue<string>());
+        Assert.Equal([300u, 301u], _game.Removed);
+    }
+
+    // kiln.build is what removes a standing altar (Build.RemoveProp, Build.Prop): without it the refusal names it, and the
+    // altar keeps its record. Fails on 0.2.0-dev.32.17: its Remove never asked about kiln.build on its own (only inside
+    // placing's Off(), which this fake answers null), so it removed the altar here instead of refusing.
+    [Fact]
+    public void Without_kiln_build_a_standing_altar_is_refused_by_name_and_one_already_gone_still_loses_its_record()
+    {
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), Old.ToString(), _ => true);
+        _game.RemoveOffWhy = "kiln.build is unavailable on this server build: Flame Altars can't be removed";
+        Assert.Equal(_game.RemoveOffWhy, Assert.Throws<AdminError>(() => _placer.Remove(J.O($$$"""{"altar":"{{{Old}}}"}"""))).Message);
+        Assert.Equal(_game.RemoveOffWhy, Assert.Throws<AdminError>(() => _placer.Remove(J.O("""{"altar":300}"""))).Message);
+        Assert.Empty(_game.Removed);
+        Assert.NotNull(_store.Get(Old.ToString()));  // the altar stands, so its record stays with it
+        // an altar the bases no longer list has no prop to remove: its record is Kiln.Admin's own and goes without kiln.build
+        var gone = Guid.NewGuid().ToString();
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), gone, _ => true);
+        var r = _placer.Remove(J.O($$$"""{"altar":"{{{gone}}}"}"""));
+        Assert.False(r["removed"]!.GetValue<bool>());
+        Assert.True(r["record"]!.GetValue<bool>());
+        Assert.Null(_store.Get(gone));
+    }
+
+    // Which base holds the altar (and whether it still stands) comes from a read of the bases now. Fails on
+    // 0.2.0-dev.32.17: its Remove ignored a failed read and worked from the guard's last one (the base at the origin, read
+    // when the test began), so it removed entity 300 with Old's record, and called the unlisted altar already gone and
+    // dropped its record, all while the bases could not be read.
+    [Fact]
+    public void Without_a_read_of_the_bases_nothing_is_removed_and_the_error_says_why()
+    {
+        var unlisted = Guid.NewGuid().ToString();
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), Old.ToString(), _ => true);
+        _store.Set(J.O($$$"""{"players":["{{{Bo}}}"]}"""), unlisted, _ => true);
+        _world.Bases = null;  // stations.read off, or no server world: the guard still has its last read
+        foreach (var altar in new[] { $"\"{Old}\"", "300", $"\"{unlisted}\"" })
+        {
+            var e = Assert.Throws<AdminError>(() => _placer.Remove(J.O($$$"""{"altar":{{{altar}}}}""")));
+            Assert.Contains("the bases cannot be read", e.Message);
+            Assert.Contains("stations.read", e.Message);
+            Assert.Contains("nothing was removed", e.Message);
+        }
+        Assert.Empty(_game.Removed);
+        Assert.NotNull(_store.Get(Old.ToString()));
+        Assert.NotNull(_store.Get(unlisted));
+        // a request without meaning is still answered as such
+        Assert.Contains("altar:", Assert.Throws<AdminError>(() => _placer.Remove(J.O("""{"altar":"x"}"""))).Message);
+    }
+
+    // The op through the bridge (KAP's res is this result plus id). Fails on 0.2.0-dev.32.17: bases_remove_altar answered
+    // placing's reason as its error and removed nothing, and no result carried code "refused".
+    [Fact]
+    public void Bases_remove_altar_answers_through_the_bridge_with_the_placement_checks_off()
+    {
+        Ops.DataDirectory = Dir;
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        var teams = Ops.RegisterTeams(bridge, Log);
+        var game = new AltarGameFake { OffWhy = "the game's placement checks are off on this server build (build.placement: the game's no-build query does not resolve on this game build)" };
+        Ops.RegisterBases(bridge, Log, teams, _world, () => _now, _members, game);
+        JsonObject? r = null;
+        bridge.Execute(J.O($$$"""{"op":"bases_remove_altar","altar":"{{{Old}}}"}"""), x => r = x);
+        Assert.True(r!["ok"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.True(r["data"]!["removed"]!.GetValue<bool>());
+        Assert.Equal([300u], game.Removed);
+        Assert.Null(r["code"]);
+        // kiln.build off: the error names it, and says nothing changed (code refused)
+        game.RemoveOffWhy = "kiln.build is unavailable on this server build: Flame Altars can't be removed";
+        bridge.Execute(J.O("""{"op":"bases_remove_altar","altar":301}"""), x => r = x);
+        Assert.False(r!["ok"]!.GetValue<bool>());
+        Assert.Contains("kiln.build is unavailable", r["error"]!.GetValue<string>());
+        Assert.Equal("refused", r["code"]!.GetValue<string>());
+        // the bases not readable: the same
+        _world.Bases = null;
+        bridge.Execute(J.O("""{"op":"bases_remove_altar","altar":301}"""), x => r = x);
+        Assert.Contains("the bases cannot be read", r!["error"]!.GetValue<string>());
+        Assert.Equal("refused", r["code"]!.GetValue<string>());
+        Assert.Equal([300u], game.Removed);
+    }
+
+    // An altar the bases do not list yet can still be expected: bases_place_altar keeps it so when a failure after placing
+    // could not take it away again (since 0.2.0-dev.32.18; in 0.2.0-dev.32.17 any throw there left it so). Removing that
+    // altar ends the expectation, or the next base that lists its entity would be founded with the old request's owner.
+    // Fails before the altar-remove review: Remove left the expectation, so the record assert fails.
+    [Fact]
+    public void Removing_an_altar_still_expected_ends_the_expectation()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        _game.RefuseRemove = true;
+        Assert.ThrowsAny<Exception>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        var entity = _game.LastEntity;
+        Assert.True(_game.Exists(new EntityId(entity)));
+        _game.RefuseRemove = false;
+        var r = _placer.Remove(J.O($$$"""{"altar":{{{entity}}}}"""));
+        Assert.True(r["removed"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.Null(r["altar"]);
+        // a base that lists that entity now (another altar that got it) is founded with no record
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
     [Fact]
     public void Bases_with_owners_have_no_Kiln_cap()
     {
@@ -341,13 +593,17 @@ public sealed class AltarPlaceTests : AdminTest
 internal sealed class AltarGameFake : IAltarGame
 {
     public string? OffWhy;
+    /// <summary>What <see cref="RemoveOff"/> answers (GameAltars: kiln.build off); <see cref="OffWhy"/> is placing's only.</summary>
+    public string? RemoveOffWhy;
     public string? Item = "AltarItem";
     public PlacementZones Refused;
     public bool RequiresAltarSlot = true, WaterAllowed = true, Loads = true, RefuseRemove;
+    /// <summary>Set: <see cref="Remove"/> takes the prop away, then throws this (the game failed part way).</summary>
+    public Exception? RemoveThrows;
     public bool? WaterThere = false;
     public double? GroundY;
     public int Count = 2, Limit = 4, Hard = 16, World = 2;
-    public Exception? Throw;
+    public Exception? Throw, CountsThrow;
     public Action<int>? OnStep;
     public uint LastEntity;
     public readonly List<(string Item, WorldPosition At, Quaternion Rotation)> Checked = [];
@@ -358,6 +614,7 @@ internal sealed class AltarGameFake : IAltarGame
     private int _steps;
 
     public string? Off() => Throw is { } e ? throw e : OffWhy;
+    public string? RemoveOff() => RemoveOffWhy;
     public string? AltarItem(string? item) => item ?? Item;
 
     public PlacementCheck Check(string item, WorldPosition at, Quaternion rotation)
@@ -379,7 +636,7 @@ internal sealed class AltarGameFake : IAltarGame
 
     public Task<bool> Load(WorldPosition min, WorldPosition max, TimeSpan timeout) => Task.FromResult(Loads);
     public bool? Water(WorldPosition min, WorldPosition max) => WaterThere;
-    public AltarCounts Counts() => new(Count, Limit, Hard, World, new Vector3(40));
+    public AltarCounts Counts() => CountsThrow is { } e ? throw e : new(Count, Limit, Hard, World, new Vector3(40));
 
     public EntityId Place(string item, WorldPosition at, Quaternion rotation)
     {
@@ -392,6 +649,11 @@ internal sealed class AltarGameFake : IAltarGame
 
     public bool Remove(EntityId altar)
     {
+        if (RemoveThrows is { } thrown)
+        {
+            _props.Remove(altar.Value);
+            throw thrown;
+        }
         if (RefuseRemove || !_props.Remove(altar.Value)) return false;
         Removed.Add(altar.Value);
         return true;

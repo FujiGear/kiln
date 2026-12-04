@@ -20,9 +20,11 @@ pub const KILN_SPAWN_WORLD_NONE: i32 = 0;
 pub const KILN_SPAWN_WORLD_RUNNING: i32 = 2;
 pub const KILN_TEMPLATE_CREATURE: i32 = 1;
 pub const KILN_TEMPLATE_FLAG_DO_NOT_SAVE: i32 = 2;
+pub const KILN_TEMPLATE_FLAG_FAMILY: i32 = 16;
 pub const KILN_TEMPLATE_FLAG_KNOWN: i32 = 1;
 pub const KILN_TEMPLATE_FLAG_LIFETIME: i32 = 4;
 pub const KILN_TEMPLATE_FLAG_TRANSFORM: i32 = 8;
+pub const KILN_TEMPLATE_INFO_V1_SIZE: u32 = 224;
 pub const KILN_TEMPLATE_NPC: i32 = 4;
 pub const KILN_TEMPLATE_OTHER: i32 = 5;
 pub const KILN_TEMPLATE_PICKUP: i32 = 2;
@@ -85,6 +87,8 @@ pub struct KilnTemplateInfo {
     pub display: [core::ffi::c_char; 64],
     pub source: u32,
     pub flags: u32,
+    pub family: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]

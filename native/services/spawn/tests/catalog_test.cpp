@@ -11,6 +11,7 @@
 
 #include "../catalog.h"
 #include "host/guid_host.h"
+#include "services/kiln_spawn.h"
 
 using namespace kspawn;
 
@@ -113,6 +114,29 @@ int main() {
         if (!catalog::find(x.display, &y)) display_ok = false;
     }
     check(displays > 0 && display_ok, "a shipped template's in-game name finds a template (" + std::to_string(displays) + " tried)");
+
+    // since 0.2.0-dev.32.18: the game's family value rides along with KILN_TEMPLATE_FLAG_FAMILY when the build's sigdb
+    // resolved spawn/template.family, independent of the component flags (KNOWN); without it, family 0 and no flag. Fails
+    // on 0.2.0-dev.32.17 code: TemplateRow.family_known and Entry.family do not exist there (the family byte was read
+    // and dropped).
+    {
+        TemplateRow known;
+        known.guid = guid_of(70001), known.name = "Family_Known_Chest", known.family = 4, known.family_known = true;
+        TemplateRow unread;
+        unread.guid = guid_of(70002), unread.name = "Family_Unread_Chest", unread.family = 4, unread.flags_known = true;
+        catalog::merge_engine({known, unread});
+        catalog::Entry a, b;
+        check(catalog::get(known.guid, &a) && a.family == 4 && (a.flags & KILN_TEMPLATE_FLAG_FAMILY) &&
+                  !(a.flags & KILN_TEMPLATE_FLAG_KNOWN),
+              "a template whose family was read: family 4 with KILN_TEMPLATE_FLAG_FAMILY (and no KNOWN: the component bits were not)");
+        check(catalog::get(unread.guid, &b) && b.family == 0 && !(b.flags & KILN_TEMPLATE_FLAG_FAMILY) &&
+                  (b.flags & KILN_TEMPLATE_FLAG_KNOWN),
+              "a build whose sigdb lacks spawn/template.family: family 0 and no flag (the raw byte is not passed on)");
+        known.family_known = false;
+        catalog::merge_engine({known});
+        check(catalog::get(known.guid, &a) && a.family == 0 && !(a.flags & KILN_TEMPLATE_FLAG_FAMILY),
+              "a later read without the constant clears both (each read of the engine's list wins)");
+    }
 
     // the cost of one lookup at the engine's size (the Gate turn's budget is 1 ms for everything it runs)
     const double unknown = us_per(200, "No_Such_Template_G9"), known = us_per(200, "base_loot_12266_ag2");

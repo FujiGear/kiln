@@ -2511,7 +2511,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, objects) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, objects_client) == 9);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, ranked_zones) == 10);
-    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, reserved) == 11);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, held_inputs) == 11);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, object_count) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, object_active) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, transfers_seen) == 24);
@@ -2522,7 +2522,17 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, altar_canceled) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, object_denied) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, reason) == 80);
-    assert!(core::mem::size_of::<crate::services::kiln_gameplay_protect::KilnGameplayProtectApi>() == 88);
+    assert!(core::mem::size_of::<crate::services::kiln_gameplay_protect::KilnGameplayHeldInput>() == 200);
+    assert!(core::mem::align_of::<crate::services::kiln_gameplay_protect::KilnGameplayHeldInput>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayHeldInput, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayHeldInput, index) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayHeldInput, state) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayHeldInput, wanted) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayHeldInput, bytes) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayHeldInput, reserved) == 20);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayHeldInput, action) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayHeldInput, reason) == 72);
+    assert!(core::mem::size_of::<crate::services::kiln_gameplay_protect::KilnGameplayProtectApi>() == 104);
     assert!(core::mem::align_of::<crate::services::kiln_gameplay_protect::KilnGameplayProtectApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectApi, zone_kinds) == 8);
@@ -2535,6 +2545,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectApi, status) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectApi, host_denies) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectApi, denies_any) == 80);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectApi, held_input) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectApi, held_decide) == 96);
     assert!(core::mem::size_of::<crate::services::kiln_gate::KilnGateKey>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_gate::KilnGateKey>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_gate::KilnGateKey, size) == 0);
@@ -6258,7 +6270,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnOrigin, flags) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnOrigin, reserved) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnOrigin, r#mod) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnTemplateInfo>() == 224);
+    assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnTemplateInfo>() == 232);
     assert!(core::mem::align_of::<crate::services::kiln_spawn::KilnTemplateInfo>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, kind) == 4);
@@ -6267,6 +6279,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, display) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, source) == 216);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, flags) == 220);
+    assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, family) == 224);
+    assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, reserved) == 228);
     assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnTrackedEntity>() == 352);
     assert!(core::mem::align_of::<crate::services::kiln_spawn::KilnTrackedEntity>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTrackedEntity, size) == 0);

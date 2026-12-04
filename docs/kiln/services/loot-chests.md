@@ -124,8 +124,13 @@ if (!r.Ok) Build.RemoveProp(chest, new BuildOptions { Actor = player, Journal = 
 - A failed setup leaves nothing: a prop placed in an open transaction and then removed outside it (`Journal = false`, as above,
   another entry, or a schematic paste that clears props) is dropped from that transaction with its policy change, and a transaction left with nothing commits
   nothing (`Commit()` returns 0). History that is already committed is never changed by this.
-- Not covered: removing a chest (with `Build.RemoveProp`) does not record its policy, so undo of that removal puts back an
-  ordinary chest. Plain `Set`/`Clear` are not recorded, as before.
+- **Removing a chest records its policy (since 0.2.0-dev.32.18).** A journaled removal that takes a chest with a policy
+  (`Build.RemoveProp`, a schematic paste with `ClearProps`, the undo of the chest's placement) records the chest's record
+  as it was, read before the chest goes. Undo of the removal puts the chest back (a new entity) and the record on it: its
+  policy and owner, its lock state, fill count and timers (a fill that was being given then is not resumed). If the chest
+  that came back has a policy by then, it is left alone and the `UndoResult` says so. Redo takes the policy off again,
+  then removes the chest. A chest placed and removed in one entry records neither. Before 0.2.0-dev.32.18 undo of such a
+  removal put back an ordinary chest. Plain `Set`/`Clear` are not recorded, as before.
 
 ## What is kept, and where
 

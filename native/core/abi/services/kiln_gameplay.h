@@ -100,12 +100,16 @@ enum {
      * "destroy" action of a transfer, or the item menu's Trash). Read from the player's PlayerInput against
      * ServerConsumedPlayerInput before inventory_actions handles it. actor = player, extra = the slot's inventory
      * entity, id2 = slot index, id = item id in that slot, amount = count, target = the stack's item entity (gear),
-     * op = KILN_GAMEPLAY_DISCARD_*. Cancel: the action is marked consumed, so the game never runs it; the item stays. */
+     * op = KILN_GAMEPLAY_DISCARD_*. Cancel: the action is marked consumed, so the game never runs it; the item stays.
+     * Since 0.2.0-dev.32.18, while a subscriber listens, from Kiln.Players' held copy of the action in the Pre after it
+     * arrived (kiln_gameplay_protect.h, "Held client actions"): the game runs it one step late or never. */
     KILN_GAMEPLAY_DISCARD = 13,
     /* --- since 0.2.0-dev.31.33 (mod API 0.2.30): the actions that need no interaction (kiln.gameplay.protect,
      * kiln_gameplay_protect.h). Read from the player's PlayerInput against ServerConsumedPlayerInput in Pre, like
      * DISCARD; cancel = the action is marked consumed, so the game never runs it. host_kind and object (appended) are
-     * set for these and for INTERACT, LOOT and CRAFT. --- */
+     * set for these and for INTERACT, LOOT and CRAFT. Since 0.2.0-dev.32.18, while protection or a subscriber judges
+     * them, from Kiln.Players' held copy in the Pre after the action arrived (kiln_gameplay_protect.h, "Held client
+     * actions"): the game runs it one step late or never. --- */
     /* Pre, cancelable. A player moves items between two inventories (InventoryTransferAction One / Half / All /
      * CustomAmount, and the quick stack, move all and action bar / backpack moves its flags make, which the game runs
      * whatever the type byte says; a Destroy of the player's own stack is DISCARD, of another inventory's stack it is

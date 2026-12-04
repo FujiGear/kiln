@@ -291,7 +291,9 @@ request in the returned rules. JSON presets use `playerCompassDistance`, `player
 checks, and the compass entry count. A client without Kiln, or an older client without these hooks, keeps vanilla
 distances. Missing hooks fail independently. On the client, capability `rules.view_ranges` is available when at least
 the compass or nameplate hook is installed; `Rules.Status().Detail` reports compass, nameplate, primary-near and
-additional-near hook states separately. A dedicated server has none of these display hooks.
+additional-near hook states separately. A dedicated server has none of these display hooks: there the row is
+unavailable with reason WrongSide (since 0.2.0-dev.32.18; before, SymbolMissing), and the server's distances still reach
+its players' Kiln clients.
 
 **Far-player data is not guaranteed.** The server may not send sufficiently distant players' data at all, or keep it
 current. Its replication relevance radius has not been established. Raising a display threshold does not establish
@@ -1377,8 +1379,11 @@ Host regression checks (no game required): `bash native/services/rules/test-glid
 `bash native/services/rules/test-rules.sh`; managed rules tests: `dotnet test managed/tests/Kiln.Rules.Tests`.
 The native guard checks cover coherent rule publication, old ABI inputs, Shroud floors on slow steps, invalid ray
 endpoints, and bit-for-bit preservation of normal rays. With executable copies,
-`python native/services/rules/rules_sigdb_test.py --server <server.exe> --client <client.exe>` checks signatures,
-mid-hook instruction boundaries and failure cases for the client guards (requires Capstone).
+`python native/services/rules/rules_sigdb_test.py --server <server.exe> --client <client.exe>` (either or both) checks
+signatures, mid-hook instruction boundaries and failure cases for the client guards (requires Capstone). It checks every
+search pattern of a signature the way the resolver does, and each exe against its build record
+(`sigdb/builds/<side>/<sha256>.json`): a feature the record lists off must be off there and is not exercised, and the
+rules addresses and values must match the record; an exe with no record must resolve every rules feature.
 
 ### Creative mode review follow-up
 Creative Mode is reserved while kiln-flame reports it pending or entered; once seen, Kiln stays idle even if that

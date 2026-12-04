@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.TemplateInfo.Family.get -> string!
+Kiln.TemplateInfo.Family.init -> void

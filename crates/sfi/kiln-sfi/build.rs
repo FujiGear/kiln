@@ -45,6 +45,17 @@ fn main() {
         // (a probe showed no .seh_handler at /O2 without /EHa, an unhandled fault on Wine and
         // Windows). MSVC's cl gives C __try asynchronous semantics anyway; /EHa keeps both compilers the same.
         build.flag("/EHa");
+        // The shim is C11 (tests/run-native-sanitizers.py builds it with -std=c11): _Static_assert in fault.c,
+        // monitor.c, bindings.c and notification_ring.c, <stdatomic.h> and _Atomic in most files. MSVC's cl compiles
+        // C in its pre-C11 mode unless given a standard, where _Static_assert is a syntax error (C2143 at
+        // shim/fault.c(13) on win1) and <stdatomic.h> is unavailable. /std:c11 (VS 2019 16.8+) brings
+        // _Static_assert; cl's C11 atomics also need /experimental:c11atomics (VS 2022 17.5+). Only cl gets them:
+        // clang-cl (cargo xwin, the release build) and gcc/clang (host tests) already default to C17 or later with
+        // atomics, so their command lines stay as before.
+        let compiler = build.get_compiler();
+        if compiler.is_like_msvc() && !compiler.is_like_clang_cl() {
+            build.std("c11").flag("/experimental:c11atomics");
+        }
     }
     build
         .file("shim/fault.c")

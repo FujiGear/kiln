@@ -46,6 +46,11 @@ public static unsafe partial class Gameplay
         /// 0.2.0-dev.32.16.</summary>
         public const string ZoneOverlap = "gameplay.zone_overlap";
 
+        /// <summary>Kiln.Gameplay's own row: the item moves, container and Flame Altar actions and discards that protection
+        /// or a handler judges are judged from Kiln.Players' held copy (kiln.gameplay.protect held_decide, ProtectHolds).
+        /// Since 0.2.0-dev.32.18.</summary>
+        public const string HeldInputs = "gameplay.held_inputs";
+
         /// <summary>The sigdb features kiln.gameplay serves.</summary>
         public static readonly string[] Features =
         [
@@ -113,8 +118,13 @@ public static unsafe partial class Gameplay
 }
 
 /// <summary>Started by Kiln (ServiceTick.AutoStart) at its first service tick: the capability rows are there before a
-/// mod asks for them, not from Kiln.Gameplay's first use.</summary>
+/// mod asks for them, not from Kiln.Gameplay's first use; and the held client actions' filters (ProtectHolds, since
+/// 0.2.0-dev.32.18), so that an object or a zone is honoured also when no mod uses Kiln.Gameplay.</summary>
 internal static class GameplayStartup
 {
-    static GameplayStartup() => Gameplay.Rows.Ensure();
+    static GameplayStartup()
+    {
+        Gameplay.Rows.Ensure();
+        ProtectHolds.Start();
+    }
 }

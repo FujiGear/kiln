@@ -83,7 +83,7 @@ internal sealed class BuildTerrainBackend(ModContext mod, TerrainWorkBudget budg
     public async Task NextTick() => await mod.Scheduler.NextTick();
     public async Task<bool> Load(CellBox box, TimeSpan timeout)
     {
-        var until = DateTime.UtcNow + timeout;
+        var until = Until(DateTime.UtcNow, timeout);
         // Ready can read one cell per missing tile. Native validates tile edges >= 8 cells.
         var probes = ((box.SizeX + 7) / 8 + 1) * ((box.SizeZ + 7) / 8 + 1);
         while (WorldRunning)
@@ -99,6 +99,14 @@ internal sealed class BuildTerrainBackend(ModContext mod, TerrainWorkBudget budg
         }
         return false;
     }
+    // now + the wait, held inside DateTime's range (years 1 to 9999: the format's limit, not Kiln's), as Build.Load holds
+    // its own: a LoadTimeout past its end (TimeSpan.MaxValue; TerrainApplyOptions takes any above 0) threw
+    // ArgumentOutOfRangeException before 0.2.0-dev.32.18 and is a deadline never reached now. Timeout.InfiniteTimeSpan
+    // reads as Build.Load reads it (no deadline), though the options refuse it today.
+    internal static DateTime Until(DateTime now, TimeSpan wait) =>
+        wait == Timeout.InfiniteTimeSpan || wait >= DateTime.MaxValue - now ? DateTime.MaxValue
+        : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
+
     public bool TryRead(CellBox box, out Voxel[] cells) => Build.TryRead(box, out cells);
 
     public Task<BuildResult> Write(CellBox box, Voxel[] cells, bool[] mask, bool inBases, bool transient, string label, TimeSpan timeout, bool dryRun = false,

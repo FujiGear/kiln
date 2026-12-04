@@ -470,6 +470,13 @@ refused with the reason; place those by hand.
    the parked trees are deleted; files a running Windows server keeps open stay listed and go at the next change. A
    launcher that stopped in the middle finds the journal at the next connection: a swap that did not finish is put
    back; once the swap is done, only the cleanup is finished.
+   A host that refuses a temporary name (the STOR of a `.kiln-up-` copy, or the RNTO into place, answered 550/553;
+   0.2.0-dev.32.18, a G-Portal server) gets that unit, and every one after it, uploaded under its own name in the swap
+   instead, journaled too (`Stored`: put back by moving it to a `.kiln-rm-` name and deleting that; the game folder's
+   `dinput8.dll` is parked in `kiln/`). The server's `<data>/servers/rented/<id>/host.json` (`rented::quirks`)
+   remembers it: its later changes upload every unit that way from the start, and a Kiln plan's notes say to stop the
+   server first. A connection changed to another host, port or protocol forgets it (as it forgets the pinned key);
+   removing the server forgets it too.
 4. The mirror is pulled again. The plan's notes say to restart the server from the host's panel; native and engine
    mods, and Kiln, need the server stopped there first (the plan's "The server is stopped in my host's panel").
 
@@ -482,7 +489,10 @@ the receipt go up; config files only when missing. A server unzipped by hand (no
 `kiln/backups/` (renames only), the new one moved into place, `dinput8.dll` second to last, the receipt
 `kiln/.install.json` last; the journal records that these steps may move `dinput8.dll`, so putting them back after an
 interruption may too. Once all are in, the backup gets its name `kiln/backups/rented-<stamp>-<r>/` (a failed install
-leaves none), and the two newest such backups are kept. The check before the write compares the host's listing with
+leaves none), and the two newest such backups are kept. On a host that refuses a temporary name (step 3 above), that
+file and the ones after it go up under their own names in the swap, in the same order; a file the host refuses under
+its own name too ends the install, put back whole, with the file and the FTP step named ("The server refused
+kiln/plugins/…: upload the server pack by hand, or ask your host"). The check before the write compares the host's listing with
 the plan's listing, so hosts whose listing has minutes only (vsftpd) compare alike. Another loader's `dinput8.dll` (ShroudForge, EMF, ...) is never replaced:
 the page says to install Kiln by hand from the server pack's KILN-SERVER-README.txt.
 
@@ -491,8 +501,14 @@ control connection reached (a PASV reply's address is ignored), binary, the data
 connection's TLS session (vsftpd's `require_ssl_reuse`, FileZilla Server's session resumption). Listings: MLSD where the
 server has it, else `LIST -a`/`LIST` in the Unix or DOS form, and the dot names the mod logic reads asked for by name
 on servers that hide them. An upload or download that breaks off goes on where the host's copy stopped (REST/APPE,
-SFTP offsets) after a reconnect, at most 3 tries with growing pauses; FTP's 421, 425, 426, 450 and 451 answers count
-as "try again". A login is never tried again by a retry, whatever the answer (hosts lock accounts after failed tries):
+SFTP offsets) after a reconnect (a host that refuses to go on with a staged copy gets it again whole); a transfer or
+listing is tried up to 6 times with pauses of 2, 5, 10, 20 and 40 s, anything else 3 times with 1 and 3 s (6 once the
+host limited the session); FTP's 421, 425, 426, 450 and 451 answers count as "try again". A data connection that fails
+(a time-out, or 421/425/426: G-Portal's one passive port stopped answering after a few hundred quick files) makes the
+FTP client leave a gap between data connections from then on: 500 ms, doubled at each further failure, at most 4 s;
+`host.json` keeps it and the server's next session starts at half of it. FTP's stream mode cannot carry two files on
+one data connection (FileZilla opens one per file too); FileZilla gets through such hosts by trying a failed file
+again after a pause and moving failed files to its "Failed transfers" list. A login is never tried again by a retry, whatever the answer (hosts lock accounts after failed tries):
 a refused one asks for the password; over SFTP the server's methods are asked first, so the password is sent once
 (as a password, or as the answer to a prompt). The speed limit caps both directions.
 
@@ -507,6 +523,10 @@ with a button to its own address when its `launcher-endpoint.json` has an https 
   of their own. Try FTPS (explicit) first: most offer it with a self-signed certificate, which the launcher shows to
   be trusted once. Plain FTP only when the host has nothing else.
 - Hosts that refuse `.exe` uploads: Kiln's install leaves them out, as the server pack does.
+- Hosts that refuse some file names or limit connections (G-Portal: one STOR answered 550 permission denied, data
+  connections on its passive port timing out): the launcher uploads under the final names and paces its data
+  connections, as above; a file the host refuses under its own name is named in the error, with the server pack as the
+  way around.
 - Some hosts keep files open while the server runs (Windows hosts): stop the server in the panel before a Kiln update,
   a native mod or an engine mod. Kiln loads Kiln mods from memory, so their DLLs are not held open, and their folders
   can usually be swapped while the server runs (they load at the next start); whether a Windows host allows the folder
@@ -515,7 +535,8 @@ with a button to its own address when its `launcher-endpoint.json` has an https 
 Tests: `crates/kiln-manage/src/rented/tests.rs` and the modules' own (a fake host: scope, resumes, plans, push, rollback,
 journal, leftovers), `tests/rented.rs` (the whole flow on a folder host, Kiln from a bundle), `tests/rented_live.rs`
 against local SFTP (password, key), FTPS explicit and implicit and FTP servers (`tools/rented-test/run.sh`: Debian's
-openssh-server and vsftpd in a container on 127.0.0.1, removed after), `launcher/unit/rented.test.ts`,
+openssh-server and vsftpd in a container on 127.0.0.1, removed after), `tests/rented_ftp.rs` (a small FTP server in
+the test on 127.0.0.1: one passive port, a name filter, a data-connection limit; no Docker), `launcher/unit/rented.test.ts`,
 `launcher/tests/rented-server.spec.ts`.
 
 ## Admin sessions

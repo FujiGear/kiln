@@ -36,7 +36,8 @@ using namespace kspawn;
 
 // The managed mirror (managed/services/Kiln.Spawn/Spawn.cs) relies on these sizes.
 static_assert(sizeof(KilnSpawnRequest) == 120 && sizeof(KilnSpawnComponent) == 24 &&
-              offsetof(KilnSpawnRequest, components) == KILN_SPAWN_REQUEST_V1_SIZE && sizeof(KilnTemplateInfo) == 224 && sizeof(KilnTrackedEntity) == 352 &&
+              offsetof(KilnSpawnRequest, components) == KILN_SPAWN_REQUEST_V1_SIZE && sizeof(KilnTemplateInfo) == 232 &&
+              offsetof(KilnTemplateInfo, family) == KILN_TEMPLATE_INFO_V1_SIZE && sizeof(KilnTrackedEntity) == 352 &&
               sizeof(KilnEntitySnapshot) == 96 && sizeof(KilnSpawnCleanup) == 16 && sizeof(KilnGuid) == 16 &&
               sizeof(KilnSpawnOrigin) == 96);
 
@@ -1000,20 +1001,24 @@ KilnResult i_find(const KilnGuid* guid, KilnStr name_filter, KilnVec3 center, do
     return KILN_OK;
 }
 
+// A caller built before 0.2.0-dev.32.18 passes KILN_TEMPLATE_INFO_V1_SIZE: only those bytes are written, and
+// KILN_TEMPLATE_FLAG_FAMILY is left out with the family it describes.
 void fill_template(const catalog::Entry& e, KilnTemplateInfo* out) {
     const uint32_t size = out->size;
-    std::memset(out, 0, sizeof *out);
+    const bool full = size >= sizeof(KilnTemplateInfo);
+    std::memset(out, 0, full ? sizeof *out : KILN_TEMPLATE_INFO_V1_SIZE);
     out->size = size;
     out->kind = e.kind;
     std::memcpy(out->guid.b, e.guid.b, 16);
     copy_c(out->name, sizeof out->name, e.name);
     copy_c(out->display, sizeof out->display, e.display);
     out->source = e.source;
-    out->flags = e.flags;
+    out->flags = full ? e.flags : e.flags & ~static_cast<uint32_t>(KILN_TEMPLATE_FLAG_FAMILY);
+    if (full) out->family = (e.flags & KILN_TEMPLATE_FLAG_FAMILY) ? e.family : 0;
 }
 
 KilnResult KILN_CALL t_template_find(KilnStr name, KilnTemplateInfo* out) {
-    if (!out || out->size < sizeof(KilnTemplateInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < KILN_TEMPLATE_INFO_V1_SIZE) return KILN_ERR_INVALID_ARGUMENT;
     catalog::Entry e;
     if (!catalog::find(sv(name), &e)) {
         refresh_templates();
@@ -1024,7 +1029,7 @@ KilnResult KILN_CALL t_template_find(KilnStr name, KilnTemplateInfo* out) {
 }
 
 KilnResult KILN_CALL t_template_get(const KilnGuid* guid, KilnTemplateInfo* out) {
-    if (!guid || !out || out->size < sizeof(KilnTemplateInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!guid || !out || out->size < KILN_TEMPLATE_INFO_V1_SIZE) return KILN_ERR_INVALID_ARGUMENT;
     Guid g;
     std::memcpy(g.b, guid->b, 16);
     catalog::Entry e;
@@ -1039,7 +1044,7 @@ KilnResult KILN_CALL t_template_get(const KilnGuid* guid, KilnTemplateInfo* out)
 size_t KILN_CALL t_template_count() { return catalog::count(); }
 
 KilnResult KILN_CALL t_template_at(size_t index, KilnTemplateInfo* out) {
-    if (!out || out->size < sizeof(KilnTemplateInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < KILN_TEMPLATE_INFO_V1_SIZE) return KILN_ERR_INVALID_ARGUMENT;
     catalog::Entry e;
     if (!catalog::at(index, &e)) return KILN_ERR_NOT_FOUND;
     fill_template(e, out);

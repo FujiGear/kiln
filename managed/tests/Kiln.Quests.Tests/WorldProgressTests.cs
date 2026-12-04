@@ -473,4 +473,19 @@ public sealed class WorldProgressTests
         Assert.Null(f.Holds(EntityId.None));
         Assert.Null(new ProgressFact(KnowledgeQuery.IsSet(1), ProgressScope.World).Holds(EntityId.None));
     }
+
+    // 32.18 (kap-timeouts review): WorldProgress.WhenReady's wait (WorldIndex.Wait) added its timeout to the clock inline:
+    // TimeSpan.MaxValue faulted the task with ArgumentOutOfRangeException, and Timeout.InfiniteTimeSpan answered false at
+    // once. Both are a deadline never reached now; any other negative wait has already run out. Old code: no Until (the
+    // sum was inline in Wait), so this does not build there.
+    [Fact]
+    public void The_ready_wait_takes_any_timeout_and_an_infinite_one_has_no_end()
+    {
+        var now = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(DateTime.MaxValue, WorldIndex.Until(now, TimeSpan.MaxValue));
+        Assert.Equal(DateTime.MaxValue, WorldIndex.Until(now, Timeout.InfiniteTimeSpan));
+        Assert.Equal(now.AddMinutes(2), WorldIndex.Until(now, TimeSpan.FromMinutes(2)));
+        Assert.True(WorldIndex.Until(now, TimeSpan.FromMilliseconds(-2)) < now);
+        Assert.Equal(DateTime.MinValue, WorldIndex.Until(now, TimeSpan.MinValue));
+    }
 }
