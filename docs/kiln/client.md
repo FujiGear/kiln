@@ -279,11 +279,13 @@ still intact) and `session(KilnSessionInfo*)`.
 
 ### In-core service `kiln.client` v1 (`abi/services/kiln_client.h`)
 - `state` (any thread): side, session, generation, `local_player`, per-kind sessions and steps.
-- When Kiln cannot tell the session, `state` answers `KILN_ERR_UNAVAILABLE` (from 0.2.0-dev.32.18). That happens after
+- When Kiln cannot tell the session, `state` answers `KILN_ERR_UNAVAILABLE` (since 0.2.0-dev.32.18). That happens after
   its world tick faulted, which stops tick delivery until the game restarts. The record is still filled: `side` is this
   process's own (from the exe, never the other side), the session is `KILN_SESSION_NONE`, `local_player` and `flags` are
   0, and the generation and the counters keep the last values Kiln knew. Before, that case answered `KILN_OK` with side
   0 (`KILN_SIDE_SERVER`) in a game client.
+  The Gate's `localPlayer` fields `entity` and `session` read from `state`, so they are refused then too
+  (`KILN_ERR_UNAVAILABLE`; in C# `Gate.Read` throws `KilnUnavailableException`) instead of answering 0.
 - `subscribe_tick`, `unsubscribe` and `post` for the client world, plus `on_client_thread` and `client_world`.
 - `local_player` is read at each client-world Pre from the client world's `LocalPlayerData` singleton (`+4`). On a host
   the same id works with server-world services; EMF confirmed that ids are shared.
