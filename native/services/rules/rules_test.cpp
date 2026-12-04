@@ -28,6 +28,24 @@ int main() {
           "the status appends the tool tuning counters after the 256-byte layout");
     check(KILN_RULES_MINE_ANY == 0x400000u && KILN_RULES_HOOK_TOOL_RADIUS == 0x4000000u && KILN_RULES_HOOK_MINE_ANY == 0x8000000u,
           "the tool tuning flag and hook bits take the next free bits");
+    {  // since 0.2.0-dev.32.17: two lanes took 0x4000000 (LANDING, TOOL_RADIUS); every status hook bit is its own
+        const uint32_t hooks[] = {KILN_RULES_HOOK_FLY, KILN_RULES_HOOK_CURSOR, KILN_RULES_HOOK_COSTS, KILN_RULES_HOOK_DIG,
+            KILN_RULES_HOOK_ZONE, KILN_RULES_HOOK_SHROUD, KILN_RULES_HOOK_GLIDE, KILN_RULES_HOOK_MAP, KILN_RULES_HOOK_CRAFT,
+            KILN_RULES_HOOK_CRAFT_UI, KILN_RULES_HOOK_CONSUME, KILN_RULES_HOOK_CONSUME_BUFF, KILN_RULES_HOOK_FLIGHT,
+            KILN_RULES_HOOK_GLIDE_STEER, KILN_RULES_HOOK_NOCLIP, KILN_RULES_HOOK_PAYMENT, KILN_RULES_HOOK_CURSOR_OCCUPIED,
+            KILN_RULES_HOOK_CURSOR_REPORTED, KILN_RULES_HOOK_PLAYER_COMPASS, KILN_RULES_HOOK_PLAYER_NAMEPLATE,
+            KILN_RULES_HOOK_PLAYER_NEAR, KILN_RULES_HOOK_PLAYER_NEAR_EXTRA, KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT,
+            KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL, KILN_RULES_HOOK_NO_GLIDER, KILN_RULES_HOOK_FALL_SPEED,
+            KILN_RULES_HOOK_TOOL_RADIUS, KILN_RULES_HOOK_MINE_ANY, KILN_RULES_HOOK_LANDING};
+        uint32_t seen = 0;
+        bool own = true;
+        for (uint32_t h : hooks) {
+            own = own && h != 0 && (h & (h - 1)) == 0 && (seen & h) == 0;
+            seen |= h;
+        }
+        check(own && KILN_RULES_HOOK_LANDING == 0x10000000u,
+              "every KilnRulesStatus.hooks bit is one bit of its own (the landing read takes 0x10000000)");
+    }
     KilnRulesPlayer input = kDefault, out;
     input.size = 24;
     input.glide_sink = 0;
