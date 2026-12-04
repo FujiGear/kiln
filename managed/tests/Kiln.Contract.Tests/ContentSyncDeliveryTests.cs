@@ -835,7 +835,8 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
 
     // ---- live-balance 4d: a balance change goes out at the next step, not at the 10-second periodic export ----
 
-    [StructLayout(LayoutKind.Sequential, Size = 96)]
+    // room for v6 (104 bytes): a test that says v6 gets a zero export_revision at 96 (none: the periodic export stays)
+    [StructLayout(LayoutKind.Sequential, Size = 104)]
     private struct RegistryHostV5 { private readonly byte _first; }
 
     private static void Tick(ulong step) =>
@@ -930,7 +931,9 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     [InlineData(6u, 96u, false)]
     [InlineData(5u, 96u, true)]
     [InlineData(5u, 104u, true)]
-    public void Balance_revision_requires_exactly_v5_and_at_least_96_bytes(uint version, uint size, bool prompt)
+    [InlineData(6u, 104u, true)]  // host10s (0.2.0-dev.32.17): v6 adds export_revision at 96
+    [InlineData(7u, 112u, false)]
+    public void Balance_revision_requires_v5_of_96_bytes_or_v6_of_104(uint version, uint size, bool prompt)
     {
         var table = (byte*)Backend.Tables["kiln.internal.registry"];
         *(uint*)table = size;

@@ -62,6 +62,9 @@ internal static unsafe class SyncPrograms
     private static readonly object Lock = new();
     // client: the programs this game serves for the server (GUID -> FNV of the bytes), taken off on leave
     private static readonly Dictionary<Guid, uint> Served = new();
+    // server (host10s): every GUID the last document Add saw names, and what kiln.assets said of them then (NamedMoved)
+    private static Key[] _named = [];
+    private static ulong _namedSignature;
 
     private static AssetsTable* Assets
     {
@@ -102,9 +105,11 @@ internal static unsafe class SyncPrograms
         var guids = new SortedSet<Guid>();
         Collect(doc, guids);
         var list = new JsonArray();
+        var named = new Key[guids.Count];
+        var i = 0;
         foreach (var g in guids)
         {
-            var k = MakeKey(g);
+            var k = named[i++] = MakeKey(g);
             if (t->ResourceIsNew(&k) != 1) continue;
             nuint n = 0;
             t->ResourceRead(&k, null, 0, &n);
@@ -116,7 +121,40 @@ internal static unsafe class SyncPrograms
             list.Add(new JsonObject { ["guid"] = g.ToString(), ["data"] = Convert.ToBase64String(bytes) });
         }
         if (list.Count > 0) doc["@programs"] = list;
+        _named = named;
+        _namedSignature = Signature(t, named);
         return list.Count;
+    }
+
+    /// <summary>Server (host10s): whether a program the last document named changed since <see cref="Add"/> ran on it: kiln.assets
+    /// serves it as new now (or no longer), or serves other bytes (another place or length). kiln-content's export revision does not
+    /// cover kiln.assets, so the content sync asks this once per gap instead of building the whole document again. One lock-free
+    /// call or two per GUID, no copy of any bytes.</summary>
+    internal static bool NamedMoved()
+    {
+        var t = Assets;
+        return t != null && _named.Length > 0 && Signature(t, _named) != _namedSignature;
+    }
+
+    private static ulong Signature(AssetsTable* t, Key[] keys)
+    {
+        var h = 14695981039346656037UL;
+        foreach (var key in keys)
+        {
+            var k = key;
+            var isNew = t->ResourceIsNew(&k);
+            void* p = null;
+            nuint n = 0;
+            if (isNew == 1 && t->ResourceData != null && t->ResourceData(&k, &p, &n) != Ok)
+            {
+                p = null;
+                n = 0;
+            }
+            h = unchecked((h ^ (uint)isNew) * 1099511628211UL);
+            h = unchecked((h ^ (ulong)(nuint)p) * 1099511628211UL);
+            h = unchecked((h ^ (ulong)n) * 1099511628211UL);
+        }
+        return h;
     }
 
     // Every GUID a value of the document holds: references are written as GUID strings.

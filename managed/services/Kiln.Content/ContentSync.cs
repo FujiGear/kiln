@@ -229,20 +229,34 @@ public static unsafe class ContentSync
     internal const string BalanceProperty = "contentBalance";
     private static string _announcedBalance = "";
     private static DateTime _balanceCheckAt;
+    // host10s (0.2.0-dev.32.17): when the served document was last built (ContentSync.Clock). Value-only changes go out once
+    // ExportGap has passed since then; until 32.17 the server built the whole document again every 10 s whatever happened.
     private static DateTime _exportAt;
+    internal static readonly TimeSpan ExportGap = TimeSpan.FromSeconds(10);
+    // What the served document was built from, read just before it was built: kiln-content's export revision (null: none, or
+    // no build yet), the machine-local marks' version. A change made while it was built moves past these and goes next.
+    private static ulong? _exportRevisionBuilt;
+    private static int _marksBuilt = -1;
+    // when the sources kiln-content's revision does not cover (the programs the document names) were last looked at
+    private static DateTime _sourcesAt;
+    // documents built for a moved revision that came out the same, in a row (a revision that moves without a change: logged once)
+    private static int _sameBuilds;
+    private static bool _sameBuildsLogged;
 
-    /// <summary>kiln.internal.registry v5 (native/services/content/include/kiln_registry_host.h; Kiln-internal, this build's
+    /// <summary>kiln.internal.registry v5/v6 (native/services/content/include/kiln_registry_host.h; Kiln-internal, this build's
     /// kiln-content.dll only), read by offset: <c>balance_revision</c> at 88 moves once per store batch that changed a value of
-    /// gamedata section 8 (restoration and sync included). live-balance 4d.</summary>
-    [StructLayout(LayoutKind.Explicit, Size = 96)]
+    /// gamedata section 8 (restoration and sync included), live-balance 4d; v6's <c>export_revision</c> at 96 moves whenever what
+    /// kiln-content exports (or the definitions sent with it) may have changed, host10s.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 104)]
     internal struct BalanceRevisionTable
     {
         [FieldOffset(0)] public uint Size;
         [FieldOffset(4)] public uint Version;
         [FieldOffset(88)] public delegate* unmanaged[Cdecl]<ulong> BalanceRevision;
+        [FieldOffset(96)] public delegate* unmanaged[Cdecl]<ulong> ExportRevision;
 
         public const string Name = "kiln.internal.registry";
-        public const uint Version5 = 5, SizeV5 = 96;
+        public const uint Version5 = 5, SizeV5 = 96, Version6 = 6, SizeV6 = 104;
     }
 
     private static BalanceRevisionTable* _balanceTable;
@@ -412,15 +426,40 @@ public static unsafe class ContentSync
         return _balanceSeen != _balanceExported && Clock() >= _balancePromptAt;
     }
 
-    /// <summary>kiln.internal.registry v5 when this build's kiln-content.dll publishes it (exact version, its size), else null:
-    /// without it balance changes keep the periodic export's timing. Looked up at server ticks only.</summary>
+    /// <summary>kiln.internal.registry v5 or v6 when this build's kiln-content.dll publishes it (one of those versions, at least
+    /// its size), else null: without it balance changes keep the periodic export's timing. Looked up at server ticks only.</summary>
     private static BalanceRevisionTable* BalanceTable()
     {
         if (_balanceTable != null) return _balanceTable;
         var t = (BalanceRevisionTable*)Backend.Current.Service(BalanceRevisionTable.Name, BalanceRevisionTable.Version5);
-        if (t != null && t->Version == BalanceRevisionTable.Version5 && t->Size >= BalanceRevisionTable.SizeV5 && t->BalanceRevision != null)
+        if (t != null && t->BalanceRevision != null &&
+            ((t->Version == BalanceRevisionTable.Version5 && t->Size >= BalanceRevisionTable.SizeV5) ||
+             (t->Version == BalanceRevisionTable.Version6 && t->Size >= BalanceRevisionTable.SizeV6)))
             _balanceTable = t;
         return _balanceTable;
+    }
+
+    /// <summary>kiln-content's export revision (kiln.internal.registry v6), or null without it (an older kiln-content.dll: the
+    /// document is built again every <see cref="ExportGap"/>, as before 0.2.0-dev.32.17). Call after <see cref="BalanceTable"/>.</summary>
+    private static ulong? ExportRevision()
+    {
+        var t = _balanceTable;
+        return t != null && t->Version >= BalanceRevisionTable.Version6 && t->Size >= BalanceRevisionTable.SizeV6 && t->ExportRevision != null
+            ? t->ExportRevision()
+            : null;
+    }
+
+    /// <summary>host10s: whether the served document may be out of date though its generation, field count and settings are the
+    /// same (a value-only change), asked once <see cref="ExportGap"/> has passed since it was built. Without kiln-content's export
+    /// revision: always (the periodic export). With it: when the revision or the machine-local marks moved since the build, or,
+    /// looked at once per gap, a program the document names changed (kiln.assets serves it new, or other bytes).</summary>
+    private static bool ExportMayHaveChanged(DateTime now)
+    {
+        if (ExportRevision() is not { } revision || _exportRevisionBuilt is not { } built) return true;
+        if (revision != built || Marked.Version != _marksBuilt) return true;
+        if (now - _sourcesAt < ExportGap) return false;
+        _sourcesAt = now;
+        return SyncPrograms.NamedMoved();
     }
 
     // ------------------------------------------------------------------------------------------------- server ----
@@ -538,6 +577,9 @@ public static unsafe class ContentSync
         _export = _withoutBalance = null;
         _hasBalanceChanges = false;
         _exportAt = default;
+        _exportRevisionBuilt = null;
+        _marksBuilt = -1;
+        _sameBuilds = 0;
         _balancePromptAt = default;
         if (had || peers > 0) Log(LogLevel.Info, $"content sync: {why}: the served state and {peers} peer record(s) dropped");
     }
@@ -578,19 +620,30 @@ public static unsafe class ContentSync
         // A Kiln-only template added (a hot load) is due at once: until a client acks a state built after it, kiln.net keeps
         // that template's entities from it (docs/kiln/network.md "Clients without Kiln").
         var templates = NetEngine.KilnTemplateCount;
-        // value-only changes (no new field, same generation) show up at the periodic export: every 10 s of wall time; a balance
-        // change (kiln-content's balance revision moved) at once, coalesced to one export per step and at most one a second
-        var due = _export is null || _export.Generation != st.Generation || _export.Changed != st.Changed ||
-                  (DateTime.UtcNow - _exportAt).TotalSeconds >= 10 ||
-                  _export.MaxKiB != settings.MaxContentKiB || _export.SendContent != settings.SendContent ||
-                  _export.KilnTemplates != templates || balanceDue;
+        // value-only changes (no new field, same generation) go out once 10 s passed since the last build, and only when kiln-content's
+        // export revision says the export changed (host10s; without the revision: every 10 s, as before); a balance change
+        // (kiln-content's balance revision moved) at once, coalesced to one export per step and at most one a second
+        var lookAt = Clock();
+        var prompt = _export is null || _export.Generation != st.Generation || _export.Changed != st.Changed ||
+                     _export.MaxKiB != settings.MaxContentKiB || _export.SendContent != settings.SendContent ||
+                     _export.KilnTemplates != templates || balanceDue;
+        var due = prompt || (lookAt - _exportAt >= ExportGap && ExportMayHaveChanged(lookAt));
         if (due)
         {
-            _exportAt = DateTime.UtcNow;
+            _exportAt = _sourcesAt = lookAt;
             // Read before the export: a change made while it is built moves the revision past this one and goes next.
             // A failed build has not served this revision: keep it pending for the next rate-capped retry.
             var balanceRevision = _balanceTable != null ? _balanceSeen = _balanceTable->BalanceRevision() : _balanceSeen;
-            if (Build(st, templates)) _balanceExported = balanceRevision;
+            var exportRevision = ExportRevision();
+            var marks = Marked.Version;
+            var before = _export;
+            if (Build(st, templates))
+            {
+                _balanceExported = balanceRevision;
+                _exportRevisionBuilt = exportRevision;
+                _marksBuilt = marks;
+                if (!prompt) NoteSameBuild(before, exportRevision);
+            }
         }
         var e = _export;
         if (e is null) return;
@@ -770,6 +823,18 @@ public static unsafe class ContentSync
             i = j + 1;
         }
         return string.Join(", ", outp) + (i < list.Count ? ", ..." : "");
+    }
+
+    /// <summary>A build for a moved export revision whose document came out the same costs what every periodic export cost before
+    /// host10s: logged once per session after six in a row, so a player's log shows a revision that keeps moving.</summary>
+    private static void NoteSameBuild(Export? before, ulong? exportRevision)
+    {
+        if (exportRevision is null || before is null || _export is null) return;
+        _sameBuilds = before.RawId == _export.RawId && before.StateId == _export.StateId ? _sameBuilds + 1 : 0;
+        if (_sameBuilds < 6 || _sameBuildsLogged) return;
+        _sameBuildsLogged = true;
+        Log(LogLevel.Info, "content sync: kiln-content's export revision moved 6 times in a row without changing the document (a value " +
+                           "set and set back, or a definition defined again as it was); each move costs one build of the document (logged once)");
     }
 
     private static bool Build(ContentStatus st, uint templates)
@@ -1890,9 +1955,18 @@ internal sealed class MachineLocalFields
     private readonly object _gate = new();
     private readonly HashSet<(string Section, Guid Clone, string Path)> _set = new();
 
+    private int _version;
+
     public void Add(string section, Guid clone, string path)
     {
-        lock (_gate) _set.Add((section, clone, path));
+        lock (_gate)
+            if (_set.Add((section, clone, path))) _version++;
+    }
+
+    /// <summary>+1 per field marked (host10s: the server builds its document again when it moved).</summary>
+    public int Version
+    {
+        get { lock (_gate) return _version; }
     }
 
     public bool IsEmpty
