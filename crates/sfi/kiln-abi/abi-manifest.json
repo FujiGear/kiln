@@ -8645,7 +8645,7 @@
           "size": 104
         }
       },
-      "sha256": "0991501296daedc9947d3064326c754f9eb2352cbbdca21f0c6c4ea67b333094"
+      "sha256": "0177ec66b20d740e8ba805950e84e7601f72f5e20673d9a28a170d0b7b715b52"
     },
     "native/core/abi/services/kiln_skills_canvas.h": {
       "function_macros": [],

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <limits>
 
 #include "nlohmann/json.hpp"
 #include "services/kiln_registry.h"
@@ -122,6 +123,15 @@ void effective_range(uint32_t kind, double cat_min, double cat_max, const Regist
     else *hi = *lo;
 }
 
+int64_t float_integer(double value) {
+    if (!std::isfinite(value)) return 0;
+    constexpr int64_t lo = std::numeric_limits<int64_t>::min(), hi = std::numeric_limits<int64_t>::max();
+    if (value <= static_cast<double>(lo)) return lo;
+    // double(hi) rounds to 2^63, which is not representable by int64.
+    if (value >= static_cast<double>(hi)) return hi;
+    return static_cast<int64_t>(value);
+}
+
 bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_signed, const KilnSettingValue& in, KilnSettingValue* out,
               std::string* why) {
     *out = KilnSettingValue{};
@@ -135,7 +145,7 @@ bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_si
                    false;
         if (std::fabs(x) > static_cast<double>(FLT_MAX)) return *why = name + ": " + num(x) + " is beyond what the game's float32 holds", false;
         out->number = x;
-        out->integer = static_cast<int64_t>(x);
+        out->integer = float_integer(x);
         return true;
     }
     int64_t i = in.integer;

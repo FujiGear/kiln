@@ -193,7 +193,7 @@ KilnSettingValue decode(const Setting& s, const uint8_t* p) {
             float f;
             std::memcpy(&f, p, 4);
             v.number = f;
-            v.integer = std::isfinite(f) ? static_cast<int64_t>(f) : 0;
+            v.integer = float_integer(f);
             return v;
         }
         case KILN_SETTING_DURATION: std::memcpy(&v.integer, p, 8); break;
@@ -1013,7 +1013,7 @@ KilnContentValue to_gate(const Setting& s, const KilnSettingValue& v) {
     KilnContentValue c{};
     switch (s.kind) {
         case KILN_SETTING_FLOAT:  // a float32 factor: its shortest decimal, so a hold of 1.7 reads back 1.7
-            c.type = KILN_CV_FLOAT, c.f = kiln_worldstate_float_value(static_cast<float>(v.number)), c.i = static_cast<int64_t>(c.f);
+            c.type = KILN_CV_FLOAT, c.f = kiln_worldstate_float_value(static_cast<float>(v.number)), c.i = float_integer(c.f);
             break;
         case KILN_SETTING_BOOL: c.type = KILN_CV_BOOL, c.i = v.integer ? 1 : 0, c.f = static_cast<double>(c.i); break;
         case KILN_SETTING_DURATION: c.type = KILN_CV_FLOAT, c.f = static_cast<double>(v.integer) / 1e9, c.i = v.integer / 1000000000; break;
@@ -1028,7 +1028,7 @@ bool from_gate(const Setting& s, const KilnContentValue& c, KilnSettingValue* ou
     if (!std::isfinite(d)) return false;
     if (s.kind == KILN_SETTING_FLOAT) {
         out->number = d;
-        out->integer = static_cast<int64_t>(d);
+        out->integer = float_integer(d);
     } else if (s.kind == KILN_SETTING_DURATION) {
         if (std::fabs(d) > 9.2e9) return false;
         out->integer = std::llround(d * 1e9);

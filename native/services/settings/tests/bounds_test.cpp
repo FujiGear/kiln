@@ -155,7 +155,16 @@ int main() {
         CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(8), &out, &why) && out.number == 8,
               "enemyDamageFactor 8 (above the game's 2.5 and the readme's 5) is stored: " + why);
         CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(-3), &out, &why) && out.number == -3, "a negative factor too");
-        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(1e30), &out, &why), "1e30: a float32 holds it");
+        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(1e30), &out, &why) &&
+                  out.number == 1e30 && out.integer == INT64_MAX, "1e30 stays a float; its auxiliary integer saturates");
+        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(-1e30), &out, &why) &&
+                  out.number == -1e30 && out.integer == INT64_MIN, "a large negative float also stays unchanged");
+        CHECK(kset::float_integer(3.75) == 3 && kset::float_integer(-3.75) == -3, "representable floats truncate toward zero");
+        CHECK(kset::float_integer(9223372036854775808.0) == INT64_MAX &&
+                  kset::float_integer(-9223372036854775808.0) == INT64_MIN, "int64 limits are checked before the cast");
+        CHECK(kset::float_integer(std::nextafter(9223372036854775808.0, 0.0)) == INT64_MAX - 1023,
+              "the largest representable double below 2^63 is still converted exactly");
+        CHECK(kset::float_integer(NAN) == 0 && kset::float_integer(INFINITY) == 0, "non-finite auxiliary integers are zero");
         CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, I(7), &out, &why) && out.number == 7, "a whole number for a factor");
         CHECK(!kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(NAN), &out, &why) && why.find("JSON") != std::string::npos,
               "NaN is refused, saying which format cannot hold it: " + why);

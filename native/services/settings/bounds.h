@@ -58,6 +58,10 @@ std::vector<std::string> overridden_widenings(const std::string& report);
 // (game_min/game_max, else min/max); otherwise what the game keeps at this start (min/max).
 void effective_range(uint32_t kind, double cat_min, double cat_max, const RegistryBound* b, double* lo, double* hi, bool game = false);
 
+// FLOAT's auxiliary integer: truncate when representable, saturate outside int64, 0 for non-finite input. Never
+// restrict the actual float value: the game's float32 holds much more than int64 can mirror.
+int64_t float_integer(double value);
+
 // What a setting of `kind` can store, without a range: a number for a number (a finite one that a float32 holds, for a factor:
 // enshrouded_server.json and the registry's bounds are JSON, which has no NaN or infinity), a whole number for a whole number
 // or a duration (one that fits the field's `width` bytes, signed or not, for KILN_SETTING_INT; any 64-bit nanosecond count
