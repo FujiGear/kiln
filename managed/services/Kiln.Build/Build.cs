@@ -705,22 +705,15 @@ public static partial class Build
     }
 
     /// <summary>Removes a prop (any static entity; never creatures, villagers or players). False when it does not
-    /// exist.</summary>
+    /// exist, a <see cref="BuildEditingEvent"/> handler canceled it, or (since 0.2.0-dev.32.18)
+    /// <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items; <see cref="TryRemoveProp"/> says
+    /// which.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static bool RemoveProp(EntityId entity, BuildOptions? options = null)
     {
         Ensure("Build.RemoveProp");
-        var o = options ?? BuildOptions.Default;
-        var info = Prop(entity);
-        if (info is null) return false;
-        var box = new CellBox(CellOf(info.Position).X, CellOf(info.Position).Y, CellOf(info.Position).Z, 1, 1, 1);
-        if (!Editing(BuildEditKind.RemoveProp, box, o)) return false;
-        var entry = o.Journal ? Journal.Begin(BuildEditKind.RemoveProp, o) : null;
-        var ok = RemovePropCore(info, entry);
-        if (ok) Finish(BuildEditKind.RemoveProp, box, o, null, entry);
-        if (ok) JournalStates.Removed(entity, o.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
-        return ok;
+        return RemovePropChecked(entity, options ?? BuildOptions.Default).Ok;  // PropRemoval.cs
     }
 
     internal static unsafe bool RemovePropCore(PlacedProp info, JournalEntry? into)
