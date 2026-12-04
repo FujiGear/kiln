@@ -18,9 +18,14 @@ internal static class StubMsBuild
     /// <summary>Runs <c>dotnet msbuild <paramref name="project"/> -nologo -v:m</c> with <paramref name="args"/>, in one
     /// process (<c>-m:1</c>), without node reuse. Returns the exit code and stdout followed by stderr. A build still
     /// running after <see cref="Limit"/> is killed with its process tree and the test fails with what it printed.</summary>
-    public static (int Code, string Output) Run(string project, params string[] args)
+    public static (int Code, string Output) Run(string project, params string[] args) => RunIn(null, project, args);
+
+    /// <summary><see cref="Run"/> from <paramref name="workingDirectory"/> (null: the test's own), as a shell in another
+    /// folder runs <c>dotnet build /abs/path/Mod.csproj</c>.</summary>
+    public static (int Code, string Output) RunIn(string? workingDirectory, string project, params string[] args)
     {
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        if (workingDirectory is not null) psi.WorkingDirectory = workingDirectory;
         foreach (var a in new[] { "msbuild", project, "-nologo", "-v:m", "-nodeReuse:false", "-m:1" }) psi.ArgumentList.Add(a);
         foreach (var a in args) psi.ArgumentList.Add(a);
         // not the test host's toolset (MSBuildExtensionsPath, MSBuildSDKsPath, MSBUILD_EXE_PATH ...): the child finds its own

@@ -58,7 +58,7 @@ copied); copies NuGet dependencies next to the mod (they load into the mod's own
 | `KilnServices` | | (references) Players, Chat, World, Items, Spawn, Time, Settings, … and `Testing`; `Stations` (since 0.2.0-dev.29.15) references Kiln.Blocks for `Stations` and `Bases` alone, without `Blocks`' side and clients defaults ([stations.md](../services/stations.md)). Names may be separated by `;`, `,`, spaces or line breaks; `Stations`, `Testing`, `Game` and `Blocks` are recognised in any case (since 0.2.0-dev.29.15) |
 | `KilnServer` / `KilnModsDir` | | deploy target: a server folder / its `kiln/mods` |
 | `KilnReload` | false | KilnDeploy also writes `kiln/control/deploy-<id>.cmd` = `reload <id>` |
-| `KilnPackageOutputPath` | next to the output folder | where KilnPack writes the zip |
+| `KilnPackageOutputPath` | next to the output folder | where KilnPack writes the zip; a relative path is relative to the project folder, wherever the build runs from (since 0.2.0-dev.32.17; before, a build run from another folder wrote the zip there) |
 | `KilnModFolders` | `content;assets;skills;quests;blocks;icons;impact;audio;vfx;models` | data folders copied into the mod folder |
 | `KilnIncludeModFolders` | true | false: copy none of them automatically |
 | `KilnPackExclude` | `assets/cooked/**` | globs KilnPack leaves out, relative to the mod folder. Cooked files are made from the player's own game, so they never ship |

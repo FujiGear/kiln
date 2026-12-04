@@ -33,7 +33,8 @@
       KilnServer         a server folder (with enshrouded_server.exe) for KilnDeploy, or KilnModsDir (its kiln/mods)
       KilnReload         true: KilnDeploy also asks the running server to hot-reload the mod (kiln/control); refused (KILN012)
                          while kiln/state/debug/session.json says a debugger is attached (kiln debug writes it)
-      KilnPackageOutputPath  where KilnPack writes <id>-<version>.zip (default: next to the output folder)
+      KilnPackageOutputPath  where KilnPack writes <id>-<version>.zip (default: next to the output folder; a relative path is
+                         relative to the project folder, wherever the build runs from)
       KilnModFolders     ;-list of data folders copied into the mod folder (default content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries)
       KilnIncludeModFolders  false: copy none of them automatically
       KilnPackExclude    ;-list of globs (relative to the mod folder) KilnPack leaves out (default assets/cooked/**)
@@ -66,7 +67,8 @@
     <KilnSide Condition="'$(KilnSide)' == ''">server</KilnSide>
     <KilnAdvanced Condition="'$(KilnAdvanced)' == ''">false</KilnAdvanced>
     <KilnManifestSource Condition="'$(KilnManifestSource)' == ''">$(MSBuildProjectDirectory)/kiln.mod.json</KilnManifestSource>
-    <KilnPackageOutputPath Condition="'$(KilnPackageOutputPath)' == ''">$([MSBuild]::NormalizeDirectory('$(OutDir)', '..'))</KilnPackageOutputPath>
+    <!-- anchored at the project folder: a relative OutDir resolved here would follow the shell's folder (32.17) -->
+    <KilnPackageOutputPath Condition="'$(KilnPackageOutputPath)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)', '..'))</KilnPackageOutputPath>
     <!-- Microsoft.NET.Sdk defaults Authors to the assembly name: not an author. -->
     <_KilnAuthors Condition="'$(Authors)' != '$(AssemblyName)'">$(Authors)</_KilnAuthors>
     <_KilnWantsTesting>$(_KilnServiceKeys.Contains(';testing;'))</_KilnWantsTesting>
@@ -272,7 +274,9 @@
   <Target Name="KilnPack" DependsOnTargets="Build;_KilnModFiles">
     <PropertyGroup>
       <_KilnPackStage>$(IntermediateOutputPath)kilnpack/</_KilnPackStage>
-      <_KilnPackFile>$(KilnPackageOutputPath)$(KilnResolvedModId)-$(KilnResolvedModVersion).zip</_KilnPackFile>
+      <!-- a relative KilnPackageOutputPath is under the project folder; with or without a trailing slash -->
+      <_KilnPackDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(KilnPackageOutputPath)'))</_KilnPackDir>
+      <_KilnPackFile>$(_KilnPackDir)$(KilnResolvedModId)-$(KilnResolvedModVersion).zip</_KilnPackFile>
     </PropertyGroup>
     <PropertyGroup>
       <_KilnPackExcludeAbs>$(OutDir)$(KilnPackExclude.Replace(' ', '').Replace(',', ';').Replace(';', ';$(OutDir)'))</_KilnPackExcludeAbs>
@@ -282,7 +286,7 @@
     </ItemGroup>
     <RemoveDir Directories="$(_KilnPackStage)" />
     <Copy SourceFiles="@(_KilnPackFile)" DestinationFiles="@(_KilnPackFile->'$(_KilnPackStage)$(KilnResolvedModId)/%(RecursiveDir)%(Filename)%(Extension)')" />
-    <MakeDir Directories="$(KilnPackageOutputPath)" />
+    <MakeDir Directories="$(_KilnPackDir)" />
     <ZipDirectory SourceDirectory="$(_KilnPackStage)" DestinationFile="$(_KilnPackFile)" Overwrite="true" />
     <Message Importance="high" Text="$(MSBuildProjectName) -> $(_KilnPackFile)" />
   </Target>
