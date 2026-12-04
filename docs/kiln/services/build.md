@@ -135,10 +135,31 @@ See [networking](../network.md). Page decoding is pure managed code and works on
 |---|---|---|
 | `build.surface` | managed (Kiln.Build), static, first use | the managed face extractor and `kiln.build` reader are present and `build.read` is available; otherwise inherits the missing dependency's reason |
 
+### Faces off the tick (since 0.2.0-dev.32.18)
+
+`BuildSurface.FromCells(box, cellsWithShell, mask, faceBudget: 50_000)` makes the same `BuildSurface` that
+`Build.Surface` returns, from cells you already read, with no world access. It runs on any thread, so the face work
+(about 26 ms per million cells) can go in a Kiln task. Read the box grown by one cell on every side on the tick
+(`Build.Read(new CellBox(box.X - 1, box.Y - 1, box.Z - 1, box.SizeX + 2, box.SizeY + 2, box.SizeZ + 2))`, about 1.5 ms
+per million cells), then call `FromCells` in the task. For the same cells the result equals `Build.Surface`'s face for
+face: same order, same thinning, same pages. That is because `Build.Surface` itself now lays its reads out this way and
+runs the same face pass. Only the box and its six one-cell face slabs are looked at, so the shell's 12 edges and 8
+corners may hold anything (a shell too big for one read can be assembled from several). The box rules are those of
+`Build.Surface` (at most 4,096 cells per axis and 4,194,304 cells, the bound `BuildSurfacePage.Decode` accepts), and a
+`cellsWithShell` that is not exactly the shell box's cell count is refused with `ArgumentException`. `FromCells` needs no
+capability: nothing in the game can turn it off.
+
+```csharp
+var shell = new CellBox(box.X - 1, box.Y - 1, box.Z - 1, box.SizeX + 2, box.SizeY + 2, box.SizeZ + 2);
+var cells = Build.Read(shell);  // on the tick
+var surface = await Context.Tasks.Run("preview faces", ctx => Task.FromResult(BuildSurface.FromCells(box, cells, mask)));
+```
+
 Check `Build.SurfaceAvailable` before querying. An unavailable reader throws `KilnUnavailableException` naming
 `build.surface`. No new native symbols, writes, or hooks are required; existing feature states are unchanged.
 Host tests: `managed/tests/Kiln.Terrain.Tests/SurfaceTests.cs` (fixed cells, exact faces, halo occlusion, masks,
-thinning, compact paging, invalid data and tile waits). Actual tile streaming and rendered previews remain unverified
+thinning, compact paging, invalid data and tile waits) and `SurfaceFromCellsTests.cs` (`FromCells` against
+`Build.Surface` on a worker thread, edges and corners ignored, refusals). Actual tile streaming and rendered previews remain unverified
 in a running game.
 
 ## Water (since 0.2.0-dev.32.17)
@@ -461,7 +482,7 @@ server stops before rollback finishes, `RollbackComplete` is false; cancel and a
 complete rollback before shutdown is required. New jobs refuse while stopping or without a server world.
 
 `Build.JobSettings` / `ConfigureJobs(new BuildJobSettings { CellsPerTick = 8192, MinimumTicksPerSecond = 15 })`
-configure **one budget per server shared by every mod/job**, including job cancellation rollback. Since
+configure **one budget per server shared by every mod/job** (except jobs with their own pace, below), including job cancellation rollback. Since
 0.2.0-dev.32.18 `Undo`/`Redo` are sliced too, at most `CellsPerTick` cells a tick each, one at a time (Journal and undo);
 other synchronous writes are not. Waiting jobs do not consume cells;
 round-robin scheduling prevents one large job from permanently starving another. **A job uses all of the budget left to it
@@ -477,8 +498,44 @@ resets the active tile-wait window rather than expiring the edit while paused. T
 large nonnegative TimeSpan values do not overflow a DateTime deadline. A zero timeout is an immediate refusal when
 tiles are absent.
 
-Focused offline coverage: `managed/tests/Kiln.Terrain.Tests/BuildHistoryTests.cs`, `BuildJobsTests.cs` and `BuildJobGroupingTests.cs`, using a fake
-kiln.build table. First-tick rows are tested by `managed/tests/Kiln.Contract.Tests/BuildStartupTests.cs`. Missing native table bindings
+**A job's own pace (since 0.2.0-dev.32.18).** `BuildOptions.CellsPerTick` (`int?`) and `BuildOptions.MillisecondsPerTick`
+(`double?`) give one job its own pace instead of a share of the server budget. A job with either runs its pace in full
+every tick, rollback included. It takes nothing from the shared budget, and no other job, of this mod or another,
+changes pace because of it. Jobs without them share the server budget exactly as before. The mod picks the pace and
+Kiln sets no upper limit: `CellsPerTick` is any count from 1 (`int.MaxValue` included) and `MillisecondsPerTick` any
+finite time above 0; other values throw `ArgumentOutOfRangeException`. One slice is still one native write of at most
+4,194,304 cells (the native call's own bound), so a bigger pace runs several slices a tick. Time is checked between
+slices, so a tick's last slice can go over it. To keep that overrun small, a time-paced job's slices are at most the
+server's `CellsPerTick` cells each (or one engine block, if that is more). That cap only sets how often the clock is checked: the job keeps taking slices
+until its time is used, so with no `CellsPerTick` time is the only bound on what it does in a tick. With both set, it
+stops at whichever comes first. The tick-rate pause (`MinimumTicksPerSecond`) still pauses own-paced jobs. Undo and
+redo of the job's entry go at the server's pace, in the one server-wide queue. Other calls ignore both options.
+
+```csharp
+// a big paste at 1 Mi cells or 3 ms a tick, whichever ends first, beside everyone else's jobs
+var job = Build.StartJob(box, Paste, new BuildOptions { Actor = player, CellsPerTick = 1 << 20, MillisecondsPerTick = 3 });
+```
+
+**Holding a job open (since 0.2.0-dev.32.18).** `job.Hold()` returns an `IDisposable`. While any hold is undisposed,
+the job does not complete after its cells are written: `Progress` reads `Waiting` with the number of holds in its Reason,
+and calls you make with `job.Options` on later ticks still join the job's single history entry. A typical use is
+removing many props in paced batches, one batch per tick, all in the same undo step as the cells. The job commits that
+entry on the tick after the last hold is disposed. Dispose is idempotent and may run on any thread. A hold changes
+nothing else: the cells go at the job's pace, and `Cancel` (or the job's mod unloading) still rolls back the cells and
+every joined call, holds or not. `Hold` throws `InvalidOperationException` once the job has completed or its cancel or
+rollback has begun. A hold that is never disposed keeps the job open only until one of these ends it: `Cancel`; the
+job's own mod unloading (which cancels the job, as for any job); the holding mod unloading, when another mod took the
+hold (which releases the hold); or the server stopping (which ends every job unfinished, as above).
+
+Kiln gives a hold rather than letting `StartJob` take a caller's open `BuildTransaction` (which it still refuses). A hold
+keeps every guarantee the job already makes: the job alone commits its entry, and a cancel or rollback reverts
+everything that joined it. A caller-owned transaction would need new answers to several questions: who commits, whether
+a rollback also reverts the caller's earlier edits, what a `Commit` during a running job does, and what happens when two
+jobs share one transaction and one is canceled.
+
+Focused offline coverage: `managed/tests/Kiln.Terrain.Tests/BuildHistoryTests.cs`, `BuildJobsTests.cs`, `BuildJobGroupingTests.cs`
+and `BuildJobPaceTests.cs` (own pace beside the shared budget, no upper bound, time pace, pause, paced rollback, holds),
+using a fake kiln.build table. First-tick rows are tested by `managed/tests/Kiln.Contract.Tests/BuildStartupTests.cs`. Missing native table bindings
 are retried, so first-tick capability reporting cannot freeze Build off before a late publisher binds it.
 No real-client visual/replication test or dedicated-server job timing measurement has been run for
 this addition.
