@@ -31,6 +31,12 @@ void image_free(KilnHandle h) { images.erase(h); }
 static uint64_t presents = 0;
 uint64_t vk_presents() { return presents; }
 }
+// kiln.render's GPU frame clock (gpu_frames.cpp; its own test is gpu_frames_test.cpp): the applications RecordFrame's
+// entry link handed it
+namespace kui::gpu_frames {
+static std::vector<uintptr_t> noted;
+void note_application(uintptr_t app) { noted.push_back(app); }
+}
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
@@ -1106,6 +1112,10 @@ static void glue() {
     CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_SYMBOL_MISSING &&
           cap_text.find("preview/VulkanBackendVtable did not resolve") != std::string::npos);
     CHECK(mids.size() == 1);  // only 2b's result site: the backend's hooks need every name first
+    {
+        char why[160];  // the GPU frame clock has no way to the graphics device then, and says why
+        CHECK(!kui::preview_frame_link(why) && std::strstr(why, "preview/VulkanBackendVtable did not resolve"));
+    }
     symbols["preview/VulkanBackendVtable"] = reinterpret_cast<uintptr_t>(game::vtable);
     kui::preview_ready(&host, 99);
     // every name: the backend is in and advertised; ui.character_preview waits for the overlay to draw with Vulkan
@@ -1119,6 +1129,10 @@ static void glue() {
     const auto* api = kui::preview_table();
     KilnPreviewStatus status{}; status.size = sizeof status;
     CHECK(api->status(&status) == KILN_OK && status.installed == 1 && status.detail[0] == 0);  // advertised since step 3
+    {
+        char why[160];
+        CHECK(kui::preview_frame_link(why) && why[0] == 0);  // the GPU frame clock's way to the device is in
+    }
 
     static uint8_t stack[0x200];
     const uintptr_t rbp = reinterpret_cast<uintptr_t>(stack) + 0x100;
@@ -1139,9 +1153,11 @@ static void glue() {
     const auto total = [] { return game::calls.factory + game::calls.update + game::calls.render + game::calls.allocate +
                                    game::calls.release + game::calls.destroy; };
 
-    // no handle: the hooks do nothing at all
+    // no handle: the hooks do nothing at all, but the entry link hands the application to the GPU frame clock
+    kui::gpu_frames::noted.clear();
     frame(a, r14, rbp);
     CHECK(total() == 0);
+    CHECK(kui::gpu_frames::noted.size() == 1 && kui::gpu_frames::noted[0] == a);
     state.size = sizeof state; state.session = KILN_SESSION_REMOTE; state.client_session = 4; state.local_player = 21; state.generation = 2;
     KilnHandle h = 0;
     CHECK(api->create(1, 320, 240, &h) == KILN_OK);

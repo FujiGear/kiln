@@ -30,6 +30,7 @@
 #include "character_preview.h"
 #include "character_preview_backend.h"
 #include "character_preview_core.h"
+#include "gpu_frames.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
@@ -665,6 +666,7 @@ void preview_frame(uintptr_t app, uintptr_t context) {
 }
 
 void hk_record_entry(KilnRegisters& regs) {
+    kui::gpu_frames::note_application(regs.rcx);  // kiln.render's GPU frame clock reaches the graphics device from it
     t_record_app = g_preview_work.load(std::memory_order_relaxed) ? regs.rcx : 0;
 }
 void hk_record_hook(KilnRegisters& regs) {
@@ -910,6 +912,17 @@ bool preview_texture(KilnHandle image, uint64_t* tex_id) {
         return false;
     }
     return kui::vk::external_sample(it->second, tex_id);
+}
+bool preview_frame_link(char (&why)[160]) {
+    std::lock_guard lock(g_preview_mu);
+    why[0] = 0;
+    if (g_cap_installed) return true;
+    if (!g_cap_client) std::snprintf(why, sizeof why, "not a client");
+    else if (*g_cap_build_why) std::snprintf(why, sizeof why, "%s", g_cap_build_why);
+    else if (*g_cap_sites_why) std::snprintf(why, sizeof why, "%s", g_cap_sites_why);
+    else if (!g_preview_inputs_ready) std::snprintf(why, sizeof why, "ui.character_preview_backend is off on this game build");
+    else std::snprintf(why, sizeof why, "its links could not be installed (the log says which)");
+    return false;
 }
 void preview_ready(const KilnApi* api, KilnOwner owner) {
     if (!api || !api->service) return;

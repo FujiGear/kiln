@@ -1,1 +1,27 @@
 #nullable enable
+Kiln.GpuFrameClock
+Kiln.GpuFrameClock.Available.get -> bool
+Kiln.GpuFrameClock.Available.init -> void
+Kiln.GpuFrameClock.Completed.get -> long
+Kiln.GpuFrameClock.Completed.init -> void
+Kiln.GpuFrameClock.Deconstruct(out bool Available, out long Next, out long Submitted, out long Completed, out int FramesInFlight, out string! Detail) -> void
+Kiln.GpuFrameClock.Detail.get -> string!
+Kiln.GpuFrameClock.Detail.init -> void
+Kiln.GpuFrameClock.Equals(Kiln.GpuFrameClock other) -> bool
+Kiln.GpuFrameClock.FramesInFlight.get -> int
+Kiln.GpuFrameClock.FramesInFlight.init -> void
+Kiln.GpuFrameClock.GpuFrameClock() -> void
+Kiln.GpuFrameClock.GpuFrameClock(bool Available, long Next, long Submitted, long Completed, int FramesInFlight, string! Detail) -> void
+Kiln.GpuFrameClock.IsFinished(long frame) -> bool
+Kiln.GpuFrameClock.Next.get -> long
+Kiln.GpuFrameClock.Next.init -> void
+Kiln.GpuFrameClock.Submitted.get -> long
+Kiln.GpuFrameClock.Submitted.init -> void
+const Kiln.Render.GpuFramesCapability = "render.gpu_frames" -> string!
+override Kiln.GpuFrameClock.GetHashCode() -> int
+static Kiln.GpuFrameClock.operator !=(Kiln.GpuFrameClock left, Kiln.GpuFrameClock right) -> bool
+static Kiln.GpuFrameClock.operator ==(Kiln.GpuFrameClock left, Kiln.GpuFrameClock right) -> bool
+static Kiln.Render.GpuFrames.get -> Kiln.GpuFrameClock
+static Kiln.Render.GpuFramesAvailable.get -> bool
+~override Kiln.GpuFrameClock.Equals(object obj) -> bool
+~override Kiln.GpuFrameClock.ToString() -> string

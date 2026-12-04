@@ -120,6 +120,11 @@ KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderFacesStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace faces
+// kiln.render's GPU frame clock reads the game's graphics device (gpu_frames.cpp, 0.2.0-dev.32.17): there is none here,
+// and the table's member is a stand-in
+namespace gpu_frames {
+KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace gpu_frames
 // kiln.ui.widgets' input facts are input.cpp's in the game; here a scene chooses them (keyboard by default)
 KilnUiWidgetsInput g_harness_input = wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
 KilnResult input_widgets_input(KilnUiWidgetsInput* out) {

@@ -70,6 +70,11 @@ bash "$here/render_texture_test.sh"
 # kiln.render v7's world faces (faces_core.h): arguments, limits, the ends, batching and the frame budget, culling, the
 # depth math the shaders mirror, the depth tap's command and layout checks, the capability rows
 bash "$here/faces_test.sh"
+# kiln.render v8's GPU frame clock (gpu_frames_core.h, gpu_frames.cpp): the layout checks, a sample over a fake graphics
+# device (the reads' order, every refusal, the counters moving under a reader), the capability row, the service
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" -I"$here/stubs" \
+    "$here/gpu_frames_test.cpp" -o "$out/gpu_frames_test"
+"$out/gpu_frames_test"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/text_style_test.cpp" -o "$out/text_style_test"

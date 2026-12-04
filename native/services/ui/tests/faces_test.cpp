@@ -84,8 +84,8 @@ static void abi_layout() {
     CHECK(sizeof(KilnRenderFaceInfo) == 176 && offsetof(KilnRenderFaceInfo, frame) == 40 && offsetof(KilnRenderFaceInfo, detail) == 48);
     CHECK(sizeof(KilnRenderFacesStatus) == 312 && offsetof(KilnRenderFacesStatus, depth_frames) == 40 &&
           offsetof(KilnRenderFacesStatus, detail) == 56 && offsetof(KilnRenderFacesStatus, depth_detail) == 184);
-    CHECK(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRenderApi, faces_status) == 296 && sizeof(KilnRenderApi) == 304);
-    CHECK(KILN_RENDER_VERSION == 7u);
+    CHECK(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRenderApi, faces_status) == 296);  // v7 ends at 304
+    CHECK(KILN_RENDER_VERSION >= 7u);  // v8 (0.2.0-dev.32.17) appends the GPU frame clock after them (gpu_frames_test.cpp)
 }
 
 static void arguments() {

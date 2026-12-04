@@ -93,9 +93,15 @@ internal static unsafe class UiCaps
         GameScreenRowsNative.ReportRows();
         // Collected lines have one production consumer: the overlay's Item details window.
         ServiceCaps.LowerFeatures(Service, "ui.values.tooltip_lines");
-        if (!RenderNative.Available) ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability);
+        if (!RenderNative.Available)
+            ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability, Kiln.Render.GpuFramesCapability);
         else
         {
+            // the GPU frame clock (0.2.0-dev.32.17) is kiln.render v8's; kiln-ui itself lowers the feature when its checks,
+            // the character preview's frame link or a sample fail
+            if (!RenderNative.HasGpuFrames)
+                ServiceCaps.LowerOff(Kiln.Render.GpuFramesCapability, CapabilityReason.ServiceOlder,
+                    "kiln.render has no GPU frame clock (older than 0.2.0-dev.32.17)");
             if (RenderNative.ReadStatus() is { Camera: 0 })
                 ServiceCaps.LowerOff("render.camera", CapabilityReason.Faulted, "kiln.render's camera hook is off (see kiln.log)");
             // outlines (0.2.0-dev.30.3) are kiln.render v2's; kiln.render itself lowers the feature when its hooks fail

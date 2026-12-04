@@ -20,6 +20,11 @@ public sealed class UiContractTests : ContractTest
         foreach (var name in (string[])["ui.screens", "ui.main_menu", "ui.menu_page", "ui.crafting", "ui.language"])
             AssertOffOffline(name, "needs kiln.ui");
         AssertOffOffline("render.camera", "needs kiln.render");
+        // the GPU frame clock (0.2.0-dev.32.17): kiln.render v8's; never throws, answers "not available" with the reason
+        AssertOffOffline(Render.GpuFramesCapability, "needs kiln.render");
+        Assert.False(Render.GpuFramesAvailable);
+        Assert.False(Render.GpuFrames.Available);
+        Assert.Equal("kiln.render is not here", Render.GpuFrames.Detail);
         // Ui.World.Outline (0.2.0-dev.30.3): kiln.render v2's; the one Kiln.Ui member that throws for its row
         AssertOffOffline(Ui.World.OutlineCapability, "needs kiln.render");
         Assert.False(Ui.World.OutlinesAvailable);
@@ -35,6 +40,7 @@ public sealed class UiContractTests : ContractTest
         AssertHas<RenderThreadAttribute>(typeof(UiDraw));
         AssertHas<AnyThreadAttribute>(Property(typeof(Ui.Screens), "Current"));
         AssertHas<AnyThreadAttribute>(Property(typeof(Render), "Camera"));
+        AssertHas<AnyThreadAttribute>(Property(typeof(Render), "GpuFrames"));
         AssertHas<AnyThreadAttribute>(Method(typeof(Ui.World), "Outline", typeof(EntityId), typeof(OutlineOptions)));
         AssertHas<AnyThreadAttribute>(Property(typeof(WorldOutline), "State"));
         AssertHas<AnyThreadAttribute>(Method(typeof(Hud), "Toast", typeof(string), typeof(ToastKind), typeof(double)));
