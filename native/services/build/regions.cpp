@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -37,6 +38,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 #ifndef KILN_REGIONS_HOST_TEST
 #include <cstddef>
@@ -674,6 +676,20 @@ bool water_save_bounds(const float* box, float* out) {
     out[3] = box[3];
     out[7] = box[7];
     return true;
+}
+
+enum class WaterSave { Game, KilnBox, Rounded };
+
+WaterSave water_save_box(const float* box, bool fix_bases, float* out) {
+    (void)fix_bases;
+    if (water_save_bounds(box, out)) return WaterSave::KilnBox;
+    std::memcpy(out, box, 8 * sizeof(float));
+    return WaterSave::Game;
+}
+
+std::optional<bool> fix_base_water_save_setting(std::string_view text) {
+    (void)text;
+    return std::nullopt;
 }
 
 struct HookCtx {
