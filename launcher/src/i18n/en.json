@@ -3685,6 +3685,7 @@
         "noKeyring": "This system has no keyring: the launcher keeps it until it closes."
       },
       "failed": "Could not reach the server",
+      "writeFailed": "The change was not written",
       "refresh": "Read again",
       "edit": "Connection",
       "hostTitle": "Your host runs this server",

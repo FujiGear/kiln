@@ -136,12 +136,13 @@ export default function RentedServer({ id }: { id: string }) {
   const [removeMod, setRemoveMod] = useState<string | null>(null);
   const [retry, setRetry] = useState<(() => void) | null>(null);
 
-  /** A command's failure: the password to ask, a key to trust, or the message. */
-  const failed = useCallback((e: unknown, again: () => void) => {
+  /** A command's failure: the password to ask, a key to trust, or the message (under `title`: a write the host
+   *  refused or broke off is no "could not reach the server"). */
+  const failed = useCallback((e: unknown, again: () => void, title?: string) => {
     if (needsSecret(e)) { setRetry(() => again); setPhase("secret"); return; }
     const tr = trustOf(e);
     if (tr) { setTrust(tr); setRetry(() => again); setPhase("trust"); return; }
-    toast.error(e, t("servers.rented.failed"));
+    toast.error(e, title ?? t("servers.rented.failed"));
     return e;
   }, [t]);
 
@@ -165,12 +166,13 @@ export default function RentedServer({ id }: { id: string }) {
     if (!plan) return;
     setWriting(true);
     try {
-      const r = await runTask<RentedApplied | RentedStatus>(() => rentedApply(id, plan.id), { done: t("servers.rented.plan.written"), detail: () => t("servers.rented.plan.restartHost") });
+      const r = await runTask<RentedApplied | RentedStatus>(() => rentedApply(id, plan.id), { done: t("servers.rented.plan.written"), detail: () => t("servers.rented.plan.restartHost"), quiet: true });
       setStatus("status" in r && "plan" in r ? r.status : (r as RentedStatus));
       setPlan(null);
       qc.invalidateQueries({ queryKey: rk.backups(id) });
     } catch (e) {
-      failed(e, () => void write());
+      // the message names the file and the step the host refused (or stopped answering at), and what to do
+      failed(e, () => void write(), t("servers.rented.writeFailed"));
       setPlan(null);
       void read();
     } finally { setWriting(false); }

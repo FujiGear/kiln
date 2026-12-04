@@ -79,9 +79,14 @@ fn a_refused_login_is_not_tried_again_and_tries_are_bounded() {
     assert_eq!(f.0.lock().unwrap().reconnects, 1);
     // a host that keeps failing: three tries, then the error
     let g = Fake::new();
-    g.fail(Fail { op: "list", path: "".into(), times: 10, code: ErrorCode::Network, after: None, skip: 0 });
-    assert_eq!(session(&g).list(&RPath::root()).unwrap_err().code, ErrorCode::Network);
+    g.fail(Fail { op: "stat", path: "".into(), times: 10, code: ErrorCode::Network, after: None, skip: 0 });
+    assert_eq!(session(&g).stat(&RPath::new("kiln").unwrap()).unwrap_err().code, ErrorCode::Network);
     assert_eq!(g.0.lock().unwrap().reconnects, super::transport::ATTEMPTS - 1);
+    // a transfer (a listing too: a data connection on FTP) is patient, and still bounded
+    let h = Fake::new();
+    h.fail(Fail { op: "list", path: "".into(), times: 10, code: ErrorCode::Network, after: None, skip: 0 });
+    assert_eq!(session(&h).list(&RPath::root()).unwrap_err().code, ErrorCode::Network);
+    assert_eq!(h.0.lock().unwrap().reconnects, super::transport::PATIENT_ATTEMPTS - 1);
 }
 
 #[test]
@@ -197,11 +202,12 @@ fn a_failed_swap_puts_every_step_back() {
     write(&work, "kiln/mods/night-owl/NightOwl.dll", b"v2 dll");
     std::fs::remove_dir_all(work.join("kiln/mods/keep")).unwrap();
     let p = plan_of(&layout.mirror(), &work, &f);
-    // the staged copy can't take the old one's place (a Windows host with the folder in use, say)
-    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    // the staged copy can't take the old one's place (a Windows host with the folder in use, say; a refusal, Permission,
+    // falls back to an upload under the final name instead: see the 32.18 tests below)
+    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Io, after: None, skip: 0 });
     let before = f.tree();
     let e = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Permission);
+    assert_eq!(e.code, ErrorCode::Io);
     assert!(e.message.contains("Nothing on the server changed"), "{}", e.message);
     assert_eq!(f.tree(), before, "the host is as it was");
     assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v1 dll");
@@ -216,7 +222,7 @@ fn an_interrupted_push_is_put_back_at_the_next_connection() {
     write(&work, "kiln/mods/night-owl/NightOwl.dll", b"v2 dll");
     let p = plan_of(&layout.mirror(), &work, &f);
     // the swap fails, and so does putting the old copy back (the connection is gone): the journal stays
-    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Io, after: None, skip: 0 });
     f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-old-".into(), times: 3, code: ErrorCode::Network, after: None, skip: 0 });
     let e = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
     assert!(e.message.contains("could not be put back yet"), "{}", e.message);
@@ -344,7 +350,7 @@ fn a_kiln_update_that_breaks_off_is_put_back_whole_at_the_next_connection_the_lo
     let p = super::kiln::plan_at(&dirs, "gtx", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
     // the receipt can't go into place; then the connection is gone while dinput8.dll is moved back
     // (renames whose source names the receipt: the old one to the backup, then the staged one into place)
-    f.fail(Fail { op: "rename", path: "/kiln/.install.json".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    f.fail(Fail { op: "rename", path: "/kiln/.install.json".into(), times: 1, code: ErrorCode::Io, after: None, skip: 0 });
     f.fail(Fail { op: "rename", path: "=dinput8.dll".into(), times: 3, code: ErrorCode::Network, after: None, skip: 1 });
     let e = super::kiln::apply_at(&dirs, "gtx", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap_err();
     assert!(e.message.contains("could not be put back yet"), "{}", e.message);
@@ -406,8 +412,197 @@ fn a_swap_put_back_leaves_no_staged_copy_on_the_host() {
     let p = plan_of(&layout.mirror(), &work, &f);
     assert_eq!(p.changes.len(), 2, "{:?}", p.changes);
     // the first new folder goes into place, the second can't: the first moves back to its staged name
-    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 1 });
+    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Io, after: None, skip: 1 });
     push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
     assert!(f.read("kiln/mods/new-one/a.txt").is_none());
     no_temp_names(&f);
+}
+
+// ---------------------------------------------------------------- hosts that refuse names or limit connections (32.18)
+
+/// A bundle like [`bundle`] plus Enshwick's version file (the file G-Portal refused) and a file sorted after it.
+fn bundle_ew(dirs: &crate::paths::DataDirs, root: &Path, tag: &str) -> String {
+    let s = root.join(format!("stage-ew-{tag}"));
+    put_local(&s, "kiln-runtime.json", br#"{
+  "format": 1, "kiln": "0.2.0-dev", "abi": 2, "api": "0.2.28", "dotnet": "10.0.14",
+  "components": { "core": { "sides": ["server", "client"], "default": true } },
+  "config": ["kiln/kiln.json"]
+}"#);
+    put_local(&s, "core/dinput8.dll", &crate::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"], format!("KilnProxy/2 0.2.0-dev+{tag}\0").as_bytes()));
+    put_local(&s, "core/kiln/kiln-core.dll", format!("core {tag}").as_bytes());
+    put_local(&s, "core/kiln/kiln.json", b"{}\n");
+    put_local(&s, "core/kiln/host/Kiln.Host.dll", b"host");
+    put_local(&s, "core/kiln/plugins/enshwick/LICENSE.txt", b"MIT");
+    put_local(&s, "core/kiln/plugins/enshwick/enshwick-version.txt", format!("v1.0.0-alpha.14\n{tag}\n").as_bytes());
+    put_local(&s, "core/kiln/sigdb/server.json", b"{}");
+    let zip = crate::bundle::create(&s, &root.join(format!("out-ew-{tag}")), &crate::bundle::CreateOptions { source_date_epoch: 1_793_793_600, git: "f01d3a5".into() }).unwrap();
+    crate::bundle::import(dirs, &zip).unwrap().version
+}
+
+const EW: &str = "kiln/plugins/enshwick/enshwick-version.txt";
+
+fn ew_host() -> (Fake, crate::library::TempDir, Layout, crate::paths::DataDirs) {
+    let f = Fake::new();
+    f.file("enshrouded_server.json", b"{}");
+    let t = temp("rented-ew");
+    let dirs = crate::paths::DataDirs::at(t.path().join("data"));
+    let layout = Layout::new(t.path().join("srv"));
+    (f, t, layout, dirs)
+}
+
+fn install(f: &Fake, layout: &Layout, dirs: &crate::paths::DataDirs, v: &str) -> crate::Result<super::ops::RentedStatus> {
+    let p = super::kiln::plan_at(dirs, "gp", layout.clone(), &mut session(f), v, &mut NoProgress).unwrap();
+    super::kiln::apply_at(dirs, "gp", &spec(), layout.clone(), &mut session(f), &p.id, &mut NoProgress)
+}
+
+#[test]
+fn a_kiln_install_on_a_host_that_refuses_one_temporary_name_puts_that_file_and_the_rest_up_under_their_own_names() {
+    let (f, t, layout, dirs) = ew_host();
+    let v1 = bundle_ew(&dirs, t.path(), "a");
+    // G-Portal: STOR of kiln/.kiln-up-<r>/kiln/plugins/enshwick/enshwick-version.txt answered 550 permission denied
+    f.fail(Fail { op: "put", path: format!("/{EW}"), times: 10, code: ErrorCode::Permission, after: None, skip: 0 });
+    let st = install(&f, &layout, &dirs, &v1).unwrap();
+    assert_eq!(st.kiln.map(|k| k.version), Some(v1.clone()));
+    assert_eq!(f.read(EW).unwrap(), b"v1.0.0-alpha.14\na\n");
+    assert_eq!(f.read("kiln/sigdb/server.json").unwrap(), b"{}");
+    assert!(f.read("kiln/.install.json").is_some() && f.read("dinput8.dll").is_some());
+    no_temp_names(&f);
+    let ops = f.ops();
+    // files before it went up staged; it and every file after it under their own names
+    assert!(ops.iter().any(|o| o.starts_with("put kiln/.kiln-up-") && o.ends_with("/kiln/host/Kiln.Host.dll@0")), "{ops:?}");
+    for direct in [EW, "kiln/sigdb/server.json", "kiln/.install.json"] {
+        assert!(ops.contains(&format!("put {direct}@0")), "{direct}: {ops:?}");
+    }
+    // remembered: the next install goes direct from the start, and its plan says so
+    let q = super::quirks::Quirks::load(&layout);
+    assert!(q.direct_upload);
+    assert_eq!(q.refused.as_deref(), Some(EW));
+    let v2 = bundle_ew(&dirs, t.path(), "b");
+    let p = super::kiln::plan_at(&dirs, "gp", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
+    assert!(p.notes.iter().any(|n| n.contains("refuses temporary file names")), "{:?}", p.notes);
+    f.clear_ops();
+    super::kiln::apply_at(&dirs, "gp", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap();
+    let ops = f.ops();
+    assert!(!ops.iter().any(|o| o.starts_with("put kiln/.kiln-up-")), "nothing staged: {ops:?}");
+    assert!(ops.contains(&"put kiln/kiln-core.dll@0".to_string()), "{ops:?}");
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core b");
+    assert_eq!(f.read(EW).unwrap(), b"v1.0.0-alpha.14\nb\n");
+    // the old files are in the backup, as with staged uploads
+    assert!(f.tree().iter().any(|p| p.starts_with("kiln/backups/rented-") && p.ends_with("/kiln/kiln-core.dll")), "{:?}", f.tree());
+    no_temp_names(&f);
+}
+
+#[test]
+fn a_file_the_host_refuses_under_its_own_name_too_is_named_and_nothing_stays_changed() {
+    let (f, t, layout, dirs) = ew_host();
+    let v1 = bundle_ew(&dirs, t.path(), "a");
+    // a host-side filter on the name itself (staged and final)
+    f.fail(Fail { op: "put", path: "enshwick-version.txt".into(), times: 100, code: ErrorCode::Permission, after: None, skip: 0 });
+    let before = f.tree();
+    let e = install(&f, &layout, &dirs, &v1).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Permission);
+    assert!(e.message.starts_with(&format!("The server refused {EW} (")), "{}", e.message);
+    assert!(e.message.contains("Upload the server pack by hand") && e.message.contains("ask your host"), "{}", e.message);
+    assert!(e.message.contains("Nothing on the server changed"), "{}", e.message);
+    let d = e.detail.unwrap();
+    assert_eq!((d["file"].as_str(), d["putBack"].as_bool()), (Some(EW), Some(true)));
+    // (folders the install made stay, as after a staged install that was put back)
+    let files = |v: Vec<String>| v.into_iter().filter(|p| !p.ends_with('/')).collect::<Vec<_>>();
+    assert_eq!(files(f.tree()), files(before), "every file that went up under its own name was taken back");
+    assert!(!layout.journal().exists());
+}
+
+#[test]
+fn a_refused_move_into_place_falls_back_to_an_upload_under_the_final_name() {
+    let (f, t, layout, dirs) = ew_host();
+    let v1 = bundle_ew(&dirs, t.path(), "a");
+    // RNTO of the staged receipt refused (renames whose source is the staged copy)
+    f.fail(Fail { op: "rename", path: "/kiln/.install.json".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    install(&f, &layout, &dirs, &v1).unwrap();
+    assert!(f.ops().contains(&"put kiln/.install.json@0".to_string()));
+    assert!(f.read("kiln/.install.json").is_some());
+    no_temp_names(&f);
+    assert!(super::quirks::Quirks::load(&layout).direct_upload);
+}
+
+#[test]
+fn data_connections_that_time_out_are_tried_again_patiently_and_a_last_failure_names_the_file() {
+    let (f, t, layout, dirs) = ew_host();
+    let v1 = bundle_ew(&dirs, t.path(), "a");
+    // the host lets data connections time out for a while (G-Portal, passive port 58000), more often than the three
+    // tries of before
+    f.fail(Fail { op: "put", path: "Kiln.Host.dll".into(), times: 4, code: ErrorCode::Timeout, after: None, skip: 0 });
+    install(&f, &layout, &dirs, &v1).unwrap();
+    assert_eq!(f.read("kiln/host/Kiln.Host.dll").unwrap(), b"host");
+    assert!(!super::quirks::Quirks::load(&layout).direct_upload, "a time-out is no refusal");
+    // (the gap between data connections is the FTP client's: tests/rented_ftp.rs)
+    // one that never comes back: the file and the step are named
+    let (g, t2, layout2, dirs2) = ew_host();
+    let v = bundle_ew(&dirs2, t2.path(), "a");
+    g.fail(Fail { op: "put", path: "Kiln.Host.dll".into(), times: 100, code: ErrorCode::Timeout, after: None, skip: 0 });
+    let e = install(&g, &layout2, &dirs2, &v).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Timeout);
+    assert!(e.message.starts_with("The server stopped answering while kiln/host/Kiln.Host.dll went up (injected"), "{}", e.message);
+    assert!(e.message.contains("upload the server pack by hand") && e.message.ends_with("Nothing on the server changed."), "{}", e.message);
+    no_temp_names(&g);
+}
+
+#[test]
+fn a_resumed_upload_the_host_refuses_starts_the_staged_copy_again() {
+    let f = Fake::new();
+    f.dir("kiln/mods");
+    let t = temp("rented-resume-refused");
+    let local = t.path().join("a.bin");
+    std::fs::write(&local, b"0123456789").unwrap();
+    // the connection breaks after 4 bytes; the host then refuses to go on with the file (no REST/APPE right)
+    f.fail(Fail { op: "put", path: ".kiln-up-x".into(), times: 1, code: ErrorCode::Network, after: Some(4), skip: 0 });
+    f.fail(Fail { op: "put", path: ".kiln-up-x".into(), times: 1, code: ErrorCode::Permission, after: Some(0), skip: 0 });
+    session(&f).upload(&local, &RPath::new("kiln/mods/.kiln-up-x").unwrap()).unwrap();
+    assert_eq!(f.read("kiln/mods/.kiln-up-x").unwrap(), b"0123456789");
+    let ops = f.ops();
+    assert!(ops.contains(&"put kiln/mods/.kiln-up-x@4".to_string()) && ops.contains(&"rm kiln/mods/.kiln-up-x".to_string()), "{ops:?}");
+}
+
+#[test]
+fn a_mod_push_on_a_host_that_refuses_temporary_names_goes_up_under_its_own_name_and_is_put_back_whole() {
+    let (f, t, layout) = host_with_v1();
+    let work = t.path().join("work");
+    plan::snapshot(&layout.mirror(), &work).unwrap();
+    write(&work, "kiln/mods/night-owl/NightOwl.dll", b"v2 dll");
+    write(&work, "kiln/mods/night-owl/night-owl-version.txt", b"2.0");
+    write(&work, "kiln/mods/new-one/a.txt", b"n");
+    let p = plan_of(&layout.mirror(), &work, &f);
+    f.fail(Fail { op: "put", path: "/night-owl-version.txt".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    let done = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap();
+    assert!(done.uploaded >= 4, "{done:?}");
+    assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v2 dll");
+    assert_eq!(f.read("kiln/mods/night-owl/night-owl-version.txt").unwrap(), b"2.0");
+    assert_eq!(f.read("kiln/mods/new-one/a.txt").unwrap(), b"n");
+    no_temp_names(&f);
+    assert!(super::quirks::Quirks::load(&layout).direct_upload);
+    // remembered: a later change uploads under the final names, and a failure after it takes the upload back
+    mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    let work2 = t.path().join("work2");
+    plan::snapshot(&layout.mirror(), &work2).unwrap();
+    write(&work2, "kiln/mods/third/a.txt", b"3");
+    std::fs::remove_dir_all(work2.join("kiln/mods/keep")).unwrap();
+    let p2 = plan_of(&layout.mirror(), &work2, &f);
+    let before = f.tree();
+    f.clear_ops();
+    f.fail(Fail { op: "rename", path: "=kiln/mods/keep".into(), times: 1, code: ErrorCode::Io, after: None, skip: 0 });
+    let e = push::push(&mut session(&f), &layout, &p2, &work2, &mut NoProgress).unwrap_err();
+    assert!(e.message.contains("Nothing on the server changed"), "{}", e.message);
+    let ops = f.ops();
+    assert!(!ops.iter().any(|o| o.starts_with("put kiln/mods/.kiln-up-")), "nothing staged: {ops:?}");
+    assert_eq!(f.tree(), before, "{ops:?}");
+}
+
+#[test]
+fn staged_paths_in_errors_read_as_the_game_folder_path() {
+    let e = crate::Error::new(ErrorCode::Permission, "STOR: the server answered 550 permission denied")
+        .with_detail(serde_json::json!({ "remote": "kiln/mods/.kiln-up-ab12-night-owl/sub/a.dll" }));
+    let n = push::named("kiln/mods/night-owl", e, "Upload it by hand");
+    assert_eq!(n.message, "The server refused kiln/mods/night-owl/sub/a.dll (STOR: the server answered 550 permission denied). Upload it by hand, or ask your host why it refuses this file.");
+    let e = crate::Error::new(ErrorCode::Io, "x").with_detail(serde_json::json!({ "remote": "kiln/.kiln-up-ab12/kiln/x.dll" }));
+    assert_eq!(push::named("kiln/x.dll", e, "-").message, "kiln/x.dll: x");
 }

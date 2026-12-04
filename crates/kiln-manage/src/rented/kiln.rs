@@ -9,12 +9,16 @@
 //! file is moved to `kiln/backups/rented-<stamp>/` on the host (the backup: renames only, so it works for files a
 //! running Windows server holds open) and the new one moved into place, `dinput8.dll` second to last and the receipt
 //! `kiln/.install.json` last. A failure puts every step back. The two newest such backups are kept on the host.
+//! A host that refuses a temporary name (32.18, G-Portal: STOR of one `.kiln-up-` file answered 550) gets that file and
+//! every later one uploaded under its own name in the swap instead (journaled too), and from then on every file
+//! ([`Quirks`]); a file the host refuses under its own name too is named in the error, with what the player can do.
 //! `dinput8.dll` is the one file outside kiln/ the launcher writes, and only when the one there is Kiln's or none.
 
 use super::mirror::{self, Layout};
 use super::path::RPath;
 use super::plan::{Change, Plan};
 use super::push::{self, Journal, Phase};
+use super::quirks::Quirks;
 use super::transport::{Kind, Session, PROXY};
 use crate::install::{InstallReceipt, ReceiptFile, ReceiptRuntime};
 use crate::manifest::RunSide;
@@ -200,6 +204,9 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
     if skipped_exe > 0 {
         notes.push(format!("{skipped_exe} .exe file(s) of the runtime are left out: rented hosts refuse them, and a server does not use them."));
     }
+    if Quirks::load(&layout).direct_upload {
+        notes.push("This host refuses temporary file names, so every file goes up under its own name: stop the server first, or it may start with only part of the new files.".to_string());
+    }
     if let Some(o) = &old {
         notes.insert(0, format!("Kiln {} -> {}", o.runtime.version, manifest.version));
     }
@@ -248,6 +255,19 @@ pub fn apply_at(dirs: &DataDirs, _id: &str, spec: &super::RentedSpec, layout: La
                 -> Result<super::ops::RentedStatus> {
     let _ = dirs;
     let _lock = layout.lock()?;
+    let before = Quirks::load(&layout);
+    let mut q = before.clone();
+    q.apply(s);
+    let r = apply_with(spec, &layout, s, plan_id, &mut q, progress);
+    q.keep(&layout, s, &before);
+    r
+}
+
+const PACK_BY_HAND: &str = "Upload the server pack by hand (its KILN-SERVER-README.txt says how)";
+
+fn apply_with(spec: &super::RentedSpec, layout: &Layout, s: &mut Session, plan_id: &str, q: &mut Quirks, progress: &mut dyn Progress)
+              -> Result<super::ops::RentedStatus> {
+    let layout = layout.clone();
     let pd = layout.plan();
     let plan: Plan = crate::util::read_json(&pd.join("plan.json"))?
         .filter(|p: &Plan| p.id == plan_id && p.what == "kiln")
@@ -273,25 +293,40 @@ pub fn apply_at(dirs: &DataDirs, _id: &str, spec: &super::RentedSpec, layout: La
         done: Vec::new(), parked: Vec::new(), proxy: true };
     push::save(&layout, &j)?;
     let local = pd.join("kiln-stage");
+    // files that go up under their own names in the swap: every file on a host that refused a temporary name before,
+    // else those whose temporary name (or the move into place) it refuses now, and every file after the first such
+    let mut direct: BTreeSet<String> = BTreeSet::new();
+    let total = kp.upload.len().max(1);
+    let mut sent = 0usize;
     let staged = (|| -> Result<()> {
         s.mkdir_all(&RPath::new("kiln")?)?;
         for d in &kp.dirs {
             s.mkdir_all(&RPath::new(d)?)?;
         }
-        let total = kp.upload.len().max(1);
-        for (i, f) in kp.upload.iter().enumerate() {
+        for f in &kp.upload {
+            if q.direct_upload {
+                direct.insert(f.clone());
+                continue;
+            }
             let p = RPath::new(f)?;
             let to = stage_remote.join(f)?;
-            s.mkdir_all(&to.parent().unwrap_or_default())?;
-            progress.report(Some(0.1 + 0.8 * i as f32 / total as f32), &format!("uploading {f}"));
-            s.upload(&p.on(&local), &to)?;
+            progress.report(Some(0.1 + 0.8 * sent as f32 / total as f32), &format!("uploading {f}"));
+            match s.mkdir_all(&to.parent().unwrap_or_default()).and_then(|_| s.upload(&p.on(&local), &to)) {
+                Ok(_) => sent += 1,
+                Err(e) if push::refused(&e) => {
+                    progress.report(None, &format!("the server refused the temporary name of {f} ({}): it and the files after it go up under their own names", e.message));
+                    q.refused_temp(f);
+                    direct.insert(f.clone());
+                }
+                Err(e) => return Err(push::named(f, e, PACK_BY_HAND)),
+            }
         }
         Ok(())
     })();
     if let Err(e) = staged {
-        push::roll_back(s, &layout, &mut j, progress)?;
+        let back = push::roll_back(s, &layout, &mut j, progress)?;
         drop_plan(&layout)?;
-        return Err(e);
+        return Err(push::staging_failed(e, back));
     }
     j.phase = Phase::Swap;
     push::save(&layout, &j)?;
@@ -317,7 +352,20 @@ pub fn apply_at(dirs: &DataDirs, _id: &str, spec: &super::RentedSpec, layout: La
                 if s.stat(&p)?.is_some() {
                     return Err(Error::new(ErrorCode::Conflict, format!("{p} appeared on the server meanwhile")));
                 }
-                push::journaled_rename(s, &layout, &mut j, &stage_remote.join(f)?, &p)?;
+                let put = direct.contains(f) || match push::journaled_rename(s, &layout, &mut j, &stage_remote.join(f)?, &p) {
+                    Ok(()) => false,
+                    Err(e) if push::refused(&e) => {
+                        progress.report(None, &format!("the server refused to move {f} into place ({}): it goes up under its own name", e.message));
+                        q.refused_temp(f);
+                        true
+                    }
+                    Err(e) => return Err(e),
+                };
+                if put {
+                    progress.report(Some(0.1 + 0.8 * sent as f32 / total as f32), &format!("uploading {f}"));
+                    push::store_direct(s, &layout, &mut j, &p.on(&local), &p, &r, progress).map_err(|e| push::named(f, e, PACK_BY_HAND))?;
+                    sent += 1;
+                }
             }
         }
         Ok(())
@@ -326,7 +374,7 @@ pub fn apply_at(dirs: &DataDirs, _id: &str, spec: &super::RentedSpec, layout: La
         let back = push::roll_back(s, &layout, &mut j, progress)?;
         drop_plan(&layout)?;
         let how = if back { "Nothing on the server changed: every step was put back." } else { "Some steps could not be put back yet; the next connection tries again." };
-        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(serde_json::json!({ "putBack": back })));
+        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(push::put_back_detail(e.detail, back)));
     }
     s.allow_proxy(false);
     // in: from here on an interruption finishes the cleanup, it never puts the install back

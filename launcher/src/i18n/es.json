@@ -2718,6 +2718,7 @@
         "noKeyring": "Este sistema no tiene llavero: el launcher la guarda hasta que se cierre."
       },
       "failed": "No se pudo llegar al servidor",
+      "writeFailed": "No se escribió el cambio",
       "refresh": "Leer de nuevo",
       "edit": "Conexión",
       "hostTitle": "Tu proveedor ejecuta este servidor",

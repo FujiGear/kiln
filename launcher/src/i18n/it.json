@@ -2718,6 +2718,7 @@
         "noKeyring": "Questo sistema non ha un portachiavi: il launcher la tiene finché non si chiude."
       },
       "failed": "Impossibile raggiungere il server",
+      "writeFailed": "La modifica non è stata scritta",
       "refresh": "Rileggi",
       "edit": "Connessione",
       "hostTitle": "Il tuo host fa girare questo server",
