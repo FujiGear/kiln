@@ -345,12 +345,15 @@ public sealed class Schematic
         if (version != FormatVersion) throw new InvalidDataException($".kschem version {version} (this Kiln reads {FormatVersion})");
         var jlen = r.ReadUInt32();
         if (jlen > 64 << 20) throw new InvalidDataException("header too large");
+        if (Overruns(input, jlen)) throw new InvalidDataException("the header is longer than the data");
         var header = JsonNode.Parse(r.ReadBytes((int)jlen))!.AsObject();
         var size = header["size"]!.AsArray();
         int sx = (int)size[0]!, sy = (int)size[1]!, sz = (int)size[2]!;
         var count = (long)sx * sy * sz;
         if (sx <= 0 || sy <= 0 || sz <= 0 || count > 1 << 22) throw new InvalidDataException("bad size");
         var plen = r.ReadUInt32();
+        // a length the data cannot hold is an error, not an allocation of that size (a mod's file; 4 M cells deflate to far less)
+        if (plen > 64 << 20 || Overruns(input, plen)) throw new InvalidDataException("the cell data is longer than the data");
         var packed = r.ReadBytes((int)plen);
         var cells = new Voxel[count];
         using (var z = new DeflateStream(new MemoryStream(packed), CompressionMode.Decompress))
@@ -385,6 +388,8 @@ public sealed class Schematic
             Source = header["source"] as JsonObject is { } src ? src.DeepClone().AsObject() : null,
         };
     }
+
+    private static bool Overruns(Stream s, uint length) => s.CanSeek && length > s.Length - s.Position;
 
     // ---- world ----
 

@@ -50,6 +50,28 @@ pack kiln-storage-terminal/content/ledger.json: itemdata kiln-storage-terminal.f
 Before 0.2.0-dev.32.11 the stage refused each value of such a rule (`no entry game:<mod>.<name> in items`) and the rule
 was not applied anywhere. Values in the `add` entry itself (`fields`, `refs`) and in a template were not affected.
 
+## Structures (since 0.2.0-dev.32.16)
+
+A data pack can place buildings: put schematics (`.kschem`, from `Schematic.Save` or `/build capture`) in the mod's
+`structures/` folder and say in a `"structures"` section when each one goes into the world: once per world at a
+point, when an admin or a mod asks, or when a named event is raised. No code is needed.
+
+```json
+{
+  "format": 1,
+  "structures": {
+    "watchtower": { "at": [3024, 902.6, 1552], "rotation": 90 },
+    "camp": { "schematic": "camp-small", "place": "command" },
+    "shrine": { "place": "event", "event": "first-flame", "at": [3100, 905, 1600] }
+  }
+}
+```
+
+Kiln.Build places each one as your mod, once per world (a restart does not place it again), on the server. Admins
+use `/structure list | place | event | forget`; mods use `Build.PlaceStructure` and `Build.RaiseStructureEvent`. Every
+key, the refusals and the row `build.structures` are in
+[kiln.build](../services/build.md#structures-in-data-packs-since-020-dev3216).
+
 ## Skill-point rewards
 
 `balance.skillPoints.shroudRoot` and `balance.skillPoints.elixirWell` control the two reward families;

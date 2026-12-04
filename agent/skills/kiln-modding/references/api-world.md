@@ -164,6 +164,8 @@ else if (r.Kept == false) Log.Warn($"written over by {r.WrittenOverBy ?? "the ga
 `await Build.Dig / Add / Flatten / Smooth / Paint / Replace(BuildShape.Sphere|Box|Cylinder(...))`,
 `Build.Read/Write(box, cells)`, `Build.PlaceProp(template, pos, rotation)`, `Schematic.CaptureAsync`, `.Paste`,
 `await Build.PlaceOnce(key, schematic, at)`, `await Build.Undo()`. Results carry `Refusal` (zone, base, not loaded).
+0.2.0-dev.32.16+: data-pack structures (`structures/*.kschem` + a `"structures"` section): `Build.PlaceStructure(id)`,
+`Build.RaiseStructureEvent(name)`, `Build.Structures`, `Build.ForgetStructure(id)` ([data-packs.md](data-packs.md)).
 Vanilla clients see the edits and the game saves them.
 
 Since 0.2.0-dev.32.16: read-only previews via `Build.Surface(box, new BuildSurfaceMask { Materials = [7] }, faceBudget: 50_000)`

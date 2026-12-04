@@ -400,6 +400,10 @@
           "members": 1
         },
         {
+          "name": "build.structures",
+          "members": 4
+        },
+        {
           "name": "build.surface",
           "members": 2
         },

@@ -102,7 +102,8 @@ internal static unsafe class GameDataNative
 internal static class GameDataSectionStarter
 {
     private static readonly (string Section, string Type, string Assembly)[] Known =
-        [("creatures", "Kiln.Creatures", "Kiln.Creatures"), ("abilities", "Kiln.Abilities", "Kiln.Abilities")];
+        [("creatures", "Kiln.Creatures", "Kiln.Creatures"), ("abilities", "Kiln.Abilities", "Kiln.Abilities"),
+         ("structures", "Kiln.Build", "Kiln.Build")];  // data-pack structures (since 0.2.0-dev.32.16)
     private static readonly HashSet<string> Tried = new();
 
     [ModuleInitializer]
