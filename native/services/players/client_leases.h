@@ -21,8 +21,6 @@ namespace kiln::playerstate {
 
 class ClientLeases {
 public:
-    static constexpr uint32_t kMaxEntities = 1024, kMaxActions = 64, kMaxOwners = 32;
-
     explicit ClientLeases(uint32_t stale = 8) : stale_(stale) {}
 
     // client_action_hold: the wildcard lease. count 0 ends it.
@@ -33,10 +31,10 @@ public:
     }
 
     // client_action_interest: replaces `owner`'s selective lease. entity_count 0 removes it; action_count 0 means
-    // every action. False for a bad argument (owner 0, too many ids, too many owners): nothing changed.
+    // every action. False for a bad argument (owner 0, a nonzero count without a list): nothing changed.
+    // Mod interests have no Kiln-side count/owner cap; the uint32_t counts are the public ABI's representation.
     bool set(uint64_t owner, const uint32_t* entities, uint32_t entity_count, const uint32_t* actions, uint32_t action_count) {
-        if (owner == 0 || entity_count > kMaxEntities || action_count > kMaxActions || (entity_count && !entities) ||
-            (action_count && !actions))
+        if (owner == 0 || (entity_count && !entities) || (action_count && !actions))
             return false;
         auto it = std::find_if(leases_.begin(), leases_.end(), [&](const Lease& l) { return l.owner == owner; });
         if (entity_count == 0) {
@@ -44,7 +42,6 @@ public:
             return true;
         }
         if (it == leases_.end()) {
-            if (leases_.size() >= kMaxOwners) return false;
             Lease fresh;
             fresh.owner = owner;
             leases_.push_back(std::move(fresh));
