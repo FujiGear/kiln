@@ -46,13 +46,14 @@ public static partial class Build
         public const string BaseRules = "build.base_rules";
     }
 
-    // Kiln.Build in the capability registry: reported at the service's first use, fixed from then on. It has no row of
-    // its own (it only lowers its sigdb features when kiln.build is missing, which the core's row says from the start),
-    // so it does not start at the first service tick.
+    // Since 0.2.0-dev.32.16 the first service tick reports the managed transaction/job rows too. Native feature
+    // decisions are unchanged: a missing or older kiln.build only lowers the features that need it.
     internal static readonly ServiceCapRows Rows = new(Caps.Service, ReportCapabilities);
 
     private static unsafe void ReportCapabilities()
     {
+        ServiceCaps.Static("build.transactions", Available, CapabilityReason.ServiceMissing, "kiln.build is not running");
+        ServiceCaps.Static("build.jobs", Available, CapabilityReason.ServiceMissing, "kiln.build is not running");
         ServiceCaps.Static(Caps.BaseLimits, BaseRulesNative.Here && World.Available, CapabilityReason.ServiceMissing,
             BaseRulesNative.Here ? "kiln.world is not running" : "kiln.base_rules is not in this build (kiln.content of 0.2.0-dev.31 or later publishes it)");
         if (!Available) { ServiceCaps.LowerFeatures(Caps.Service, Caps.Features); return; }
@@ -485,6 +486,22 @@ public static partial class Build
             w.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->WriteCellsBy(owner, &w, &r) : t->WriteCells(&w, &r);
         }
+        // A native block writer can fail after committing some blocks. New grouped/job callers must retain that
+        // slice too, before ToResult throws, or a cancel would lose precisely the partially written cells.
+        if (rc == BuildNative.Internal && entry is not null && before is not null && o.Transaction is { } transaction)
+        {
+            var after = before.ToArray();
+            for (var i = 0; i < after.Length; i++)
+                if (mask.IsEmpty || mask[i]) after[i] = cells[i];
+            try { if (TryRead(box, out var observed)) after = observed; }
+            catch (BuildException) { /* tiles may have gone: reversal compares the attempted values after loading */ }
+            if (!before.AsSpan().SequenceEqual(after))
+            {
+                entry.AddCells(box, before, after);
+                transaction.Append(entry);
+                Journal.Edited(entry.Owner);
+            }
+        }
         var result = ToResult(rc, &r, box);
         if (entry is not null && before is not null && result.Changed) entry.AddCells(box, before, Read(box));
         return result;
@@ -518,6 +535,7 @@ public static partial class Build
 
     internal static bool Editing(BuildEditKind kind, CellBox box, BuildOptions o)
     {
+        o.Transaction?.Validate(o);
         if (!Events.HasSubscribers<BuildEditingEvent>()) return true;
         return !Events.Post(new BuildEditingEvent(kind, box, o.Actor, Caller, o.Label)).Canceled;
     }
@@ -525,7 +543,13 @@ public static partial class Build
     internal static void Finish(BuildEditKind kind, CellBox box, BuildOptions o, BuildResult? r, JournalEntry? entry)
     {
         long id = 0;
-        if (entry is not null && entry.HasContent) id = Journal.Commit(entry, o.Label ?? kind.ToString().ToLowerInvariant());
+        if (entry is not null && entry.HasContent)
+        {
+            if (o.Transaction is { } transaction) { transaction.Append(entry); Journal.Edited(entry.Owner); }
+            else id = Journal.Commit(entry, o.Label ?? kind.ToString().ToLowerInvariant());
+        }
+        else if (r?.Changed == true || (r is null && kind is BuildEditKind.PlaceProp or BuildEditKind.RemoveProp))
+            Journal.Edited(Journal.OwnerOf(o));
         if (Events.HasSubscribers<BuildEditEvent>())
             Events.Post(new BuildEditEvent(kind, box, o.Actor, Caller, o.Label, r, entry?.Placed ?? [], entry?.RemovedIds ?? [], id));
     }
@@ -584,6 +608,7 @@ public static partial class Build
         var box = new CellBox(CellOf(position).X, CellOf(position).Y, CellOf(position).Z, 1, 1, 1);
         var own = into is null;
         if (own && !Editing(BuildEditKind.PlaceProp, box, o)) return EntityId.None;
+        var entry = own && o.Journal ? Journal.Begin(BuildEditKind.PlaceProp, o) : into;
         var p = new BuildNative.Prop
         {
             Size = (uint)sizeof(BuildNative.Prop),
@@ -610,13 +635,12 @@ public static partial class Build
         var e = new EntityId(id);
         if (own)
         {
-            var entry = o.Journal ? Journal.Begin(BuildEditKind.PlaceProp, o) : null;
-            entry?.Placed.Add(e);
+            entry?.AddPlaced(e);
             Finish(BuildEditKind.PlaceProp, box, o, null, entry);
         }
         else
         {
-            into!.Placed.Add(e);
+            into!.AddPlaced(e);
         }
         return e;
     }
@@ -645,7 +669,7 @@ public static partial class Build
         var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (rc == BuildNative.NotFound) return false;
         Check(rc, "remove prop");
-        into?.Removed.Add(info);
+        into?.AddRemoved(info);
         return true;
     }
 

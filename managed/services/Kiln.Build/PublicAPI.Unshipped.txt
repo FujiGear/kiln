@@ -1,1 +1,118 @@
 #nullable enable
+Kiln.BuildEditKind.Redo = 13 -> Kiln.BuildEditKind
+Kiln.BuildEditKind.Transaction = 12 -> Kiln.BuildEditKind
+Kiln.BuildHistoryDepth
+Kiln.BuildHistoryDepth.<Clone>$() -> Kiln.BuildHistoryDepth!
+Kiln.BuildHistoryDepth.BuildHistoryDepth() -> void
+Kiln.BuildHistoryDepth.Cells.get -> long
+Kiln.BuildHistoryDepth.Cells.init -> void
+Kiln.BuildHistoryDepth.DisplayName.get -> string!
+Kiln.BuildHistoryDepth.Entries.get -> int
+Kiln.BuildHistoryDepth.Entries.init -> void
+Kiln.BuildHistoryDepth.Equals(Kiln.BuildHistoryDepth? other) -> bool
+Kiln.BuildJob
+Kiln.BuildJob.Cancel() -> void
+Kiln.BuildJob.Completed.get -> System.Threading.Tasks.Task<Kiln.BuildJobResult!>!
+Kiln.BuildJob.DisplayName.get -> string!
+Kiln.BuildJob.Options.get -> Kiln.BuildOptions!
+Kiln.BuildJob.Progress.get -> Kiln.BuildJobProgress!
+Kiln.BuildJobProgress
+Kiln.BuildJobProgress.<Clone>$() -> Kiln.BuildJobProgress!
+Kiln.BuildJobProgress.BuildJobProgress(long TotalCells, long CellsProcessed, long CellsChanged, Kiln.BuildJobState State, string! Reason) -> void
+Kiln.BuildJobProgress.CellsChanged.get -> long
+Kiln.BuildJobProgress.CellsChanged.init -> void
+Kiln.BuildJobProgress.CellsProcessed.get -> long
+Kiln.BuildJobProgress.CellsProcessed.init -> void
+Kiln.BuildJobProgress.Deconstruct(out long TotalCells, out long CellsProcessed, out long CellsChanged, out Kiln.BuildJobState State, out string! Reason) -> void
+Kiln.BuildJobProgress.DisplayName.get -> string!
+Kiln.BuildJobProgress.NotUndoable.get -> bool
+Kiln.BuildJobProgress.NotUndoable.init -> void
+Kiln.BuildJobProgress.NotUndoableReason.get -> string!
+Kiln.BuildJobProgress.NotUndoableReason.init -> void
+Kiln.BuildJobProgress.Equals(Kiln.BuildJobProgress? other) -> bool
+Kiln.BuildJobProgress.Reason.get -> string!
+Kiln.BuildJobProgress.Reason.init -> void
+Kiln.BuildJobProgress.State.get -> Kiln.BuildJobState
+Kiln.BuildJobProgress.State.init -> void
+Kiln.BuildJobProgress.TotalCells.get -> long
+Kiln.BuildJobProgress.TotalCells.init -> void
+Kiln.BuildJobResult
+Kiln.BuildJobResult.<Clone>$() -> Kiln.BuildJobResult!
+Kiln.BuildJobResult.BuildJobResult(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, string! Reason) -> void
+Kiln.BuildJobResult.Canceled.get -> bool
+Kiln.BuildJobResult.Canceled.init -> void
+Kiln.BuildJobResult.Deconstruct(out bool Succeeded, out bool Canceled, out bool RollbackComplete, out long JournalId, out string! Reason) -> void
+Kiln.BuildJobResult.DisplayName.get -> string!
+Kiln.BuildJobResult.Equals(Kiln.BuildJobResult? other) -> bool
+Kiln.BuildJobResult.JournalId.get -> long
+Kiln.BuildJobResult.JournalId.init -> void
+Kiln.BuildJobResult.NotUndoable.get -> bool
+Kiln.BuildJobResult.NotUndoable.init -> void
+Kiln.BuildJobResult.NotUndoableReason.get -> string!
+Kiln.BuildJobResult.NotUndoableReason.init -> void
+Kiln.BuildJobResult.Reason.get -> string!
+Kiln.BuildJobResult.Reason.init -> void
+Kiln.BuildJobResult.RollbackComplete.get -> bool
+Kiln.BuildJobResult.RollbackComplete.init -> void
+Kiln.BuildJobResult.Succeeded.get -> bool
+Kiln.BuildJobResult.Succeeded.init -> void
+Kiln.BuildJobSettings
+Kiln.BuildJobSettings.<Clone>$() -> Kiln.BuildJobSettings!
+Kiln.BuildJobSettings.BuildJobSettings() -> void
+Kiln.BuildJobSettings.CellsPerTick.get -> int
+Kiln.BuildJobSettings.CellsPerTick.init -> void
+Kiln.BuildJobSettings.DisplayName.get -> string!
+Kiln.BuildJobSettings.HistoryCells.get -> long
+Kiln.BuildJobSettings.HistoryCells.init -> void
+Kiln.BuildJobSettings.Equals(Kiln.BuildJobSettings? other) -> bool
+Kiln.BuildJobSettings.MinimumTicksPerSecond.get -> double
+Kiln.BuildJobSettings.MinimumTicksPerSecond.init -> void
+Kiln.BuildJobState
+Kiln.BuildJobState.Completed = 4 -> Kiln.BuildJobState
+Kiln.BuildJobState.Paused = 2 -> Kiln.BuildJobState
+Kiln.BuildJobState.RollingBack = 3 -> Kiln.BuildJobState
+Kiln.BuildJobState.Running = 1 -> Kiln.BuildJobState
+Kiln.BuildJobState.Waiting = 0 -> Kiln.BuildJobState
+Kiln.BuildOptions.Transaction.get -> Kiln.BuildTransaction?
+Kiln.BuildOptions.Transaction.init -> void
+Kiln.BuildTransaction
+Kiln.BuildTransaction.Commit() -> long
+Kiln.BuildTransaction.DisplayName.get -> string!
+Kiln.BuildTransaction.Dispose() -> void
+Kiln.BuildTransaction.JournalId.get -> long
+Kiln.BuildTransaction.Options.get -> Kiln.BuildOptions!
+Kiln.BuildTransaction.Owner.get -> string!
+Kiln.PasteOptions.Transaction.get -> Kiln.BuildTransaction?
+Kiln.PasteOptions.Transaction.init -> void
+Kiln.UndoResult.Reason.get -> string!
+Kiln.UndoResult.Reason.init -> void
+override Kiln.BuildHistoryDepth.Equals(object? obj) -> bool
+override Kiln.BuildHistoryDepth.GetHashCode() -> int
+override Kiln.BuildHistoryDepth.ToString() -> string!
+override Kiln.BuildJobProgress.Equals(object? obj) -> bool
+override Kiln.BuildJobProgress.GetHashCode() -> int
+override Kiln.BuildJobProgress.ToString() -> string!
+override Kiln.BuildJobResult.Equals(object? obj) -> bool
+override Kiln.BuildJobResult.GetHashCode() -> int
+override Kiln.BuildJobResult.ToString() -> string!
+override Kiln.BuildJobSettings.Equals(object? obj) -> bool
+override Kiln.BuildJobSettings.GetHashCode() -> int
+override Kiln.BuildJobSettings.ToString() -> string!
+static Kiln.Build.BeginTransaction(Kiln.BuildOptions? options = null) -> Kiln.BuildTransaction!
+static Kiln.Build.ConfigureHistory(Kiln.BuildHistoryDepth! depth, string? owner = null) -> void
+static Kiln.Build.ConfigureJobs(Kiln.BuildJobSettings! settings) -> void
+static Kiln.Build.HistoryDepth(string? owner = null) -> Kiln.BuildHistoryDepth!
+static Kiln.Build.JobsAvailable.get -> bool
+static Kiln.Build.JobSettings.get -> Kiln.BuildJobSettings!
+static Kiln.Build.Redo(string? owner = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.Build.RedoHistory(string? owner = null) -> System.Collections.Generic.IReadOnlyList<Kiln.JournalInfo!>!
+static Kiln.Build.StartJob(Kiln.CellBox box, System.Func<Kiln.CellPos, Kiln.Voxel, Kiln.Voxel>! edit, Kiln.BuildOptions? options = null) -> Kiln.BuildJob!
+static Kiln.Build.TransactionsAvailable.get -> bool
+static Kiln.BuildHistoryDepth.operator !=(Kiln.BuildHistoryDepth? left, Kiln.BuildHistoryDepth? right) -> bool
+static Kiln.BuildHistoryDepth.operator ==(Kiln.BuildHistoryDepth? left, Kiln.BuildHistoryDepth? right) -> bool
+static Kiln.BuildJobProgress.operator !=(Kiln.BuildJobProgress? left, Kiln.BuildJobProgress? right) -> bool
+static Kiln.BuildJobProgress.operator ==(Kiln.BuildJobProgress? left, Kiln.BuildJobProgress? right) -> bool
+static Kiln.BuildJobResult.operator !=(Kiln.BuildJobResult? left, Kiln.BuildJobResult? right) -> bool
+static Kiln.BuildJobResult.operator ==(Kiln.BuildJobResult? left, Kiln.BuildJobResult? right) -> bool
+static Kiln.BuildJobSettings.operator !=(Kiln.BuildJobSettings? left, Kiln.BuildJobSettings? right) -> bool
+static Kiln.BuildJobSettings.operator ==(Kiln.BuildJobSettings? left, Kiln.BuildJobSettings? right) -> bool

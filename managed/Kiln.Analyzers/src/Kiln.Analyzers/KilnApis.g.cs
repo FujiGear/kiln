@@ -118,12 +118,15 @@ internal static partial class KilnApis
         "M:Kiln.Boss.KilledBy(Kiln.Player)", // Boss.KilledBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Boss.get_Killed", // Boss.Killed.get: via ProgressFact.Holds(EntityId)
         "M:Kiln.Build.Add(Kiln.BuildShape,System.Byte,Kiln.BuildOptions)", // Build.Add(BuildShape, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
+        "M:Kiln.Build.BeginTransaction(Kiln.BuildOptions)", // Build.BeginTransaction(BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.BlockAt(Kiln.WorldPosition)", // Build.BlockAt(WorldPosition): Services.RequireTickThread
         "M:Kiln.Build.BoxAround(Kiln.WorldPosition,System.Double,System.Double,System.Double)", // Build.BoxAround(WorldPosition, double, double, double): via Build.BoxBetween(WorldPosition, WorldPosition)
         "M:Kiln.Build.BoxBetween(Kiln.WorldPosition,Kiln.WorldPosition)", // Build.BoxBetween(WorldPosition, WorldPosition): via Build.CellOf(WorldPosition)
         "M:Kiln.Build.BreakBox(Kiln.CellBox,Kiln.BlockBreakOptions)", // Build.BreakBox(CellBox, BlockBreakOptions?): Services.RequireTickThread
         "M:Kiln.Build.CellOf(Kiln.WorldPosition)", // Build.CellOf(WorldPosition): via Build.G.get
         "M:Kiln.Build.CenterOf(Kiln.CellPos)", // Build.CenterOf(CellPos): via Build.G.get
+        "M:Kiln.Build.ConfigureHistory(Kiln.BuildHistoryDepth,System.String)", // Build.ConfigureHistory(BuildHistoryDepth, string?): Services.RequireTickThread
+        "M:Kiln.Build.ConfigureJobs(Kiln.BuildJobSettings)", // Build.ConfigureJobs(BuildJobSettings): Services.RequireTickThread
         "M:Kiln.Build.CornerOf(Kiln.CellPos)", // Build.CornerOf(CellPos): via Build.G.get
         "M:Kiln.Build.Dig(Kiln.BuildShape,Kiln.BuildOptions)", // Build.Dig(BuildShape, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.FindWall(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.FindWallFlags)", // Build.FindWall(WorldPosition, WorldPosition, FindWallFlags): Services.RequireTickThread
@@ -142,11 +145,13 @@ internal static partial class KilnApis
         "M:Kiln.Build.Read(Kiln.CellBox)", // Build.Read(CellBox): via Build.TryRead(CellBox, out Voxel[])
         "M:Kiln.Build.ReadAsync(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.ReadAsync(CellBox, TimeSpan?): via Build.Load(CellBox, TimeSpan?)
         "M:Kiln.Build.ReadCell(Kiln.CellPos)", // Build.ReadCell(CellPos): via Build.Read(CellBox)
+        "M:Kiln.Build.Redo(System.String,System.Nullable{System.TimeSpan})", // Build.Redo(string?, TimeSpan?): via Build.Ensure(string)
         "M:Kiln.Build.Release(Kiln.CellBox)", // Build.Release(CellBox): via Build.Require(string)
         "M:Kiln.Build.RemoveProp(Kiln.EntityId,Kiln.BuildOptions)", // Build.RemoveProp(EntityId, BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.Replace(Kiln.BuildShape,System.Byte,System.Byte,Kiln.BuildOptions)", // Build.Replace(BuildShape, byte, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.ShapeBox(Kiln.ShapeOp,Kiln.BuildShape,System.Double)", // Build.ShapeBox(ShapeOp, BuildShape, double): via Build.Require(string)
         "M:Kiln.Build.Smooth(Kiln.BuildShape,System.Single,System.Int32,Kiln.BuildOptions)", // Build.Smooth(BuildShape, float, int, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
+        "M:Kiln.Build.StartJob(Kiln.CellBox,System.Func{Kiln.CellPos,Kiln.Voxel,Kiln.Voxel},Kiln.BuildOptions)", // Build.StartJob(CellBox, Func<CellPos, Voxel, Voxel>, BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.TryRead(Kiln.CellBox,Kiln.Voxel[]@)", // Build.TryRead(CellBox, out Voxel[]): via Build.Require(string)
         "M:Kiln.Build.Undo(System.String,System.Nullable{System.TimeSpan})", // Build.Undo(string?, TimeSpan?): via Build.Ensure(string)
         "M:Kiln.Build.UndoEntry(System.Int64,System.Nullable{System.TimeSpan})", // Build.UndoEntry(long, TimeSpan?): via Build.Ensure(string)
@@ -156,6 +161,9 @@ internal static partial class KilnApis
         "M:Kiln.Build.get_BaseLimits", // Build.BaseLimits.get: Services.RequireTickThread
         "M:Kiln.Build.get_Bases", // Build.Bases.get: via Build.Require(string)
         "M:Kiln.Build.get_Grid", // Build.Grid.get: via Build.Require(string)
+        "M:Kiln.BuildJob.Cancel", // BuildJob.Cancel(): Services.RequireTickThread
+        "M:Kiln.BuildTransaction.Commit", // BuildTransaction.Commit(): Services.RequireTickThread
+        "M:Kiln.BuildTransaction.Dispose", // BuildTransaction.Dispose(): via BuildTransaction.Commit()
         "M:Kiln.Camera.End(Kiln.CameraLease)", // Camera.End(CameraLease): via Camera.RequireLeaseThread(CameraLease, string)
         "M:Kiln.Camera.Set(Kiln.EntityId,Kiln.CameraOverride)", // Camera.Set(EntityId, CameraOverride): Services.RequireTickThread
         "M:Kiln.Camera.SetMode(Kiln.EntityId,Kiln.CameraMode,System.TimeSpan,Kiln.CameraTransitionOverride,System.Int32)", // Camera.SetMode(EntityId, CameraMode, TimeSpan, CameraTransitionOverride, int): Services.RequireTickThread
@@ -1029,6 +1037,8 @@ internal static partial class KilnApis
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
+        "P:Kiln.Build.JobsAvailable=build.jobs,kiln.build", // [CapabilityGuard("build.jobs")]; via Kiln.Build.Available
+        "P:Kiln.Build.TransactionsAvailable=build.transactions,kiln.build", // [CapabilityGuard("build.transactions")]; via Kiln.Build.Available
         "P:Kiln.BuildingInput.Available=client.building_input,kiln.client", // BuildingInputNative.Members != null: Services.Get("kiln.client"); Is("client.building_input")
         "P:Kiln.Chat.Available=kiln.chat", // T != null: Services.Get("kiln.chat")
         "P:Kiln.Client.Available=kiln.client", // T != null: Services.Get("kiln.client")

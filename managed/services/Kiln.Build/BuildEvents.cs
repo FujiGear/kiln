@@ -26,6 +26,10 @@ public enum BuildEditKind
     RemoveProp,
     /// <summary>A journal entry reverted.</summary>
     Undo,
+    /// <summary>A group of edits. Since 0.2.0-dev.32.16.</summary>
+    Transaction,
+    /// <summary>A reverted edit reapplied. Since 0.2.0-dev.32.16.</summary>
+    Redo,
 }
 
 /// <summary>Posted before a Kiln edit (managed API, schematics, commands) changes the world. Cancel it to stop the
@@ -65,8 +69,9 @@ public sealed class BuildEditingEvent : CancelableEvent
 /// <remarks>Tick thread, right after the edit, before the call returns. Read-only.</remarks>
 public sealed class BuildEditEvent : KilnEvent
 {
+    private readonly bool _historyChanged;
     internal BuildEditEvent(BuildEditKind kind, CellBox box, EntityId actor, string origin, string? label, BuildResult? result,
-        IReadOnlyList<EntityId> propsPlaced, IReadOnlyList<EntityId> propsRemoved, long journalId)
+        IReadOnlyList<EntityId> propsPlaced, IReadOnlyList<EntityId> propsRemoved, long journalId, bool historyChanged = false)
     {
         Kind = kind;
         Box = box;
@@ -77,6 +82,7 @@ public sealed class BuildEditEvent : KilnEvent
         PropsPlaced = propsPlaced;
         PropsRemoved = propsRemoved;
         JournalId = journalId;
+        _historyChanged = historyChanged;
     }
 
     /// <summary>What kind of edit it was.</summary>
@@ -109,5 +115,5 @@ public sealed class BuildEditEvent : KilnEvent
     public long JournalId { get; }
 
     /// <summary>True when cells changed (<see cref="BuildResult.Changed"/>) or the edit placed or removed props.</summary>
-    public bool Changed => (Result?.Changed ?? false) || PropsPlaced.Count > 0 || PropsRemoved.Count > 0;
+    public bool Changed => _historyChanged || (Result?.Changed ?? false) || PropsPlaced.Count > 0 || PropsRemoved.Count > 0;
 }

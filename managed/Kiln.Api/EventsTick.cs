@@ -60,6 +60,7 @@ internal static class ServiceTick
          ("Kiln.Pets", "Kiln.PetsStartup"),
          ("Kiln.Taming", "Kiln.TamingStartup"),  // dev.32 TAME
          ("Kiln.Terrain", "Kiln.TerrainStartup"),
+         ("Kiln.Build", "Kiln.BuildStartup"),  // 0.2.0-dev.32.16: managed transaction/job rows
          ("Kiln.ClientOptions", "Kiln.ClientOptionsStartup"),
          ("Kiln.CreatureControl", "Kiln.CreatureControlStartup"),  // 19d-creature-control (not in the reserved set)
          ("Kiln.SlotUi", "Kiln.SlotUiStartup"),

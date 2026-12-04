@@ -216,15 +216,14 @@ internal static unsafe class BuildNative
     }
 
     private static Table* _table;
-    private static bool _checked;
 
     public static Table* T
     {
         get
         {
             if (_table != null) return _table;
-            if (_checked) return null;
-            _checked = true;
+            // Startup reports capabilities before a late publisher/test backend may offer the table. Cache a binding,
+            // never its absence, so reporting a row cannot permanently disable otherwise-working Build calls.
             if (sizeof(Grid) != 88 || sizeof(Result) != 56 || sizeof(Write) != 72 || sizeof(Shape) != 104 ||
                 sizeof(Prop) != 104 || sizeof(PropInfo) != 216 || sizeof(Base) != 64 || sizeof(Status) != 264 ||
                 sizeof(BlockInfo) != 64 || sizeof(Break) != 184 || sizeof(BreakResult) != 136 || sizeof(Table) != 184)

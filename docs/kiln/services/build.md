@@ -151,14 +151,97 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `await PlaceOnce(key, schematic, at, options)`, `PlaceOnce(key, Func<Task<bool>>)`, `WasPlaced`, `PlacedOnce`, `ForgetPlaced` | per mod, per world |
 
 `BuildOptions`: `Flags` (`RespectZones`, `InBases`, `AllowAltars`, `Unloaded`, `DryRun`, `Transient`, `GameSave`), `Actor`,
-`Journal` (default true), `LoadTimeout`, `Label`.
+`Journal` (default true), `LoadTimeout`, `Label`, `Transaction` (since 0.2.0-dev.32.16).
 
 ### Journal and undo
 Every edit through Kiln.Build is recorded for the session under its owner (the calling mod, or `player:<entity>` when
 `Actor` is set; `/build` uses the player): the cells before and after, the props placed and removed. `Undo` writes the
 old cells back **only where the world still holds what Kiln wrote** (a later change by a player or another edit wins;
-`UndoResult.CellsKept` counts those), removes the props it placed and puts removed ones back. A paste is one entry.
-The journal keeps the newest 64 entries and about 24 M cells; it is gone after a restart.
+`UndoResult.CellsKept` counts those), removes the props it placed and puts removed ones back. Since 0.2.0-dev.32.16
+`CellsKept` counts only cells the edit actually changed: a cell the edit left as it was, changed later by someone else,
+is no longer counted, so `Complete` can now be true where earlier builds reported false. `UndoResult.Reason` says in
+words why `Complete` is false (empty when complete). A paste is one entry.
+Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells, across undo and redo combined.
+`Build.ConfigureHistory(new BuildHistoryDepth { Entries = 64, Cells = 24L << 20 }, owner)` changes one owner's limits;
+`HistoryDepth(owner)` reads them. Oldest entries of that owner are evicted, never another owner's. `Entries = 0`
+disables retention. As before, the cell bound never evicts the owner's newest entry (one big paste stays undoable).
+Cells count the retained before/after patch
+arrays (overlapping calls can count a cell more than once), not just changed cells. On top of that,
+`BuildJobSettings.HistoryCells` (default 96 Mi cells, set with `Build.ConfigureJobs`) bounds the whole server across all
+owners: over it, the globally oldest entries go first, but never any owner's newest entry. This history is in memory and
+is gone after a restart. The native transient journal on disk is separate.
+
+### Transactions and redo (since 0.2.0-dev.32.16)
+`Build.TransactionsAvailable` / capability `build.transactions` say the managed API is present. They do not promise
+that the world's underlying read, write or prop feature is currently available; each edit still checks those.
+The mod analyzer recognizes `TransactionsAvailable` and `JobsAvailable` as guards for their own capability rows,
+not just `kiln.build`.
+`Build.BeginTransaction(options)` returns a `BuildTransaction`. Pass its `Options` to each Build call (including shape
+calls); for custom options set `Transaction = transaction`, retaining the same actor and `Journal = true`. Pastes
+accept `PasteOptions.Transaction` too. Calls without that option stay separate, including calls from editing handlers.
+This is explicit grouping, not an ambient scope; nested transactions, another caller/actor and closed handles refuse
+before writing. `Commit()` returns the single journal id (0 if empty), and is idempotent. `Dispose()` **commits** a
+partial group too; it does not roll back on exceptions. On mod unload an open ordinary transaction commits.
+Inner call events are unchanged but carry journal id 0 until the group commits. A job-owned transaction
+refuses manual `Commit`/`Dispose` while active: the job closes it itself.
+
+`await Build.Undo(owner)` now retains a redo record containing only changes it actually restored.
+`RedoHistory(owner)` lists the next redo first; `await Build.Redo(owner)` or `/build redo` reapplies only where the
+world still holds the values undo restored. Both use `UndoResult` (`CellsRestored` means cells written by that
+reversal). A later change wins in either direction. Overlapping grouped writes compare against the group's final
+value, not intermediate values. A new changed edit by that owner clears its redo stack, including unjournaled edits;
+other owners do not clear it. Concurrent undo/redo for the same owner refuses with `InvalidOperationException`.
+
+Placed props are tracked by entity identity **and** their recorded template/transform/item state: a moved or changed
+prop is left alone (a prop whose state could not be read when it was placed goes by identity alone). Restored props get new entity ids, which subsequent undo/redo tracks; a missing old identity is
+never replaced by a nearest-position/template guess. Props placed then removed within a group cancel each other.
+A removed prop with non-unit scale is put back as before (the place ABI has no scale parameter, so at unit scale;
+replay does not call the separate, manifest-granted `World.SetTransformScale`). The result then has `Complete = false`
+and a `Reason` naming the lost scale, rather than dropping the prop or hiding the loss.
+
+### Sliced jobs (since 0.2.0-dev.32.16)
+`Build.JobsAvailable` / `build.jobs` guard the managed scheduler. `Build.StartJob(box, (position, before) => after,
+options)` returns a `BuildJob`. It transforms cells x fastest on the tick thread, loading each slice's tiles first.
+The callback must only compute a voxel, not change the world. The compare runs after `BuildEditingEvent` handlers;
+a changed expected cell, refusal, unverified write, timeout or kernel exception stops the job and starts rollback.
+Each slice writes (and compares) only the cells the callback changed; cells it returns unchanged are not addressed,
+so their kept/transient save state stays as it was. A success is one transaction/history entry. `Progress.NotUndoable` / `Result.NotUndoable` (with
+`NotUndoableReason`) are set from the start when the box holds more cells than the owner's history keeps (or the owner
+keeps none): the job still runs, but its entry stays undoable only while it is that owner's newest edit. Larger than 4 Mi-cell boxes are supported (up to 4096 per axis), without
+allocating a whole selection array. Existing synchronous writes and shape calls are not automatically sliced.
+
+Use `job.Options` for explicit additional Build calls (cells, shapes, props, or `PasteOptions.Transaction` with the
+same actor) that should belong to the job's single entry. These caller-driven calls remain synchronous; only the
+queued transform is automatically budgeted. Cancellation seals those options immediately; further calls refuse.
+Cancel rollback includes the additional calls too. Native writes that fail partway through a slice are recorded for
+rollback rather than being lost when the native error is thrown.
+
+`job.Progress` is an immutable snapshot for the queued transform (`TotalCells`, `CellsProcessed`, `CellsChanged`, `State`, `Reason`),
+`job.Cancel()` requests rollback, and `await job.Completed` returns `BuildJobResult`. Completed does not fault:
+`Succeeded`, `Canceled`, `RollbackComplete`, `JournalId` and `Reason` describe the outcome. Cancellation and rollback
+are over subsequent ticks, not synchronous. Later changes are left alone during rollback too. Failed/incomplete
+rollback retains a history entry for the remaining edit (subject to the configured owner depth). Mod unload cancels
+a job and releases its kernel; the service continues rollback without invoking unloaded mod code. A server stop
+settles pending handles and drops their queued work, so no old-world writes run in a later hosted session. If the
+server stops before rollback finishes, `RollbackComplete` is false; cancel and await while ticks still run when a
+complete rollback before shutdown is required. New jobs refuse while stopping or without a server world.
+
+`Build.JobSettings` / `ConfigureJobs(new BuildJobSettings { CellsPerTick = 8192, MinimumTicksPerSecond = 15 })`
+configure **one budget per server shared by every mod/job**, including job cancellation rollback. Ordinary
+`Undo`/`Redo` still run synchronously once their tiles are loaded; only queued jobs are automatically sliced. Waiting jobs do not consume cells;
+round-robin scheduling prevents one large job from permanently starving another. Writes and rollback pause below the
+configured observed tick rate (`TickInfo.WallDeltaMs`); zero disables that pause. The threshold and budget are
+mechanisms chosen by the caller/server, not player permissions or Shaper limits. Streaming waits use the edit's
+`LoadTimeout`, starting with the first missing-tile request for each slice, not time spent queued. A tick-rate pause
+resets the active tile-wait window rather than expiring the edit while paused. The clock compares elapsed time, so
+large nonnegative TimeSpan values do not overflow a DateTime deadline. A zero timeout is an immediate refusal when
+tiles are absent.
+
+Focused offline coverage: `managed/tests/Kiln.Terrain.Tests/BuildHistoryTests.cs`, `BuildJobsTests.cs` and `BuildJobGroupingTests.cs`, using a fake
+kiln.build table. First-tick rows are tested by `managed/tests/Kiln.Contract.Tests/BuildStartupTests.cs`. Missing native table bindings
+are retried, so first-tick capability reporting cannot freeze Build off before a late publisher binds it.
+No real-client visual/replication test or dedicated-server job timing measurement has been run for
+this addition.
 
 ### Events
 | Event | When | Thread | Cancel | Fields |
@@ -267,7 +350,9 @@ player's own game draws zones and counts altars by its own table, which has the 
 | Capability | Kind | Says |
 |---|---|---|
 | `build.base_rules` | native (kiln.content), static | base rules can be staged and are written in this process: as `mods.boot.resource_patches` (`policy` without a boot phase, `service-missing` without kiln.assets' resources) |
-| `build.base_limits` | managed (Kiln.Build), static, reported at Kiln.Build's first use | `Build.BaseLimits` can read: kiln.base_rules is here (kiln.content of 0.2.0-dev.31 or later) and kiln.world runs (`service-missing` otherwise) |
+| `build.transactions` | managed (Kiln.Build), static, since 0.2.0-dev.32.16 | grouped journal and redo implementation present with kiln.build; underlying operations still have their own guards; `service-missing` without the table |
+| `build.jobs` | managed (Kiln.Build), static, since 0.2.0-dev.32.16 | sliced scheduler present with kiln.build; same per-operation guards; `service-missing` without the table |
+| `build.base_limits` | managed (Kiln.Build), static, reported at startup | `Build.BaseLimits` can read: kiln.base_rules is here (kiln.content of 0.2.0-dev.31 or later) and kiln.world runs (`service-missing` otherwise) |
 
 Native: `kiln.base_rules` v1 (`native/core/abi/services/kiln_base_rules.h`, published by kiln-content.dll) answers
 the same as JSON (`state`, tick thread). Tests: `native/services/content/tests/baserules_test.sh` (host: More Flame
@@ -345,7 +430,7 @@ aliases) are other names: no clash.
 /build pos1 [x y z] | pos2 [x y z]    selection corners (your position by default); /build sel shows it
 /build capture <name>                 selection -> <name>.kschem
 /build paste <name> [0|90|180|270] [x y z]
-/build list | undo | history          your journal (per player)
+/build list | undo | redo | history          your journal (per player)
 /build dig <sphere|box|cylinder> <size> [x y z]
 /build add <sphere|box|cylinder> <size> <material id | block item> [x y z]
 /build flatten <radius> [level] | smooth <radius> | paint <radius> <material>

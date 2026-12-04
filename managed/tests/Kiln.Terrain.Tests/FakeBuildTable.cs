@@ -75,7 +75,10 @@ internal static unsafe class FakeBuildTable
             t->Size = 136;
             t->Version = 1;
             t->GetStatus = &Unavailable1;
-            t->GetGrid = &Unavailable1;
+            t->GetGrid = &GridFn;
+            *((nint*)((byte*)t + 64)) = (nint)(delegate* unmanaged[Cdecl]<byte*, uint*, int>)&PlaceFn;
+            *((nint*)((byte*)t + 72)) = (nint)(delegate* unmanaged[Cdecl]<uint, int>)&RemoveFn;
+            *((nint*)((byte*)t + 88)) = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&InfoFn;
             t->Ready = &ReadyFn;
             t->Read = &ReadFn;
             t->WriteCells = &WriteFn;
@@ -91,6 +94,11 @@ internal static unsafe class FakeBuildTable
     public static uint BlockRequestSize, BlockFlags, FindFlags;
     /// <summary>KilnBuildWrite.flags of the last write_cells call.</summary>
     public static uint LastWriteFlags;
+    /// <summary>Cells the last write_cells call addressed (every cell without a mask, else the mask's true cells).</summary>
+    public static long LastWriteAddressed;
+    /// <summary>prop_info answers "not found" while set (a prop not queryable right after it was placed).</summary>
+    public static bool HidePropInfo;
+    public static bool FailAfterFirstCell, FailWrites;
     public static double TerrainScale, TerrainExpiry, SphereRadius, SphereMargin, SphereMinimum;
     public static byte SelectionFirst;
     public static uint BreakRefusalCode;
@@ -133,7 +141,8 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
-            Cells.Clear();
+            Cells.Clear(); Props.Clear();
+            FailAfterFirstCell = FailWrites = HidePropInfo = false;
             _loaded = true;
             _commits = 0;
         }
@@ -156,6 +165,48 @@ internal static unsafe class FakeBuildTable
     private static void Assert(bool ok, string what)
     {
         if (!ok) throw new InvalidOperationException($"FakeBuildTable: {what} do not match kiln_build.h");
+    }
+
+    private static readonly Dictionary<uint, byte[]> Props = new();
+    private static uint _nextProp = 100000;
+    public static void MoveProp(EntityId id) { fixed (byte* p = Props[id.Value]) *(double*)(p + 24) += 1; }
+    /// <summary>Gives a prop a uniform non-unit scale (KilnBuildPropInfo.scale at +64), as World.SetTransformScale would.</summary>
+    public static void ScaleProp(EntityId id, float s) { fixed (byte* p = Props[id.Value]) *(float*)(p + 64) = *(float*)(p + 68) = *(float*)(p + 72) = s; }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GridFn(void* data)
+    {
+        var p = (byte*)data;
+        new Span<byte>(p + 4, 84).Clear();
+        *(uint*)(p + 4) = 6; *(double*)(p + 8) = .5;
+        *(int*)(p + 52) = 20480; *(int*)(p + 60) = 20480;
+        *(uint*)(p + 64) = 256;
+        return Ok;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlaceFn(byte* p, uint* id)
+    {
+        *id = ++_nextProp;
+        var bytes = new byte[216];
+        fixed (byte* q = bytes)
+        {
+            *(uint*)q = 216; *(uint*)(q + 4) = *id;
+            new ReadOnlySpan<byte>(p + 8, 16).CopyTo(new Span<byte>(q + 8, 16));
+            new ReadOnlySpan<byte>(p + 40, 40).CopyTo(new Span<byte>(q + 24, 40));
+            *(float*)(q + 64) = *(float*)(q + 68) = *(float*)(q + 72) = 1;
+            *(uint*)(q + 76) = *(uint*)(p + 80) == uint.MaxValue ? 0 : *(uint*)(p + 80);
+        }
+        Props[*id] = bytes;
+        return Ok;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RemoveFn(uint id) => Props.Remove(id) ? Ok : 2;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int InfoFn(uint id, byte* p)
+    {
+        if (HidePropInfo || !Props.TryGetValue(id, out var bytes)) return 2;
+        bytes.CopyTo(new Span<byte>(p, 216));
+        return Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -190,6 +241,10 @@ internal static unsafe class FakeBuildTable
         lock (Lock)
         {
             LastWriteFlags = w->Flags;
+            LastWriteAddressed = 0;
+            for (var k = 0; k < (long)w->Dims[0] * w->Dims[1] * w->Dims[2]; k++)
+                if (w->Mask == null || w->Mask[k] != 0) LastWriteAddressed++;
+            if (FailWrites) { r->Flags = 0; r->CellsChanged = 0; return 7; }
             if (!_loaded)
             {
                 r->Flags = 1u << 4; // KILN_BUILD_R_NOT_LOADED
@@ -207,6 +262,8 @@ internal static unsafe class FakeBuildTable
                 if (At(at.Item1, at.Item2, at.Item3) == w->Cells[i]) continue;
                 Cells[at] = w->Cells[i];
                 changed++;
+                if (FailAfterFirstCell)
+                { FailAfterFirstCell = false; r->Flags = 0; r->CellsChanged = changed; return 7; }
             }
             if (changed > 0) _commits++;
             r->Flags = changed > 0 ? RChanged | RVerified : RVerified;

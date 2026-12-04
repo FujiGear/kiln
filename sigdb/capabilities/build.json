@@ -842,6 +842,73 @@
       ],
       "confidence": "checked",
       "note": "registered only when build.read resolves (server); persist hook, voxel writes, prop spawns, break_box and the task-thread gate all hang off this table"
+    },
+    "build.transactions": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Build",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.build",
+          "build.read",
+          "build.write"
+        ]
+      },
+      "writes": [
+        {
+          "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
+          "at": "managed/services/Kiln.Build/Journal.cs:193"
+        }
+      ],
+      "api": [
+        "Build.TransactionsAvailable",
+        "Build.BeginTransaction",
+        "Build.Redo"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Build.cs:55-56",
+        "managed/services/Kiln.Build/Jobs.cs:209",
+        "managed/services/Kiln.Build/Journal.cs:193"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values."
+    },
+    "build.jobs": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Build",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.build",
+          "build.read",
+          "build.write"
+        ]
+      },
+      "writes": [
+        {
+          "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
+          "at": "managed/services/Kiln.Build/Journal.cs:193"
+        }
+      ],
+      "api": [
+        "Build.JobsAvailable",
+        "Build.StartJob"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Build.cs:55-56",
+        "managed/services/Kiln.Build/Jobs.cs:209",
+        "managed/services/Kiln.Build/Journal.cs:193"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values."
     }
   }
 }
