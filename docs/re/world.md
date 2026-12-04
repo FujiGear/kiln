@@ -864,5 +864,8 @@ server 27054986, the calls between them checked on four builds; **[dis]** every 
 
 The offsets are the same on all seven (`origin` 0x84, `origin_z` 0x8c, `size` 0x60, `size_z` 0x68, `add_added` 8).
 `native/services/queries/tests/water_write_sigdb_test.py` checks this table on explicit exe copies, and that breaking
-one pattern turns off only the feature that needs it. **Not seen in a game yet:** any write; whether players see the
-change at once; a hosted game.
+one pattern turns off only the feature that needs it. **The sphere flag:** no game caller passes `asSphere` = 1 to Add
+(the barrel's spill passes 0; the addWater native's sphere pour calls AddTracked `0x870300`, which keeps a tracked
+record and calls AddCore with the flag). Add hands the flag to AddCore unchanged, so `KILN_QUERY_WATER_F_SPHERE` takes
+AddCore's own sphere path, without the record. **Not seen in a game yet:** any write; the sphere pour; whether players
+see the change at once; a hosted game.

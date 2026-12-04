@@ -212,7 +212,8 @@ typedef struct KilnQueryWaterResult { /* 48 bytes */
 /* KilnQueryWaterWriteResult.status */
 #define KILN_QUERY_WATER_WRITE_DONE 0u       /* the game's call ran; units is what it added or removed (0 is possible) */
 #define KILN_QUERY_WATER_WRITE_OUTSIDE 1u    /* outside the simulation's area: the game was not called */
-#define KILN_QUERY_WATER_WRITE_NOT_LOADED 2u /* water_add: the point's water chunk is not active; the game asked for it */
+#define KILN_QUERY_WATER_WRITE_NOT_LOADED 2u /* water_add: the point's water chunk is not active (the game asked for it),
+                                                or the game's water is not running */
 #define KILN_QUERY_WATER_WRITE_NO_MEMORY 3u  /* water_add: the game had no memory for the fill */
 #define KILN_QUERY_WATER_WRITE_NOT_READY 4u  /* no server world, or the game has not updated its water in it yet */
 #define KILN_QUERY_WATER_WRITE_BUDGET 5u     /* the step's KILN_QUERY_WATER_WRITES_PER_STEP calls are used up */
@@ -287,7 +288,7 @@ typedef struct KilnQueriesApi {
      * write faulted earlier in this process).
      * water_add: the game's Add at `at`: a breadth-first fill over the connected columns within `radius` horizontally;
      *   a solid target cell is tried one cell up. NOT_LOADED: the point's chunk is not active (the game asked for it:
-     *   ask again a few steps later).
+     *   ask again a few steps later), or the game's water is not running (the game answers both with one code).
      * water_remove: the game's Remove at `at` (one cell lower too when nothing was there). Its units are 0 also when the
      *   chunk is not active (the game then asks for it): the game's answer does not tell the two apart.
      * water_clear_box: the game's ClearBox on the box clamped to the simulation's area (min and max in the result);

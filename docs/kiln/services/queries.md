@@ -322,7 +322,7 @@ Numbers outside them, a NaN, or a box whose `min` is above its `max` are `KILN_E
 |---|---|---|
 | `KILN_QUERY_WATER_WRITE_DONE` (0) | empty | the game took the call; `units` says how much (an Add can add 0) |
 | `..._OUTSIDE` (1) | `Outside` | the point is outside the simulated area (the game's own test), or the box does not meet it |
-| `..._NOT_LOADED` (2) | `NotLoaded` | Add: the water there is not active; the game has asked for it, so try again a step later |
+| `..._NOT_LOADED` (2) | `NotLoaded` | Add: the water there is not active; the game has asked for it, so try again a step later. The game answers the same while its water is not running at all, so stop after a while |
 | `..._NO_MEMORY` (3) | `OutOfMemory` | Add: the game's water ran out of room |
 | `..._NOT_READY` (4) | `WorldNotReady` | no server world, or the game has not updated its water yet in this world |
 | `..._BUDGET` (5) | `BudgetExceeded` | the step's 256 calls are used up; ask next step |
@@ -345,8 +345,9 @@ gets it, because the game clamps each side of a box only once, and a box wholly 
 clients 26430625, 27054636, 27063612 and 27093864 (a hosted game; the client uses the same file)
 ([evidence](../../re/world.md#water-writes-kilnqueries-since-020-dev3218)).
 
-**Not checked** in a game yet: every write (static analysis of the game and host tests only), and how soon players see
-the change.
+**Not checked** in a game yet: every write (static analysis of the game and host tests only), the sphere pour
+(`KILN_QUERY_WATER_F_SPHERE`: the game's own sphere pours take another route to the same fill code), and how soon
+players see the change.
 
 ## What the hit does not say
 

@@ -21,7 +21,8 @@ internal enum WaterWriteStatus
     WrongThread,
     /// <summary>Outside the water simulation's area: nothing changed.</summary>
     Outside,
-    /// <summary>Add only: the point's water chunk is not active; the game asked for it. Ask again a few steps later.</summary>
+    /// <summary>Add only: the point's water chunk is not active; the game asked for it. Ask again a few steps later. The
+    /// game gives the same answer while its water is not running at all, so give up after a timeout.</summary>
     NotLoaded,
     /// <summary>Add only: the game had no memory for the fill.</summary>
     OutOfMemory,
