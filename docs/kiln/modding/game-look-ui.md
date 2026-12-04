@@ -86,6 +86,11 @@ Kiln's game look measures in **UI units**: a unit is a pixel on a 1920 x 1080 di
   windows then size by the display's DPI again.
 - The widgets take sizes in UI units (`UiWidgetOptions.Width`, row heights); drawing calls (`ui.DrawRect`,
   `ui.StyledText`, `ui.NineSlice`, `ui.PlaceNextWidget`) take screen pixels.
+- Inside a window in the game's look the widgets and the styled text draw at that window's `ui.Scale` (since
+  0.2.0-dev.32.17; before, they kept the game's scale even where the player switched **Match game UI scale** off). So a
+  page lays out in pixels with `ui.Scale` and hands a panel `rect.Width / ui.Scale` units, and the panel fills its
+  rectangle with the switch on or off and at any Windows display scale. With the switch on (the default) the window's
+  scale is the game's.
 
 | Display | Pixels per unit at the default sizes |
 |---|---|
@@ -403,7 +408,9 @@ if (ui.LastWidget.Focused) ui.FocusRing(x - 4, y - 4, x + 224 * ui.Scale, y + 53
 A panel is a child region in the game's look: `UiPanelStyle.Plain` (the reading surface), `Framed` (the surface, the
 ring pattern and the game's ornamented frame: a detail) or `Book` (a list's gradient with a quiet frame). Width and
 height in UI units: 0 the space available, negative the space available less that much. Call `EndGamePanel` only when
-`BeginGamePanel` answered true. Panels nest.
+`BeginGamePanel` answered true. Panels nest. A panel for a rectangle you laid out in pixels takes `rect.Width / ui.Scale`
+by `rect.Height / ui.Scale` units (`kit.Scale` with `UiKit`); in a game-look window that is the rectangle exactly, with
+**Match game UI scale** on or off (since 0.2.0-dev.32.17).
 
 ```csharp
 if (ui.BeginGamePanel("details", UiPanelStyle.Framed, 520, 0))

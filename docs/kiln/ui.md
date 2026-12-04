@@ -1060,7 +1060,16 @@ draw it, without the frame.
   other looks) the display's DPI scale as before. Size your windows' contents with it, not with a scale read outside.
 - **The player's setting** "Match the game's UI scale" (Kiln's config `kiln/config/game-look-client.json`,
   `matchGameUiScale`, default on; Mods page > **Kiln settings**): off sizes the game look's windows by the display's DPI
-  rule as before 0.2.0-dev.32.2.
+  rule as before 0.2.0-dev.32.2. Since 0.2.0-dev.32.17 everything kiln.ui draws in such a window takes the window's one
+  scale: the game-look widgets (`BeginGamePanel`, `ListRow`, `ActionButton`, the `Width` in `UiWidgetOptions`) and the
+  styled text turn their UI units into pixels at the window's `ui.Scale`, so a panel sized `rect.Width / ui.Scale` fills
+  its rectangle with the setting on or off at any Windows display scale (before, with it off, the widgets kept the game's
+  scale and such a panel came out the game's scale ÷ the DPI scale times its size). With the setting on (the default)
+  the window's scale is the game's and nothing changes. Outside a game-look window the widgets keep the game look's
+  scale (`UiGameLook.Scale`).
+- **A Windows display-scale change** (Settings > Display > Scale, or the game window moved to a monitor with another scale)
+  reaches Kiln's looks at the next overlay frame since 0.2.0-dev.32.17: `ui.Scale` and every look's fonts and sizes follow
+  without a restart (before, they kept the scale the game started with).
 - **Mods made for an older mod API** (below 0.2.35: `kilnBuild.api`, else the lowest version `apiVersion` admits) keep the
   look they had in 0.2.0-dev.32.1 everywhere: their windows, screens, crafting and inventory panels, config pages and
   `ui.Look(UiStyle.Game)` get the classic game look at the DPI scale, without the frame, and their `ui.Scale` is the DPI
