@@ -67,7 +67,8 @@ public static partial class Build
         if (!Available)
         {
             ServiceCaps.LowerFeatures(Caps.Service, Caps.Features);
-            ServiceCaps.LowerOff(Caps.PropScale, CapabilityReason.ServiceMissing, "kiln.build is not running");
+            // kiln.build's own row (no sigdb row to lower): declared, so its absence reads as the service's feature
+            ServiceCaps.Lower(Caps.PropScale, CapabilityReason.ServiceMissing, "kiln.build is not running");
             return;
         }
         if (T->Header.Size < 184)

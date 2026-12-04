@@ -228,7 +228,7 @@ internal static unsafe class BuildNative
             // Startup reports capabilities before a late publisher/test backend may offer the table. Cache a binding,
             // never its absence, so reporting a row cannot permanently disable otherwise-working Build calls.
             if (sizeof(Grid) != 88 || sizeof(Result) != 56 || sizeof(Write) != 72 || sizeof(Shape) != 104 ||
-                sizeof(Prop) != 104 || sizeof(PropInfo) != 216 || sizeof(Base) != 64 || sizeof(Status) != 264 ||
+                sizeof(Prop) != 112 || sizeof(PropInfo) != 216 || sizeof(Base) != 64 || sizeof(Status) != 264 ||
                 sizeof(BlockInfo) != 64 || sizeof(Break) != 184 || sizeof(BreakResult) != 136 || sizeof(Table) != 184)
                 throw new InvalidOperationException("Kiln.Build: native layout mismatch (kiln_build.h changed)");
             _table = (Table*)Services.Get<Prefix>("kiln.build", 1);
