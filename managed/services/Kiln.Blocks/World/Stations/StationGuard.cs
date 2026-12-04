@@ -31,7 +31,16 @@ internal static class StationGuard
     internal sealed class Filter : ClientActionFilters.IFilter
     {
         public string Action => StationsCore.CraftingActionName;
-        public bool On => _on;
+        public bool On
+        {
+            get
+            {
+                // The intake's pump may precede this guard's service tick (Add starts it). Read the current
+                // subscription/protection here, not last Pre's: the very first protected step must already hold.
+                Update(Events.HasSubscribers<StationPlayerActionEvent>(), Protecting(), Selective());
+                return _on;
+            }
+        }
         public bool Decide(uint entity, uint version, byte[] payload, bool canceled) => StationGuard.Decide(new EntityId(entity), payload, canceled);
     }
 
@@ -64,6 +73,7 @@ internal static class StationGuard
     // Something denies Station now (zones or protected objects; kiln.gameplay.protect denies_any).
     private static bool Protecting()
     {
+        if (ProtectionInterestOverride is { } f) return f();
         try { return Gameplay.ProtectionDenies(GameplayActions.Station) != GameplayActions.None; }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return false; }
     }
@@ -95,6 +105,9 @@ internal static class StationGuard
         ev.Canceled = true;
     }
 
+    /// <summary>The current protection interest (a test seam: null = kiln.gameplay.protect).</summary>
+    internal static Func<bool>? ProtectionInterestOverride;
+
     /// <summary>The refusal test (a test seam: null = kiln.gameplay.protect).</summary>
     internal static DeniedFn? DeniedOverride;
 
@@ -117,6 +130,7 @@ internal static class StationGuard
         _on = false;
         _generic?.Dispose();
         _generic = null;
+        ProtectionInterestOverride = null;
         DeniedOverride = null;
     }
 }

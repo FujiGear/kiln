@@ -1149,10 +1149,20 @@ How it holds the button: a client's `playerCraftingAction` reaches the server's 
 after Kiln's Pre (`docs/re/player-state.md`, "How a client's input gets there"), so a check in Pre cannot stop it.
 Kiln.Players holds that one client action (its selective hold, `client_action_interest`, on all seven measured builds)
 while something denies `Station` or a `StationPlayerActionEvent` handler listens, and decides it in the next Pre: the
-press runs one step later (about 17 ms), or never. Other client actions are not held for this. Where the selective hold
-is not available (Kiln.Players off, or a build without it), Kiln falls back to the generic `PlayerClientActionEvent`
-hold of every action while it is needed, as before 0.2.0-dev.32.17. The client is not told: its screen recovers on the
-next update (the station's state stays the server's).
+press runs one step later (about 17 ms), or never. This is a menu-command delay, not a delay to movement or combat.
+Other client actions are not held for this: a transfer arriving in the same step can run before the held station
+button. There is no cross-action transaction or promise of original ordering; the game checks the station's resources
+when the allowed button actually runs. The same action field also carries bench crafts, so those wait too while this
+hold is on (their protection verdict still comes from `CraftEvent`). Where the selective hold is not available,
+Kiln follows the generic `PlayerClientActionEvent`, as before 0.2.0-dev.32.17. That holds every action only where
+Kiln.Players' generic hold is available; without its hold point, `CanCancel` is false and protection cannot stop the
+button through this fallback.
+
+The station mutation itself needs no client-prediction rollback: `player_crafting` has host-only flags `0x210` in all
+four measured client program catalogs, including its fill and water transactions. The server never executes a denied
+button. This does **not** prove that every optimistic menu display immediately reverts; no rejection packet is sent,
+and the visible behavior of a real joined client has not been tested. Inventory moves use a different, predicted
+program (`inventory_actions`) and are not covered by `GameplayActions.Station`.
 
 ### A villager at a station
 "A station started working" is `StationStateChangedEvent` with `After == StationState.Running` and `Before` another
