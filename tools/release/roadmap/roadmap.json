@@ -1,6 +1,191 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.17",
+      "date": "2026-12-04",
+      "title": "Safe teleports, glider boost strength and more EMF support",
+      "summary": "Mods can teleport players safely: the player waits until the ground at the destination has loaded, then lands without fall damage. Creative's glider boost gets a strength slider that servers can cap, and EMF mods now see who joins, leaves and dies, show item names in your language and can check a player's game permissions. Short freezes are fixed, Kiln's menus follow a Windows display-scale change, and the launcher marks mods built before the latest game update. Mod API 0.2.45.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Protected teleport for mods",
+          "text": "Town portal, waypoint and home mods built on Kiln's protected teleport hold the player in place until the ground at the destination has loaded, then let them land without fall damage or the glider opening; if it never loads, the player is brought back. Built for GitHub #183.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Glider boost strength",
+          "text": "Creative's Glider boost has a strength slider, from today's boost up to a very fast one. Servers can cap it, and a server that set its own top glider speed keeps it.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "EMF mods: players, item names and permissions",
+          "text": "EMF mods such as Companion and Mage Skills hear when a player joins, leaves or dies, EMF mods show the game's item names in your language, and Villager Jobs can ask for a player's game permissions.",
+          "area": "compat",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Harvesting for mods",
+          "text": "Mods can give a plant, bush, tree, rock or ore vein a player's harvesting hit, so the drops are the game's own: the same items, amounts and skill bonuses as when the player harvests it.",
+          "area": "api"
+        },
+        {
+          "title": "GPU frame clock",
+          "text": "Mods that fill the game's own UI images, such as map tiles, know when the game is done with an image before they refill it, instead of guessing a number of frames. Built for GitHub #184.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Experience guard details and map discoveries",
+          "text": "Mods see what the experience guard held back, id by id, for knowledge XP as well as quest rewards, and a Discovery category names the ids the game sets when a player comes near a named place on the world map.",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
+          "title": "Greeneye mods can use Kiln",
+          "text": "A Greeneye Loader mod running on Kiln can reach Kiln's services with an owner of its own, without linking Kiln; under Greeneye's own loader it keeps its own path.",
+          "area": "compat",
+          "gamePending": true
+        },
+        {
+          "title": "No more short freezes",
+          "text": "Fixed short freezes when Kiln's background-task watchdog reported a slow task, and a long pause while loading on slow drives.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Menus follow the display scale",
+          "text": "Kiln's menus follow a Windows display-scale change right away, and no longer come out too small or clipped at high display scaling.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Back during a screen switch",
+          "text": "Pressing Back while a mod's queued screen switch waits now closes the screen instead of opening the queued one. Built for GitHub #181.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Windows dedicated servers start with Kiln",
+          "text": "After a launcher update, a Windows dedicated server could start without Kiln. The launcher now handles the Windows setting behind it, checks installed files after writing them, and offers Repair for a server that started without Kiln.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "One Build & features block",
+          "text": "Servers > Overview shows one Build & features block for the current run, instead of copies with old numbers when the web panel mod is installed; client-only features no longer count as off on a dedicated server.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Mods built before the game update",
+          "text": "The launcher marks a mod that lists only older game versions, so you know it may need an update from its author. It is only a note, never a block.",
+          "area": "launcher"
+        },
+        {
+          "title": "Remove replaced versions",
+          "text": "The launcher can remove a mod's old version from the Library when an update replaces it, once no profile uses it and it is not kept for Roll back. Off by default.",
+          "area": "launcher"
+        },
+        {
+          "title": "Creative in a paused hosted world",
+          "text": "In a world you host, Creative switches pressed from the pause menu now apply when the game resumes, and the menu says so, instead of being dropped without a word. A press that cannot be sent now says why.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Clicks land on Kiln's cursor",
+          "text": "Clicks in Kiln's menus land where Kiln's cursor is, also with Windows' high-DPI override on, after the cursor slipped onto a second monitor, or when the game lost focus. The Windows arrow no longer shows next to Kiln's cursor, and the cursor is larger on 4K screens.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Water for building mods",
+          "text": "Mods can place and remove water with the game's own water, so it flows and settles as the game's does, with undo and redo. Water a mod places is saved with your world inside bases and Kiln's save areas.",
+          "area": "api"
+        },
+        {
+          "title": "Base water comes back where it was",
+          "text": "In a base whose edge sits half a block off the grid, saved water came back half a block over at each restart and a pool lost some every time. From the first save after updating it comes back where it was. A server admin can turn the fix off.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Command suggestions and the held item",
+          "text": "A mod's chat command can suggest its arguments as a player types them (Tab in chat, and the Commands page), and mods on the game client can see which item the player holds.",
+          "area": "api"
+        },
+        {
+          "title": "Props at any size",
+          "text": "Building mods such as Shaper can place props (furniture, decorations, chests) bigger or smaller, and undo and redo keep the size. Kiln keeps the size across restarts while the mod is installed.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "No pause every 10 seconds",
+          "text": "Hosted and dedicated servers with many mods loaded no longer pause briefly every 10 seconds.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Protected stations' buttons",
+          "text": "On servers with Kiln's base protection, players the protection keeps out can no longer change, stop, fill or water a base's kilns, smelters, looms and other production stations.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Flame Altar pages and server-checked crafting screens",
+          "text": "Mods can open a Flame Altar's pages directly, and crafting screens a mod opens are checked by the server first.",
+          "area": "api"
+        },
+        {
+          "title": "No error box from a mod's menu",
+          "text": "A small mistake in a mod's menu no longer puts an error box over the game: Kiln logs it once, naming the mod, and keeps going, and the game and every other window carry on.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Safer teleports",
+          "text": "Town portal, waypoint and home mods built on Kiln's protected teleport no longer drop you through ground that has not loaded: you wait until it is there, then land without fall damage.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Undo for loot chest settings",
+          "text": "Building mods such as Shaper can undo and redo a change to a loot chest's settings (its loot, lock and timers).",
+          "area": "api"
+        },
+        {
+          "title": "Map menu entries from the server",
+          "text": "Server mods, such as an admin panel, can add entries to your map's menu without you installing them; you see only the ones you may use.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Creature strength without limits in Kiln Admin",
+          "text": "Server admins can give creatures from Kiln Admin's spawners, raid groups and Summon any level and health, and damage up to x1000.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Flame Altars from Kiln Admin",
+          "text": "Web admin panels such as Kilnwarden can place and remove Flame Altars where the game's own placement checks allow, and read the ground height anywhere on the map.",
+          "area": "servers",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.16",
       "date": "2026-12-03",
       "title": "Framework for building mods, /build for admins and sturdier updates",
@@ -5393,193 +5578,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.17",
-      "status": "next",
-      "title": "Safe teleports, glider boost strength and more EMF support",
-      "summary": "Mods can teleport players safely: the player waits until the ground at the destination has loaded, then lands without fall damage. Creative's glider boost gets a strength slider that servers can cap, and EMF mods now see who joins, leaves and dies, show item names in your language and can check a player's game permissions. Short freezes are fixed, Kiln's menus follow a Windows display-scale change, and the launcher marks mods built before the latest game update. Mod API 0.2.45.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Protected teleport for mods",
-          "text": "Town portal, waypoint and home mods built on Kiln's protected teleport hold the player in place until the ground at the destination has loaded, then let them land without fall damage or the glider opening; if it never loads, the player is brought back. Built for GitHub #183.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Glider boost strength",
-          "text": "Creative's Glider boost has a strength slider, from today's boost up to a very fast one. Servers can cap it, and a server that set its own top glider speed keeps it.",
-          "area": "core",
-          "kind": "improved"
-        },
-        {
-          "title": "EMF mods: players, item names and permissions",
-          "text": "EMF mods such as Companion and Mage Skills hear when a player joins, leaves or dies, EMF mods show the game's item names in your language, and Villager Jobs can ask for a player's game permissions.",
-          "area": "compat",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Harvesting for mods",
-          "text": "Mods can give a plant, bush, tree, rock or ore vein a player's harvesting hit, so the drops are the game's own: the same items, amounts and skill bonuses as when the player harvests it.",
-          "area": "api"
-        },
-        {
-          "title": "GPU frame clock",
-          "text": "Mods that fill the game's own UI images, such as map tiles, know when the game is done with an image before they refill it, instead of guessing a number of frames. Built for GitHub #184.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Experience guard details and map discoveries",
-          "text": "Mods see what the experience guard held back, id by id, for knowledge XP as well as quest rewards, and a Discovery category names the ids the game sets when a player comes near a named place on the world map.",
-          "area": "api",
-          "kind": "improved"
-        },
-        {
-          "title": "Greeneye mods can use Kiln",
-          "text": "A Greeneye Loader mod running on Kiln can reach Kiln's services with an owner of its own, without linking Kiln; under Greeneye's own loader it keeps its own path.",
-          "area": "compat",
-          "gamePending": true
-        },
-        {
-          "title": "No more short freezes",
-          "text": "Fixed short freezes when Kiln's background-task watchdog reported a slow task, and a long pause while loading on slow drives.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Menus follow the display scale",
-          "text": "Kiln's menus follow a Windows display-scale change right away, and no longer come out too small or clipped at high display scaling.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Back during a screen switch",
-          "text": "Pressing Back while a mod's queued screen switch waits now closes the screen instead of opening the queued one. Built for GitHub #181.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Windows dedicated servers start with Kiln",
-          "text": "After a launcher update, a Windows dedicated server could start without Kiln. The launcher now handles the Windows setting behind it, checks installed files after writing them, and offers Repair for a server that started without Kiln.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "One Build & features block",
-          "text": "Servers > Overview shows one Build & features block for the current run, instead of copies with old numbers when the web panel mod is installed; client-only features no longer count as off on a dedicated server.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Mods built before the game update",
-          "text": "The launcher marks a mod that lists only older game versions, so you know it may need an update from its author. It is only a note, never a block.",
-          "area": "launcher"
-        },
-        {
-          "title": "Remove replaced versions",
-          "text": "The launcher can remove a mod's old version from the Library when an update replaces it, once no profile uses it and it is not kept for Roll back. Off by default.",
-          "area": "launcher"
-        },
-        {
-          "title": "Creative in a paused hosted world",
-          "text": "In a world you host, Creative switches pressed from the pause menu now apply when the game resumes, and the menu says so, instead of being dropped without a word. A press that cannot be sent now says why.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Clicks land on Kiln's cursor",
-          "text": "Clicks in Kiln's menus land where Kiln's cursor is, also with Windows' high-DPI override on, after the cursor slipped onto a second monitor, or when the game lost focus. The Windows arrow no longer shows next to Kiln's cursor, and the cursor is larger on 4K screens.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Water for building mods",
-          "text": "Mods can place and remove water with the game's own water, so it flows and settles as the game's does, with undo and redo. Water a mod places is saved with your world inside bases and Kiln's save areas.",
-          "area": "api"
-        },
-        {
-          "title": "Base water comes back where it was",
-          "text": "In a base whose edge sits half a block off the grid, saved water came back half a block over at each restart and a pool lost some every time. From the first save after updating it comes back where it was. A server admin can turn the fix off.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Command suggestions and the held item",
-          "text": "A mod's chat command can suggest its arguments as a player types them (Tab in chat, and the Commands page), and mods on the game client can see which item the player holds.",
-          "area": "api"
-        },
-        {
-          "title": "Props at any size",
-          "text": "Building mods such as Shaper can place props (furniture, decorations, chests) bigger or smaller, and undo and redo keep the size. Kiln keeps the size across restarts while the mod is installed.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "No pause every 10 seconds",
-          "text": "Hosted and dedicated servers with many mods loaded no longer pause briefly every 10 seconds.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Protected stations' buttons",
-          "text": "On servers with Kiln's base protection, players the protection keeps out can no longer change, stop, fill or water a base's kilns, smelters, looms and other production stations.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Flame Altar pages and server-checked crafting screens",
-          "text": "Mods can open a Flame Altar's pages directly, and crafting screens a mod opens are checked by the server first.",
-          "area": "api"
-        },
-        {
-          "title": "No error box from a mod's menu",
-          "text": "A small mistake in a mod's menu no longer puts an error box over the game: Kiln logs it once, naming the mod, and keeps going, and the game and every other window carry on.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Safer teleports",
-          "text": "Town portal, waypoint and home mods built on Kiln's protected teleport no longer drop you through ground that has not loaded: you wait until it is there, then land without fall damage.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Undo for loot chest settings",
-          "text": "Building mods such as Shaper can undo and redo a change to a loot chest's settings (its loot, lock and timers).",
-          "area": "api"
-        },
-        {
-          "title": "Map menu entries from the server",
-          "text": "Server mods, such as an admin panel, can add entries to your map's menu without you installing them; you see only the ones you may use.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Creature strength without limits in Kiln Admin",
-          "text": "Server admins can give creatures from Kiln Admin's spawners, raid groups and Summon any level and health, and damage up to x1000.",
-          "area": "servers",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Flame Altars from Kiln Admin",
-          "text": "Web admin panels such as Kilnwarden can place and remove Flame Altars where the game's own placement checks allow, and read the ground height anywhere on the map.",
-          "area": "servers",
-          "gamePending": true
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
