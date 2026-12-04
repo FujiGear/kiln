@@ -392,9 +392,9 @@ planted crop: Kiln hits the crop's current growth stage itself, so a mod never n
 only (a dedicated server, or a game that hosts its world), tick thread.
 
 ```csharp
-var r = Harvesting.Hit(crop, player);              // HarvestResult
+var r = Harvesting.Hit(crop, player);           // HarvestResult
 if (!r.Ok) Log.Info($"not harvested: {r}");     // Status + Reason
-var t = Harvesting.TargetOf(crop);                 // what a hit would land on, without hitting
+var t = Harvesting.TargetOf(crop);              // what a hit would land on, without hitting
 if (t.Ok && t.Planted) Log.Info($"{t.DisplayName} is ready to hit ({t.Resource})");
 ```
 

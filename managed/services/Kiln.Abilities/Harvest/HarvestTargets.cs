@@ -185,7 +185,8 @@ internal static class HarvestCaps
         try
         {
             var buffs = AbilitiesCaps.BuffsNow();
-            bool? skill = buffs.State == CapabilityState.Available ? SkillCategory() is not null : _skill is not null ? true : null;
+            // found: true; looked in the registry and not found: false; the registry not read yet: null (a wait)
+            bool? skill = (buffs.State == CapabilityState.Available ? SkillCategory() : _skill) is not null ? true : _skillSearched ? false : null;
             var (state, reason, text) = Decide(IsJoinedClient(), buffs, Players.Available, World.Available, World.HasTemplateReads,
                 NodeField() is not null && StageField() is not null, ReflectedResources.Available, skill, _refused);
             ServiceCaps.Report(Harvesting.Capability, state, reason, text);
@@ -273,11 +274,11 @@ internal static class HarvestCaps
     {
         if (_skill is { } known) return known;
         if (_skillSearched || !ReflectedResources.Available) return null;
-        _skillSearched = true;
         try
         {
             foreach (var r in ReflectedResources.All(ItemRegistryType))
             {
+                _skillSearched = true;  // searched once the registry is here; until then the next refresh looks again
                 var d = r.Bytes;
                 var n = ResourceLayout.Count(d, ResourceLayout.Locate(d, r.Type, "weaponCategories"), "weaponCategories");
                 for (var i = 0; i < n; i++)
@@ -298,6 +299,7 @@ internal static class HarvestCaps
         catch (Exception e) when (e is ArgumentException or InvalidDataException or NotSupportedException or OverflowException
                                       or InvalidCastException or FormatException)
         {
+            _skillSearched = true;
             ModLog.Warn($"kiln.abilities: {Harvesting.Capability}: the item registry's weapon categories were not read: {e.Message}");
         }
         return null;
@@ -336,9 +338,9 @@ internal static class HarvestCaps
             Refresh();
             return $"Kiln's harvest program was refused: {e.Message}";
         }
-        catch (InvalidOperationException e)
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
         {
-            return e.Message;
+            return e.Message;  // the registry is still loading, or kiln.abilities went away
         }
         var vars = Abilities.Programs.Variables(id);
         return Abilities.FindVar(vars, Harvesting.TargetVariable) is { Size: 4 } && Abilities.FindVar(vars, Harvesting.CategoryVariable) is { Size: 16 }

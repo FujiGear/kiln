@@ -28,6 +28,7 @@ public sealed class HarvestTests : IDisposable
         public string? Off;
         public string? PlayersMissing;
         public string? HitFails;
+        public Exception? Throws;  // a service gone between the row's check and the call
         public readonly HashSet<EntityId> Players = [];
         public readonly Dictionary<EntityId, string> Names = [];
         public readonly HashSet<EntityId> Actors = [];
@@ -45,7 +46,7 @@ public sealed class HarvestTests : IDisposable
             return cannotTell is null && Players.Contains(player);
         }
 
-        public HarvestEntity? Describe(EntityId e) => Names.TryGetValue(e, out var n)
+        public HarvestEntity? Describe(EntityId e) => Throws is { } x ? throw x : Names.TryGetValue(e, out var n)
             ? new HarvestEntity(new Guid((int)e.Value, 0, 0, new byte[8]), n, DisplayNames.FromDebugName(n), DisplayNameSource.Derived)
             : null;
 
@@ -246,6 +247,19 @@ public sealed class HarvestTests : IDisposable
         Assert.Equal((AloeStage, true, HarvestResource.Wood), (r.Target, r.Planted, r.Resource));
         Assert.True(r.Impact.IsNone);
         Assert.StartsWith("no harvest of", r.ToString());
+    }
+
+    [Fact]
+    public void A_service_that_fails_under_the_call_is_unavailable_not_a_throw()
+    {
+        _w.Throws = new KilnUnavailableException("kiln.spawn", "gone");
+        var r = Harvesting.Hit(Rock, Player);
+        Assert.Equal(HarvestStatus.Unavailable, r.Status);
+        Assert.Contains("kiln.spawn", r.Reason);
+        Assert.Equal(HarvestStatus.Unavailable, Harvesting.TargetOf(Rock).Status);
+        _w.Throws = new InvalidOperationException("Spawn.Inspect: the world is gone");
+        Assert.Equal(HarvestStatus.Unavailable, Harvesting.Hit(Rock, Player).Status);
+        Assert.Empty(_w.Hits);
     }
 
     [Fact]

@@ -111,7 +111,7 @@ public sealed record HarvestResult : IKilnResult
 /// <para>The hit is the game's own damage from the player (Kiln's small Impact program calls the game's ApplyDamage
 /// with a hit strong enough to finish any node at once, as a weapon's or a skill's hit would; no hit reaction, no
 /// push-back, the game's "Skill" weapon category, which Kiln's gem triggers skip).
-/// Crops gathered by hand (with E: wheat, berries, the seedling stages) are not hit-harvested: use
+/// Crops and stages gathered by hand (with E, such as a seedling stage) are not hit-harvested: use
 /// <c>Gameplay.Inject.Loot</c> for those (<see cref="HarvestStatus.NotHarvestable"/> says so). Creatures are never hit
 /// (<see cref="Combat"/> is for those).</para>
 /// <para>Server only (a dedicated server, or a game that hosts its world), tick thread. Capability
@@ -154,19 +154,26 @@ public static class Harvesting
     public static HarvestResult Hit(EntityId entity, EntityId player)
     {
         Game.AssertTickThread();
-        if (Refuse(entity) is { } no) return no;
-        if (!Backend.IsPlayer(player, out var playerWhy))
-            return new HarvestResult(playerWhy is null ? HarvestStatus.NotAPlayer : HarvestStatus.Unavailable, entity,
-                playerWhy ?? $"{player} is not a player in the game");
-        var found = HarvestTargets.Resolve(Backend, entity);
-        if (!found.Ok) return found;
-        if (Backend.Hit(found.Target, player, out var impact) is { } why)
-            return new HarvestResult(HarvestStatus.Unavailable, entity, why) with
-            {
-                Target = found.Target, Planted = found.Planted, Resource = found.Resource, Template = found.Template,
-                TemplateName = found.TemplateName, DisplayName = found.DisplayName, DisplayNameSource = found.DisplayNameSource,
-            };
-        return found with { Impact = impact };
+        try
+        {
+            if (Refuse(entity) is { } no) return no;
+            if (!Backend.IsPlayer(player, out var playerWhy))
+                return new HarvestResult(playerWhy is null ? HarvestStatus.NotAPlayer : HarvestStatus.Unavailable, entity,
+                    playerWhy ?? $"{player} is not a player in the game");
+            var found = HarvestTargets.Resolve(Backend, entity);
+            if (!found.Ok) return found;
+            if (Backend.Hit(found.Target, player, out var impact) is { } why)
+                return new HarvestResult(HarvestStatus.Unavailable, entity, why) with
+                {
+                    Target = found.Target, Planted = found.Planted, Resource = found.Resource, Template = found.Template,
+                    TemplateName = found.TemplateName, DisplayName = found.DisplayName, DisplayNameSource = found.DisplayNameSource,
+                };
+            return found with { Impact = impact };
+        }
+        catch (Exception e) when (Gone(e))
+        {
+            return new HarvestResult(HarvestStatus.Unavailable, entity, e.Message);
+        }
     }
 
     /// <summary>
@@ -181,8 +188,19 @@ public static class Harvesting
     public static HarvestResult TargetOf(EntityId entity)
     {
         Game.AssertTickThread();
-        return Refuse(entity) ?? HarvestTargets.Resolve(Backend, entity);
+        try
+        {
+            return Refuse(entity) ?? HarvestTargets.Resolve(Backend, entity);
+        }
+        catch (Exception e) when (Gone(e))
+        {
+            return new HarvestResult(HarvestStatus.Unavailable, entity, e.Message);
+        }
     }
+
+    // A service that went away (or a world that ended) between the row's check and a read: Unavailable, never a throw.
+    // The tick-thread check above stays a throw (a caller's mistake, not the game's state).
+    private static bool Gone(Exception e) => e is NotSupportedException or InvalidOperationException or ArgumentException;
 
     // The side and the capability row, before anything is read.
     private static HarvestResult? Refuse(EntityId entity)
