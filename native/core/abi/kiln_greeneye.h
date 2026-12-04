@@ -30,11 +30,14 @@ extern "C" {
 #endif
 
 #define KILN_GREENEYE_BRIDGE_VERSION 1u                     /* KilnGreeneyeBridge.version of this header */
+#define KILN_GREENEYE_BRIDGE_V1_SIZE 24u                    /* version 1's struct: the smallest any kiln-greeneye answers */
 #define KILN_GREENEYE_BRIDGE_EXPORT "kiln_greeneye_bridge"  /* the export's name in kiln-greeneye.dll */
 #define KILN_GREENEYE_DLL "kiln-greeneye.dll"               /* the plugin's module name (GetModuleHandleA) */
 
-/* What kiln_greeneye_bridge fills. Later versions append fields: a caller sets size to the struct it knows, the plugin
- * writes no byte past it. */
+/* What kiln_greeneye_bridge fills. Later versions append fields: a caller sets size to the struct it knows, and the
+ * plugin fills the smaller of that and its own struct, writing no byte past the caller's size. Every kiln-greeneye
+ * answers a caller whose size is at least KILN_GREENEYE_BRIDGE_V1_SIZE, so a mod built against version 1 keeps working
+ * with every later plugin (it gets version 1's fields); a newer mod on an older plugin sees the older version and size. */
 typedef struct KilnGreeneyeBridge {
     uint32_t size;      /* set by the caller to sizeof(KilnGreeneyeBridge); on KILN_OK, the bytes the plugin filled */
     uint32_t version;   /* KILN_GREENEYE_BRIDGE_VERSION of the plugin that filled it */
@@ -44,7 +47,8 @@ typedef struct KilnGreeneyeBridge {
 
 /* kiln_greeneye_bridge(token, out):
  *   KILN_OK: out filled (version, api, owner; size set to what was filled).
- *   KILN_ERR_INVALID_ARGUMENT: out NULL, out->size smaller than this struct, or token NULL.
+ *   KILN_ERR_INVALID_ARGUMENT: out NULL, out->size below KILN_GREENEYE_BRIDGE_V1_SIZE (nothing written then), or
+ *     token NULL.
  *   KILN_ERR_NOT_FOUND: token is not one kiln-greeneye handed a mod.
  *   KILN_ERR_UNAVAILABLE: kiln-greeneye could not make the mod's owner (a core without owners).
  * On an error with a usable out, api and owner are left 0. */
@@ -53,8 +57,8 @@ typedef KilnResult(KILN_CALL* KilnGreeneyeBridgeFn)(const void* token, KilnGreen
 #ifdef __cplusplus
 }
 static_assert(offsetof(KilnGreeneyeBridge, api) == 8 && offsetof(KilnGreeneyeBridge, owner) == 16 &&
-                  sizeof(KilnGreeneyeBridge) == 24,
-              "KilnGreeneyeBridge is 24 bytes");
+                  sizeof(KilnGreeneyeBridge) == 24 && sizeof(KilnGreeneyeBridge) >= KILN_GREENEYE_BRIDGE_V1_SIZE,
+              "KilnGreeneyeBridge is 24 bytes (version 1)");
 #endif
 
 #endif /* KILN_GREENEYE_H */

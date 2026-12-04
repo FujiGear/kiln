@@ -38,6 +38,10 @@ int main() {
     static_assert(sizeof(KilnGreeneyeBridge) == 24 && offsetof(KilnGreeneyeBridge, api) == 8 && offsetof(KilnGreeneyeBridge, owner) == 16);
     check(KILN_GREENEYE_BRIDGE_VERSION == 1u, "version 1");
     check(std::strcmp(KILN_GREENEYE_BRIDGE_EXPORT, "kiln_greeneye_bridge") == 0, "the export's name");
+    // the smallest struct any kiln-greeneye answers is version 1's, for good: a later plugin with a larger struct still
+    // answers a mod built against version 1 (the refusal is "smaller than version 1", never "smaller than mine")
+    check(KILN_GREENEYE_BRIDGE_V1_SIZE == 24u && sizeof(KilnGreeneyeBridge) >= KILN_GREENEYE_BRIDGE_V1_SIZE,
+          "version 1's 24 bytes are the minimum");
 
     kgreeneye::bridge::Tokens tokens;
     int gen1 = 0, gen2 = 0, other = 0, stranger = 0;
@@ -70,8 +74,14 @@ int main() {
     check(ask(tokens, nullptr, &b) == KILN_ERR_INVALID_ARGUMENT, "a null token is refused");
     check(owner_calls == 0, "no owner is made for a refused token");
     check(ask(tokens, &gen1, nullptr) == KILN_ERR_INVALID_ARGUMENT, "a null out is refused");
-    b.size = sizeof b - 1;
+    b.size = KILN_GREENEYE_BRIDGE_V1_SIZE - 1;
     check(ask(tokens, &gen1, &b) == KILN_ERR_INVALID_ARGUMENT, "a short out is refused");
+    b.size = 0;
+    check(ask(tokens, &gen1, &b) == KILN_ERR_INVALID_ARGUMENT && b.size == 0, "a size of 0 is refused, nothing written");
+    b = {};
+    b.size = KILN_GREENEYE_BRIDGE_V1_SIZE;
+    check(ask(tokens, &gen1, &b) == KILN_OK && b.size == KILN_GREENEYE_BRIDGE_V1_SIZE && b.owner == 0x700,
+          "a version 1 caller is answered");
     b.size = sizeof b;
     check(ask(tokens, &gen1, &b, nullptr) == KILN_ERR_UNAVAILABLE, "no Kiln API: unavailable");
     check(ask(tokens, &gen1, &b, &fake_api, 0) == KILN_ERR_UNAVAILABLE && b.owner == 0 && b.api == nullptr,

@@ -42,12 +42,16 @@ private:
 };
 
 // The answer to kiln_greeneye_bridge(token, out): `mod_of(token, &id)` says whose token it is, `owner_of(id)` gives that
-// mod's Kiln owner (0: none could be made). Writes no byte past sizeof(KilnGreeneyeBridge) of out.
+// mod's Kiln owner (0: none could be made). Any caller with at least version 1's struct is answered; the smaller of
+// its size and this struct is filled, no byte past either. (A later version appends fields and writes each one only when
+// `filled` covers it, so a version 1 caller keeps getting version 1's answer.)
 template <class ModOf, class OwnerOf>
 KilnResult answer(const void* token, KilnGreeneyeBridge* out, const KilnApi* api, ModOf&& mod_of, OwnerOf&& owner_of) {
-    if (!out || out->size < sizeof(KilnGreeneyeBridge)) return KILN_ERR_INVALID_ARGUMENT;
+    static_assert(sizeof(KilnGreeneyeBridge) >= KILN_GREENEYE_BRIDGE_V1_SIZE);
+    if (!out || out->size < KILN_GREENEYE_BRIDGE_V1_SIZE) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
-    std::memset(reinterpret_cast<unsigned char*>(out) + sizeof(uint32_t), 0, sizeof(KilnGreeneyeBridge) - sizeof(uint32_t));
+    const uint32_t filled = size < sizeof(KilnGreeneyeBridge) ? size : static_cast<uint32_t>(sizeof(KilnGreeneyeBridge));
+    std::memset(reinterpret_cast<unsigned char*>(out) + sizeof(uint32_t), 0, filled - sizeof(uint32_t));
     out->size = size;
     if (!token) return KILN_ERR_INVALID_ARGUMENT;
     std::string id;
@@ -55,7 +59,7 @@ KilnResult answer(const void* token, KilnGreeneyeBridge* out, const KilnApi* api
     if (!api) return KILN_ERR_UNAVAILABLE;
     const KilnOwner owner = owner_of(id);
     if (!owner) return KILN_ERR_UNAVAILABLE;
-    out->size = sizeof(KilnGreeneyeBridge);
+    out->size = filled;  // version 1's fields (version, api, owner) all lie inside KILN_GREENEYE_BRIDGE_V1_SIZE
     out->version = KILN_GREENEYE_BRIDGE_VERSION;
     out->api = api;
     out->owner = owner;

@@ -194,10 +194,16 @@ if (bridge && bridge(host->token, &kiln) == KILN_OK)
 ```
 
 - `KILN_OK`: `version` (`KILN_GREENEYE_BRIDGE_VERSION`, 1), `api` and `owner` are filled and `size` says how many bytes
-  were. Later versions append fields; the plugin never writes past the `size` the caller set.
+  were. Later versions append fields: the plugin fills the smaller of the caller's `size` and its own struct and never
+  writes past the caller's `size`. Every kiln-greeneye answers a struct of at least `KILN_GREENEYE_BRIDGE_V1_SIZE` (24
+  bytes, version 1), so a mod built against version 1 keeps working with every later Kiln.
 - `KILN_ERR_NOT_FOUND`: the token is not one kiln-greeneye handed a mod (each generation's token counts under hot
-  reload, and all of a mod's generations get the same owner). `KILN_ERR_INVALID_ARGUMENT`: no token, no struct or a
-  short one. `KILN_ERR_UNAVAILABLE`: no owner could be made. On an error `api` and `owner` stay 0.
+  reload, and all of a mod's generations get the same owner). `KILN_ERR_INVALID_ARGUMENT`: no token, no struct, or a
+  `size` below 24 (nothing is written then). `KILN_ERR_UNAVAILABLE`: no owner could be made. On an error `api` and
+  `owner` stay 0.
+- What the API gives depends on where the mod runs: `kiln.render` (and its `gpu_frames`) is there only in the game
+  client, so `service` gives NULL for it on a dedicated server, and an older Kiln without render v8 gives NULL for
+  version 8. Check what `service` returns before using it.
 - Any thread, from `GreeneyeModStart` on. The result stays valid for the life of the process (the plugin is never
   unloaded; the owner lives as long as it).
 
