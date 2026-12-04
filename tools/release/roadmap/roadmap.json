@@ -5525,6 +5525,18 @@
           "area": "core",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "Protected stations' buttons",
+          "text": "On servers with Kiln's base protection, players the protection keeps out can no longer change, stop, fill or water a base's kilns, smelters, looms and other production stations.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Flame Altar pages and server-checked crafting screens",
+          "text": "Mods can open a Flame Altar's pages directly, and crafting screens a mod opens are checked by the server first.",
+          "area": "api"
         }
       ]
     },
