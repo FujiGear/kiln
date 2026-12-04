@@ -63,6 +63,55 @@
       "confidence": "checked",
       "note": "outside the lab the pin byte is only read (the ECS bridge's serial condition); the write runs only when g_lab_unpin is set"
     },
+    "abilities.harvest": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Abilities",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "abilities.buffs",
+          "kiln.players",
+          "kiln.world",
+          "kiln.types",
+          "assets.resources"
+        ],
+        "layouts": [
+          "keen::ecs::MiningNode.resourceType",
+          "keen::ecs::DynamicUpgrade.entityId",
+          "keen::ItemRegistryResource.weaponCategories"
+        ],
+        "enums": [
+          "keen::ecs::GatherResourceType.Wood",
+          "keen::ecs::GatherResourceType.Stone",
+          "keen::WeaponCategoryType.Skill"
+        ]
+      },
+      "writes": [
+        {
+          "what": "one harvesting hit (Harvesting.Hit): Kiln's Impact program harvest_hit, the game's applyDamage from the player, spawned at the resource node (or a planted crop's current stage, read from DynamicUpgrade.entityId) through Abilities.RunProgram with the game's Skill weapon category",
+          "layouts": [
+            "keen::ecs::DynamicUpgrade.entityId"
+          ],
+          "enums": [
+            "keen::WeaponCategoryType.Skill"
+          ],
+          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:140-155"
+        }
+      ],
+      "api": [
+        "Harvesting.Hit",
+        "Harvesting.TargetOf"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:206-226",
+        "managed/services/Kiln.Abilities/Harvest/Harvesting.cs:130"
+      ],
+      "confidence": "checked"
+    },
     "abilities.instances": {
       "kind": "sigdb-feature",
       "sides": [

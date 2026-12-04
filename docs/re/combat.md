@@ -415,3 +415,49 @@ Static reads of the copy in sfi/out/binaries and the 27054986 lab base's data (t
   creature has DynamicEnemyScaling).
 - **Clients.** `network_health_attribute` (around `0x8d040`) copies Health and Health_Max into `NetworkHealth {u32 health,
   u32 healthMax}` with markWritten when they change (`0x8d12a`, `0x8d164`).
+
+## Resource nodes and harvest hits (Harvesting.Hit, since 0.2.0-dev.32.17; server 27094742)
+
+Static reads of the 27094742 server copy in sfi/out/binaries (capstone through `tools/sigport/peimg.py`, the program list
+through `tools/typegen/catalog`) and the 27094742 lab base's data (`tools/kfc`, the lab copy, never the live install);
+the lane's scratch: `/mnt/Dongus/kiln-wave/dev32/out/harvest-api` (kfc/aloe_c.json, kfc/itemreg.json, tmp/*.asm).
+Asked by Archer ("Make our NPCs work!", REQUESTS.md ~381). Tags as above; **data** = the game's template or resource
+data, **refl** = the game's type reflection.
+
+- **Why `Combat.Damage` drops a harvest hit.** Not the damage type, the attacker, the side or `AsGameHit`: the managed
+  `Combat.Hit` (managed/services/Kiln.Combat/Combat.cs, the `TryGetHealth` check before any native call) returns
+  `HitState.Dropped` when the target has no `Health`. A resource node has none before its first hit: its template has
+  `Destructible {maxHealth 150}` (Aloe `..._c_harvest`) and no `Health`; the game's hit application adds `Health` to the
+  entity when the first hit lands (the kind-3 component add of applyHitToEntity). So `Combat.GetHealth` is null on an
+  untouched node and every `Combat.Damage` there is Dropped before the game sees it. Kiln's own hit is also a raw
+  HitCandidate ("true damage", above): it skips the ApplyDamage native, where the game turns a weapon's damage types
+  into the node's damage. **static** **data**
+- **The player's harvest path.** The game's impact native `applyDamage` (hash `0xb04d0e7a`, 25 arguments, `0x17ff50`)
+  computes the hit and queues it (AllocPendingHit); the hit conclusion posts a `HitEvent`; the ECS program
+  `mining_node_events` (update `0x1ac8b0`) takes `HitEvent` as its events-in, reads `MiningNode`,
+  `ResourceNodePickupDrops`, `Health` and the attacker's `PlayerSkillsUi`, writes the attacker's `Inventory` and the
+  node's `DynamicMiningNode {isInitialized, canBeDestroyed, remainingDropCount}`, and posts `PickupEvent` /
+  `InventoryFull`. Drops per hit = numberOfDrops × (1 − health / max) − the drops already given, so one hit that empties
+  the node gives all that is left. Root = a player is what credits the player (backpack, skills). **static** **refl**
+- **Route.** Kiln ships its own Impact program (`managed/services/Kiln.Abilities/Harvest/programs/harvest_hit.kimp`)
+  that calls `applyDamage` from `getRoot` at the node, run with `Abilities.RunProgram` (Root = the player): the same
+  hit as Kiln Auto Loot's smash program, proven in game by Auto Loot and by Archer's Aloe test, so it needs no new
+  sigdb symbol, hook or native code. A direct call of the `applyDamage` native from Kiln was rejected: it needs an
+  impact VM context Kiln would have to forge. Dropping the managed health check for Kiln's raw hit was not chosen: it
+  is unproven on nodes and skips the damage types and categories the node's damage comes from. **static**
+- **Which entities qualify.** A resource node is an entity whose template has `keen::ecs::MiningNode`
+  (`resourceType` +0: `keen::ecs::GatherResourceType` Wood 0 / Stone 1): 534 of 12454 templates on 27094742 (trees,
+  bushes, `Scatter_Loot_*_harvest` plants, rocks, clay, ore veins). 36 Fogger enemy templates carry `MiningNode` too;
+  they have `Actor`, and Kiln never hits an `Actor`. A planted crop's root (`T4_Plant_Growth_Aloe`) carries the runtime
+  `keen::ecs::DynamicUpgrade {entityId +0, shouldPlayAnimation +4, spawnedLevel +8}` (size 12); `entityId` is the
+  current growth stage the upgrade program (update `0x958c0`; growth `0xf9dc0`) spawned. Aloe's stages: `Seedling_0`
+  (an interaction offer and a DefaultInventory, gathered with E, not a node), `b_harvest_small`, `c_harvest` and
+  `d_driedUp` (nodes, Wood). **data** **refl** **static**
+- **The weapon category.** `applyDamage` FNV-1a-hashes the 16-byte WeaponCategoryReference (`0x41550`) and looks up the
+  category's damage scale (`0x9586b0`); `Skill` and an unconnected category get the same scale. Kiln passes the
+  game's `Skill` category (`keen::ItemRegistryResource.weaponCategories[i]` whose `weaponCategory.categoryType` is
+  `keen::WeaponCategoryType` `Skill`; `3832918e-…` on this build, no damageMod), found by name at run time, so the
+  HitEvent carries the Skill id and Kiln's gem triggers (their `$skip` mask is `[Skill, Gem]`) do not fire. The attack
+  category is left unconnected: `0x10` = Other (`0x180abd`). **static** **data**
+- **Not seen live (32.17).** Kiln's own copy of the hit did not run in a lab; `DynamicUpgrade.entityId` naming the stage
+  is read from the reflection and the upgrade program, not observed in a running world.
