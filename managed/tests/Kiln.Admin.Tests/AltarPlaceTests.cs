@@ -308,6 +308,26 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.NotNull(_guard.Founded(new EntityId(entity)));
     }
 
+    // 32.18 (kap-timeouts review): the removal after a failure may itself throw once the altar is gone (the game failed
+    // part way). Gone is gone: nothing may stay expected for that entity, or a later base listing it would get the request's
+    // owner. Before this review the throw alone counted as "not removed": the error said the altar stands and the entity
+    // stayed expected, so the message and record asserts fail on that code.
+    [Fact]
+    public void A_removal_that_throws_after_the_altar_went_leaves_nothing_expected()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        _game.RemoveThrows = new BuildException("remove prop: the game's destroy failed", -1);
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        Assert.Contains("removed again", e.Message);
+        Assert.Contains("the step broke", e.Message);
+        var entity = _game.LastEntity;
+        Assert.False(_game.Exists(new EntityId(entity)));
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
     // 32.18: a throw after the base was founded (here the answer's counts) keeps the altar and its owner record: undoing
     // then would leave a record without its altar. The error names the altar and says its owner is recorded, so a caller
     // does not place it again. Old code: the bare InvalidOperationException (Assert.Throws<AdminError> fails).
@@ -446,6 +466,8 @@ internal sealed class AltarGameFake : IAltarGame
     public string? Item = "AltarItem";
     public PlacementZones Refused;
     public bool RequiresAltarSlot = true, WaterAllowed = true, Loads = true, RefuseRemove;
+    /// <summary>Set: <see cref="Remove"/> takes the prop away, then throws this (the game failed part way).</summary>
+    public Exception? RemoveThrows;
     public bool? WaterThere = false;
     public double? GroundY;
     public int Count = 2, Limit = 4, Hard = 16, World = 2;
@@ -494,6 +516,11 @@ internal sealed class AltarGameFake : IAltarGame
 
     public bool Remove(EntityId altar)
     {
+        if (RemoveThrows is { } thrown)
+        {
+            _props.Remove(altar.Value);
+            throw thrown;
+        }
         if (RefuseRemove || !_props.Remove(altar.Value)) return false;
         Removed.Add(altar.Value);
         return true;

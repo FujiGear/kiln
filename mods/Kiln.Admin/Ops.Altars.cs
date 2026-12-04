@@ -300,8 +300,9 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
 
     /// <summary>What a throw after the altar was placed answers (since 0.2.0-dev.32.18; before, the altar stayed and the
     /// caller got the bare error). Its base founded: the owner is recorded, and the error says so. Not founded yet: the
-    /// altar is taken away again and nothing is left; when it cannot be (a mod refused, or the removal threw), it stays
-    /// expected, so the bases check that first lists it founds its base with the request's owner.</summary>
+    /// altar is taken away again and nothing is left (an altar gone after a removal that threw counts as taken away); when
+    /// it cannot be (a mod refused, or the removal threw and the altar is still there or cannot be read), it stays expected,
+    /// so the bases check that first lists it founds its base with the request's owner.</summary>
     private AdminError AfterPlaced(EntityId e, (string? Team, ulong[] Players, ulong? Founder)? owner, BaseFounded? founded, Exception x)
     {
         var why = x is AdminError ? x.Message : $"{x.GetType().Name}: {x.Message}";
@@ -311,11 +312,21 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
         var removed = false;
         try
         {
-            removed = game.Remove(e) || !game.Exists(e);
+            removed = game.Remove(e);
         }
         catch (Exception)
         {
-            // not taken away: it stays expected below
+            // the game failed part way: whether the altar went is read below
+        }
+        try
+        {
+            // refused, or the removal threw (perhaps after the altar went): gone counts as removed, so no expectation is
+            // left for an entity that is not there; one that cannot be read stays expected below
+            removed = removed || !game.Exists(e);
+        }
+        catch (Exception)
+        {
+            // unknown: it stays expected below
         }
         if (removed)
         {
