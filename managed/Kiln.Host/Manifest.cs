@@ -284,9 +284,9 @@ internal sealed class Manifest
             }
             // "built" (0.2.0-dev.32.17): when Kiln.Sdk built the mod, never a reason to refuse a mod
             string? built = null;
-            if (root.TryGetProperty("built", out var bt) && bt.ValueKind != JsonValueKind.Null)
+            if (root.TryGetProperty("built", out var bu) && bu.ValueKind != JsonValueKind.Null)
             {
-                var t = bt.ValueKind == JsonValueKind.String ? bt.GetString()!.Trim() : null;
+                var t = bu.ValueKind == JsonValueKind.String ? bu.GetString()!.Trim() : null;
                 if (t is not null && BuiltTime.IsMatch(t)) built = t;
                 else warnings.Add(BuiltWarning);
             }
