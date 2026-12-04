@@ -226,6 +226,9 @@ fn an_interrupted_push_is_put_back_at_the_next_connection() {
     f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-old-".into(), times: 3, code: ErrorCode::Network, after: None, skip: 0 });
     let e = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
     assert!(e.message.contains("could not be put back yet"), "{}", e.message);
+    // the error's "upload by hand" waits for the put-back: the next connection takes back what stands at the change's
+    // places, a copy uploaded by hand meanwhile too (ftp-followups review)
+    assert!(e.message.ends_with("Until then, don't start the server, and don't upload these files by hand (the launcher would take them back)."), "{}", e.message);
     assert!(layout.journal().exists());
     assert!(f.read("kiln/mods/night-owl/NightOwl.dll").is_none(), "the old copy is parked");
     // next time: put back first

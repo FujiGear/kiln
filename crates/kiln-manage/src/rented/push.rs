@@ -271,14 +271,19 @@ pub(crate) fn put_back_detail(detail: Option<serde_json::Value>, back: bool, kep
     if kept.is_empty() { d } else { detail_with(Some(d), "kept", kept.into()) }
 }
 
-/// The end of a failed swap's message: what putting it back did.
+/// The end of a failed swap's message: what putting it back did. One still to finish says what not to do meanwhile:
+/// the next connection takes back what stands where the change put files, a copy uploaded by hand in the host's file
+/// manager too (the error's "upload ... by hand" is for after it), and a server started now runs old and new files.
 pub(crate) fn put_back_words(back: bool, kept: &[String]) -> String {
     match (back, kept) {
-        (false, _) => "Some steps could not be put back yet; the next connection tries again.".into(),
+        (false, _) => format!("Some steps could not be put back yet; the next connection tries again. {PUT_BACK_PENDING}"),
         (true, []) => "Nothing on the server changed: every step was put back.".into(),
         (true, k) => format!("Every step was put back except {}: the host refused to move the new copy aside, so it stays on the server.", k.join(", ")),
     }
 }
+
+/// What not to do while a change is still to be put back (see [`put_back_words`]).
+const PUT_BACK_PENDING: &str = "Until then, don't start the server, and don't upload these files by hand (the launcher would take them back).";
 
 fn lower_first(s: &str) -> String {
     let mut c = s.chars();
@@ -362,7 +367,8 @@ pub fn recover(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) ->
         Phase::Stage | Phase::Swap => {
             progress.report(None, "an earlier change did not finish: putting the server back as it was");
             if !roll_back(s, layout, &mut j, progress)? {
-                return Err(Error::new(ErrorCode::Conflict, "An earlier change to this server did not finish and could not be put back yet. Try again."));
+                return Err(Error::new(ErrorCode::Conflict, "An earlier change to this server did not finish and could not be put back yet. Try again. Until it \
+                    is put back, don't start the server, and don't upload its files by hand (the launcher would take them back)."));
             }
         }
         Phase::Clean => {

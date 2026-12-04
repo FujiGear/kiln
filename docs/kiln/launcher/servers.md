@@ -472,7 +472,9 @@ refused with the reason; place those by hand.
    back already is left as it is, and a staged copy that was swapped in and moved back is deleted with the others. Then
    the parked trees are deleted; files a running Windows server keeps open stay listed and go at the next change. A
    launcher that stopped in the middle finds the journal at the next connection: a swap that did not finish is put
-   back; once the swap is done, only the cleanup is finished.
+   back; once the swap is done, only the cleanup is finished. Putting back takes back whatever stands where the change
+   put a unit, so a put-back still to finish (the connection broke during it) says not to start the server or upload
+   those files by hand until it has (0.2.0-dev.32.18): a copy uploaded by hand meanwhile would be taken back too.
    A host that refuses a temporary name (the STOR of a `.kiln-up-` copy, or the RNTO into place, answered 550/553;
    0.2.0-dev.32.18, a G-Portal server) gets that unit, and every one after it, uploaded under its own name in the swap
    instead, journaled too (`Stored`: put back by moving it to a `.kiln-rm-` name and deleting that; the game folder's
