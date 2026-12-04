@@ -269,6 +269,59 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `Rules { get; } -> ZoneRules` — The rules of `PlayerRuleZoneChangedEvent.To` that apply to this player (`ZoneRules.None` when exempt or none).
 - `To { get; } -> RuleZoneInfo?` — The zone now; null: none.
 
+## ProtectedTeleport `upcoming` — A streaming-aware teleport with scoped landing protection (since 0.2.0-dev.32.17).
+- `static Available { get; } -> bool` — True when protected teleports work here (the capability row is on).
+- `const Capability = "rules.protected_teleport" -> string` — The capability row: on when kiln.rules' landing read, the NoGlider and FallSpeed hooks, Kiln.Combat's falls, the...
+- `static readonly ConfirmTimeout -> TimeSpan` — How long the server's hooks and the player's game have to confirm the protection before anything moves (10 s).
+- `static readonly MaxDuration -> TimeSpan` — The longest a trip's protection can live, whatever happens: its rule set expires by itself after this.
+- `static readonly MaxSettle -> TimeSpan` — The longest `ProtectedTeleportOptions.Settle` (10 s).
+- `static readonly MaxTimeout -> TimeSpan` — The longest `ProtectedTeleportOptions.Timeout` (2 minutes).
+- `static readonly MinTimeout -> TimeSpan` — The shortest `ProtectedTeleportOptions.Timeout` (5 s).
+- `static Of(EntityId player) -> ProtectedTrip?` — The player's trip that has not ended, or null.
+- `static To(EntityId player, WorldPosition target, ProtectedTeleportOptions? options = null) -> ProtectedTrip` — Starts a protected teleport of `player` to `target` (metres).
+
+## ProtectedTeleportOptions `upcoming` — Options for `ProtectedTeleport.To`.
+- `Checkpoint { get; init; } -> bool` — Set a replication checkpoint, as the game's fast travel does (`TeleportOptions.Checkpoint`).
+- `static readonly Default -> ProtectedTeleportOptions` — The defaults: the ground search on, a replication checkpoint, 2 s of settling, 30 s to land, and back to the start...
+- `FindGround { get; init; } -> bool` — The game's ground search at the destination (`TeleportOptions.FindGround`).
+- `Recovery { get; init; } -> ProtectedTeleportRecovery` — What happens when `ProtectedTeleportOptions.Timeout` runs out.
+- `Settle { get; init; } -> TimeSpan` — How long the player keeps NoFallDamage and NoGlider after landing, 0 to `ProtectedTeleport.MaxSettle`.
+- `Timeout { get; init; } -> TimeSpan` — How long the destination may take to load and the player to land, from the move, `ProtectedTeleport.MinTimeout` to...
+- `YawDegrees { get; init; } -> double?` — Face this heading (degrees about +Y) on arrival; null keeps the current orientation.
+
+## ProtectedTeleportOutcome `upcoming` — How a protected teleport ended.
+enum: Landed, Recovered, Refused, NotMoved, TimedOut, Died, PlayerLeft, Interrupted, Canceled, WorldStopped
+
+## ProtectedTeleportRecovery `upcoming` — What a protected teleport does when the destination does not load in time.
+enum: ReturnToStart, None
+
+## ProtectedTeleportResult `upcoming` — The end of a protected teleport (`ProtectedTrip.Completion`).
+- `ProtectedTeleportResult(ProtectedTeleportOutcome Outcome, EntityId Player, WorldPosition Position, WorldPosition Target, string Reason, TimeSpan Elapsed, bool ClientConfirmed)`
+- `ClientConfirmed { get; init; } -> bool` — The player's own game confirmed the protection and the ground (false for a character with no game, such as a lab's).
+- `DisplayName { get; } -> string` — A name for logs and UI: the outcome, the player and where.
+- `Elapsed { get; init; } -> TimeSpan` — From the call to the end.
+- `Ok { get; } -> bool` — True when the player landed at the destination (`ProtectedTeleportOutcome.Landed`).
+- `Outcome { get; init; } -> ProtectedTeleportOutcome` — How it ended.
+- `Player { get; init; } -> EntityId` — The player.
+- `Position { get; init; } -> WorldPosition` — Where the player is at the end (0 when unknown).
+- `Reason { get; init; } -> string` — Why it did not land; "" when `ProtectedTeleportResult.Ok`.
+- `Target { get; init; } -> WorldPosition` — The position asked for.
+
+## ProtectedTrip `upcoming` — One protected teleport (`ProtectedTeleport.To`): its phase, and its result when it ends.
+- `Cancel() -> bool` — Ends the trip now: the protection goes at once, the player stays where they are, and the result is...
+- `Completion { get; } -> Task<ProtectedTeleportResult>` — Completes once, on the tick thread, when the trip ends.
+- `DisplayName { get; } -> string` — A name for logs and UI: the trip, the player, the target and the phase.
+- `Id { get; } -> uint` — The trip's number, unique in the process (never 0).
+- `Owner { get; } -> string` — Id of the mod that started it ("kiln" outside mod code); its rule set carries the same owner.
+- `Phase { get; } -> ProtectedTripPhase` — Where it is now.
+- `Player { get; } -> EntityId` — The player it moves.
+- `Recovering { get; } -> bool` — True while it brings the player back to the start (the destination did not load in time).
+- `Start { get; } -> WorldPosition` — Where the player was when it started (where `ProtectedTeleportRecovery.ReturnToStart` brings them).
+- `Target { get; } -> WorldPosition` — The position asked for.
+
+## ProtectedTripPhase `upcoming` — Where a protected teleport is.
+enum: Protecting, Moving, Streaming, Landing, Settling, Ended
+
 ## RuleExemptions `0.2.44` — Who a rule does not apply to.
 - `Admins { get; init; } -> bool` — Players Kiln.Permissions counts as admins (an admin group, the game's admin rights).
 - `Groups { get; init; } -> IReadOnlyCollection<string>` — Players in any of these Kiln.Permissions groups (`kiln/config/permissions.json`: their own, their server user...
