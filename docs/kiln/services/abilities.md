@@ -383,6 +383,82 @@ Since 0.2.0-dev.32.16, `NativeCall` resolves the `keen::ImpactVariable` stride a
   attribute code (AttrFind/AttrAdd, formulas re-run; Mana `0x4d7229a8`/`0x6aa2574e`, max `0x17536777`; Stamina
   `0x92410664`/`0x04b6aa8b`, max `0xf443c410`; SpecialAbility `0x9aec7fc4`/`0x046f1fb4`, max `0x9573465b`).
 
+## Harvesting (since 0.2.0-dev.32.17)
+
+`Harvesting.Hit(entity, player)` gives one plant, bush, tree, rock or ore vein a harvesting hit credited to a player, so
+the game makes its own drops: the node's yield, the player's skill bonuses, regrowth where the game regrows, into the
+player's backpack or onto the ground as the game decides (a felled tree falls). Kiln adds no loot. Pass a wild node or a
+planted crop: Kiln hits the crop's current growth stage itself, so a mod never needs the game's entity names. Server
+only (a dedicated server, or a game that hosts its world), tick thread. **Both methods throw
+`InvalidOperationException` off the tick thread**, even when the capability is pending/off or the caller is a joined
+client. Post to the tick thread with `Scheduler.Post`, as for `World`'s entity reads.
+
+```csharp
+var r = Harvesting.Hit(crop, player);           // HarvestResult
+if (!r.Ok) Log.Info($"not harvested: {r}");     // Status + Reason
+var t = Harvesting.TargetOf(crop);              // what a hit would land on, without hitting
+if (t.Ok && t.Planted) Log.Info($"{t.DisplayName} is ready to hit ({t.Resource})");
+```
+
+| `HarvestStatus` | Meaning |
+|---|---|
+| `Ok` | The hit is on its way (the game applies it in its next step); `Impact` is the short-lived impact entity |
+| `NotHarvestable` | Nothing to hit: not a resource node, a creature, a crop whose current stage is not a node yet, or one gathered by hand with E (use `Gameplay.Inject.Loot` for those) |
+| `NotLoaded` | The entity, or the crop's current growth stage, is not in the server world |
+| `WrongSide` | A game joined to a server: the server harvests |
+| `Unavailable` | Capability `abilities.harvest` is off or pending; `Reason` says why. Returned on the tick thread rather than throwing for that state |
+| `NotAPlayer` | The entity to credit is not a player in the game |
+
+`HarvestResult` also gives `Target` (the entity hit), `Planted` (the target is a planted crop's stage), `Resource`
+(`Wood` or `Stone`: the game's kind; `Other` for a kind a game update adds), `Template`, `TemplateName` and the
+never-null `DisplayName` / `DisplayNameSource`.
+
+**What qualifies.** The game's resource nodes: every entity whose template has the game's `MiningNode` (534 templates
+on server 27094742: trees, bushes, wild plants such as `Scatter_Loot_*_harvest`, rocks, clay and ore veins). A planted
+crop is a growing plant whose `DynamicUpgrade.entityId` names its current stage; Kiln hits that stage when it is a node
+(Aloe: `b_harvest_small`, `c_harvest`, `d_driedUp`; the seedling stage is gathered with E). Entities with `Actor` are
+never hit, even the enemies whose templates also carry `MiningNode`. Which stage counts as ripe is the mod's choice:
+an earlier node stage gives fewer drops.
+
+**The hit.** Kiln's own Impact program
+`managed/services/Kiln.Abilities/Harvest/programs/harvest_hit.kimp` (GUID `6b696c6e-6861-7276-8000-000000000001`,
+embedded in Kiln.Abilities, registered in each world's ImpactRegistry on first use) runs through `RunProgram` at the
+node with `Root` = the player and calls the game's `applyDamage` from the player at the node: blunt, wood, stone, metal
+and explosion 100000 (a large hit intended to empty the node; the game's damage rules still decide the outcome), no
+hit reaction, no push-back, attack category left unconnected (Other) and the game's `Skill` weapon category. Explosion
+is a damage channel, not an area attack: the program calls `applyDamage` once with the resolved target, with no
+collision search, radius or neighbouring-target loop. Kiln finds that category
+in the game's item registry by its type name at run time (no GUID compiled in); Kiln's gem triggers skip a `Skill`
+hit, so a harvest never fires them. The game's `mining_node_events` turns the resulting `HitEvent` into drops,
+as for a player's swing. `RunProgram` also sets the impact hierarchy's permission-check entity to the player. Kiln
+adds no separate ownership/base-protection bypass or check; unlike Auto Loot's surrounding selection loop, this API
+does not exclude save zones or player-placed props. The calling mod chooses which nodes to harvest. Whether every
+protected-base case matches a player's swing has **not been verified in game**. `Ok` means the hit was queued, not
+that it was accepted or that drops appeared.
+Evidence: [docs/re/combat.md](../../re/combat.md) "Resource nodes and harvest hits".
+
+Entity ids are read afresh on each call, never cached as node classifications or growth stages. They identify what is
+loaded **now**, not an earlier occupant of the same id; keep an `EntityRef` and check `IsAlive` before using a stored
+id. `TargetOf` is not a reservation. A missing stage is `NotLoaded`, and a stage that is an Actor or not a node is
+refused. A stale stage id reused for another eligible node cannot be distinguished by the bare `DynamicUpgrade.entityId`
+alone; neither it nor the hit's target config carries a generation stamp. Despawn/reuse between queueing the impact
+and its next-step execution remains unverified.
+
+**Why not `Combat.Damage`.** A node has no `Health` component until its first real hit (its template has only
+`Destructible`; the game adds `Health` when the first hit lands), so `Combat.Damage` finds no health and returns
+`Dropped` before any game call, whatever the attacker, the damage or `AsGameHit`. Combat.Damage stays as it is.
+
+**Capability `abilities.harvest`** (managed, session). On with what `abilities.buffs` needs (kiln.abilities' natives,
+programs and instance hooks; kiln.spawn with components), kiln.players, kiln.world with template reads
+(0.2.0-dev.32.9), kiln.types describing `MiningNode.resourceType` and `DynamicUpgrade.entityId`, kiln.assets'
+resource reads, and the item registry's `Skill` category. Pending until a server world is here; `WrongSide` in a game
+joined to a server; held (`SymbolMissing`) on a build whose types or item registry lack those parts, so a call answers
+`Unavailable` instead of failing.
+
+Unverified in game for 0.2.0-dev.32.17: no lab run of Kiln's own program (the same hit as Kiln Auto Loot's smash,
+proven in game, and Archer's Aloe test with it); `DynamicUpgrade.entityId` is read from the game's reflection, not
+observed live.
+
 ## Using an item (since 0.2.0-dev.30.3, mod API 0.2.13)
 
 `Abilities.UseItem(player, slot)` makes a player use the consumable in one of their own slots the way the game does

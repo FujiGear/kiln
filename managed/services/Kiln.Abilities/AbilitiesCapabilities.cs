@@ -64,6 +64,7 @@ internal static class AbilitiesCaps
             ModLog.Warn($"kiln.abilities: its sigdb features were not lowered: {e.Message}");
         }
         RefreshBuffs();
+        HarvestCaps.Refresh();  // abilities.harvest (since 0.2.0-dev.32.17): the buffs' route, aimed by the game's data
         ReportNatives();
         try
         {
@@ -93,8 +94,7 @@ internal static class AbilitiesCaps
     {
         try
         {
-            var now = DecideBuffs(Status(), Row("kiln.abilities"), Row("abilities.natives"), Row("abilities.programs"),
-                Row("abilities.instances"), Spawn.Available, Spawn.Available && Spawn.SupportsComponents, Row("kiln.spawn"));
+            var now = BuffsNow();
             ServiceCaps.Report(Buffs, now.State, now.Reason, now.Text);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or TypeInitializationException
@@ -103,6 +103,12 @@ internal static class AbilitiesCaps
             ModLog.Warn($"kiln.abilities: {Buffs} was not reported: {e.Message}");
         }
     }
+
+    /// <summary>The <c>abilities.buffs</c> row decided now (<see cref="DecideBuffs"/>): also what an Impact program
+    /// Kiln runs at an entity needs (Harvest's hit).</summary>
+    internal static (CapabilityState State, CapabilityReason Reason, string Text) BuffsNow() =>
+        DecideBuffs(Status(), Row("kiln.abilities"), Row("abilities.natives"), Row("abilities.programs"),
+            Row("abilities.instances"), Spawn.Available, Spawn.Available && Spawn.SupportsComponents, Row("kiln.spawn"));
 
     private static unsafe void ReportNatives()
     {

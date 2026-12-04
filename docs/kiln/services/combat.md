@@ -108,6 +108,10 @@ Combat.SetInvulnerable(player, false);
 - The engine applies at most 4 different impacts to one target per step; Kiln keeps further Kiln hits on a target for
   the following steps (`CombatStatus.HitsDeferred`), so many hits in one step all apply, a few steps later.
 - Dropped: canceled by a handler, the target is invulnerable, gone, or has no `CombatFlags.handleHits` (props).
+- **Harvesting is not a Damage call.** A plant, bush, tree, rock or ore vein has no `Health` until its first real hit,
+  so `Damage` answers `Dropped` there (and `GetHealth` is null), and Kiln's true damage is not the game's harvesting
+  hit anyway. To harvest one with the game's own drops, credited to a player, use `Harvesting.Hit(entity, player)`
+  (Kiln.Abilities, since 0.2.0-dev.32.17: [abilities.md](abilities.md) "Harvesting"). `Damage` is unchanged.
 - God mode: damage hits are dropped before they apply (no reaction either); health lost any other way (fall damage,
   drowning) is restored at the next Pre, before the game's death check; `SetHealth` cannot take a god entity below 1.
   Healing still works. Several mods may hold it; it ends when the last one lets go or unloads.

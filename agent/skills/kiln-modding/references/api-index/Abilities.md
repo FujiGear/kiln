@@ -546,6 +546,31 @@ enum: Hit, Crit, Kill, Backstab, HitTaken, Passive
 - `EndAtRejoin { get; init; } -> bool` — The buff also goes at the player's next join (Living Legends, PR #47 review).
 - `Source { get; init; } -> EntityId` — The impact's root (credit, faction checks), as GrantBuff's `source`; none: the target.
 
+## Harvesting `upcoming` — One harvesting hit on one plant, bush, tree, rock or ore vein, credited to a player, so the game makes its own drops: the node's yield, the player's skill bonuses...
+- `const Capability = "abilities.harvest" -> string` — The capability row of `Harvesting.Hit` and `Harvesting.TargetOf`: `abilities.harvest`.
+- `static Hit(EntityId entity, EntityId player) -> HarvestResult` — Gives `entity` one harvesting hit credited to `player`: the game makes the drops a player's hit makes (its yield...
+- `static TargetOf(EntityId entity) -> HarvestResult` — What `Harvesting.Hit` would hit for `entity` now, without hitting: `HarvestResult.Ok` when it can be harvested, with...
+
+## HarvestResource `upcoming` — What a resource node gives when it is hit: the game's kind of gathered resource.
+enum: Other, Wood, Stone
+
+## HarvestResult `upcoming` — The answer of `Harvesting.Hit` or `Harvesting.TargetOf`: whether the entity was (or can be) harvested with a hit, which entity the hit lands on, and why not.
+- `DisplayName { get; init; } -> string` — The name players see for the target (or for `HarvestResult.Entity` when there is no target), never null or empty...
+- `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `HarvestResult.DisplayName` comes from.
+- `Entity { get; } -> EntityId` — The entity you asked about.
+- `Impact { get; init; } -> EntityId` — The short-lived impact entity that delivers the hit (`Harvesting.Hit`; it removes itself about a second later).
+- `Ok { get; } -> bool` — True when the hit was sent to the game (`Harvesting.Hit`) or the entity can be harvested now (`Harvesting.TargetOf`).
+- `Planted { get; init; } -> bool` — The target's growth stage belongs to a growing plant (`HarvestResult.Entity` is the planted crop).
+- `Reason { get; } -> string?` — Why not; null when `HarvestResult.Ok`.
+- `Resource { get; init; } -> HarvestResource` — What the target gives when hit (the game's kind); `HarvestResource.Other` when there is no target.
+- `Status { get; } -> HarvestStatus` — How it went.
+- `Target { get; init; } -> EntityId` — The entity the hit lands on: `HarvestResult.Entity` itself for a plant, bush, tree, rock or ore vein, or a planted...
+- `Template { get; init; } -> Guid?` — The target's template, when there is a target.
+- `TemplateName { get; init; } -> string?` — The target's template name (the game's debug name), when there is a target.
+
+## HarvestStatus `upcoming` — How a `Harvesting.Hit` or a `Harvesting.TargetOf` went.
+enum: Ok, NotHarvestable, NotLoaded, WrongSide, Unavailable, NotAPlayer
+
 ## ImpactBuffEvent — applyBuff ran (args: 0 buff type, 1 target, 2 damage setup, 4 duration).
 - `Buff { get; } -> Guid` — The buff type's GUID (argument 0); empty when it is not connected.
 - `Duration { get; } -> TimeSpan` — The buff's duration (argument 4); zero when it is not connected.

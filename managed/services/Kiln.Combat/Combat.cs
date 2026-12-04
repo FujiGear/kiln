@@ -319,6 +319,10 @@ public static unsafe partial class Combat
     /// <see cref="EntityHurtEvent"/> first (unless <see cref="DamageOptions.AsGameHit"/>); a canceled event gives a
     /// Dropped result. The hit applies in the engine's next hit conclusion (this step when called in Pre); the task
     /// completes on the tick thread at the next Pre after that.</summary>
+    /// <remarks>Harvesting does not go through Damage: a plant, bush, tree, rock or ore vein has no health until its first
+    /// real hit, so Damage gives a Dropped result there, and its hit is not the game's harvesting hit. To harvest one with
+    /// the game's own drops, credited to a player, call <c>Harvesting.Hit(entity, player)</c> (Kiln.Abilities, since
+    /// 0.2.0-dev.32.17; docs/kiln/services/abilities.md "Harvesting").</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Service)]
     public static Task<HitResult> Damage(EntityId target, int amount, EntityId attacker = default, DamageOptions? options = null)

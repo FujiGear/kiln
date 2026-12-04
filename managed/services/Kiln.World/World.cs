@@ -180,6 +180,32 @@ public static unsafe partial class World
         return true;
     }
 
+    /// <summary>kiln.world here reads template values (<see cref="TryReadTemplate{T}"/>, <see cref="ReadTemplateBytes"/>):
+    /// its table has template_component (since 0.2.0-dev.32.9). False without kiln.world. Any thread.</summary>
+    internal static bool HasTemplateReads
+    {
+        get
+        {
+            var t = WorldNative.T;
+            return t != null && t->Header.Size >= sizeof(TemplateComponentTable) && ((TemplateComponentTable*)t)->TemplateComponent != null;
+        }
+    }
+
+    /// <summary>A copy of the entity's template value of <paramref name="component"/> (as <see cref="TryReadTemplate{T}"/>
+    /// reads it, all of its bytes), or null when the entity's template has none or kiln.world is older. Used by
+    /// Kiln.Abilities' Harvest (since 0.2.0-dev.32.17) to read a template field at the offset kiln.types names.</summary>
+    [TickThreadOnly]
+    internal static byte[]? ReadTemplateBytes(EntityId entity, string component)
+    {
+        var t = Tick("World.ReadTemplateBytes");
+        if (entity.IsNone || t->Header.Size < sizeof(TemplateComponentTable)) return null;
+        var read = ((TemplateComponentTable*)t)->TemplateComponent;
+        uint size = 0;
+        var p = read == null ? null : read(entity.Value, ComponentHash(component), &size);
+        if (p == null || size == 0 || size > 1 << 16) return null;
+        return new ReadOnlySpan<byte>(p, (int)size).ToArray();
+    }
+
     /// <summary>Copies <paramref name="value"/> into the entity's component at <paramref name="offset"/>, as a raw store:
     /// the game is not told. False when the entity has no such component or it doesn't fit. It keeps working as before;
     /// what replaces it depends on what the value is: see <see cref="WriteRaw{T}"/>.</summary>
