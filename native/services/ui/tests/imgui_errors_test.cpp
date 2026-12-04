@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef IMERR_BASE
@@ -251,7 +252,8 @@ static void test_unbalanced() {
     CHECK(lines_with("Missing End()") == 1);
     CHECK(lines_with("window \"Mod window\"") >= 1);
     for (const auto& l : g_lines) CHECK(has(l, "mod:test"));
-    CHECK(lines_with("Missing PopStyleColor()") == 0 || lines_with("Missing PopStyleColor()") == 1);
+    // One warning per recovery site: ImGui's inner window recovery, and the scope's caller-window recovery.
+    CHECK(lines_with("Missing PopStyleColor()") == 2);
     CHECK(lines_with("too many") == 0);  // no pop past what the mod pushed
 }
 
@@ -383,6 +385,134 @@ static void test_disabled_recovery() {
     end_frame();
 }
 
+static void test_disabled_service_unwind() {
+    std::printf("ImGui recovers a mod child before service cleanup can leak disabled alpha\n");
+    install(imerr::Mode::Log);
+    // ui.cpp's scope_unwind calls widgets_unwind after the push counters: it may EndChild before recover runs.
+    imerr::install(imerr::Mode::Log, imerr::Sinks{&sink_log, &sink_name, &sink_break},
+                   imerr::ScopeHooks{&hook_save, +[](const uint64_t* extra, const ImGuiErrorRecoveryState& at) {
+                       hook_unwind(extra, at);
+                       if (GImGui->CurrentWindowStack.Size > at.SizeOfWindowStack &&
+                           (GImGui->CurrentWindow->Flags & ImGuiWindowFlags_ChildWindow)) ImGui::EndChild();
+                   }});
+    begin_frame();
+    ImGui::Begin("Kiln service-unwind host");
+    const float alpha = ImGui::GetStyle().Alpha;
+    const uint64_t scope = imerr::scope_begin(7);
+    ImGui::BeginChild("mod service child", ImVec2(100, 60));
+    ImGui::BeginDisabled(false);
+    imerr::scope_end(scope);
+    CHECK(ImGui::GetStyle().Alpha == alpha);
+    CHECK(GImGui->DisabledStackSize == 0);
+    CHECK(GImGui->ItemFlagsStack.Size == 1);
+    ImGui::End();
+    end_frame();
+    ImGui::GetStyle().Alpha = alpha;
+}
+
+static void test_child_table_recovery() {
+    std::printf("a table inside a mod child is progress even when EndTable does not end a window\n");
+    for (bool service_unwind : {false, true}) for (bool scrolling : {false, true}) {
+        install(imerr::Mode::Log);
+        if (service_unwind) {
+            // Like widgets_unwind's plain-child path: only end a child belonging to this scope. Recovery must run
+            // before this hook, otherwise EndChild would run with the scrolling table still using that child.
+            imerr::install(imerr::Mode::Log, imerr::Sinks{&sink_log, &sink_name, &sink_break},
+                           imerr::ScopeHooks{&hook_save, +[](const uint64_t* extra, const ImGuiErrorRecoveryState& at) {
+                               hook_unwind(extra, at);
+                               while (GImGui->CurrentWindowStack.Size > at.SizeOfWindowStack &&
+                                      (GImGui->CurrentWindow->Flags & ImGuiWindowFlags_ChildWindow)) ImGui::EndChild();
+                           }});
+        }
+        begin_frame();
+        ImGui::Begin("Kiln table host");
+        CHECK(ImGui::BeginTable("Kiln outer table", 2));
+        ImGui::TableNextColumn();
+        ImGuiWindow* host = GImGui->CurrentWindow;
+        ImGuiTable* table = GImGui->CurrentTable;
+        const int windows = GImGui->CurrentWindowStack.Size;
+        const int tables = GImGui->TablesTempDataStacked;
+        const uint64_t scope = imerr::scope_begin(7);
+        if (scrolling) {
+            CHECK(ImGui::BeginTable("mod scrolling table", 2, ImGuiTableFlags_ScrollY, ImVec2(150, 100)));
+            ImGui::TableNextColumn();
+        } else {
+            ImGui::BeginChild("mod child", ImVec2(150, 100));
+        }
+        CHECK(ImGui::BeginTable("mod inner table", 2));
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted("mod cell");
+        imerr::scope_end(scope);
+        CHECK(GImGui->CurrentWindow == host);
+        CHECK(GImGui->CurrentTable == table);
+        CHECK(GImGui->CurrentWindowStack.Size == windows);
+        CHECK(GImGui->TablesTempDataStacked == tables);
+        // Finish the red case safely instead of letting the incorrect current window obscure the assertions above.
+        while (GImGui->CurrentWindowStack.Size > windows) {
+            if (GImGui->CurrentTable && GImGui->CurrentTable->InnerWindow == GImGui->CurrentWindow) ImGui::EndTable();
+            else ImGui::EndChild();
+        }
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted("Kiln continues in its own table");
+        ImGui::EndTable();
+        ImGui::End();
+        end_frame();
+        CHECK(!box_shown());
+    }
+}
+
+static void test_popup_recovery() {
+    std::printf("nested windows in a mod popup or modal leave Kiln's popup and stacks alone\n");
+    install(imerr::Mode::Log);
+    for (bool modal : {false, true}) {
+        begin_frame();
+        ImGui::Begin("Kiln popup host");
+        ImGui::OpenPopup("Kiln popup");
+        CHECK(ImGui::BeginPopup("Kiln popup"));
+        ImGuiWindow* host = GImGui->CurrentWindow;
+        const Stacks before = stacks();
+        const int popups = GImGui->BeginPopupStack.Size;
+        const uint64_t scope = imerr::scope_begin(7);
+        ImGui::OpenPopup("mod popup");
+        CHECK(modal ? ImGui::BeginPopupModal("mod popup") : ImGui::BeginPopup("mod popup"));
+        ImGui::BeginChild("mod nested child", ImVec2(100, 60));
+        ImGui::Begin("mod nested window");
+        ImGui::TextUnformatted("a line");
+        imerr::scope_end(scope);
+        CHECK(GImGui->CurrentWindow == host);
+        CHECK(GImGui->BeginPopupStack.Size == popups);
+        CHECK(same(stacks(), before));
+        ImGui::TextUnformatted("Kiln continues inside its own popup");
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        ImGui::End();
+        end_frame();
+        CHECK(!box_shown());
+    }
+    for (const auto& line : g_lines) CHECK(has(line, "mod:test"));
+}
+
+static void test_report_once_threads() {
+    std::printf("one log per site under concurrent reports\n");
+    install(imerr::Mode::Log);
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(nullptr);  // workers report without touching any live render context
+    std::vector<std::thread> workers;
+    for (int n = 0; n < 8; ++n) workers.emplace_back([] {
+        for (int hit = 0; hit < 128; ++hit) imerr::report(imerr::Kind::Check, __FILE__, __LINE__, "concurrent check");
+    });
+    for (auto& worker : workers) worker.join();
+    ImGui::SetCurrentContext(ctx);
+    CHECK(imerr::hits() == 1024);
+    CHECK(imerr::logged() == 1);
+    CHECK(g_lines.size() == 1);
+    int evaluated = 0;
+    IM_ASSERT(++evaluated == 1);
+    CHECK(evaluated == 1);
+    IM_ASSERT_USER_ERROR(++evaluated == 0, "expression evaluated once");
+    CHECK(evaluated == 2);
+}
+
 static void test_hard_assert_and_break() {
     std::printf("a hard IM_ASSERT and IM_DEBUG_BREAK\n");
     install(imerr::Mode::Log);
@@ -495,6 +625,10 @@ int main() {
     test_end_too_many();
     test_kiln_table_and_tab_bar_stay();
     test_disabled_recovery();
+    test_disabled_service_unwind();
+    test_child_table_recovery();
+    test_popup_recovery();
+    test_report_once_threads();
     test_hard_assert_and_break();
     test_show_and_break_modes();
     test_scopes();

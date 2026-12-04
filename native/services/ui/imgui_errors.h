@@ -12,12 +12,12 @@
 //    (Sinks::debug_break; never without one).
 //  - Recovered: a draw scope (scope_begin / scope_end: kiln.ui around each frame callback with its subscriber's owner,
 //    Kiln.Ui around each mod callback through kiln_ui.h draw_scope_begin / draw_scope_end) ends what its drawing left
-//    open, innermost first: kiln.ui's own (ScopeHooks::unwind: the slots' colour, spacing and font pushes, kiln.ui.widgets'
-//    panels, lists and child windows), then what ImGui's error recovery ends, limited to what began inside the scope
+//    open, innermost first: what ImGui's error recovery ends, limited to what began inside the scope
 //    (recover(): windows, child windows, tables, tab bars, multi-selects, a menu bar, trees, groups, IDs, disabled blocks,
 //    colours, item flags, spacings, focus scopes; fonts are left to Kiln's looks; a table, tab bar or menu bar Kiln began
 //    around the drawing stays open, which ImGui's own ErrorRecoveryTryToRecoverState would end), and checks a SetCursorPos
-//    left with no item after it while that drawing's owner is still the one to name.
+//    left with no item after it while that drawing's owner is still the one to name. ScopeHooks::unwind then reconciles
+//    the slots' push counters and kiln.ui.widgets' panel/list records with the recovered stacks.
 //  - Refused: end_allowed() refuses an End or EndChild that would end a window begun outside the innermost scope (Kiln's
 //    own window around a mod's drawing), and an EndChild with no child window open (ImGui would end the window instead).
 // ImGui's own recovery at each End and at the frame's end stays on (io.ConfigErrorRecovery). Nothing here limits what a
@@ -56,8 +56,8 @@ struct Sinks {
     void (*debug_break)() = nullptr;                                   // a breakpoint, only with a debugger attached
 };
 
-// kiln.ui's own part of a draw scope (ui.cpp): `save` fills `extra` at the begin, `unwind` undoes from it at the end, before
-// ImGui's recovery; `at_begin` is ImGui's stack sizes at the begin (nothing below them is popped). Up to sizeof(Extra) bytes.
+// kiln.ui's own part of a draw scope (ui.cpp): `save` fills `extra` at the begin, `unwind` reconciles it after ImGui's
+// recovery; `at_begin` is ImGui's stack sizes at the begin (nothing below them is popped). Up to sizeof(Extra) bytes.
 using Extra = uint64_t[8];
 struct ScopeHooks {
     void (*save)(uint64_t* extra) = nullptr;
@@ -322,6 +322,7 @@ inline void recover(const Scope& s) {
         end_while(floor, [&] { return g.DisabledStackSize; }, __LINE__, "Missing EndDisabled()", [] { ImGui::EndDisabled(); });
     };
     for (int c = g.CurrentWindowStack.Size; c > at.SizeOfWindowStack;) {
+        const int tables = g.TablesTempDataStacked;
         ImGuiWindow* w = g.CurrentWindow;
         const auto& ws = g.CurrentWindowStack.back();
         const int override = ws.DisabledOverrideReenable && w->RootWindow == w ? 1 : 0;
@@ -338,7 +339,9 @@ inline void recover(const Scope& s) {
             missing(__LINE__, "Missing End()");
             ImGui::End();
         }
-        if (g.CurrentWindowStack.Size >= c) break;
+        // A non-scrolling table inside a child uses that child's window: EndTable lowers only table depth.
+        // It is progress too; keep going until the mod's child/outer table ends, without touching the caller's table.
+        if (g.CurrentWindowStack.Size >= c && g.TablesTempDataStacked >= tables) break;
         c = g.CurrentWindowStack.Size;
     }
     // fewer windows than at the begin (the guard refuses an End too many; a fault, a slot it does not guard): nothing to
@@ -381,14 +384,16 @@ inline void recover(const Scope& s) {
     if (w->DC.IsSetPos && (!s.set_pos || moved)) ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries();
 }
 
-// Ends the innermost scope: kiln.ui's part, then recover(), while its owner is still current.
+// Ends the innermost scope while its owner is still current. ImGui first: the service's widget unwinder may end a
+// child window, which is unsafe while that child's tables or disabled blocks are still open. The service then drops
+// stale widget records and reconciles push counters with the stacks ImGui already recovered.
 inline void end_innermost() {
     auto& ss = scopes();
     const Scope s = ss.at.back();
     ImGuiContext* g = GImGui;
     if (g && g->WithinFrameScope && g->CurrentWindow) {
-        if (const auto unwind = state().scope_hooks.unwind) unwind(s.extra, s.imgui);
         recover(s);
+        if (const auto unwind = state().scope_hooks.unwind) unwind(s.extra, s.imgui);
     }
     ss.at.pop_back();
 }

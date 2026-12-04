@@ -154,8 +154,8 @@ bool imgui_error_owner(uint64_t owner, char* buf, size_t cap) {
 void imgui_error_break() {
     if (IsDebuggerPresent()) __debugbreak();  // never without a debugger: a breakpoint nobody catches ends the game
 }
-// A draw scope's kiln.ui part: the slots' pushes and kiln.ui.widgets' mark at its begin, unwound at its end before
-// ImGui's recovery (pushes first: the innermost, then the panels, lists and child windows around them).
+// A draw scope's kiln.ui part: the slots' pushes and kiln.ui.widgets' mark at its begin. After ImGui's recovery,
+// reconcile the push counters and discard widget records whose windows were recovered (never end a child with an open table).
 struct ScopeExtra {
     kui_draw::PushDepths pushes;
     WidgetsMark mark;
