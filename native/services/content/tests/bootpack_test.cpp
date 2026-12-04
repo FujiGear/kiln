@@ -4,6 +4,17 @@
 #include "text_test.cpp"
 #undef main
 
+// on_world below reaches sync_world's clone and registry paths; since text_test.cpp's 0.2.0-dev.32.17 cases the link keeps
+// them, and their kitbash and registry_live.cpp pieces are not built here (same stubs as lateref_test.cpp)
+namespace kc {
+void set_kitbash_item(const uint8_t*) {}
+size_t placeholder_clear_programs(KitbashOut*) { return 0; }
+bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
+bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
+    return true;
+}
+}  // namespace kc
+
 namespace {
 int boot_checks = 0;
 #define CHECK(value) do { ++boot_checks; check((value), #value); } while (0)
