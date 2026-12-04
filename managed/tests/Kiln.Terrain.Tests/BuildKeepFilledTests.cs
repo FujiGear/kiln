@@ -27,7 +27,7 @@ public sealed class BuildKeepFilledTests
         return kiln;
     }
 
-    // actors 96101-96199: Build's history lives for the process, so no other test of this suite may use them (96101-96110 used)
+    // actors 96101-96199: Build's history lives for the process, so no other test of this suite may use them (96101-96112 used)
     private static BuildOptions Keep(uint actor) => new() { Actor = new EntityId(actor), KeepFilledContainers = true };
 
     // a chest that has been in the world a while: its inventory is set up
@@ -207,5 +207,35 @@ public sealed class BuildKeepFilledTests
         Assert.Equal(0, r.PropsKept);
         Assert.Equal(1, r.PropsCleared);
         Assert.Null(kiln.Run(() => Build.Prop(full)));
+    }
+
+    // tx.Options and job.Options carry the switch: a removal that joins the edit's undo step keeps the filled chest too.
+    // Fails on the first 0.2.0-dev.32.18 merge: BuildTransaction copied actor, flags, label and timeout but not the switch,
+    // so RemoveProp(chest, tx.Options) destroyed the items.
+    [Fact]
+    public void A_removal_that_joins_a_transaction_or_a_job_keeps_the_switch()
+    {
+        using var kiln = Start(out var items, out var template);
+        var chest = Chest(kiln, items, template);
+        items.Put(chest, 0, Wood, 20);
+
+        var r = kiln.Run(() =>
+        {
+            using var tx = Build.BeginTransaction(Keep(96111));
+            Assert.True(tx.Options.KeepFilledContainers);
+            return Build.TryRemoveProp(chest, tx.Options);
+        });
+        Assert.Equal(PropRemoveRefusal.HoldsItems, r.Refusal);
+        Assert.NotNull(kiln.Run(() => Build.Prop(chest)));
+        Assert.Equal(20, items.Of(chest).Slots[0].Count);
+
+        var box = new CellBox(64, 104, 64, 1, 1, 1);   // the job writes on a later tick: its options are live now
+        var job = kiln.Run(() => Build.StartJob(box, (_, _) => Voxel.Of(3), Keep(96112)));
+        var options = job.Options;
+        Assert.True(options.KeepFilledContainers);
+        Assert.Equal(PropRemoveRefusal.HoldsItems, kiln.Run(() => Build.TryRemoveProp(chest, options)).Refusal);
+        Assert.NotNull(kiln.Run(() => Build.Prop(chest)));
+        kiln.Run(job.Cancel);
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
     }
 }
