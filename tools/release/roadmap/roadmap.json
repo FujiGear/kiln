@@ -5512,6 +5512,12 @@
           "title": "Command suggestions and the held item",
           "text": "A mod's chat command can suggest its arguments as a player types them (Tab in chat, and the Commands page), and mods on the game client can see which item the player holds.",
           "area": "api"
+        },
+        {
+          "title": "Props at any size",
+          "text": "Building mods such as Shaper can place props (furniture, decorations, chests) bigger or smaller, and undo and redo keep the size. Kiln keeps the size across restarts while the mod is installed.",
+          "area": "api",
+          "gamePending": true
         }
       ]
     },
