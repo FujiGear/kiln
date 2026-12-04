@@ -344,6 +344,66 @@ typedef struct KilnBuildBreakResult {
     KilnBuildResult write;      /* underlying writer report; cells_changed may be PLANNED on a failed write */
 } KilnBuildBreakResult;
 
+/* ==================================================================== Prepared block writes (write_blocks) ====== */
+/* Since 0.2.0-dev.32.18 (the version stays 1; check header.size and the kiln.caps row build.patches). The caller hands
+ * whole commit blocks (KilnBuildGrid.block cells per edge, each block at a multiple of it), each with its new cells and,
+ * per cell, whether to leave it, write it, or write it only while the world still holds an expected value (a cell
+ * compare-and-write: a cell that changed since the caller read it is left as it is and counted in cells_kept; the rest
+ * of its block is still written). One call, per block in order: read the block, set its cells, commit the block once
+ * when a cell changed (the store commit write uses), read it back. Kiln save regions are kept once for the call.
+ * write's rules: zones (RESPECT_ZONES, `actor`) and player bases (unless IN_BASES) are checked on each block's changed
+ * cells before anything commits, and a refusal writes nothing; TRANSIENT and GAME_SAVE as for write. Without UNLOADED
+ * the call stops at the first block whose streaming tiles are not loaded, asks the game for them (as ready does) and
+ * reports the blocks before it as done with KILN_BUILD_R_NOT_LOADED: call again for the rest in a later step.
+ * Results:
+ *   KILN_OK                    `done` blocks were done (all of them unless KILN_BUILD_R_NOT_LOADED)
+ *   KILN_ERR_INVALID_ARGUMENT  a short record, edge not the grid's block, an origin off the block grid, out of write's
+ *                              bounds or given twice, a NULL array the call needs, a mode above EXPECT, DRY_RUN, a
+ *                              reserved field not 0, TRANSIENT with UNLOADED or GAME_SAVE
+ *   KILN_ERR_WRONG_THREAD      not the tick thread
+ *   KILN_ERR_UNAVAILABLE       writes are off, no server world runs, the save-region hook is missing for a kept write,
+ *                              or the transient journal refused (status.detail says why); nothing was written
+ *   KILN_ERR_REVOKED           a zone or a base refused block `at` (flags ZONE or BASE, zone = the zone or altar);
+ *                              nothing was written
+ *   KILN_ERR_INTERNAL          the engine's writer faulted at block `at` (writes are off now): the blocks before it
+ *                              are done (before/after filled), block `at` may be committed in part (its `before` is
+ *                              filled); at = UINT32_MAX when the call faulted before any commit (nothing was written) */
+enum {
+    KILN_BUILD_CELL_LEAVE = 0,  /* not written, not compared: the world's cell stays */
+    KILN_BUILD_CELL_WRITE = 1,  /* written */
+    KILN_BUILD_CELL_EXPECT = 2, /* written only while the world holds `expected` there; otherwise left (cells_kept) */
+};
+typedef struct KilnBuildBlockWrite {
+    uint32_t size;             /* in: sizeof(KilnBuildBlockWrite) */
+    uint32_t flags;            /* KILN_BUILD_F_* (not DRY_RUN) */
+    uint32_t edge;             /* cells per block edge: KilnBuildGrid.block */
+    uint32_t count;            /* blocks; 0 is a call that does nothing */
+    const int32_t* origins;    /* count * 3: each block's low corner (cell coordinates, multiples of edge), distinct */
+    const KilnVoxel* cells;    /* count * edge^3, block after block, each x fastest: the new values */
+    const uint8_t* modes;      /* optional, same layout: KILN_BUILD_CELL_*; NULL = every cell WRITE (EXPECT when
+                                  `expected` is given) */
+    const KilnVoxel* expected; /* same layout; needed when a cell's mode is EXPECT, else may be NULL */
+    KilnVoxel* before;         /* optional out, same layout: each block the call read, as it read it */
+    KilnVoxel* after;          /* optional out, same layout: each done block as read back after its commit (as read
+                                  before when nothing in it changed) */
+    KilnEntity actor;          /* who the edit is for (0 = Kiln); zone checks with RESPECT_ZONES */
+    uint32_t reserved;         /* 0 */
+    KilnStr origin_mod;        /* mod id, for events */
+} KilnBuildBlockWrite;
+typedef struct KilnBuildBlockResult {
+    uint32_t size;           /* in: sizeof(KilnBuildBlockResult) */
+    uint32_t flags;          /* KILN_BUILD_R_*: CHANGED, VERIFIED (every committed block read back as set; also set
+                                when none was committed), ZONE, BASE, NOT_LOADED (stopped at a block not loaded), KEPT */
+    uint32_t done;           /* blocks done, the first ones in order: committed, or nothing in them to change */
+    uint32_t blocks_written; /* blocks committed */
+    uint64_t cells_changed;  /* cells whose value changed (0 on a refusal) */
+    uint64_t cells_kept;     /* EXPECT cells left because the world held another value (not already the new one) */
+    uint32_t zone;           /* ZONE: the denying zone; BASE: the base's flame altar */
+    uint32_t at;             /* REVOKED: the first block refused; INTERNAL: the block whose commit faulted (UINT32_MAX:
+                                none); otherwise `done` */
+    double milliseconds;     /* time inside the engine's writer */
+} KilnBuildBlockResult;
+
 /* Damage follows the game's mining setting: floor(255*damage[hardness]/health) per hit, healing after 20 seconds;
  * cracks and drops require their qualified engine seams. INSTANT still spares Unbreakable. Drops use each material's
  * item/rate, with remainders per server session. Any requested unavailable mode refuses ALL before mutation.
@@ -435,6 +495,10 @@ typedef struct KilnBuildApi {
      * a NaN/infinite coordinate or min > max; KILN_ERR_UNAVAILABLE when build.placement is off on this build or no
      * server world runs; KILN_ERR_INTERNAL when the game's code faulted (result is then 0). ---- */
     KilnResult(KILN_CALL* zone_query)(KilnBuildZoneQuery* query);
+    /* ---- since 0.2.0-dev.32.18 at offset 232 (check header.size; capability build.patches): prepared whole blocks in
+     * one call (KilnBuildBlockWrite, "Prepared block writes" above). Tick thread. `owner`: the caller's KilnOwner, for
+     * the Gate's records as the *_by members; 0 counts under kiln.build itself. ---- */
+    KilnResult(KILN_CALL* write_blocks)(KilnOwner owner, const KilnBuildBlockWrite* write, KilnBuildBlockResult* result);
 } KilnBuildApi;
 
 #ifdef __cplusplus
@@ -449,9 +513,16 @@ static_assert(sizeof(KilnBuildBlockInfo) == 64 && sizeof(KilnBuildBreak) == 184 
 static_assert(offsetof(KilnBuildApi, terrain_budget_charge) == 144, "kiln.build v1 ends its dev.29 members at 152");
 static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184,
               "grid_for_session stays at 152 (the table was 184 bytes, x64, before the owner members)");
-static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && offsetof(KilnBuildApi, zone_query) == 224 &&
-                  sizeof(KilnBuildApi) == 232,
-              "the owner members (0.2.0-dev.32) append at 184; zone_query (0.2.0-dev.32.17) at 224 (table 232 bytes, x64)");
+static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && offsetof(KilnBuildApi, zone_query) == 224,
+              "the owner members (0.2.0-dev.32) append at 184; zone_query (0.2.0-dev.32.17) at 224");
+static_assert(offsetof(KilnBuildApi, write_blocks) == 232 && sizeof(KilnBuildApi) == 240,
+              "write_blocks (0.2.0-dev.32.18) appends at 232 (table 240 bytes, x64)");
+static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite, origins) == 16 &&
+                  offsetof(KilnBuildBlockWrite, after) == 56 && offsetof(KilnBuildBlockWrite, actor) == 64 &&
+                  offsetof(KilnBuildBlockWrite, origin_mod) == 72 && sizeof(KilnBuildBlockResult) == 48 &&
+                  offsetof(KilnBuildBlockResult, cells_changed) == 16 && offsetof(KilnBuildBlockResult, zone) == 32 &&
+                  offsetof(KilnBuildBlockResult, milliseconds) == 40,
+              "KilnBuildBlockWrite / KilnBuildBlockResult layout (x64)");
 static_assert(sizeof(KilnBuildZoneQuery) == 104 && offsetof(KilnBuildZoneQuery, no_build_min) == 8 &&
                   offsetof(KilnBuildZoneQuery, bounds_min) == 56,
               "KilnBuildZoneQuery layout");
@@ -463,8 +534,12 @@ static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id)
               "KilnBuildGridSpec layout");
 #else
 _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184 &&
-                   offsetof(KilnBuildApi, zone_query) == 224 && sizeof(KilnBuildApi) == 232,
-               "grid_for_session stays at 152; the owner members append at 184; zone_query at 224 (table 232 bytes, x64)");
+                   offsetof(KilnBuildApi, zone_query) == 224 && offsetof(KilnBuildApi, write_blocks) == 232 &&
+                   sizeof(KilnBuildApi) == 240,
+               "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232 (table 240 bytes, x64)");
+_Static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite, origin_mod) == 72 &&
+                   sizeof(KilnBuildBlockResult) == 48 && offsetof(KilnBuildBlockResult, milliseconds) == 40,
+               "KilnBuildBlockWrite / KilnBuildBlockResult layout (x64)");
 _Static_assert(sizeof(KilnBuildZoneQuery) == 104 && offsetof(KilnBuildZoneQuery, bounds_min) == 56, "KilnBuildZoneQuery layout");
 _Static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, maximum) == 72, "KilnBuildGridSpec layout");
 _Static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112,

@@ -189,6 +189,52 @@ void transient_kept_failed(const std::vector<std::array<int32_t, 3>>& uncommitte
     g_kept_undo.clear();
 }
 
+// write_blocks (since 0.2.0-dev.32.18): the journal's own per-box calls, one block at a time under one lock.
+KilnResult transient_note_before_blocks(const std::vector<std::array<int32_t, 3>>& blocks, const KilnVoxel* old,
+                                        const KilnVoxel* cur, const uint8_t* addressed) {
+    static const uint32_t wd[3] = {tj::kBlock, tj::kBlock, tj::kBlock};
+    std::lock_guard lock(g_mu);
+    bind_locked();
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        std::string why;
+        const size_t at = i * tj::kCells;
+        if (g_j.note_transient(blocks[i].data(), wd, old + at, cur + at, addressed + at, &why)) continue;
+        if (g_j.world().empty())
+            why = g_api->service(kstr(KILN_SAVES_SERVICE), 1)
+                      ? "transient edits need the world's identity, which kiln.saves does not know yet (a new world whose id "
+                        "only its first save gives): refused so that the first save cannot keep them"
+                      : "transient edits need kiln.saves (the world's identity for their journal)";
+        set_detail("transient edit refused: %s", why.c_str());
+        return KILN_ERR_UNAVAILABLE;
+    }
+    return KILN_OK;
+}
+
+KilnResult transient_kept_before_blocks(const std::vector<std::array<int32_t, 3>>& blocks, const uint8_t* addressed) {
+    static const uint32_t wd[3] = {tj::kBlock, tj::kBlock, tj::kBlock};
+    std::lock_guard lock(g_mu);
+    g_kept_undo.clear();
+    if (g_j.entries().empty() && !g_j.world().empty()) return KILN_OK;  // the ordinary kept write: nothing journaled
+    bind_locked();
+    std::vector<std::pair<tj::Key, tj::Entry>> undo;
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        std::string why;
+        if (g_j.note_kept_before(blocks[i].data(), wd, addressed + i * tj::kCells, &undo, &why)) {
+            g_kept_undo.insert(g_kept_undo.end(), undo.begin(), undo.end());
+            continue;
+        }
+        // refused rather than committed; the blocks before this one were taken out already: they get their records back
+        std::vector<tj::Key> taken;
+        for (const auto& [k, e] : g_kept_undo) taken.push_back(k);
+        g_j.undo_kept(g_kept_undo, taken);
+        g_kept_undo.clear();
+        set_detail("edit refused: %s", why.c_str());
+        KB_E("kiln.build: an edit of journaled transient cells was refused: %s", why.c_str());
+        return KILN_ERR_UNAVAILABLE;
+    }
+    return KILN_OK;
+}
+
 void transient_world_closed() {
     std::lock_guard lock(g_mu);
     g_j.bind("");

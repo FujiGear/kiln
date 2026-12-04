@@ -88,6 +88,20 @@ int main() {
     check(kb::voxel_closes == 1, "world stop invalidates cached voxel pointers even if the next world reuses its address");
     check(kb::transient_closes == 1, "world stop unbinds the journal even when no menu server tick occurs");
     check(kb::block_closes == 1, "world stop discards accumulated terrain damage even without a menu tick");
+    // write_blocks (since 0.2.0-dev.32.18): every committed block's chunks, under one lock and one dirty mark
+    {
+        kb::regions_flush();
+        const auto had = kb::g_chunks;  // A: chunks 0,0,0 and 1,0,0
+        kb::regions_keep_blocks({{{0, 0, 0}}, {{40, 0, 0}}}, 8);
+        check(kb::g_chunks == had && !kb::g_dirty, "blocks inside chunks already kept change nothing and mark nothing");
+        kb::regions_keep_blocks({{{-8, 0, 0}}, {{28, 32, 0}}, {{96, 0, -8}}}, 8);
+        auto want = had;
+        want.insert({{-1, 0, 0}}); want.insert({{0, 1, 0}}); want.insert({{1, 1, 0}}); want.insert({{3, 0, -1}});
+        check(kb::g_chunks == want && kb::g_dirty && kb::g_boxes_stale,
+              "blocks keep every chunk they touch, across a chunk edge and below zero");
+        kb::regions_keep_blocks({}, 8);
+        check(kb::g_chunks == want, "no blocks keep nothing");
+    }
     kb::regions_lifecycle_ready(false, true);
     check(!kb::F.persist, "subscription failure disables persistent writes");
     kb::F.persist = true;

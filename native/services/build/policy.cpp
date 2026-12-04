@@ -87,6 +87,24 @@ bool touches_base(KilnVec3 lo, KilnVec3 hi, KilnEntity* altar) {
     return false;
 }
 
+size_t first_touching_base(const std::vector<std::array<KilnVec3, 2>>& boxes, KilnEntity* altar) {
+    if (boxes.empty()) return 0;
+    std::vector<Base> bases;
+    if (!read_bases(bases)) {
+        set_detail("player-base mapping unavailable or unreadable; edit refused (IN_BASES is not set)");
+        return 0;
+    }
+    for (size_t i = 0; i < boxes.size(); ++i) {
+        const KilnVec3 lo = boxes[i][0], hi = boxes[i][1];
+        for (const auto& b : bases) {
+            if (hi.x < b.lo.x || lo.x > b.hi.x || hi.y < b.lo.y || lo.y > b.hi.y || hi.z < b.lo.z || lo.z > b.hi.z) continue;
+            if (altar) *altar = b.altar;
+            return i;
+        }
+    }
+    return boxes.size();
+}
+
 KilnResult bases_list(KilnBuildBase* out, size_t capacity, size_t* count) {
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!F.zones) return KILN_ERR_UNAVAILABLE;
