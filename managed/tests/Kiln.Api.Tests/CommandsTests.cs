@@ -681,8 +681,110 @@ public sealed class CommandsTests : KilnTest
     [Fact]
     public void Tokenizer_is_unchanged()
     {
+        Assert.True(Commands.DoubledPrefixAvailable);
+        Assert.True(Capabilities.Is("chat.double_prefix"));
         Assert.Equal(["a b", "say \"hi\"", "c\\d"], Commands.Tokenize(@"a\ b ""say \""hi\"""" c\\d"));
         Assert.Equal(["abc de"], Commands.Tokenize("ab'c d'e"));
         Assert.True(Commands.IsCommandLine("/help") && !Commands.IsCommandLine("//x") && !Commands.IsCommandLine("/ x"));
+        var mod = NewMod("double-prefix");
+        As(mod, () => Commands.Register("x", _ => { }));
+        Assert.False(Commands.IsCommandLine("//x")); // a normal /x does not claim ordinary //x chat
+        As(mod, () => Commands.Register("/x", _ => { }, aliases: ["/xx"]));
+        Assert.True(Commands.IsCommandLine("//X") && Commands.IsCommandLine("//xx"));
+        mod.Retire();
+        Assert.False(Commands.IsCommandLine("//x"));
+    }
+
+    [Fact]
+    public void Doubled_prefix_names_and_aliases_execute_with_distinct_permission_nodes()
+    {
+        var mod = NewMod("prefixer");
+        As(mod, () =>
+        {
+            Commands.Register("set", c => c.Reply("normal"), CommandPermission.Admin, aliases: ["/adminset"]);
+            Commands.Register("/set", c => c.Reply(c.Label + ":" + c.Arg(0)), aliases: ["/s"]);
+            Commands.Register("echo", c => c.Reply("alias"), aliases: ["/ec"]);
+        });
+        Assert.Equal(["/S:stone"], Run("//S stone").Output);
+        Assert.Equal(["alias"], Run("//ec").Output);
+        Assert.True(Run("//set stone", CommandSource.ForPlayer(Alan.Entity, Alan.Name)).Ok);
+        Assert.True(Run("/set", CommandSource.ForPlayer(Alan.Entity, Alan.Name)).Denied);
+        Assert.True(Run("//adminset", CommandSource.ForPlayer(Alan.Entity, Alan.Name)).Denied);
+        Assert.Equal("prefixer.command./set", Commands.Find("/s")!.PermissionNode);
+        Assert.NotNull(Permissions.Find("prefixer.command./set"));
+        Assert.True(Typed("//s stone"));
+        Assert.Throws<InvalidOperationException>(() => As(NewMod("otherprefix"), () => Commands.Register("/s", _ => { })));
+        mod.Retire();
+        Assert.False(Typed("//s stone"));
+    }
+
+    [Fact]
+    public void Typed_double_prefix_commands_keep_arguments_completion_and_subcommand_permissions()
+    {
+        var mod = NewMod("prefix-tree");
+        As(mod, () => Commands.Register(Commands.Literal("/tree").Alias("/tr")
+            .Then(Commands.Argument("amount", Arg.Int(1, 10)).Executes(c => c.Reply(c.Get<int>("amount").ToString())))
+            .Then(Commands.Literal("secret").Requires(CommandPermission.Admin).Executes(c => c.Reply("secret")))));
+        Assert.Equal(["3"], Run("//tr 3").Output);
+        Assert.False(Run("//tree 100").Ok);
+        Assert.True(Run("//tree secret", CommandSource.ForPlayer(Alan.Entity, Alan.Name)).Denied);
+        Assert.NotNull(Permissions.Find("prefix-tree.command./tree.secret"));
+        var completion = Commands.Complete(CommandSource.Console, "//t");
+        Assert.Equal(1, completion.Start);
+        Assert.Contains("/tree", completion.Suggestions);
+        Assert.Contains("//tree", Commands.Find("/tree")!.UsageLines.Select(l => Commands.Prefix + l).First());
+    }
+
+    [Fact]
+    public void Unregistered_double_slash_chat_stays_exact_even_with_unknown_command_replies()
+    {
+        Commands.UnknownCommands = UnknownCommandPolicy.Reply;
+        var seen = new List<string>();
+        using var observer = Events.On<ChatMessageEvent>(e => seen.Add(e.Text));
+        const string line = "//not-registered  untouched ";
+        Assert.False(Commands.IsCommandLine(line));
+        Assert.False(Typed(line));
+        Assert.Equal([line], seen);
+        Assert.False(Typed("//"));
+        Assert.False(Typed("///set"));
+        foreach (var name in new[] { "/", "//set", "set/mid", "/set/mid" })
+        {
+            Assert.Throws<ArgumentException>(() => Commands.Register(name, _ => { }));
+            Assert.Throws<ArgumentException>(() => Commands.Literal("safe").Alias(name));
+        }
+    }
+
+    [Fact]
+    public void A_held_double_prefix_row_refuses_only_leading_slash_registrations_with_its_reason()
+    {
+        Assert.True(Commands.DoubledPrefixAvailable);
+        var mod = NewMod("prefix-held");
+        Capabilities.Report("chat.double_prefix", CapabilityState.Unavailable, CapabilityReason.Policy, "held for test");
+        try
+        {
+            Assert.False(Commands.DoubledPrefixAvailable);
+            var error = Assert.Throws<KilnUnavailableException>(() => As(mod, () => Commands.Register("/held", _ => { })));
+            Assert.Contains("held for test", error.Message);
+            Assert.Null(Commands.Find("/held"));
+            As(mod, () => Commands.Register("plainheld", c => c.Reply("ok")));
+            Assert.True(Run("/plainheld").Ok);
+        }
+        finally { Capabilities.Report("chat.double_prefix", CapabilityState.Available); }
+    }
+
+    [Fact]
+    public void Console_files_keep_every_double_slash_line_a_comment_even_when_it_names_a_registered_command()
+    {
+        var ran = 0;
+        As(NewMod("prefix-file"), () =>
+        {
+            Commands.Register("/set", c => ran++);
+            Commands.Register("probe", c => c.Reply("probe"));
+        });
+        var doc = RunFile("double-prefix", "// a comment\n//set the time\n//SET stone\n//not-registered\nprobe\n");
+        var result = Assert.Single(doc["results"]!.AsArray());
+        Assert.Equal("probe", result!["line"]!.GetValue<string>());
+        Assert.Equal("probe", result["output"]![0]!.GetValue<string>());
+        Assert.Equal(0, ran);
     }
 }

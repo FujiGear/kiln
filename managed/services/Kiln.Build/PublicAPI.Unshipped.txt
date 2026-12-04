@@ -1,6 +1,13 @@
 #nullable enable
 Kiln.BuildEditKind.Redo = 13 -> Kiln.BuildEditKind
 Kiln.BuildEditKind.Transaction = 12 -> Kiln.BuildEditKind
+Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.NegativeX = 0 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.NegativeY = 2 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.NegativeZ = 4 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.PositiveX = 1 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.PositiveY = 3 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.PositiveZ = 5 -> Kiln.BuildFaceDirection
 Kiln.BuildHistoryDepth
 Kiln.BuildHistoryDepth.<Clone>$() -> Kiln.BuildHistoryDepth!
 Kiln.BuildHistoryDepth.BuildHistoryDepth() -> void
@@ -25,11 +32,11 @@ Kiln.BuildJobProgress.CellsProcessed.get -> long
 Kiln.BuildJobProgress.CellsProcessed.init -> void
 Kiln.BuildJobProgress.Deconstruct(out long TotalCells, out long CellsProcessed, out long CellsChanged, out Kiln.BuildJobState State, out string! Reason) -> void
 Kiln.BuildJobProgress.DisplayName.get -> string!
+Kiln.BuildJobProgress.Equals(Kiln.BuildJobProgress? other) -> bool
 Kiln.BuildJobProgress.NotUndoable.get -> bool
 Kiln.BuildJobProgress.NotUndoable.init -> void
 Kiln.BuildJobProgress.NotUndoableReason.get -> string!
 Kiln.BuildJobProgress.NotUndoableReason.init -> void
-Kiln.BuildJobProgress.Equals(Kiln.BuildJobProgress? other) -> bool
 Kiln.BuildJobProgress.Reason.get -> string!
 Kiln.BuildJobProgress.Reason.init -> void
 Kiln.BuildJobProgress.State.get -> Kiln.BuildJobState
@@ -62,9 +69,9 @@ Kiln.BuildJobSettings.BuildJobSettings() -> void
 Kiln.BuildJobSettings.CellsPerTick.get -> int
 Kiln.BuildJobSettings.CellsPerTick.init -> void
 Kiln.BuildJobSettings.DisplayName.get -> string!
+Kiln.BuildJobSettings.Equals(Kiln.BuildJobSettings? other) -> bool
 Kiln.BuildJobSettings.HistoryCells.get -> long
 Kiln.BuildJobSettings.HistoryCells.init -> void
-Kiln.BuildJobSettings.Equals(Kiln.BuildJobSettings? other) -> bool
 Kiln.BuildJobSettings.MinimumTicksPerSecond.get -> double
 Kiln.BuildJobSettings.MinimumTicksPerSecond.init -> void
 Kiln.BuildJobState
@@ -75,6 +82,51 @@ Kiln.BuildJobState.Running = 1 -> Kiln.BuildJobState
 Kiln.BuildJobState.Waiting = 0 -> Kiln.BuildJobState
 Kiln.BuildOptions.Transaction.get -> Kiln.BuildTransaction?
 Kiln.BuildOptions.Transaction.init -> void
+Kiln.BuildSurface
+Kiln.BuildSurface.Box.get -> Kiln.CellBox
+Kiln.BuildSurface.DisplayName.get -> string!
+Kiln.BuildSurface.Faces.get -> System.Collections.Generic.IReadOnlyList<Kiln.BuildSurfaceFace>!
+Kiln.BuildSurface.Pages(int maxPageBytes = 60000) -> System.Collections.Generic.IEnumerable<byte[]!>!
+Kiln.BuildSurface.Thinned.get -> bool
+Kiln.BuildSurface.TotalFaces.get -> int
+Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.Air = 1 -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.All = Kiln.BuildSurfaceClasses.Air | Kiln.BuildSurfaceClasses.Occupied -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.Building = 4 -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.None = 0 -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.Occupied = Kiln.BuildSurfaceClasses.Terrain | Kiln.BuildSurfaceClasses.Building -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.Terrain = 2 -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceFace
+Kiln.BuildSurfaceFace.BuildSurfaceFace() -> void
+Kiln.BuildSurfaceFace.BuildSurfaceFace(Kiln.CellPos Cell, Kiln.BuildFaceDirection Direction, byte Material, Kiln.BuildBlockKind Kind) -> void
+Kiln.BuildSurfaceFace.Cell.get -> Kiln.CellPos
+Kiln.BuildSurfaceFace.Cell.init -> void
+Kiln.BuildSurfaceFace.Deconstruct(out Kiln.CellPos Cell, out Kiln.BuildFaceDirection Direction, out byte Material, out Kiln.BuildBlockKind Kind) -> void
+Kiln.BuildSurfaceFace.Direction.get -> Kiln.BuildFaceDirection
+Kiln.BuildSurfaceFace.Direction.init -> void
+Kiln.BuildSurfaceFace.DisplayName.get -> string!
+Kiln.BuildSurfaceFace.Equals(Kiln.BuildSurfaceFace other) -> bool
+Kiln.BuildSurfaceFace.Kind.get -> Kiln.BuildBlockKind
+Kiln.BuildSurfaceFace.Kind.init -> void
+Kiln.BuildSurfaceFace.Material.get -> byte
+Kiln.BuildSurfaceFace.Material.init -> void
+Kiln.BuildSurfaceMask
+Kiln.BuildSurfaceMask.BuildSurfaceMask() -> void
+Kiln.BuildSurfaceMask.Classes.get -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceMask.Classes.init -> void
+Kiln.BuildSurfaceMask.DisplayName.get -> string!
+Kiln.BuildSurfaceMask.Materials.get -> System.Collections.Generic.IReadOnlyList<byte>!
+Kiln.BuildSurfaceMask.Materials.init -> void
+Kiln.BuildSurfaceMask.SurfaceOnly.get -> bool
+Kiln.BuildSurfaceMask.SurfaceOnly.init -> void
+Kiln.BuildSurfacePage
+Kiln.BuildSurfacePage.Box.get -> Kiln.CellBox
+Kiln.BuildSurfacePage.DisplayName.get -> string!
+Kiln.BuildSurfacePage.Faces.get -> System.Collections.Generic.IReadOnlyList<Kiln.BuildSurfaceFace>!
+Kiln.BuildSurfacePage.Offset.get -> int
+Kiln.BuildSurfacePage.RetainedFaces.get -> int
+Kiln.BuildSurfacePage.Thinned.get -> bool
+Kiln.BuildSurfacePage.TotalFaces.get -> int
 Kiln.BuildTransaction
 Kiln.BuildTransaction.Commit() -> long
 Kiln.BuildTransaction.DisplayName.get -> string!
@@ -98,15 +150,19 @@ override Kiln.BuildJobResult.ToString() -> string!
 override Kiln.BuildJobSettings.Equals(object? obj) -> bool
 override Kiln.BuildJobSettings.GetHashCode() -> int
 override Kiln.BuildJobSettings.ToString() -> string!
+override Kiln.BuildSurfaceFace.GetHashCode() -> int
 static Kiln.Build.BeginTransaction(Kiln.BuildOptions? options = null) -> Kiln.BuildTransaction!
 static Kiln.Build.ConfigureHistory(Kiln.BuildHistoryDepth! depth, string? owner = null) -> void
 static Kiln.Build.ConfigureJobs(Kiln.BuildJobSettings! settings) -> void
 static Kiln.Build.HistoryDepth(string? owner = null) -> Kiln.BuildHistoryDepth!
-static Kiln.Build.JobsAvailable.get -> bool
 static Kiln.Build.JobSettings.get -> Kiln.BuildJobSettings!
+static Kiln.Build.JobsAvailable.get -> bool
 static Kiln.Build.Redo(string? owner = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 static Kiln.Build.RedoHistory(string? owner = null) -> System.Collections.Generic.IReadOnlyList<Kiln.JournalInfo!>!
 static Kiln.Build.StartJob(Kiln.CellBox box, System.Func<Kiln.CellPos, Kiln.Voxel, Kiln.Voxel>! edit, Kiln.BuildOptions? options = null) -> Kiln.BuildJob!
+static Kiln.Build.Surface(Kiln.CellBox box, Kiln.BuildSurfaceMask! mask, int faceBudget = 50000) -> Kiln.BuildSurface!
+static Kiln.Build.SurfaceAsync(Kiln.CellBox box, Kiln.BuildSurfaceMask! mask, int faceBudget = 50000, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.BuildSurface!>!
+static Kiln.Build.SurfaceAvailable.get -> bool
 static Kiln.Build.TransactionsAvailable.get -> bool
 static Kiln.BuildHistoryDepth.operator !=(Kiln.BuildHistoryDepth? left, Kiln.BuildHistoryDepth? right) -> bool
 static Kiln.BuildHistoryDepth.operator ==(Kiln.BuildHistoryDepth? left, Kiln.BuildHistoryDepth? right) -> bool
@@ -116,3 +172,8 @@ static Kiln.BuildJobResult.operator !=(Kiln.BuildJobResult? left, Kiln.BuildJobR
 static Kiln.BuildJobResult.operator ==(Kiln.BuildJobResult? left, Kiln.BuildJobResult? right) -> bool
 static Kiln.BuildJobSettings.operator !=(Kiln.BuildJobSettings? left, Kiln.BuildJobSettings? right) -> bool
 static Kiln.BuildJobSettings.operator ==(Kiln.BuildJobSettings? left, Kiln.BuildJobSettings? right) -> bool
+static Kiln.BuildSurfaceFace.operator !=(Kiln.BuildSurfaceFace left, Kiln.BuildSurfaceFace right) -> bool
+static Kiln.BuildSurfaceFace.operator ==(Kiln.BuildSurfaceFace left, Kiln.BuildSurfaceFace right) -> bool
+static Kiln.BuildSurfacePage.Decode(System.ReadOnlySpan<byte> bytes) -> Kiln.BuildSurfacePage!
+~override Kiln.BuildSurfaceFace.Equals(object obj) -> bool
+~override Kiln.BuildSurfaceFace.ToString() -> string

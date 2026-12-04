@@ -24,6 +24,11 @@ public sealed class PermissionsTests : KilnTest
         Assert.Null(PermissionRules.Normalize("a..b"));
         Assert.Null(PermissionRules.Normalize("*.a"));
         Assert.Equal("a.*", PermissionRules.Normalize("a.*"));
+        Assert.Equal("mod.command./set", PermissionRules.Normalize("Mod.Command./Set"));
+        Assert.Equal("mod.command./tree./child", PermissionRules.Normalize("mod.command./tree./child"));
+        Assert.Null(PermissionRules.Normalize("mod.command.//set"));
+        Assert.Null(PermissionRules.Normalize("mod.command.set/mid"));
+        Assert.Throws<ArgumentException>(() => PermissionModel.Default().GroupOf("/builders"));
         Assert.Equal(1000, PermissionRules.Match("a.b", "a.b"));
         Assert.Equal(2, PermissionRules.Match("a.b.*", "a.b.c.d"));
         Assert.Equal(-1, PermissionRules.Match("a.b.*", "a.b"));

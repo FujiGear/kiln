@@ -18,8 +18,11 @@ if (Permissions.Has(commandContext.Source, "mymod.fly")) ...                 // 
 var why = Permissions.Explain(PermissionSubject.ForSteamId(id), "mymod.fly"); // allowed, rule, from, groups
 ```
 Levels: `Everyone` (allowed), `Admin` (allowed for admins), `Console` (players need a rule naming the node exactly).
-Unregistered nodes count as `Admin`. Nodes are lower case, dot-separated `[a-z0-9_-:]` segments. Nodes belong to the
-mod that registered them. Commands register `<mod>.command.<name>` (see `commands.md`).
+Unregistered nodes count as `Admin`. Nodes are lower case, dot-separated `[a-z0-9_-:]` segments. Since
+0.2.0-dev.32.16, a segment may have one leading `/` for a command name: `mymod.command./set` and
+`mymod.command.set` are distinct nodes. Embedded/repeated slashes are invalid, and group names still forbid slash.
+Nodes belong to the mod that registered them. Commands register `<mod>.command.<name>` (see `commands.md`);
+aliases, including `//` aliases, use the primary command's node and default level.
 
 Subjects: `PermissionSubject.Console`, `.Remote(name, admin)`, `.ForPlayer(Player)`, `.ForPlayer(EntityId)` (looked up
 through Kiln.Players), `.ForSteamId(id, name, rights, userGroupId)` (offline players, the dashboard), and since dev.27

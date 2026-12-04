@@ -87,6 +87,60 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
 
+## Surface previews (since 0.2.0-dev.32.16)
+
+`Build.Surface(box, mask, faceBudget: 50_000)` reads exposed cell faces on the **server tick**, without editing,
+recording history or keeping save regions. `Build.SurfaceAsync(box, mask, faceBudget, timeout)` uses `Build.Load`
+to wait for the selection **and its six one-cell neighbour slabs**, sharing one timeout (default 20 seconds).
+The synchronous call asks for missing tiles and throws `BuildException`; unreadable neighbours are never guessed to
+be air. Boxes use the normal Build limits (4,194,304 cells, 4,096 per axis). Their immediate neighbours must also be
+valid, readable grid cells; an out-of-grid neighbour refuses the query rather than inventing an exposed edge.
+
+- `BuildSurfaceMask.Classes` selects `Air`, `Terrain`, `Building`, or their flag combinations. The default is
+  `Occupied` (terrain + buildings). Occupancy is the same as `Build.BlockAt`: **zero-paint building blocks are still
+  occupied**, zero-fill terrain is air, and partial terrain fill is occupied. These are cell-cube previews, not the
+  game's interpolated terrain mesh.
+- `Materials` optionally intersects that class selection with raw material ids. Empty means all. Supply the ids for
+  category shortcuts such as ores from your own material picker/catalogue; Kiln does not hard-code an ore list.
+- `SurfaceOnly` intersects the mask with cells next to air. Occupied cells without an air neighbour have no exposed
+  faces anyway; when explicitly selecting air, an enclosed air cavity is excluded but air next to other air is allowed.
+- A selected occupied cell emits a face only against actual air, **not** against a different, unselected material.
+  Selected air emits only faces toward occupied neighbours (useful for fill previews). Faces always belong to a cell
+  **inside** the box; outside cells may occlude them but never produce extra faces.
+
+`BuildSurface.Faces` contains `BuildSurfaceFace(Cell, Direction, Material, Kind)`, in z/y/x order, then
+`NegativeX`, `PositiveX`, `NegativeY`, `PositiveY`, `NegativeZ`, `PositiveZ`. `TotalFaces` counts before thinning.
+If the caller's nonnegative budget is smaller, `Thinned` is true and exactly the budget is retained, evenly and
+reproducibly across that order (budget zero returns counts only). The budget is mod policy; Kiln does not enforce
+Shaper's selection or permission limits.
+
+### Sending a preview
+
+`surface.Pages(maxPageBytes: 60_000)` produces independently decodable compact byte arrays. Each has a 48-byte
+little-endian `KFS1` header (box, total faces, retained faces, page offset/count, reserved zero) and six bytes per face:
+a u32 box-relative linear cell index, a byte packing direction and material class, and the material byte.
+`BuildSurfacePage.Decode(bytes)` validates the header, bounds, record count and face codes and returns the page's
+faces plus `Box`, `TotalFaces`, `RetainedFaces`, `Offset` and `Thinned`. An empty result still sends one header-only
+page. Keep pages grouped by a mod-owned request id; offsets refer to the retained face list, not world cells.
+Send the server's `Build.Grid` origin and cell size alongside the request when drawing cells on a joined client;
+do not hard-code grid geometry or query the client's nonexistent server world.
+
+Pass a byte budget **below your NetChannel's `MaxMessageBytes`**, leaving room for the request id and your message
+codec's envelope. For a 1 KiB channel, for example, 1,000 bytes leaves 24 bytes. The default channel limit is 256 KiB
+(configurable 1 KiB–16 MiB); its automatic 8,000-byte framing does not bypass that message limit. Pace pages to the
+channel/client's byte budget (default 512 KiB/s); page generation itself does not send or rate-limit messages.
+See [networking](../network.md). Page decoding is pure managed code and works on joined clients without world access.
+
+| Capability | Kind | Says |
+|---|---|---|
+| `build.surface` | managed (Kiln.Build), static, first use | the managed face extractor and `kiln.build` reader are present and `build.read` is available; otherwise inherits the missing dependency's reason |
+
+Check `Build.SurfaceAvailable` before querying. An unavailable reader throws `KilnUnavailableException` naming
+`build.surface`. No new native symbols, writes, or hooks are required; existing feature states are unchanged.
+Host tests: `managed/tests/Kiln.Terrain.Tests/SurfaceTests.cs` (fixed cells, exact faces, halo occlusion, masks,
+thinning, compact paging, invalid data and tile waits). Actual tile streaming and rendered previews remain unverified
+in a running game.
+
 ## Block facts, wall searches and controlled breaking
 
 Since 0.2.0-dev.30.6: `Build.BlockAt`, `Build.FindWall` and `Build.BreakBox` expose loaded cell facts, typed
