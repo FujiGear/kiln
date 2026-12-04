@@ -109,8 +109,9 @@ hotbar input turns that release into a page change. The site XHL gives checks ou
 
 A player's reports (2026-12-04, Kiln 0.2.0-dev.32.16, retested on 32.17) said that with Kiln, Advanced Terrain Edit
 (ATE, Nexus 206) 1.5.4's "hold Q + mouse wheel" scrolled the game's hotbar instead of moving ATE's selection. Static
-reading of ATE 1.5.3's DLL (`out/ate-wheel/FINDINGS.md` of the 32.18 wave; 1.5.4 keeps the same data offsets, as Kiln's
-`kiln/state/hooks.json` shows) and of kiln.ui says the wheel never passes through Kiln on its way to ATE:
+reading of ATE 1.5.3's DLL (`out/ate-wheel/REVIEW.md` and `out/ate-wheel/re/` of the 32.18 wave; 1.5.4 keeps the same
+data offsets, as Kiln's `kiln/state/hooks.json` shows, but some of its code moved, so what follows for 1.5.4 is read from
+1.5.3) and of kiln.ui says the wheel never passes through Kiln on its way to ATE:
 
 - **ATE does not read the game window.** It installs `WH_KEYBOARD_LL` and `WH_MOUSE_LL` hooks (`SetWindowsHookExW`
   with ids 13 and 14, from its own settings window's thread, while a selection or blueprint placement runs). Its mouse
@@ -119,22 +120,25 @@ reading of ATE 1.5.3's DLL (`out/ate-wheel/FINDINGS.md` of the 32.18 wave; 1.5.4
   hook saw Q while the game was in front, or `GetAsyncKeyState('Q')`). Otherwise it calls `CallNextHookEx` and the turn
   goes on to the game: the game's hotbar cycles (the wheel is `actionbarSelection`, [game-input.md](game-input.md#the-action-bars-selection-since-020-dev3216)).
 - **The window ATE picks** is the largest shown top-level window of the game's process that is not one of its own
-  (`EnumWindows`, same process id, `IsWindowVisible`, class not `AdvancedTerrainEditWnd`, not its overlay), looked for
-  on its overlay's timer until one is found and kept for as long as that window exists (`IsWindow`).
+  (`EnumWindows`, same process id, `IsWindowVisible`, class not `AdvancedTerrainEditWnd`, not its overlay; its key-hint
+  window is not left out), by client area (`GetClientRect`), looked for on its overlay's timer until one is found and
+  kept for as long as that window exists (`IsWindow`), shown or not.
 - **kiln.ui's part.** Low-level hooks run before Windows makes the raw input record and the window messages of an
   event, so a turn ATE took never reaches the game window, and a turn ATE let through reaches it like any other: kiln.ui
-  hands it to the game as it came unless a Kiln screen or panel has the mouse or a key binding with
+  hands it to the game with its delta and position as they came (only the button bits of a button a Kiln mod holds are
+  cleared, as in every mouse message) unless a Kiln screen or panel has the mouse or a key binding with
   `KILN_UI_KEYS_MOUSE` takes the notch (both keep it *from* the game). Kiln calls no `SetWindowsHookEx`, creates no
   shown window in the game process but kiln.progress's box (only for work that runs longer than 2 s before the game's
   window, and destroyed before that window shows, so a window ATE picked there stops existing and ATE looks again), and
   changes neither the foreground window nor `GetAsyncKeyState`.
 
-So what decides it is in ATE: whether its hook was on, whether it saw the game in front, and its selection state. Its own
-log says so (`AdvancedTerrainEdit/AdvancedTerrainEdit.log` next to the game's exe: `Selection: mouse hook on`, the first
-four `Blueprint: key hook saw Q down (game in front N, placing N)` lines); since 0.2.0-dev.32.18 the support report
-carries it. kiln.log has one line at the first wheel turn the game gets in play (kiln.ui, `process_windows.h`): the
-foreground window, and every top-level window of the process by class and client size, which shows whether ATE can have
-picked a window other than the game's.
+So the decision is made inside ATE's hook: whether its hook was on, whether the window it picked was in front, and its
+selection state. Why it goes the other way with Kiln running is not known yet. ATE's own log has the first two
+(`AdvancedTerrainEdit/AdvancedTerrainEdit.log` next to the game's exe: `Selection: mouse hook on`, the first four
+`Blueprint: key hook saw Q down (game in front N, placing N)` lines); since 0.2.0-dev.32.18 the support report carries
+it. kiln.log has one line at the first wheel turn the game gets in play (kiln.ui, `process_windows.h`): the
+foreground window, the game window's client size, and every other top-level window of the process by class and client
+size (hidden ones by class), which shows whether ATE can have picked a window other than the game's.
 
 ## What is not verified without a live game
 
