@@ -255,29 +255,32 @@ public sealed class BuildStateHistoryTests
         Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);      // E1: the prop goes
         var r1 = await kiln.Run(() => Build.Redo(owner));                       // E1: the prop is back, as y
         Assert.Equal(1, r1!.PropsRestored);
+        var y = JournalStates.AliasOf(x);                                       // kept: E2's redo still names x
+        Assert.NotNull(y);
         var r2 = await kiln.Run(() => Build.Redo(owner));                       // E2: its policy goes onto y
         Assert.True(r2!.Complete, r2.Reason);
-        var (y, v) = Assert.Single(MemStatePatch.State);
-        Assert.NotEqual(x, y);
+        var (on, v) = Assert.Single(MemStatePatch.State);
+        Assert.Equal(y, on);
         Assert.Equal("policy", v);
-        Assert.Equal(y, JournalStates.AliasOf(x));
+        Assert.Null(JournalStates.AliasOf(x));                                  // no entry names x any more
         Assert.Equal(2, Build.History(owner).Count);
         // and down and up again: policy off, prop gone, prop back (as z), policy on z
         Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);
         Assert.Empty(MemStatePatch.State);
         var down = await kiln.Run(() => Build.Undo(owner));
         Assert.Equal(1, down!.PropsRemoved);
-        Assert.Null(kiln.Run(() => Build.Prop(y)));
+        Assert.Null(kiln.Run(() => Build.Prop(y!.Value)));
         Assert.True((await kiln.Run(() => Build.Redo(owner)))!.Complete);
         var up = await kiln.Run(() => Build.Redo(owner));
         Assert.True(up!.Complete, up.Reason);
         var (z, w) = Assert.Single(MemStatePatch.State);
         Assert.Equal("policy", w);
         Assert.NotNull(kiln.Run(() => Build.Prop(z)));
+        Assert.NotEqual(y, z);
         // the identities are kept only while history names them
         kiln.Run(() => Build.ConfigureHistory(new BuildHistoryDepth { Entries = 0 }, owner));
         Assert.Null(JournalStates.AliasOf(x));
-        Assert.Null(JournalStates.AliasOf(y));
+        Assert.Null(JournalStates.AliasOf(y!.Value));
     }
 
     [Fact]

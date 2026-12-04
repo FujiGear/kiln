@@ -258,13 +258,20 @@ and a `Reason` naming the lost scale, rather than dropping the prop or hiding th
 props: today a loot chest's policy ([`LootChests.SetPolicy`/`ClearPolicy`](loot-chests.md#undo-and-redo-since-020-dev3217)).
 Undo puts the state from before back only while the entity still has what the edit left (`Reason` says so otherwise), and
 redo follows the same rule. State goes back before the entry's props are removed; state on a prop the reversal puts back
-follows the prop's new identity. Such an edit with no transaction is an entry of kind `BuildEditKind.State` (15).
+follows the prop's new identity. Such an edit with no transaction is an entry of kind `BuildEditKind.State` (15), and every
+recorded one posts a `BuildEditEvent` of that kind.
+
+**A prop that undo or redo put back stands for the old one (since 0.2.0-dev.32.17).** A prop comes back from undo or redo
+as a new entity. While history still names the old one, later undos and redos of other entries use the new one: undo of
+the entry that placed it removes it (only if it is still the same template at the same place; otherwise `Reason` says it
+changed since), and state recorded on the old one goes onto it. Before, undo of the placement left such a prop in the
+world.
 
 **A failed setup leaves no entry (since 0.2.0-dev.32.17).** A prop placed in an open transaction and then removed by a
-`Build.RemoveProp` that is not recorded in that transaction (`Journal = false`, or no transaction) is dropped from the
-transaction, with any state change on it. A transaction left with nothing commits nothing (`Commit()` returns 0). Removing it
-through the same transaction cancels the placement as before. History already committed is never changed by this, so an
-undo never skips a step.
+`Build.RemoveProp` that is not recorded in that transaction (`Journal = false`, or no transaction), or by a schematic paste
+with `ClearProps` outside it, is dropped from the transaction, with any state change on it. A transaction left with
+nothing commits nothing (`Commit()` returns 0). Removing it through the same transaction cancels the placement as before.
+History already committed is never changed by this, so an undo never skips a step.
 
 ### Sliced jobs (since 0.2.0-dev.32.16)
 `Build.JobsAvailable` / `build.jobs` guard the managed scheduler. `Build.StartJob(box, (position, before) => after,

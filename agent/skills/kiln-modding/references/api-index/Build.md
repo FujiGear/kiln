@@ -164,7 +164,7 @@ enum: Air, Terrain, Building
 ## BuildEditEvent — Posted after a Kiln edit changed the world (or was refused by the world: zone, base, not loaded; or `Build.WriteIfUnchanged` found the cells changed).
 - `Actor { get; } -> EntityId` — The player the edit was for, or none (Kiln itself).
 - `Box { get; } -> CellBox` — The cells the edit covered (props: the cell of the prop's position).
-- `Changed { get; } -> bool` — True when cells changed (`BuildResult.Changed`) or the edit placed or removed props.
+- `Changed { get; } -> bool` — True when cells changed (`BuildResult.Changed`), the edit placed or removed props, or (kind `BuildEditKind.State`...
 - `JournalId { get; } -> long` — The journal entry (0 = not journaled).
 - `Kind { get; } -> BuildEditKind` — What kind of edit it was.
 - `Label { get; } -> string?` — The label of the edit (`BuildOptions.Label`); null when it has none.

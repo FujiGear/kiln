@@ -31,7 +31,8 @@ public enum BuildEditKind
     /// <summary>A reverted edit reapplied. Since 0.2.0-dev.32.16.</summary>
     Redo,
     /// <summary>Per-entity state another Kiln service keeps, recorded on its own (a loot chest's policy:
-    /// <c>LootChests.SetPolicy</c>/<c>ClearPolicy</c> with no transaction). Since 0.2.0-dev.32.17.</summary>
+    /// <c>LootChests.SetPolicy</c>/<c>ClearPolicy</c> with no transaction), and the <see cref="BuildEditEvent.Kind"/> each
+    /// recorded state edit posts. Since 0.2.0-dev.32.17.</summary>
     State = 15,
 }
 
@@ -117,6 +118,7 @@ public sealed class BuildEditEvent : KilnEvent
     /// <summary>The journal entry (0 = not journaled).</summary>
     public long JournalId { get; }
 
-    /// <summary>True when cells changed (<see cref="BuildResult.Changed"/>) or the edit placed or removed props.</summary>
+    /// <summary>True when cells changed (<see cref="BuildResult.Changed"/>), the edit placed or removed props, or (kind
+    /// <see cref="BuildEditKind.State"/>, since 0.2.0-dev.32.17) it changed another service's state.</summary>
     public bool Changed => _historyChanged || (Result?.Changed ?? false) || PropsPlaced.Count > 0 || PropsRemoved.Count > 0;
 }

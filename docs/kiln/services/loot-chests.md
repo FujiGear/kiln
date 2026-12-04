@@ -116,9 +116,13 @@ if (!r.Ok) Build.RemoveProp(chest, new BuildOptions { Actor = player, Journal = 
 - A chest that has a player's payment or a fill being given at that moment is left alone ("was busy").
 - Order within one entry: a chest's policy goes back before the props of the entry. Undo of "place a chest and give it a
   policy" takes the policy off, then the chest. Redo puts the chest back (as a new entity, as Build does for every prop) and
-  then its policy on it.
+  then its policy on it. Several edits of one chest in one entry all go back, newest first.
+- A chest that undo or redo put back stands for the old one in later steps too. Say entry 1 placed a chest and entry 2 gave
+  it a policy: undo 2, undo 1, redo 1 (the chest is back, as a new entity), redo 2, and the policy goes onto that chest.
+- Each recorded call posts a `BuildEditEvent` of kind `BuildEditKind.State` (journal id 0 inside a transaction); a call
+  with `Journal = false` posts none, as the plain `Set`/`Clear` do not.
 - A failed setup leaves nothing: a prop placed in an open transaction and then removed outside it (`Journal = false`, as above,
-  or another entry) is dropped from that transaction with its policy change, and a transaction left with nothing commits
+  another entry, or a schematic paste that clears props) is dropped from that transaction with its policy change, and a transaction left with nothing commits
   nothing (`Commit()` returns 0). History that is already committed is never changed by this.
 - Not covered: removing a chest (with `Build.RemoveProp`) does not record its policy, so undo of that removal puts back an
   ordinary chest. Plain `Set`/`Clear` are not recorded, as before.
