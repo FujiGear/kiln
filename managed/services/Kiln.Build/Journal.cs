@@ -93,7 +93,7 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
                 old.Credits[i] = 0; moved = true;
             }
             // The moved credit is reversed under the rules of every edit that contributed to it.
-            if (moved) patch.Rules = patch.Rules.Union(old.Rules).ToArray();
+            if (moved) patch.Rules = WaterRules.Merge(patch.Rules, old.Rules);
         }
         column.Add(patch);
         Water.Add(patch);
@@ -386,8 +386,8 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     {
         // The half-cell-radius write can reach the neighbouring columns, as Fill's pour can: check that fringe too.
         var footprint = cell with { X = cell.X - 1, Z = cell.Z - 1, SizeX = 3, SizeZ = 3 };
-        foreach (var rules in patch.Rules.Length > 0 ? patch.Rules : [new WaterOptions()])
-            if (Kiln.Water.World.Check(footprint, rules) is { Length: > 0 } why) return why;
+        foreach (var rules in patch.Rules.Length > 0 ? patch.Rules : [WaterRules.Default])
+            if (Kiln.Water.World.Check(footprint, rules.Options) is { Length: > 0 } why) return why;
         return "";
     }
 }

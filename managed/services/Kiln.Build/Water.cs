@@ -150,7 +150,7 @@ public static class Water
         // code after an unload): a reversal may touch only the bases this edit was allowed to touch.
         HashSet<EntityId>? approved = null;
         if (o.BasePermission is { } permission) o = o with { BasePermission = Approving(permission, approved = new()) };
-        var rules = o with { Transaction = null, BasePermission = approved is null ? null : Approved(approved) };
+        var rules = new WaterRules(o.Actor, o.Flags & (BuildFlags.InBases | BuildFlags.RespectZones), approved);
         if (!Build.Editing(BuildEditKind.Water, box, o.BuildOptions))
             return new(false, "the water edit was canceled", 0, 0, 0, box.SizeX * box.SizeZ, 0);
         var entry = o.Journal ? Journal.Begin(BuildEditKind.Water, o.BuildOptions) : null;
@@ -309,9 +309,7 @@ public static class Water
     }
     private static Func<PlayerBase, bool> Approving(Func<PlayerBase, bool> permission, HashSet<EntityId> approved) =>
         b => { if (!permission(b)) return false; approved.Add(b.Altar); return true; };
-    // A separate method, so the history closure captures only the approved set, never the mod's predicate.
-    private static Func<PlayerBase, bool> Approved(HashSet<EntityId> approved) => b => approved.Contains(b.Altar);
-    private static WaterPatch? PendingPatch(JournalEntry? entry, CellBox box, ushort[] before, WaterOptions rules)
+    private static WaterPatch? PendingPatch(JournalEntry? entry, CellBox box, ushort[] before, WaterRules rules)
     {
         if (entry is null) return null;
         var patch = new WaterPatch(box, (ushort[])before.Clone(), (ushort[])before.Clone()) { Rules = [rules] };

@@ -99,7 +99,21 @@ internal sealed record WaterPatch(CellBox Box, ushort[] Before, ushort[] After)
     // Signed credit is bounded to what this operation actually changed, not every flow visible in its after-sample.
     // Default is for reversal patches, whose before/after describe an actual per-cell write.
     internal readonly int[] Credits = Before.Zip(After, (b, a) => (int)a - b).ToArray();
-    // The edit's own rules (flags, actor, allowed bases), re-applied before every undo or redo write. Composed patches
-    // keep every contributing edit's rules.
-    internal WaterOptions[] Rules { get; set; } = [];
+    // The edit's own rules, re-applied before every undo or redo write. Composed patches keep every contributing edit's.
+    internal WaterRules[] Rules { get; set; } = [];
+}
+// What a reversal re-checks: the edit's actor, its InBases/RespectZones flags and the bases its BasePermission allowed
+// (null: no predicate). Never the mod's predicate itself, which would pin the mod's code after an unload.
+internal sealed record WaterRules(EntityId Actor, BuildFlags Flags, IReadOnlySet<EntityId>? Allowed)
+{
+    internal static readonly WaterRules Default = new(EntityId.None, BuildFlags.None, null);
+    // One entry per actor and flags, so grouped edits on one column do not pile up checks: a base must be allowed by
+    // every contributing edit that had a predicate.
+    internal static WaterRules[] Merge(WaterRules[] a, WaterRules[] b) => a.Concat(b).GroupBy(r => (r.Actor, r.Flags))
+        .Select(g => g.Skip(1).Aggregate(g.First(), (x, y) => x with
+        {
+            Allowed = x.Allowed is null ? y.Allowed : y.Allowed is null ? x.Allowed : x.Allowed.Where(y.Allowed.Contains).ToHashSet(),
+        })).ToArray();
+    internal WaterOptions Options => new() { Actor = Actor, Flags = Flags, BasePermission = Allowed is null ? null : Permits(Allowed) };
+    private static Func<PlayerBase, bool> Permits(IReadOnlySet<EntityId> allowed) => b => allowed.Contains(b.Altar);
 }

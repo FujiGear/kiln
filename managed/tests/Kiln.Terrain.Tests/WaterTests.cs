@@ -422,4 +422,18 @@ public sealed class WaterTests
         Assert.True(r.Ok, r.Reason); Assert.Equal(6, r.Columns); Assert.Equal(2, f.Waits);
         Assert.Equal(6, f.Clears.Count); Assert.All(f.Clears, c => Assert.Equal((.5, .5), c));
     }
+    [Fact]
+    public void Grouped_water_history_merges_rules_per_actor_and_flags_and_keeps_only_bases_every_edit_allowed()
+    {
+        var a = new WaterRules(new(1), BuildFlags.InBases, new HashSet<EntityId> { new(7), new(8) });
+        var b = new WaterRules(new(1), BuildFlags.InBases, new HashSet<EntityId> { new(8), new(9) });
+        var free = new WaterRules(new(1), BuildFlags.InBases, null);
+        var zones = new WaterRules(new(1), BuildFlags.RespectZones, null);
+        var merged = WaterRules.Merge([a, free], [b, zones]);
+        Assert.Equal(2, merged.Length);
+        var bases = merged.Single(r => r.Flags == BuildFlags.InBases).Options.BasePermission!;
+        Assert.True(bases(new(new(8), default, default, false)));
+        Assert.False(bases(new(new(7), default, default, false))); Assert.False(bases(new(new(9), default, default, false)));
+        Assert.Null(merged.Single(r => r.Flags == BuildFlags.RespectZones).Options.BasePermission);
+    }
 }
