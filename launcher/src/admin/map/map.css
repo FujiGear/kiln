@@ -113,6 +113,9 @@
 .ka-map-menu > button:disabled { opacity: .45; cursor: default; }
 .ka-map-menu hr { border: 0; height: 1px; background: var(--k-line); margin: 5px 8px; }
 .ka-map-menu .tag { font-family: var(--k-font-label); font-weight: 500; font-size: 14px; color: var(--k-warn); }
+/* a host's entry's icon (AdminHost.mapSpotItems), before its text */
+.ka-map-mi-icon { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--k-ember-300); }
+.ka-map-mi-icon svg { width: 18px; height: 18px; }
 .ka-map-form { display: grid; gap: 8px; padding: 6px; }
 .ka-map-form .ka-inline { flex-wrap: nowrap; }
 .ka-map-form .ka-flags label { font-size: 15px; }

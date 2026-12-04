@@ -398,8 +398,9 @@ reports), `restartManagedServer(serverId)` (the launcher restarts a server it ma
 `server_restart`), `itemIconsRoot()` (since 0.2.0-dev.31.34: where the game's item icons are, laid out as the launcher's
 game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `creatureIconsRoot()` (since 0.2.0-dev.31.35: where creature portraits are, `<template name>@64.webp`; without it a glyph), `gameNames(language)` (since 0.2.0-dev.31.35: a promise of the game's own display names in a UI language, `{items: {"<item number>": name}}`, or null; the launcher reads its game art's `names/names.json`; the pages show these before the server's English names; without it they show the server's), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
 so the map's menus offer "Teleport me here" first; Kilnwarden 0.1.8 gives the account's linked Steam sign-in; the
-launcher gives none, and every player is listed alike). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged
-restore. Kiln.Admin's op `server_restart` is something else, a KAP request (`kapOps(call).serverRestart`), and the
+launcher gives none, and every player is listed alike), `creatureBrowse(ctx)` and `mapSpotItems(spot)` (since
+0.2.0-dev.32.17, below). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged
+restore, no "Browse" beside the creature pickers, no host entries in the map's menu. Kiln.Admin's op `server_restart` is something else, a KAP request (`kapOps(call).serverRestart`), and the
 names never meet: the WebSocket transport has no way to reach a launcher command
 (`unit-tests/admin-{tauri,ws}-transport.test.ts`).
 
@@ -417,6 +418,37 @@ own dialogs) and toasts (60). In the launcher the sheet (`.k-sheet`, z-index 3) 
 around the pages had dialogs over the map that took no clicks (Kilnwarden 0.1.3, where Leaflet's canvas took them).
 Check: `tests/admin-map-dialogs.spec.ts` opens the map's Delete waypoint confirmation over the map, in the launcher and
 in the harness, and clicks across it.
+
+### A host's creature browser and map entries (0.2.0-dev.32.17)
+Two seams so a host adds its own features to the pages without finding their controls by label (Kilnwarden 0.2.6 did,
+with a DOM bridge: KILN-ASK 5). Both are optional; the launcher gives neither, and its pages look as before.
+
+- **`creatureBrowse(ctx: AdminCreatureBrowseContext) => Promise<AdminCreatureBrowseResult | null>`.** Given, every
+  creature picker (a spawner's form, Summon now, a raid group's lines, the Spawn page; `pick/CreaturePicker.tsx`) has a
+  "Browse" button in its row, after the picker's own "#" (also beside the plain text box where the server has no
+  catalog; disabled with the picker). A click calls it with `{current?, byGuid, hasStrength}`: `current` the picker's
+  value now (absent when empty), `byGuid` true on the Spawn page (it stores a template GUID; elsewhere a template name or
+  variant id), `hasStrength` true where the form has Level, Health and Damage (a spawner, Summon now, a group line). The
+  answer `{template, guid, level?, health?, damage?}` goes in through the picker's own `onChange` (the template name, or
+  the GUID on the Spawn page; where the answer has only the other one, it is looked up in the server's creature
+  catalog) and, where `hasStrength`, the form's level, health and damage: a number sets it, `null` empties it (the
+  game's own value), an absent key leaves it. Kiln puts no ceiling on them (a value that is not a finite number is no
+  value); the form checks them when it is saved, as it checks typed ones. `null` (the browser closed) changes nothing; a
+  rejection is an error toast. Pure part: `browseAnswer` (`unit/admin-host-seams.test.tsx`).
+- **`mapSpotItems(spot: AdminMapSpot) => AdminMapSpotItem[]`.** The host's entries for the Map page's menu of a spot
+  (headed "This spot"), after the map's own entries for it and before its first line across; not in a marker's, a
+  player's or another menu, and not in the "Pick on the map" dialog. `spot` is `{x, z, ground?}` (world coordinates to a
+  tenth of a metre; `ground`, the height there, only where the map's height data has it). It is called when the menu
+  opens and again when the exact height comes in, so an entry's `onSelect` that keeps the spot it was made with gets the
+  ground too. An entry is `{id, label, icon?, onSelect(spot)}`: `label` the host's own words, `icon` (a React node,
+  18 px) before them, `id` its key and its button's `data-host-item`. Choosing it closes the menu, then calls
+  `onSelect` with the spot as the menu knows it then. A function that throws, an answer that is not a list, an entry
+  without a label or an `onSelect`, an `onSelect` that throws or a promise of it that rejects: logged to the console,
+  never thrown into the map (`map/hostSpot.ts`). Return `[]` for a user who may not use them.
+
+Checks: `unit/admin-host-seams.test.tsx`; `tests/admin-host-seams.spec.ts` (the web harness with a host that has both:
+Summon now, a raid group's line and the Spawn page take the answer through their own state and send it in their ops; a
+failing browser's toast; the map entry's place, its spot and the dialog without it; the launcher without either).
 
 ### A strict Content-Security-Policy (0.2.0-dev.31.13)
 The pages run under Kilnwarden's header (`default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self';

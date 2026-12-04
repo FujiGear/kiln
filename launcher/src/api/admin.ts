@@ -284,6 +284,59 @@ export interface AdminGameNames {
   items: Readonly<Record<string, string>>;
 }
 
+/** What a creature picker opens a host's creature browser with (AdminHost.creatureBrowse). Since 0.2.0-dev.32.17. */
+export interface AdminCreatureBrowseContext {
+  /** the picker's creature now, as it stores it (a template name or variant id; a template GUID where `byGuid`);
+   *  absent: none chosen yet */
+  current?: string;
+  /** the picker stores a template GUID (the Spawn page) instead of a template name or variant id (a spawner, Summon
+   *  now, a raid group's line) */
+  byGuid: boolean;
+  /** the picker's form has Level, Health and Damage (a spawner, Summon now, a raid group's line): the answer's level,
+   *  health and damage go into them. False: they are ignored (the Spawn page has none) */
+  hasStrength: boolean;
+}
+
+/** A host's creature browser's answer (AdminHost.creatureBrowse): the creature, and, where the form has them
+ *  (AdminCreatureBrowseContext.hasStrength), its level and its health and damage factors. Since 0.2.0-dev.32.17. */
+export interface AdminCreatureBrowseResult {
+  /** the template's name, or a variant's id: what a picker by name stores ("": looked up by `guid` in the server's
+   *  creature catalog) */
+  template: string;
+  /** the template's GUID: what a picker by GUID stores ("": looked up by `template` in the catalog) */
+  guid: string;
+  /** the creature's level. Absent (undefined): the form's value stays as it is; null: back to the game's own value
+   *  (the stepper emptied); a number: that value. The form takes it as it is and checks it when it is saved, as it
+   *  checks a typed one. */
+  level?: number | null;
+  /** the health factor (×1 is the game's own health); absent, null and a number as for `level` */
+  health?: number | null;
+  /** the damage factor (×1 is the game's own damage); absent, null and a number as for `level` */
+  damage?: number | null;
+}
+
+/** A spot on the map whose menu ("This spot") is open (AdminHost.mapSpotItems). Since 0.2.0-dev.32.17. */
+export interface AdminMapSpot {
+  /** world coordinates of the spot, to a tenth of a metre */
+  x: number;
+  z: number;
+  /** the ground's height there, where the map knows it (its height data); absent: unknown */
+  ground?: number;
+}
+
+/** A host's entry in the map's menu for a spot (AdminHost.mapSpotItems). Since 0.2.0-dev.32.17. */
+export interface AdminMapSpotItem {
+  /** the entry's own id: its key and its button's `data-host-item` attribute */
+  id: string;
+  /** the entry's text, in the user's language (the host's own words) */
+  label: string;
+  /** drawn before the text (a lucide icon, 18 px) */
+  icon?: ReactNode;
+  /** the entry is chosen: the menu has closed. `spot` is the spot as the menu knows it then (its ground included, where
+   *  the height came in after the menu opened). A promise that rejects is logged. */
+  onSelect: (spot: AdminMapSpot) => void | Promise<unknown>;
+}
+
 /** What the pages need from the app around them, beyond KAP. A launcher action here is never an op: a KAP op of a
  * similar name (server_restart) goes through the transport (kapOps), these through the host. */
 export interface AdminHost {
@@ -323,6 +376,19 @@ export interface AdminHost {
    *  played and joins; the Players page joins them to the live list and lists the offline ones. undefined while
    *  loading, absent or null where the host has no log or the user may not read it. */
   usePlayerActivity?: () => AdminPlayerActivity[] | null | undefined;
+  /** A creature browser of the host's own (Kilnwarden: every creature with its picture, its level and named strength
+   *  tiers). Given, every creature picker (a spawner, Summon now, a raid group's lines, the Spawn page) has a "Browse"
+   *  button beside it that calls this; the picker then takes the answer through its own state: the creature (by template
+   *  name, or by GUID on the Spawn page), and where its form has them (`ctx.hasStrength`) the level, health and damage.
+   *  Resolves to null: nothing changes (the browser was closed). A rejection is shown as an error toast. Absent: no
+   *  button. Since 0.2.0-dev.32.17; a host must not rely on it with an older @kiln/admin-ui. */
+  creatureBrowse?: (ctx: AdminCreatureBrowseContext) => Promise<AdminCreatureBrowseResult | null>;
+  /** The host's own entries for the map's menu of a spot (the menu headed "This spot", on the Map page; not in the "Pick
+   *  on the map" dialog). Called when that menu opens, and again when the ground's height there comes in; the entries go
+   *  after the map's own entries for the spot, before its first line across. Return [] for none (a user who may not use
+   *  them). A function that throws adds nothing (logged). Since 0.2.0-dev.32.17; a host must not rely on it with an
+   *  older @kiln/admin-ui. */
+  mapSpotItems?: (spot: AdminMapSpot) => AdminMapSpotItem[];
 }
 
 const noArtStatus = (): AdminArtStatus | undefined => undefined;

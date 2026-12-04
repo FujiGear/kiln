@@ -9,7 +9,7 @@ import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, PlayerSelect,
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Stepper } from "../pick/controls";
-import { CreaturePicker, useCreatureLabel } from "../pick/CreaturePicker";
+import { CreaturePicker, useCreatureLabel, type CreatureStrength } from "../pick/CreaturePicker";
 import { Name } from "../pick/names";
 import { Badge, Button, Card, EmptyState, Field, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useNow } from "../ui";
 import {
@@ -51,10 +51,11 @@ function fieldLabel(f: string): string {
 // ---------------------------------------------------------------- shared pickers (the raids page uses them too)
 
 /** The creature of a spawner, a summon or a group line: the shared picker over the server's catalog, stored by template
- *  name or variant id (pick/CreaturePicker.tsx; the plain text box where the server has no catalog). */
-export function WhatInput({ value, onChange, id }: { value: string; onChange: (v: string) => void; id?: string }) {
+ *  name or variant id (pick/CreaturePicker.tsx; the plain text box where the server has no catalog). `onStrength`: the
+ *  form's level, health and damage, which a host's creature browser (AdminHost.creatureBrowse) may set with the creature. */
+export function WhatInput({ value, onChange, onStrength, id }: { value: string; onChange: (v: string) => void; onStrength?: (v: CreatureStrength) => void; id?: string }) {
   const t = useT();
-  return <CreaturePicker id={id} aria-label={t("admin.spawners.what")} value={value} onChange={(what) => onChange(what)} />;
+  return <CreaturePicker id={id} aria-label={t("admin.spawners.what")} value={value} onChange={(what) => onChange(what)} onStrength={onStrength} />;
 }
 
 /** Where: a place, a player's position now, or typed coordinates. */
@@ -231,7 +232,7 @@ function SpawnerForm({ spawner, players, places, onDone }: { spawner: Spawner | 
     <Card title={spawner ? t("admin.spawners.editTitle", { name: spawner.name }) : t("admin.spawners.newTitle")} sub={t("admin.spawners.formSub")}>
       <div className="k-stack">
         <Field label={t("admin.spawners.name")}><TextInput value={f.name} maxLength={LIMITS.nameMax} onChange={(e) => up({ name: e.target.value })} /></Field>
-        <Field label={t("admin.spawners.what")} hint={t("admin.spawners.whatHint")}><WhatInput value={f.what} onChange={(what) => up({ what })} /></Field>
+        <Field label={t("admin.spawners.what")} hint={t("admin.spawners.whatHint")}><WhatInput value={f.what} onChange={(what) => up({ what })} onStrength={up} /></Field>
         <Field label={t("admin.spawners.where")} hint={t("admin.spawners.whereHint")}><div className="ka-inline">{where.ui}</div></Field>
         <div className="ka-inline" style={{ alignItems: "flex-start", gap: "8px 16px" }}>
           <Field label={t("admin.spawners.count")}><Stepper label={t("admin.spawners.count")} value={f.count} integer min={LIMITS.count.min} max={LIMITS.count.max} onCommit={(count) => up({ count: count ?? LIMITS.count.min })} /></Field>
@@ -328,7 +329,7 @@ export function SummonCard({ players, places }: { players: AdminPlayer[]; places
   return (
     <Card title={t("admin.spawners.summonTitle")} sub={t("admin.spawners.summonSub")}>
       <div className="k-stack">
-        <Field label={t("admin.spawners.what")}><WhatInput value={what} onChange={setWhat} /></Field>
+        <Field label={t("admin.spawners.what")}><WhatInput value={what} onChange={setWhat} onStrength={(v) => setFx((o) => ({ ...o, ...v }))} /></Field>
         <div className="ka-inline">
           <Field label={t("admin.spawners.count")}><Stepper label={t("admin.spawners.count")} value={count} integer min={LIMITS.summonCount.min} max={LIMITS.summonCount.max} onCommit={(v) => setCount(v ?? 1)} /></Field>
           <Field label={t("admin.spawners.where")}><div className="ka-inline">{where.ui}</div></Field>

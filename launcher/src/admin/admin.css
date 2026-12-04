@@ -126,6 +126,9 @@
 .ka-pick-box { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; scroll-margin-top: 12px; }
 .ka-pick-box > .k-input { flex: 1; min-width: 0; text-overflow: ellipsis; }
 .ka-pick-mode { flex: none; }
+/* "Browse": the host's creature browser (AdminHost.creatureBrowse), in the creature picker's row */
+.ka-browsebtn { flex: none; }
+.ka-browsebtn svg { color: var(--k-ember-300); }
 .ka-pick-chosen { animation: ka-pop .18s var(--k-out) backwards; }
 .ka-pick-line { display: flex; align-items: baseline; gap: 0 10px; flex-wrap: wrap; min-width: 0; animation: ka-rise .16s var(--k-out) backwards; }
 /* a fact under the chosen entry (a team's member count); never an id (owner 2026-11-29: ids are hover titles only) */

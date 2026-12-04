@@ -261,7 +261,7 @@ function GroupForm({ group, onDone }: { group: Group | null; onDone: () => void 
               <span className="k-label">{t("admin.raids.lineN", { n: i + 1 })}</span>
               <IconButton size="s" label={t("admin.raids.removeLine", { n: i + 1 })} icon={<X aria-hidden />} disabled={lines.length <= 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} />
             </div>
-            <Field label={t("admin.spawners.what")}><WhatInput value={l.what} onChange={(what) => upLine(i, { what })} /></Field>
+            <Field label={t("admin.spawners.what")}><WhatInput value={l.what} onChange={(what) => upLine(i, { what })} onStrength={(v) => upLine(i, v)} /></Field>
             <Field label={t("admin.spawners.count")}><Stepper label={t("admin.spawners.count")} value={l.count} integer min={LIMITS.count.min} max={LIMITS.count.max} onCommit={(count) => upLine(i, { count: count ?? LIMITS.count.min })} /></Field>
             <FactorInputs level={l.level ?? null} health={l.health ?? null} damage={l.damage ?? null} onChange={(v) => upLine(i, v)} />
             <div className="ka-inline">
