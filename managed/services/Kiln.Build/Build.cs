@@ -207,8 +207,10 @@ public static partial class Build
     }
 
     /// <summary>Waits (on the tick thread) until the tiles under the box are loaded. False after the timeout (a timeout
-    /// longer than the clock's dates reach, such as <see cref="TimeSpan.MaxValue"/>, waits without an end). Mod code
-    /// waits on its mod's scheduler, Kiln's own code (such as the <c>/build</c> command) on Kiln's service tick.</summary>
+    /// longer than the clock's dates reach, such as <see cref="TimeSpan.MaxValue"/>, waits without an end, and so does
+    /// <see cref="Timeout.InfiniteTimeSpan"/> since 0.2.0-dev.32.18, as in .NET's own waits; any other negative timeout
+    /// has already run out). Mod code waits on its mod's scheduler, Kiln's own code (such as the <c>/build</c> command) on
+    /// Kiln's service tick.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static async Task<bool> Load(CellBox box, TimeSpan? timeout = null)
@@ -226,10 +228,22 @@ public static partial class Build
 
     // now + wait, held inside DateTime's range (years 1 to 9999: the format's limit, not Kiln's). A wait past its end
     // (TimeSpan.MaxValue, which FindGroundAsync and world_ground hand on from their caller) threw
-    // ArgumentOutOfRangeException before 0.2.0-dev.32.18; it is DateTime.MaxValue now, a deadline never reached. Also the
-    // deadline of a container's items that undo, redo or a job's rollback puts back (JournalReversal.ItemsTimeout).
+    // ArgumentOutOfRangeException before 0.2.0-dev.32.18; it is DateTime.MaxValue now, a deadline never reached. So is
+    // Timeout.InfiniteTimeSpan (-1 ms), .NET's "no end" (before 0.2.0-dev.32.18 it had already run out, as any other
+    // negative wait still has). Load and SurfaceAsync share it. Also the deadline of a container's items that undo, redo
+    // or a job's rollback puts back (JournalReversal.ItemsTimeout).
     internal static DateTime Until(DateTime now, TimeSpan wait) =>
-        wait >= DateTime.MaxValue - now ? DateTime.MaxValue : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
+        wait == Timeout.InfiniteTimeSpan || wait >= DateTime.MaxValue - now ? DateTime.MaxValue
+        : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
+
+    // What is left of a deadline from Until, as a timeout Load takes: no end stays no end, and a deadline already past stays
+    // past (never -1 ms, which Load reads as no end).
+    private static TimeSpan Left(DateTime until)
+    {
+        if (until == DateTime.MaxValue) return Timeout.InfiniteTimeSpan;
+        var left = until - DateTime.UtcNow;
+        return left < TimeSpan.Zero ? TimeSpan.MinValue : left;
+    }
 
     private static readonly object WaitLock = new();
     private static List<TaskCompletionSource> _waiting = [];

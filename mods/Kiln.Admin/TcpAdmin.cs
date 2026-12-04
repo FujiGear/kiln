@@ -705,15 +705,28 @@ internal sealed class TcpAdmin : IDisposable
         _ => 30_000,
     };
 
-    /// <summary>One request's answer budget: its op's, and on top of it the wait a <c>world_ground</c> request names
-    /// (<c>timeoutMs</c>, the caller's choice, since 0.2.0-dev.32.18), so KAP never answers <c>timeout</c> while the
-    /// search still has time it was given. A <c>timeoutMs</c> the op refuses (not a number above 0, or more than a
-    /// TimeSpan holds) adds nothing.</summary>
-    internal static long BudgetMs(string op, JsonObject args) =>
-        op == "world_ground" && args["timeoutMs"] is JsonValue v && v.TryGetValue(out double ms) && ms > 0 &&
-        ms <= TimeSpan.MaxValue.TotalMilliseconds
-            ? BudgetMs(op) + (long)Math.Ceiling(ms)
-            : BudgetMs(op);
+    /// <summary>One request's answer budget: its op's, and on top of it the waits the request names (<c>timeoutMs</c>, the
+    /// caller's choice, since 0.2.0-dev.32.18), so KAP never answers <c>timeout</c> while the op still has time it was
+    /// given: a <c>world_ground</c> request's <c>timeoutMs</c>; a <c>bases_place_altar</c> request's three times (the
+    /// ground search, the tiles' load and the new base's showing each wait up to it; its 10 s default when the request names
+    /// none, since three of them do not fit in the 30 s). A <c>timeoutMs</c> the op refuses (not a number above 0, or more
+    /// than a TimeSpan holds) adds nothing: the op answers that at once.</summary>
+    internal static long BudgetMs(string op, JsonObject args) => op switch
+    {
+        "world_ground" => BudgetMs(op) + WaitMs(args, 0),
+        "bases_place_altar" => BudgetMs(op) + 3 * WaitMs(args, AltarPlaceRequest.DefaultTimeoutMs),
+        _ => BudgetMs(op),
+    };
+
+    // A request's timeoutMs as its op takes it (a number above 0 that a TimeSpan holds), whole milliseconds rounded up; none
+    // named: `absent` (world_ground's 10 s default fits in its op's 30 s, bases_place_altar's three waits of 10 s do not);
+    // one the op refuses: 0.
+    private static long WaitMs(JsonObject args, long absent) => args["timeoutMs"] switch
+    {
+        null => absent,
+        JsonValue v when v.TryGetValue(out double ms) && ms > 0 && ms <= TimeSpan.MaxValue.TotalMilliseconds => (long)Math.Ceiling(ms),
+        _ => 0,
+    };
 
     // ---------------------------------------------------------------------------------------------- housekeeping
 

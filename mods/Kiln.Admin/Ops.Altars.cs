@@ -268,25 +268,82 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
         if (r.DryRun) return Answer(r, item, check, at, null, null);
         var e = game.Place(item, at, rot);
         if (e.IsNone) throw new AdminError("the altar was not placed (kiln.build or a mod's BuildEditingEvent handler refused it)");
-        log.Info($"kiln-admin: Flame Altar {check.Item} placed at ({at.X:0.##}, {at.Y:0.##}, {at.Z:0.##}): entity {e}" +
-                 (r.PastLimit ? " (past the altar limit: the admin's choice)" : ""));
-        guard.Expect(e, owner);
-        // the base shows a step or more after the altar's entity: each step reads the bases; the one that first lists the
-        // altar founds the base with its owner (BaseProtector.Sync), and this answers
-        var until = DateTime.UtcNow + r.Timeout;
+        // from here on the altar stands: a throw records the request's owner or takes the altar away again, never neither
         BaseFounded? founded = null;
-        while (true)
+        try
         {
-            await game.NextStep();
-            guard.Sync();
-            if ((founded = guard.Founded(e)) is not null || DateTime.UtcNow >= until) break;
+            log.Info($"kiln-admin: Flame Altar {check.Item} placed at ({at.X:0.##}, {at.Y:0.##}, {at.Z:0.##}): entity {e}" +
+                     (r.PastLimit ? " (past the altar limit: the admin's choice)" : ""));
+            guard.Expect(e, owner);
+            // the base shows a step or more after the altar's entity: each step reads the bases; the one that first lists
+            // the altar founds the base with its owner (BaseProtector.Sync), and this answers
+            var until = Until(DateTime.UtcNow, r.Timeout);
+            while (true)
+            {
+                await game.NextStep();
+                guard.Sync();
+                if ((founded = guard.Founded(e)) is not null || DateTime.UtcNow >= until) break;
+            }
+            if (founded is null)
+            {
+                guard.Forget(e);
+                log.Warn($"kiln-admin: Flame Altar entity {e}: its base did not show within {r.Timeout.TotalMilliseconds:0} ms; no owner was recorded");
+            }
+            return Answer(r, item, check, at, null, null, e, founded);
         }
-        if (founded is null)
+        catch (Exception x)
+        {
+            throw AfterPlaced(e, owner, founded ?? guard.Founded(e), x);
+        }
+    }
+
+    // now + the request's wait, held inside DateTime's range (years 1 to 9999: the format's limit, not Kiln's), as
+    // Build.Load holds its own: a timeoutMs past the year 9999 (KAP takes any a TimeSpan holds) is a deadline never reached.
+    // Before 0.2.0-dev.32.18 it threw ArgumentOutOfRangeException here, after the altar was placed.
+    private static DateTime Until(DateTime now, TimeSpan wait) =>
+        wait >= DateTime.MaxValue - now ? DateTime.MaxValue : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
+
+    /// <summary>What a throw after the altar was placed answers (since 0.2.0-dev.32.18; before, the altar stayed and the
+    /// caller got the bare error). Its base founded: the owner is recorded, and the error says so. Not founded yet: the
+    /// altar is taken away again and nothing is left (an altar gone after a removal that threw counts as taken away); when
+    /// it cannot be (a mod refused, or the removal threw and the altar is still there or cannot be read), it stays expected,
+    /// so the bases check that first lists it founds its base with the request's owner.</summary>
+    private AdminError AfterPlaced(EntityId e, (string? Team, ulong[] Players, ulong? Founder)? owner, BaseFounded? founded, Exception x)
+    {
+        var why = x is AdminError ? x.Message : $"{x.GetType().Name}: {x.Message}";
+        if (founded is not null)
+            return new AdminError($"the Flame Altar {founded.Altar} was placed and its base {founded.Base} founded" +
+                                  (founded.Record is null ? "" : " with its owner") + $", then the request failed ({why})");
+        var removed = false;
+        try
+        {
+            removed = game.Remove(e);
+        }
+        catch (Exception)
+        {
+            // the game failed part way: whether the altar went is read below
+        }
+        try
+        {
+            // refused, or the removal threw (perhaps after the altar went): gone counts as removed, so no expectation is
+            // left for an entity that is not there; one that cannot be read stays expected below
+            removed = removed || !game.Exists(e);
+        }
+        catch (Exception)
+        {
+            // unknown: it stays expected below
+        }
+        if (removed)
         {
             guard.Forget(e);
-            log.Warn($"kiln-admin: Flame Altar entity {e}: its base did not show within {r.Timeout.TotalMilliseconds:0} ms; no owner was recorded");
+            log.Warn($"kiln-admin: Flame Altar entity {e}: removed again after the request failed ({why})");
+            return new AdminError($"the Flame Altar was placed, then removed again, so nothing is left ({why})");
         }
-        return Answer(r, item, check, at, null, null, e, founded);
+        guard.Expect(e, owner);
+        log.Warn($"kiln-admin: Flame Altar entity {e}: the request failed ({why}) and the altar could not be removed; " +
+                 "its base gets the request's owner when it shows");
+        return new AdminError($"the Flame Altar (entity {e}) was placed and could not be removed again: its base gets the " +
+                              $"request's owner when it shows ({why})");
     }
 
     /// <summary>The first refusal of the checks that need no tiles, in the answer's order.</summary>

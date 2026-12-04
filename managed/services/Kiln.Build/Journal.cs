@@ -709,8 +709,9 @@ public static partial class Build
 
     // Twice a timeout, held inside TimeSpan's range (its limit, not Kiln's): TimeSpan.MaxValue ("until it is done", as
     // Build.Load takes it) stays a wait without an end; doubled, it threw OverflowException.
+    // Timeout.InfiniteTimeSpan (a job's LoadTimeout may be it since 0.2.0-dev.32.18) is no end too, not a wait already over.
     private static TimeSpan Twice(TimeSpan t) =>
-        t.Ticks > long.MaxValue / 2 ? TimeSpan.MaxValue : t.Ticks < long.MinValue / 2 ? TimeSpan.MinValue : TimeSpan.FromTicks(t.Ticks * 2);
+        t == Timeout.InfiniteTimeSpan ? TimeSpan.MaxValue : t.Ticks > long.MaxValue / 2 ? TimeSpan.MaxValue : t.Ticks < long.MinValue / 2 ? TimeSpan.MinValue : TimeSpan.FromTicks(t.Ticks * 2);
 
     private static bool Ended(HistoryRun run, long session) =>
         run.Queue.Ended || session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;

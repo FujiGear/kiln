@@ -98,7 +98,9 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
     /// null without loading. Budget-exhausted searches resume on later mod steps; missing data asks <c>Build.Load</c>
     /// once, then retries the rays' cell cache on each mod step until it answers or <paramref name="timeout"/> (default
     /// <see cref="TimeLeft"/>, including the initial scan) runs out: Kiln sets no retry count (before 0.2.0-dev.32.18
-    /// it gave up after 50 retries). Null at that deadline or when no crossing exists. No ray starts after the deadline;
+    /// it gave up after 50 retries). <see cref="Timeout.InfiniteTimeSpan"/> searches without a deadline, as in .NET's own
+    /// waits, and hands no deadline on to <c>Build.Load</c> (since 0.2.0-dev.32.18; before, it returned null at once, as
+    /// any other negative timeout still does). Null at that deadline or when no crossing exists. No ray starts after the deadline;
     /// a native ray already in flight cannot be cancelled, but a late result is discarded. Each null writes one debug-level line with its reason (no coordinates). Tick thread, from a mod's handler.</summary>
     public async Task<WorldPosition?> FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null) =>
         (await MapGroundFinder.FindAsync(Position, fromHeight, timeout ?? TimeLeft, GroundWorld ?? new MapGroundWorld())).Ground;

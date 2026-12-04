@@ -99,7 +99,9 @@ public sealed class TerrainApplyOptions
     /// conflict.</summary>
     public bool InBases { get; init; }
 
-    /// <summary>How long a batch waits for its voxel tiles to stream in. Default 20 s.</summary>
+    /// <summary>How long a batch waits for its voxel tiles to stream in. Default 20 s. Any wait above 0: since
+    /// 0.2.0-dev.32.18 one longer than the clock's dates reach (such as <see cref="TimeSpan.MaxValue"/>) waits without an
+    /// end (before, the apply failed with <see cref="ArgumentOutOfRangeException"/>).</summary>
     public TimeSpan LoadTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>Stops the patch between two batches; the batches already written stay.</summary>

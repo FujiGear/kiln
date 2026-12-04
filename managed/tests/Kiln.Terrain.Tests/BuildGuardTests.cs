@@ -163,6 +163,38 @@ public sealed class BuildGuardTests
         Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.MinValue)));
         Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.FromSeconds(-1))));
     }
+
+    // 32.18: Timeout.InfiniteTimeSpan (-1 ms) is .NET's "no end". Build.Load read it as a wait already over: with the tiles
+    // missing it answered false at once, so on the old code pending is already complete (false) and the first
+    // Assert.False fails. It waits until the tiles are there now. Any other negative wait still answers false at once.
+    [Fact]
+    public async Task An_infinite_timeout_waits_for_the_tiles_without_an_end()
+    {
+        using var kiln = Start();
+        FakeBuildTable.Loaded = false;
+        var pending = kiln.Run(() => Build.Load(Box, Timeout.InfiniteTimeSpan));
+        kiln.Step(3);
+        Assert.False(pending.IsCompleted);
+        FakeBuildTable.Loaded = true;
+        kiln.StepUntil(() => pending.IsCompleted, 20);
+        Assert.True(await pending);
+        FakeBuildTable.Loaded = false;
+        Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.FromMilliseconds(-2))));
+    }
+
+    // 32.18 (kap-timeouts review): Kiln.Terrain's own tile wait (BuildTerrainBackend.Load: Terrain.Apply's batches, the
+    // overlays) added TerrainApplyOptions.LoadTimeout to the clock inline, and the options take any wait above 0, so
+    // TimeSpan.MaxValue threw ArgumentOutOfRangeException out of the apply. Its deadline is held inside DateTime's range
+    // now, as Build.Load's. Old code: no Until (the sum that threw was inline in Load), so this does not build there.
+    [Fact]
+    public void The_terrain_tile_wait_takes_a_timeout_longer_than_a_date_can_hold()
+    {
+        var now = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(DateTime.MaxValue, BuildTerrainBackend.Until(now, TimeSpan.MaxValue));
+        Assert.Equal(DateTime.MaxValue, BuildTerrainBackend.Until(now, Timeout.InfiniteTimeSpan));
+        Assert.Equal(now.AddSeconds(20), BuildTerrainBackend.Until(now, TimeSpan.FromSeconds(20)));
+        Assert.Equal(DateTime.MinValue, BuildTerrainBackend.Until(now, TimeSpan.MinValue));
+    }
 }
 
 /// <summary>The fake kiln.build table is one per process: its tests do not run beside each other.</summary>

@@ -221,6 +221,9 @@ public sealed class BuildJob
     private JournalReversal Rollback() => new(_transaction.Entry) { ItemsTimeout = _transaction.Options.LoadTimeout };
     private bool TileWaitExpired()
     {
+        // Timeout.InfiniteTimeSpan is no deadline, as for Build.Load and the edits that wait through it (since
+        // 0.2.0-dev.32.18; before, StartJob refused it as a negative timeout)
+        if (_transaction.Options.LoadTimeout == Timeout.InfiniteTimeSpan) return false;
         var now = DateTime.UtcNow;
         _loadingSince ??= now;
         return now - _loadingSince.Value >= _transaction.Options.LoadTimeout;
@@ -280,8 +283,9 @@ public static partial class Build
     /// <summary>Queues a cell transform. Reads/loads each bounded slice first, then calls edit on the tick
     /// thread and compares the read cells after editing handlers. Successful jobs make one history entry; failures and
     /// cancellation roll back in budgeted slices. The callback must not itself mutate the world. No nested transaction,
-    /// Journal=false, DryRun or Unloaded options. Since 0.2.0-dev.32.16. Since 0.2.0-dev.32.18 slices are whole engine
-    /// blocks, so the order in which edit sees cells is unspecified (each cell of the box exactly once); edit must not
+    /// Journal=false, DryRun or Unloaded options, and no negative LoadTimeout other than <see cref="Timeout.InfiniteTimeSpan"/>
+    /// (no deadline for its tiles, since 0.2.0-dev.32.18). Since 0.2.0-dev.32.16. Since 0.2.0-dev.32.18 slices are whole
+    /// engine blocks, so the order in which edit sees cells is unspecified (each cell of the box exactly once); edit must not
     /// depend on it.</summary>
     [TickThreadOnly, RequiresCapability("build.jobs")]
     public static BuildJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null)
@@ -294,8 +298,11 @@ public static partial class Build
             (long)box.X + box.SizeX > int.MaxValue || (long)box.Y + box.SizeY > int.MaxValue || (long)box.Z + box.SizeZ > int.MaxValue)
             throw new ArgumentException("job box is empty or its coordinates overflow", nameof(box));
         var o = options ?? BuildOptions.Default;
-        if (!o.Journal || o.Transaction is not null || (o.Flags & (BuildFlags.Unloaded | BuildFlags.DryRun)) != 0 || o.LoadTimeout < TimeSpan.Zero)
-            throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout and no dry run", nameof(options));
+        // a negative LoadTimeout means nothing, except Timeout.InfiniteTimeSpan: no deadline (since 0.2.0-dev.32.18)
+        if (!o.Journal || o.Transaction is not null || (o.Flags & (BuildFlags.Unloaded | BuildFlags.DryRun)) != 0
+            || (o.LoadTimeout < TimeSpan.Zero && o.LoadTimeout != Timeout.InfiniteTimeSpan))
+            throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout (or Timeout.InfiniteTimeSpan) " +
+                                        "and no dry run", nameof(options));
         EnsurePump();
         var job = new BuildJob(box, edit, o);
         Jobs.Add(job);

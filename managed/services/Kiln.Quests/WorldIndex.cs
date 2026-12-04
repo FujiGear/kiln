@@ -162,7 +162,7 @@ internal static class WorldIndex
     public static bool Wait(bool bosses, TimeSpan timeout)
     {
         EnsureStarted();
-        var until = DateTime.UtcNow + timeout;
+        var until = Until(DateTime.UtcNow, timeout);
         while (DateTime.UtcNow < until)
         {
             var s = bosses ? _bossesState : _placesState;
@@ -171,6 +171,14 @@ internal static class WorldIndex
         }
         return false;
     }
+
+    // now + the wait, held inside DateTime's range (years 1 to 9999: the format's limit, not Kiln's), as Build.Load holds
+    // its own: a wait past its end (TimeSpan.MaxValue) threw ArgumentOutOfRangeException before 0.2.0-dev.32.18 and is a
+    // deadline never reached now; so is Timeout.InfiniteTimeSpan (-1 ms), .NET's "no end" (before, false at once). Any
+    // other negative wait has already run out.
+    internal static DateTime Until(DateTime now, TimeSpan wait) =>
+        wait == Timeout.InfiniteTimeSpan || wait >= DateTime.MaxValue - now ? DateTime.MaxValue
+        : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
 
     private static void Run()
     {
