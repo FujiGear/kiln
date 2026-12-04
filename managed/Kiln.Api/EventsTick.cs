@@ -22,6 +22,7 @@ internal static class ServiceTick
     {
         public readonly string Name = name;
         public readonly TickHandler Handler = handler;
+        public readonly PreTiming.Label Label = new(name);  // its time in the host's Pre (PreTiming)
         public int Faults;
         public bool Active = true;
     }
@@ -104,6 +105,9 @@ internal static class ServiceTick
         [("Kiln.World", "Kiln.WorldStartup"), ("Kiln.Abilities", "Kiln.AbilitiesStartup")];
 
     private static readonly object Lock = new();
+    // Kiln's own parts of the run, timed like the handlers (PreTiming); queued events are timed one by one (Events.DrainQueued)
+    private static readonly PreTiming.Label NoticesLabel = new("kiln change events"),
+        CapRowsLabel = new("kiln capability rows");
     private static Entry[] _entries = [];
     private static readonly List<ModContext> Candidates = new();
     private static ModContext? _rider;
@@ -211,7 +215,9 @@ internal static class ServiceTick
         Run(in tick);
     }
 
-    /// <summary>Runs every handler once for this step (a second call in the same step does nothing). Tick thread.</summary>
+    /// <summary>Runs every handler once for this step (a second call in the same step does nothing). Tick thread. Each
+    /// handler, each queued event and Kiln's own parts are timed (<see cref="PreTiming"/>: a call over 250 ms is logged
+    /// once per session by its name).</summary>
     internal static void Run(in TickInfo tick)
     {
         if (tick.Step == _lastStep && _lastStep != 0) return;
@@ -225,11 +231,13 @@ internal static class ServiceTick
             if (!_started)
             {
                 _started = true;
-                if (AutoStartEnabled) StartServices();
+                if (AutoStartEnabled) StartServices();  // loading, once: not timed (as the mods' load is not)
             }
+            var t = PreTiming.Now();
             // change events that waited for this step go out first, so whatever the rest of the step writes during a
             // dispatch waits for the next one, whatever order the handlers were added in
             ChangeNoticeQueue.FlushAll();
+            t = PreTiming.Lap(NoticesLabel, t);
             try
             {
                 ServiceCapRows.Tick(in tick);  // a replaced registry binding, a table published late
@@ -238,7 +246,9 @@ internal static class ServiceTick
             {
                 Backend.Current.Log(0, LogLevel.Warn, $"kiln: capability rows could not be kept in step: {e.Message}");
             }
+            PreTiming.Lap(CapRowsLabel, t);
             Events.DrainQueued();
+            t = PreTiming.Now();
             foreach (var e in Volatile.Read(ref _entries))
             {
                 if (!e.Active) continue;
@@ -252,6 +262,7 @@ internal static class ServiceTick
                     if (e.Faults <= 5 || e.Faults % 1000 == 0)
                         Backend.Current.Log(0, LogLevel.Error, $"kiln service tick '{e.Name}' threw ({e.Faults}x): {ex}");
                 }
+                t = PreTiming.Lap(e.Label, t);
             }
         }
         finally

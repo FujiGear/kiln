@@ -298,10 +298,12 @@ const void* KILN_CALL api_service_services(KilnStr name, uint32_t min_version) {
     return lookup_service(name, min_version, true);
 }
 
-// The core's own tables for the managed host (api_service_managed_host): the task lease table and the mod-values
-// backend. Nobody publishes these names, not even a Kiln service.
+// The core's own tables for the managed host (api_service_managed_host): the task lease table, the mod-values
+// backend and (since 0.2.0-dev.32.17) the tick-stats note of its slowest handler. Nobody publishes these names, not
+// even a Kiln service.
 bool managed_host_name(std::string_view name) {
-    return name == KILN_TASKS_HOST_SERVICE || name == KILN_MOD_VALUES_BACKEND_SERVICE;
+    return name == KILN_TASKS_HOST_SERVICE || name == KILN_MOD_VALUES_BACKEND_SERVICE ||
+           name == KILN_TICKSTATS_HOST_SERVICE;
 }
 
 // Registration is split like lookup. The owner is whatever the caller passes (owner IDs are small sequential integers),
@@ -310,9 +312,10 @@ bool managed_host_name(std::string_view name) {
 // kiln/services DLL.
 KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, bool services) {
     if (!table || !name.ptr || name.len == 0) return KILN_ERR_INVALID_ARGUMENT;
-    // The managed host's tables (the task lease table, the mod-values backend), kiln.launch, kiln.internal.launch,
-    // kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats and kiln.internal.gate (the Gate's binder table, an
-    // in-core service: services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
+    // The managed host's tables (the task lease table, the mod-values backend, the tick-stats note), kiln.launch,
+    // kiln.internal.launch, kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats and kiln.internal.gate
+    // (the Gate's binder table, an in-core service: services/gate_service.cpp) are the core's own: nobody publishes
+    // those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE) {
@@ -350,9 +353,10 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 }
 
 // The managed host's KilnApi (api_for_managed_host, tasks_host.h): the plugins' lookup, plus exactly the core's own
-// kiln.internal.tasks.host, kiln.internal.mod-values.backend, kiln.internal.owners and kiln.internal.gate tables (never
-// published ones: nobody may publish those names) and the published kiln.internal.registry of kiln-content.dll; every other
-// internal name stays unresolved, and registration is the plugins' (the host publishes no internal table either).
+// kiln.internal.tasks.host, kiln.internal.mod-values.backend, kiln.internal.tickstats.host, kiln.internal.owners and
+// kiln.internal.gate tables (never published ones: nobody may publish those names) and the published
+// kiln.internal.registry of kiln-content.dll; every other internal name stays unresolved, and registration is the
+// plugins' (the host publishes no internal table either).
 // kiln.internal.registry (native/services/content/include/kiln_registry_host.h): kiln-content.dll publishes it as a Kiln
 // service of this build; Kiln.Host hands the registry stage its load order through it. The managed host is its one consumer.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
@@ -362,6 +366,10 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;
     if (sv(name) == KILN_MOD_VALUES_BACKEND_SERVICE)
         return min_version <= KILN_MOD_VALUES_BACKEND_VERSION ? mod_values::backend_table() : nullptr;
+    // kiln.internal.tickstats.host (tickstats_internal.h, since 0.2.0-dev.32.17): Kiln.Host names its slowest handler
+    // of a step for tick-stats.jsonl's worst step; the core's own table, for this view only
+    if (sv(name) == KILN_TICKSTATS_HOST_SERVICE)
+        return min_version <= KILN_TICKSTATS_HOST_VERSION ? tick::tickstats_host_table() : nullptr;
     if (sv(name) == KILN_OWNERS_INTERNAL_SERVICE)  // the managed host grants a mod's owner what its manifest opts into
         return min_version <= KILN_OWNERS_INTERNAL_VERSION ? reg::owners_internal_table() : nullptr;
     // kiln.internal.gate (gate_internal.h): the core's own in-core table, so Kiln.Host can hand the Gate its load order with

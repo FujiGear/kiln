@@ -580,6 +580,7 @@ public static class Events
     /// <summary>Posts what <see cref="Enqueue"/> queued before this call (the service tick runs it every step).</summary>
     internal static void DrainQueued()
     {
+        var t = PreTiming.Now();
         for (var n = Queued.Count; n > 0 && Queued.TryDequeue(out var ev); n--)
         {
             try
@@ -590,6 +591,23 @@ public static class Events
             {
                 Backend.Current.Log(0, LogLevel.Error, $"events: queued {ev.GetType().Name} failed: {e.Message}");
             }
+            // each queued event's dispatch is timed (PreTiming); its name is made only for a slow one
+            var now = PreTiming.Now();
+            if (now - t >= PreTiming.NoteTicks) PreTiming.Account(QueuedLabel(ev.GetType()), now - t);
+            t = now;
+        }
+    }
+
+    // The tick thread's names for slow queued events (DrainQueued), one per event type.
+    private static readonly Dictionary<Type, PreTiming.Label> QueuedLabels = new();
+
+    private static PreTiming.Label QueuedLabel(Type type)
+    {
+        lock (QueuedLabels)
+        {
+            if (!QueuedLabels.TryGetValue(type, out var label))
+                QueuedLabels[type] = label = new PreTiming.Label("kiln queued event " + type.Name);
+            return label;
         }
     }
 

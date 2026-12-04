@@ -557,16 +557,9 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         if (_stopping) return;
         if (!_started && (_runSeen || _logHandle == ulong.MaxValue || tick.Step - _loadStep >= StartedFallbackSteps))
             ServerStarted(tick.Step, _runSeen ? "game-log" : _logHandle == ulong.MaxValue ? "first-step" : "timeout");
-        _mods.ProcessRequests();
-        RunServiceTick(in tick);
-        while (_testRequests.TryDequeue(out var tr)) StartTestRequest(tr.Id, tr.Filter, tr.Done);
-        _mods.Pre(in tick, _lineBatch);
-        SyncSubscriptions();
-        if (_reloadTest is not null) StepReloadTest();
-        if (Environment.TickCount64 >= _nextControl) PollControl();
-        StepReloadReplies(Environment.TickCount64);
-        if (tick.Step % StatsEverySteps == 0) WriteStats();
-        if (_postHandle == 0) PaceGc();
+        StepMods(in tick);
+        if (_postHandle == 0) TimedPaceGc();
+        NoteSlowest();
     }
 
     public void Post(KilnTickInfo* t)
@@ -669,17 +662,76 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                 _hostedStartPending = false;
                 HostedStarted(tick.Step);
             }
-            _mods.ProcessRequests();
-            RunServiceTick(in tick);
-            while (_testRequests.TryDequeue(out var tr)) StartTestRequest(tr.Id, tr.Filter, tr.Done);
-            _mods.Pre(in tick, _lineBatch);
-            SyncSubscriptions();
-            if (_reloadTest is not null) StepReloadTest();
-            if (Environment.TickCount64 >= _nextControl) PollControl();
-            StepReloadReplies(Environment.TickCount64);
-            if (tick.Step % StatsEverySteps == 0) WriteStats();
-            if (_postHandle == 0 && _clientPostHandle == 0) PaceGc();
+            StepMods(in tick);
+            if (_postHandle == 0 && _clientPostHandle == 0) TimedPaceGc();
+            NoteSlowest();
         }
+    }
+
+    // Kiln.Host's own parts of a step, timed like the service tick handlers and the mods' Pre (PreTiming)
+    private static readonly PreTiming.Label RequestsLabel = new("kiln mod requests"), TestStartLabel = new("kiln test requests"),
+        SubscriptionsLabel = new("kiln tick subscriptions"), ControlLabel = new("kiln control folder"),
+        ReloadLabel = new("kiln reload replies"), StatsLabel = new("kiln stats"), GcLabel = new("kiln gc pacing");
+
+    /// <summary>One step of the mods (server Pre, or a client's Drive) after the lifecycle's own work: requests, Kiln's
+    /// service tick, the mods' Pre, the control folder and the stats line, each part timed (PreTiming: a call over
+    /// 250 ms is logged once per session by its name; the step's slowest goes into tick-stats' worst step).</summary>
+    private void StepMods(in TickInfo tick)
+    {
+        PreTiming.BeginStep();
+        var t = PreTiming.Now();
+        _mods.ProcessRequests();
+        PreTiming.Lap(RequestsLabel, t);
+        RunServiceTick(in tick);
+        t = PreTiming.Now();
+        while (_testRequests.TryDequeue(out var tr)) StartTestRequest(tr.Id, tr.Filter, tr.Done);
+        PreTiming.Lap(TestStartLabel, t);
+        _mods.Pre(in tick, _lineBatch);
+        t = PreTiming.Now();
+        SyncSubscriptions();
+        if (_reloadTest is not null) StepReloadTest();
+        t = PreTiming.Lap(SubscriptionsLabel, t);
+        if (Environment.TickCount64 >= _nextControl) PollControl();
+        t = PreTiming.Lap(ControlLabel, t);
+        StepReloadReplies(Environment.TickCount64);
+        t = PreTiming.Lap(ReloadLabel, t);
+        if (tick.Step % StatsEverySteps == 0) WriteStats();
+        PreTiming.Lap(StatsLabel, t);
+    }
+
+    private void TimedPaceGc()
+    {
+        var t = PreTiming.Now();
+        PaceGc();
+        PreTiming.Lap(GcLabel, t);
+    }
+
+    /// <summary>kiln.internal.tickstats.host's table (native/core/src/tickstats_internal.h, KilnTickStatsHostApi).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TickStatsHostApi
+    {
+        public uint Size, Version;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, float, void> NoteSlow;
+    }
+
+    private TickStatsHostApi* _tickStatsHost;
+    private bool _tickStatsHostLooked;
+
+    /// <summary>The step's slowest handler of at least 50 ms (PreTiming.Worst), handed to the core for this world's
+    /// tick-stats.jsonl worst step (worst.hostSlow). Nothing on a normal step; the table is looked up at the first slow one.</summary>
+    private void NoteSlowest()
+    {
+        var label = PreTiming.Worst(out var ms);
+        if (label is null) return;
+        if (!_tickStatsHostLooked)
+        {
+            _tickStatsHostLooked = true;
+            var table = (TickStatsHostApi*)Service("kiln.internal.tickstats.host", 1);
+            if (table != null && table->Size >= (uint)sizeof(TickStatsHostApi) && table->NoteSlow != null) _tickStatsHost = table;
+        }
+        if (_tickStatsHost == null) return;
+        var name = label.Utf8;
+        fixed (byte* p = name) _tickStatsHost->NoteSlow(p, (nuint)name.Length, (float)ms);
     }
 
     /// <summary>A hosted session's server world is live (its first step, on its thread): the server-side mods load, as
@@ -687,6 +739,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private void HostedStarted(ulong step)
     {
         if (_mods.Hosting) _mods.StopHosting("a new hosted world started without a stop event");  // no WorldDestroy hook
+        PreTiming.NewSession();  // a slow handler is logged once more in this session
         _started = true;
         Lifecycle.Phase = ServerPhase.Booting;
         var hosted = _mods.StartHosting();

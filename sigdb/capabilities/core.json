@@ -1890,11 +1890,29 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/tickstats_internal.h:1-18",
-        "native/core/src/tickstats_internal.h:24"
+        "native/core/src/tickstats_internal.h:1-16",
+        "native/core/src/tickstats_internal.h:32"
       ],
       "confidence": "checked",
       "note": "sections Kiln's own services add to the server world's tick-stats.jsonl line (kiln.net's net section): Kiln bookkeeping, no game access of its own"
+    },
+    "kiln.internal.tickstats.host": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.internal.tickstats.host",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/core/src/tickstats_internal.h:18-24",
+        "native/core/src/tickstats_internal.h:46",
+        "native/core/src/tick.cpp:320-325",
+        "native/core/src/api.cpp:371"
+      ],
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.17: Kiln.Host names its slowest handler of a step for that world's worst step in tick-stats.jsonl (worst.hostSlow); managed host's view only, a copy into the step's thread-local note: Kiln bookkeeping, no game access of its own"
     },
     "kiln.internal.worldstate": {
       "kind": "service",

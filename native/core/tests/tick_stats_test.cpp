@@ -331,6 +331,55 @@ int main(int argc, char** argv) {
               "section keys: [a-z0-9_], 1 to 32, none of the line's own");
     }
 
+    // ---- worst.hostSlow (0.2.0-dev.32.17, freeze-fixes): the managed host's slowest handler in the worst step ----
+    {
+        HostSlow h;
+        note(h, "kiln config", 11, 60.0f);
+        note(h, "mod kiln-auto-loot", 18, 55.0f);  // faster: does not replace it
+        check(h.ms == 60.0f && std::string(h.name, h.len) == "kiln config", "a note keeps the slowest handler of the step");
+        note(h, "kiln queued event HudScreenOpened", 33, 2339.5f);
+        check(h.ms == 2339.5f && std::string(h.name, h.len) == "kiln queued event HudScreenOpened" && h.name[h.len] == 0,
+              "a slower one replaces it, its name copied");
+        note(h, nullptr, 4, 9000.0f);
+        note(h, "nan", 3, std::nanf(""));
+        note(h, "inf", 3, std::numeric_limits<float>::infinity());
+        check(h.ms == 2339.5f, "a null name or a time that is not a number changes nothing");
+        HostSlow cut;
+        std::string longname(62, 'a');
+        longname += "\xc3\xa9tape";  // a two-byte character across the 63-byte limit
+        note(cut, longname.data(), longname.size(), 70.0f);
+        check(cut.len == 62 && cut.name[62] == 0, "a long name is cut to 63 bytes, at a character boundary");
+        std::string exact(70, 'b');
+        HostSlow cut2;
+        note(cut2, exact.data(), exact.size(), 70.0f);
+        check(cut2.len == kHostSlowName - 1 && cut2.name[kHostSlowName - 1] == 0, "an ASCII name keeps 63 bytes");
+
+        Worst w;
+        w.host_slow = h;
+        reset(w);
+        check(w.host_slow.ms == 0 && w.host_slow.len == 0, "a new window forgets the worst step's slow handler");
+
+        Line l = base(nullptr);
+        l.has_worst = true;
+        l.worst_pre = 2340.0f;
+        const std::string plain = format(l);
+        check(plain.find("hostSlow") == std::string::npos, "no slow handler named: no hostSlow, the old worst unchanged");
+        l.worst_host_slow = h;
+        const std::string got = format(l);
+        const std::string hs = ",\"hostSlow\":{\"name\":\"kiln queued event HudScreenOpened\",\"ms\":2339.500}";
+        const std::string want = ",\"pre_subs\":[]" + hs + "}";
+        check(got.find(want) != std::string::npos, "hostSlow: the name and ms, last inside worst");
+        if (got.find(want) == std::string::npos) std::printf("  got: %s", got.c_str());
+        std::string without = got;
+        if (const size_t at = without.find(hs); at != std::string::npos) without.erase(at, hs.size());
+        check(without == plain, "with hostSlow removed the line is the old one, byte for byte");
+        Line q = base(nullptr);
+        q.has_worst = true;
+        note(q.worst_host_slow, "say \"hi\"\\", 9, 51.0f);
+        check(format(q).find("\"hostSlow\":{\"name\":\"say \\\"hi\\\"\\\\\",\"ms\":51.000}") != std::string::npos,
+              "the name is escaped as JSON");
+    }
+
     // ---- the tasks section (issue #49): appended last, absent without a pool ----
     {
         Line l = base(nullptr);
@@ -456,6 +505,16 @@ int main(int argc, char** argv) {
     check(coll.find("std::lock_guard calls(g_section_calls);") != std::string::npos && coll.find("reg::owner_alive") != std::string::npos &&
               coll.find("catch (...)") != std::string::npos && coll.find("n > buf.size()") != std::string::npos,
           "sections run under the call lock remove waits on, skip a gone owner, a throw and an overlong text");
+    // worst.hostSlow (0.2.0-dev.32.17): each world's step starts its own note and reads it when it ends
+    check(server.find("const HostSlowScope host_slow;") != std::string::npos &&
+              other.find("const HostSlowScope host_slow;") != std::string::npos,
+          "each world's step starts with no slow handler named (and gives an outer step's back)");
+    check(body("void account_worst(").find("w.worst.host_slow = t_host_slow;") != std::string::npos &&
+              line.find("l.worst_host_slow = w.worst.host_slow;") != std::string::npos,
+          "the worst step keeps the host's slowest handler and the line says it");
+    check(src.find("void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) { stats::note(t_host_slow, name, len, ms); }") !=
+              std::string::npos,
+          "the host's note only copies into this thread's step (no lock, no allocation)");
     const std::string rem = body("KilnResult KILN_CALL tickstats_remove(");
     check(rem.find("std::lock_guard calls(g_section_calls);") != std::string::npos, "remove_section waits for a running line");
 

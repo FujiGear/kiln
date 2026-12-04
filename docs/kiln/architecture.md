@@ -112,6 +112,16 @@ counters at its step's start; concurrent handlers on worker or other-world threa
 can contribute. A step of 50 ms or less, or one with no measured handlers, has no `slowHooks` key. All older fields
 keep their names, meanings and formatting.
 
+Since 0.2.0-dev.32.17, `worst` can also carry `hostSlow`, after `slowHooks`: Kiln.Host's slowest handler in that step
+when it took 50 ms or more, for example `"hostSlow":{"name":"kiln config","ms":312.500}`. The name is a Kiln service tick
+handler's (the name it was added with), `kiln queued event <type>` for a queued event, a part of Kiln.Host's own step
+(`kiln mod requests`, `kiln registry dispatch`, `kiln control folder`, `kiln gc pacing`, ...) or `mod <id>` for a mod's
+Pre. Kiln.Host times each with Stopwatch timestamps (`PreTiming.cs`; nothing is allocated per step) and names the slowest
+to the core through the Kiln-internal `kiln.internal.tickstats.host` table, which only the managed host's view resolves.
+A call over 250 ms also logs `<name> took N ms in Pre` at Warn, once per handler per session (a dedicated server's run; on
+a game client, each hosted world). One-time loading (the mods' load, the services' first start) is not timed. Without
+such a handler the key is absent and the line keeps its older shape.
+
 ## C ABI (`native/core/abi/kiln_api.h`, ABI 1)
 One append-only table: log, build info, features, paths, owners, tick subscribe/post, game-log mirror, and an unstable
 `symbol`/`constant` tier. Everything registered belongs to an owner; `owner_revoke` removes all of it. Callbacks into

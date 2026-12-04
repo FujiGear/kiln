@@ -14,6 +14,14 @@
  *    end: fn starts its next window there;
  *  - remove_section(handle): no call after it returns (it waits for a running one). An owner that goes is skipped.
  * Any thread for add/remove; never call them from inside fn.
+ *
+ * kiln.internal.tickstats.host v1 (since 0.2.0-dev.32.17): the managed host's one table here, resolved only through the
+ * managed host's KilnApi (api_service_managed_host; nobody publishes the name, no other view resolves it).
+ *  - note_slow(name, len, ms): Kiln.Host's slowest handler of this step (a Kiln service tick handler, a queued event, a
+ *    part of its own step or a mod's Pre; PreTiming.cs), called on the world's thread during its Pre when that handler
+ *    took at least 50 ms. The world's step keeps the slowest it was told (name cut to 63 bytes, copied: `name` need not
+ *    outlive the call) and, when the step is the window's worst, tick-stats.jsonl says it as worst.hostSlow
+ *    (tick_stats.h). A call off a world's step changes nothing that is written.
  */
 #pragma once
 #include <cstddef>
@@ -35,8 +43,18 @@ typedef struct KilnTickStatsInternalApi {
     KilnResult(KILN_CALL* remove_section)(KilnHandle handle);
 } KilnTickStatsInternalApi;
 
+#define KILN_TICKSTATS_HOST_SERVICE "kiln.internal.tickstats.host"
+#define KILN_TICKSTATS_HOST_VERSION 1u
+
+typedef struct KilnTickStatsHostApi {
+    KilnServiceHeader header; /* { sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION } */
+    void(KILN_CALL* note_slow)(const char* name, size_t len, float ms);
+} KilnTickStatsHostApi;
+
 }  // extern "C"
 
+static_assert(sizeof(KilnTickStatsHostApi) == 16 && offsetof(KilnTickStatsHostApi, note_slow) == 8,
+              "kiln.internal.tickstats.host v1 (Kiln.Host's TickStatsHostApi binds this layout)");
 static_assert(sizeof(KilnTickStatsInternalApi) == 24 && offsetof(KilnTickStatsInternalApi, add_section) == 8 &&
                   offsetof(KilnTickStatsInternalApi, remove_section) == 16,
               "kiln.internal.tickstats v1 (Kiln-internal; checked with the build stamp, not an ABI promise)");

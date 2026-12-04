@@ -26,6 +26,7 @@
 #include "../src/mod_values_host.h"  // KILN_MOD_VALUES_BACKEND_SERVICE (Kiln-internal)
 #include "../src/owners_internal.h"  // KILN_OWNERS_INTERNAL_SERVICE (Kiln-internal)
 #include "../src/gate_internal.h"    // KILN_GATE_INTERNAL_SERVICE (Kiln-internal, in-core)
+#include "../src/tickstats_internal.h"  // kiln.internal.tickstats and kiln.internal.tickstats.host (Kiln-internal)
 
 namespace {
 int checks = 0, failures = 0;
@@ -87,6 +88,14 @@ const KilnServiceHeader backend{sizeof(KilnServiceHeader), 1};  // stands for th
 bool running = true;
 const void* backend_table() { return running ? &backend : nullptr; }
 }  // namespace mod_values
+namespace tick {
+// stand for tick.cpp's tables: kiln.internal.tickstats (the services' sections) and kiln.internal.tickstats.host
+const KilnTickStatsInternalApi internal_own{{sizeof(KilnTickStatsInternalApi), KILN_TICKSTATS_INTERNAL_VERSION}, nullptr,
+                                           nullptr};
+const KilnTickStatsInternalApi* tickstats_internal_table() { return &internal_own; }
+const KilnTickStatsHostApi host_own{{sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION}, nullptr};
+const KilnTickStatsHostApi* tickstats_host_table() { return &host_own; }
+}  // namespace tick
 namespace caps {
 const void* table() { return nullptr; }
 int published = 0;
@@ -325,8 +334,39 @@ void registry_host_view() {
     check(api_service_managed_host(name, 1) == nullptr, "its owner revoked: gone");
 }
 
+// kiln.internal.tickstats (since 0.2.0-dev.32.9): the services' view only. kiln.internal.tickstats.host (since
+// 0.2.0-dev.32.17): the managed host's view only (Kiln.Host names its slowest handler of a step for worst.hostSlow).
+// Nobody publishes either name.
+void tickstats_views() {
+    using namespace kiln;
+    g_hooks = true;
+    const KilnStr sections{KILN_TICKSTATS_INTERNAL_SERVICE, std::strlen(KILN_TICKSTATS_INTERNAL_SERVICE)};
+    check(api_service_services(sections, 1) == &tick::internal_own, "the services' view resolves kiln.internal.tickstats");
+    check(api_service_managed_host(sections, 1) == nullptr && api_service(sections, 1) == nullptr,
+          "the managed host's and the plugins' views never resolve kiln.internal.tickstats");
+    const KilnStr host{KILN_TICKSTATS_HOST_SERVICE, std::strlen(KILN_TICKSTATS_HOST_SERVICE)};
+    check(std::string_view(KILN_TICKSTATS_HOST_SERVICE) == "kiln.internal.tickstats.host" && internal_name(sv(host)),
+          "the host's tick-stats note has a Kiln-internal name");
+    check(api_service_managed_host(host, 1) == &tick::host_own, "the managed host's view resolves kiln.internal.tickstats.host");
+    check(api_service_managed_host(host, 2) == nullptr, "...not for a later version");
+    check(api_service(host, 1) == nullptr && api_service_services(host, 1) == nullptr,
+          "the plugins' and the services' views never resolve it");
+    const KilnServiceHeader spoof{sizeof(KilnServiceHeader), 1};
+    alive.insert(10);
+    service_owner_add(10);
+    last_log.clear();
+    check(api_register_service_services(10, host, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn" &&
+              api_register_service(2, host, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(10, sections, &spoof) == KILN_ERR_INVALID_ARGUMENT,
+          "nobody publishes either name, not even a Kiln service owner");
+    check(api_service_managed_host(host, 1) == &tick::host_own && api_service_services(host, 1) == nullptr,
+          "and the views still say the same after the attempts");
+    alive.erase(10);
+}
+
 int main() {
     using namespace kiln;
+    tickstats_views();
     internal_owners_views();
     internal_gate_views();
     registry_host_view();

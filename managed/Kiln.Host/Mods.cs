@@ -166,6 +166,11 @@ internal sealed class LoadedMod
     /// <summary>Set when a fault showed that this runtime lacks a Kiln member the mod uses (<see cref="NewerRuntime"/>): what to say.</summary>
     public string? NeedsNewerRuntime;
     public string Id => Manifest.Id;
+
+    private PreTiming.Label? _preLabel;
+
+    /// <summary>The mod's Pre in the host's per-handler timing (PreTiming): "mod &lt;id&gt;", made once.</summary>
+    public PreTiming.Label PreLabel => _preLabel ??= new PreTiming.Label("mod " + Id);
 }
 
 /// <summary>Kiln's record of one mod folder: what the manifest says and what happened to it.</summary>
@@ -1307,15 +1312,22 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     // ---- tick ----
 
+    // Kiln's own parts of the mods' Pre, timed like each mod's Pre (PreTiming)
+    private static readonly PreTiming.Label RegistryLabel = new("kiln registry dispatch"),
+        UnloadsLabel = new("kiln mod unloads"), TestsLabel = new("kiln mod tests"), DeferredLabel = new("kiln deferred events");
+
     public void Pre(in TickInfo tick, IReadOnlyList<(LogLevel Level, string Text)> gameLines)
     {
+        var t = PreTiming.Now();
         TickRegistry();
+        t = PreTiming.Lap(RegistryLabel, t);
         while (_unobserved.TryDequeue(out var lost)) AttributeUnobserved(lost);
         FinishWaitingUnloads();
+        PreTiming.Lap(UnloadsLabel, t);
         foreach (var mod in _mods)
         {
             if (mod.Disabled) continue;
-            var start = Stopwatch.GetTimestamp();
+            var start = PreTiming.Now();
             var previous = SynchronizationContext.Current;
             SynchronizationContext.SetSynchronizationContext(mod.ModContext.Scheduler.SynchronizationContext);
             HostAccess.Current = mod.ModContext;
@@ -1354,11 +1366,16 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 SynchronizationContext.SetSynchronizationContext(previous);
                 HostAccess.Current = null;
             }
-            Account(mod, Stopwatch.GetTimestamp() - start, pre: true);
+            var ticks = PreTiming.Now() - start;
+            Account(mod, ticks, pre: true);
+            PreTiming.Account(mod.PreLabel, ticks);  // over 250 ms: "mod <id> took N ms in Pre", once per session
         }
+        t = PreTiming.Now();
         StartQueuedTests();
         PollTests();
+        t = PreTiming.Lap(TestsLabel, t);
         FlushDeferred();
+        PreTiming.Lap(DeferredLabel, t);
     }
 
     public void Post(in TickInfo tick)
