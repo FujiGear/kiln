@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatures (the creatures binder's formula values: two f32 of the game's code, read once from .rdata at sigdb's addresses; never written)
 // kiln.creatures' formula values (creatures.stats, since 0.2.0-dev.32.17; for Kiln.Admin's creature_stats): the two numbers
 // of the game's creature formulas that are in its code, not its data (MaxHealth's growth per level, an attack's attribute
 // points per level), read from the running exe at the addresses sigdb captured on this build

@@ -299,7 +299,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/creature-stats.json:5-28",
-        "native/services/creatures/stats.cpp:21-43",
+        "native/services/creatures/stats.cpp:22-44",
         "native/services/creatures/stats_values.h:20-53"
       ],
       "confidence": "checked",
