@@ -291,6 +291,17 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 - `SelectedWeapon { get; init; } -> UiItemView?` — The selected weapon; null when none is selected.
 - `Session { get; init; } -> ulong` — The client session of the capture.
 
+## GpuFrameClock `upcoming` — The game's GPU frame clock (`Render.GpuFrames`): the frame counters on the game's own graphics device, read as they are.
+- `GpuFrameClock()`
+- `GpuFrameClock(bool Available, long Next, long Submitted, long Completed, int FramesInFlight, string Detail)`
+- `Available { get; init; } -> bool` — The numbers are the game's own.
+- `Completed { get; init; } -> long` — Every frame up to and including this one has finished on the GPU.
+- `Detail { get; init; } -> string` — Why the clock is not available, in words; empty when it is.
+- `FramesInFlight { get; init; } -> int` — How many frames the GPU may work on at once (2 on the game builds measured).
+- `IsFinished(long frame) -> bool` — The GPU finished every command of `frame` (a `GpuFrameClock.Next` you stamped an image with): true once...
+- `Next { get; init; } -> long` — The frame the game's renderer builds now: stamp each use of an image with it.
+- `Submitted { get; init; } -> long` — The last frame the game handed to the GPU.
+
 ## Hud — Text on the game's screen and short pop-up messages (Forge: GUI overlays, toasts).
 - `static Remove(HudLine line) -> void` — Removes `line` from the screen.
 - `static Remove(string id) -> void` — Removes the line with `id`, if there is one.
@@ -504,6 +515,9 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `const FacesCapability = "ui.world_faces" -> string` `0.2.44` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
 - `static FaceStats { get; } -> WorldFaceStats?` `0.2.44` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
 - `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
+- `static GpuFrames { get; } -> GpuFrameClock` `upcoming` — The game's GPU frame clock now (`GpuFrameClock`): Available with the game's numbers, or not with the reason in...
+- `static GpuFramesAvailable { get; } -> bool` `upcoming` — `Render.GpuFramesCapability` is available now.
+- `const GpuFramesCapability = "render.gpu_frames" -> string` `upcoming` — The game's GPU frame clock (`Render.GpuFrames`): the sigdb feature that finds the game's frame counters on this...
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
 - `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
