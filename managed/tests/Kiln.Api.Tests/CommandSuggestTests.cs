@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Arg.Suggest (0.2.0-dev.32.17, for Kiln Shaper's material, schematic and tool names): one word with a mod's live suggestions.
 // Any word parses (Arg.Choice stays the fixed, strict list); the mod's callback is asked at each completion, per source, as
-// that mod, and is bounded: 200 names, a time budget, names that would not read back as one word left out, an exception or
-// a slow call logged once. Chat completion (kiln:chat) and the Commands page's index see it like any other word.
-using System.Diagnostics;
+// that mod. Names that would not read back as one word are left out, and the first exception is logged. The mod's list
+// has no count, size or time limit; existing completion consumers keep their own wire/display limits.
 using System.Runtime.Loader;
 using Xunit;
 
@@ -23,8 +22,6 @@ public sealed class CommandSuggestTests : KilnTest
         Permissions = PlayerPermissions.EditWorld, PermissionsKnown = true,
     };
 
-    private readonly TimeSpan _budget = SuggestArg.Budget;
-
     public CommandSuggestTests()
     {
         Arg.OnlinePlayers = () => [Alder, Alan];
@@ -35,7 +32,6 @@ public sealed class CommandSuggestTests : KilnTest
 
     public override void Dispose()
     {
-        SuggestArg.Budget = _budget;
         ChatCompletionNetwork.ResetForTests();
         base.Dispose();
     }
@@ -185,50 +181,34 @@ public sealed class CommandSuggestTests : KilnTest
     }
 
     [Fact]
-    public void Names_are_capped_cleaned_and_keep_the_mods_order()
+    public void Names_that_cannot_round_trip_as_one_word_are_left_out()
     {
         var mod = NewMod("shaper");
-        var type = As(mod, () => Arg.Suggest((_, _) => Endless()));
-        var names = type.Suggest("", CommandSource.Console).ToList();
-        Assert.Equal(SuggestArg.MaxSuggestions, names.Count);  // an endless sequence ends at 200
-        Assert.Equal("m0", names[0]);
-        Assert.Equal("m199", names[^1]);
-
+        var longName = new string('x', 129);
         string[] messy = ["zeta", null!, "", "two words", "tab\tbed", "quo\"te", "it's", "back\\slash", "ctl\u0001", "Zeta", "alpha",
-            new string('x', 129), "zeta", "ünïcødé"];
+            longName, "zeta", "ünïcødé", "\U0001F525", "\ud800"];
         var cleaned = As(mod, () => Arg.Suggest((_, _) => messy)).Suggest("", CommandSource.Console);
-        Assert.Equal(["zeta", "alpha", "ünïcødé"], cleaned);  // order kept, repeats (any case) and unusable names left out
+        Assert.Equal(["zeta", "Zeta", "alpha", longName, "zeta", "ünïcødé", "\U0001F525"], cleaned);
         Assert.Empty(As(mod, () => Arg.Suggest((_, _) => null!)).Suggest("", CommandSource.Console));
         Assert.Throws<ArgumentNullException>(() => Arg.Suggest(null!));
-
-        static IEnumerable<string> Endless()
-        {
-            for (var i = 0; ; i++) yield return "m" + i;
-        }
     }
 
     [Fact]
-    public void A_slow_callback_is_cut_at_the_budget_and_logged_once()
+    public void The_mods_list_has_no_count_or_time_limit_and_no_slow_call_warning()
     {
-        SuggestArg.Budget = TimeSpan.FromMilliseconds(20);
-        var mod = NewMod("shaper");
-        var type = As(mod, () => Arg.Suggest((_, _) => Slow()));
-        var sw = Stopwatch.StartNew();
-        var first = type.Suggest("", CommandSource.Console).ToList();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");  // stopped reading, not 200 x 10 ms
-        Assert.InRange(first.Count, 1, 50);
-        type.Suggest("", CommandSource.Console).ToList();
-        var lines = Backend.Lines.Where(l => l.Contains("command suggestions", StringComparison.Ordinal)).ToList();
-        Assert.Single(lines);
-        Assert.StartsWith("Warn:", lines[0]);
-        Assert.Contains("Kiln stopped reading", lines[0]);
+        var type = As(NewMod("shaper"), () => Arg.Suggest((_, _) => Names()));
+        var names = type.Suggest("", CommandSource.Console).ToList();
+        Assert.Equal(501, names.Count);
+        Assert.Equal("m0", names[0]);
+        Assert.Equal("m500", names[^1]);
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("command suggestions", StringComparison.Ordinal));
 
-        static IEnumerable<string> Slow()
+        static IEnumerable<string> Names()
         {
-            for (var i = 0; ; i++)
+            for (var i = 0; i <= 500; i++)
             {
-                Thread.Sleep(10);
-                yield return "slow" + i;
+                if (i == 1) Thread.Sleep(20);  // finite, but longer than the removed 5 ms budget
+                yield return "m" + i;
             }
         }
     }

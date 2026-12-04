@@ -125,11 +125,14 @@ reported with the usage: `65 is out of range (whole number 1..64) (<count>). Usa
           .Executes(c => Fill(c.Source, c.Get<string>("material")))));
   ```
   The callback runs on the server's tick, where completion runs (chat Tab completion, and the Commands page's Use, which
-  fills the chat line), as your mod, at most 10 times a second per player, and is not called after your mod unloads.
-  `source.Player` says who is typing, so each player can get their own names. Keep it to a lookup in a list you keep:
-  Kiln reads at most 200 names and stops reading after 5 ms (a slower call is logged once), and an exception means no
-  suggestions for that keystroke (the first one is logged). Your order is kept and not filtered by the prefix; null or
-  empty names, names with spaces, quotes, backslashes or over 128 bytes, and repeats are left out. Chat shows the first 20.
+  fills the chat line), as your mod, and is not called after your mod unloads. `source.Player` says who is typing, so each
+  player can get their own names. Kiln reads everything you return, with no time or name-count limit: a slow or infinite
+  callback or enumerable holds up the server tick like any other mod code. An exception means no suggestions for that
+  keystroke (the first one is logged). Your order is kept and not filtered by the prefix; only names that cannot round-trip
+  as one word are left out (null or empty names, whitespace, quotes, backslashes, control characters or invalid Unicode).
+  Existing consumers keep their own limits: `Commands.Complete` returns distinct names up to its `max`; chat's wire format
+  carries at most 20 names of at most 128 UTF-8 bytes each. Chat requests are limited to 10 a second per peer to prevent
+  remote players flooding the server; this is not a limit on calls to `Commands.Complete`.
 - `Commands.Describe(source)` / `CommandInfo.ToJson(source)`: name, aliases, description, node, level, owner, usage
   lines and the argument tree (types, ranges, options) for a dashboard.
 

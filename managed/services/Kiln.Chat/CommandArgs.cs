@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 // Argument types of typed commands (Brigadier's ArgumentType). Build them with Arg.*.
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
@@ -95,13 +94,15 @@ public static class Arg
     /// <remarks>
     /// <para>When: once per completion request, on the thread that completes commands (the server's tick thread, as
     /// <see cref="Commands.Complete"/>). Chat completion and the Commands page (its Use button fills the chat line, which
-    /// then completes) both end there; a player asks at most 10 times a second. It runs as code of the mod that made the
-    /// argument and is not called after that mod unloads.</para>
-    /// <para>Keep it fast: read a list you already keep, never wait, read files or call the game in it. Kiln reads at most
-    /// 200 names and stops reading after 5 ms, and logs once (one line per argument) when a call took longer. A call that
-    /// throws gives no suggestions for that request; the first exception is logged, later ones are not.</para>
-    /// <para>Left out: null or empty names, names with spaces, quotes, backslashes or control characters, names over 128
-    /// bytes (UTF-8), and repeats (any case). Completion lists are shorter still: chat shows the first 20.</para>
+    /// then completes) both end there. Chat requests are limited to 10 a second per peer to prevent remote flooding;
+    /// direct calls to <see cref="Commands.Complete"/> have no rate limit. It runs as code of the mod that made the argument
+    /// and is not called after that mod unloads.</para>
+    /// <para>Kiln reads everything the callback returns, with no time or name-count limit. A slow or infinite callback
+    /// or enumerable holds up the server tick like any other mod code. A call that throws gives no suggestions for that
+    /// request; the first exception is logged, later ones are not.</para>
+    /// <para>Left out: null or empty names and names that cannot round-trip as one word (whitespace, quotes, backslashes,
+    /// control characters or invalid Unicode). The existing completion consumers keep their own limits: chat carries at
+    /// most 20 suggestions of at most 128 UTF-8 bytes each.</para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="suggest"/> is null.</exception>
     public static ArgumentType Suggest(Func<string, CommandSource, IEnumerable<string>> suggest)
@@ -399,17 +400,13 @@ internal sealed class ChoiceArg(string[] options) : ArgumentType
     }
 }
 
-/// <summary>Arg.Suggest: one word, as Word(), with a mod's live suggestions (since 0.2.0-dev.32.17). The mod's callback is
-/// bounded here: at most <see cref="MaxSuggestions"/> names, reading stops after <see cref="Budget"/>, an exception or a slow
-/// call is logged once per argument, and a name that would not read back as one word is left out.</summary>
+/// <summary>Arg.Suggest: one word, as Word(), with a mod's live suggestions (since 0.2.0-dev.32.17). Reads the mod's
+/// whole list as that mod, logs the first exception per argument, and leaves out names that cannot round-trip as one word.
+/// The chat wire's separate limits live in ChatCompletionRules and ChatCompletionReply.Read, not in this argument.</summary>
 internal sealed class SuggestArg(Func<string, CommandSource, IEnumerable<string>> suggest, ModContext? owner) : ArgumentType
 {
-    internal const int MaxSuggestions = 200;
-
-    /// <summary>How long Kiln reads one call's names (tests shorten it).</summary>
-    internal static TimeSpan Budget = TimeSpan.FromMilliseconds(5);
-
-    private int _threwLogged, _slowLogged;
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
+    private int _threwLogged;
 
     public override string Name => "word";
     public override Type ValueType => typeof(string);
@@ -441,24 +438,13 @@ internal sealed class SuggestArg(Func<string, CommandSource, IEnumerable<string>
     internal override IEnumerable<string> Suggest(string prefix, CommandSource source)
     {
         var names = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var start = Stopwatch.GetTimestamp();
-        var cut = false;
         var ran = ModCalls.Try(owner, () =>
         {
-            using var e = suggest(prefix, source)?.GetEnumerator();
-            if (e is null) return;
-            while (names.Count < MaxSuggestions && e.MoveNext())
-            {
-                if (Usable(e.Current) && seen.Add(e.Current)) names.Add(e.Current);
-                if (Stopwatch.GetElapsedTime(start) > Budget)
-                {
-                    cut = true;
-                    break;
-                }
-            }
+            var options = suggest(prefix, source);
+            if (options is null) return;
+            foreach (var name in options)
+                if (Usable(name)) names.Add(name);
         }, out var error);
-        var took = Stopwatch.GetElapsedTime(start);
         if (!ran)
         {
             if (error is not null && Interlocked.Exchange(ref _threwLogged, 1) == 0)
@@ -466,20 +452,20 @@ internal sealed class SuggestArg(Func<string, CommandSource, IEnumerable<string>
                     $"argument are not logged): {error}");
             return [];
         }
-        if ((cut || took > Budget) && Interlocked.Exchange(ref _slowLogged, 1) == 0)
-            Log(LogLevel.Warn, $"command suggestions {What()} took {Ms(took)} ms{(cut ? " (Kiln stopped reading)" : "")}: " +
-                $"they run on the server's tick, keep them under {Ms(Budget)} ms (logged once)");
         return names;
     }
 
-    /// <summary>A name that reads back as this one word: not empty, no whitespace, quote, backslash or control character,
-    /// at most 128 UTF-8 bytes (what a chat completion may carry).</summary>
-    internal static bool Usable(string? name) =>
-        ChatCompletionRules.Candidate(name) && !name!.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '\\');
+    /// <summary>A name that round-trips as one word: valid Unicode, not empty, no whitespace, quote, backslash or control
+    /// character. No byte limit here; ChatCompletionRules applies the chat wire's 128-byte limit at that boundary.</summary>
+    internal static bool Usable(string? name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c is '"' or '\'' or '\\'))
+            return false;
+        try { StrictUtf8.GetByteCount(name); return true; }
+        catch (System.Text.EncoderFallbackException) { return false; }
+    }
 
     private string What() => $"{suggest.Method.DeclaringType?.Name}.{suggest.Method.Name}";
-
-    private static string Ms(TimeSpan t) => t.TotalMilliseconds.ToString("0.#", CultureInfo.InvariantCulture);
 
     private void Log(LogLevel level, string text)
     {
