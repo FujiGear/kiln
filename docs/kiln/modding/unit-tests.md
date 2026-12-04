@@ -808,6 +808,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.caps | unavailable | `kiln.caps` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.characters | unavailable | `kiln.characters` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.client | unavailable | `kiln.client` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.client.build_cursor | unavailable | `kiln.client.build_cursor` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.combat.damage | unavailable | `kiln.combat.damage` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.combat.hostility | unavailable | `kiln.combat.hostility` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.combat.shelter | unavailable | `kiln.combat.shelter` | no fake: the service finds no native table, so its own Available is false and its row says offline |
@@ -822,6 +823,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.flame | unavailable | `kiln.flame` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gamedata | unavailable | `kiln.gamedata` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gameplay | unavailable | `kiln.gameplay` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.gameplay.hammer | unavailable | `kiln.gameplay.hammer` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gameplay.protect | unavailable | `kiln.gameplay.protect` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gate.actions | unavailable | `kiln.gate.actions` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.hooks | unavailable | `kiln.hooks` | no fake: the service finds no native table, so its own Available is false and its row says offline |
