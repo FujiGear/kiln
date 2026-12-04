@@ -154,6 +154,41 @@ public sealed class BuildJobPaceTests
         Assert.All(kiln.Run(() => Build.Read(box)), v => Assert.Equal(Voxel.Air, v));
         kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings()));
     }
+
+    // Since the rel3218 merge (kap-timeouts) a job's LoadTimeout may be Timeout.InfiniteTimeSpan: no deadline for its
+    // tiles. Own-paced jobs (by cells and by time) wait for missing tiles without an end, then finish, and a hold still
+    // keeps a finished job open until it is disposed. Fails on kb-jobs' code before that merge: StartJob refused the
+    // infinite timeout as a negative one (ArgumentException at the first StartJob).
+    [Fact]
+    public void Own_paced_and_held_jobs_wait_for_tiles_without_an_end_under_an_infinite_timeout()
+    {
+        using var kiln = Start(cellsPerTick: 512);
+        var box = new CellBox(64, 104, 64, 8, 8, 8);  // one block
+        var cells = kiln.Run(() => Build.StartJob(box, (_, _) => Voxel.Of(3),
+            new BuildOptions { Actor = new EntityId(93208), CellsPerTick = 4096, LoadTimeout = Timeout.InfiniteTimeSpan }));
+        var time = kiln.Run(() => Build.StartJob(box.Offset(new CellPos(0, 0, 64)), (_, _) => Voxel.Of(3),
+            new BuildOptions { Actor = new EntityId(93209), MillisecondsPerTick = 600_000, LoadTimeout = Timeout.InfiniteTimeSpan }));
+        var hold = kiln.Run(cells.Hold);
+        FakeBuildTable.Loaded = false;
+        kiln.Step(5);
+        Assert.All(new[] { cells, time }, j =>
+        {
+            Assert.Equal(BuildJobState.Waiting, j.Progress.State);
+            Assert.False(j.Completed.IsCompleted);
+        });
+        FakeBuildTable.Loaded = true;
+        kiln.StepUntil(() => time.Completed.IsCompleted, 10);
+        Assert.True(time.Completed.Result.Succeeded, time.Completed.Result.Reason);
+        kiln.Step(2);
+        Assert.False(cells.Completed.IsCompleted);  // its cells are done; the hold keeps it open
+        Assert.Equal(box.Count, cells.Progress.CellsProcessed);
+        Assert.Contains("1 hold", cells.Progress.Reason);
+        hold.Dispose();
+        kiln.StepUntil(() => cells.Completed.IsCompleted, 5);
+        Assert.True(cells.Completed.Result.Succeeded, cells.Completed.Result.Reason);
+        Assert.Single(Build.History("player:93208"));
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings()));
+    }
 }
 
 // Since 0.2.0-dev.32.18 BuildJob.Hold keeps a job's edit open after its cells are written, so the caller's later calls
