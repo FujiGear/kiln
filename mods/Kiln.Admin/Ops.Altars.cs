@@ -136,13 +136,18 @@ internal static partial class Ops
     }
 }
 
-/// <summary>What bases_place_altar asks of the game (Kiln.Build, Kiln.Content, Kiln.Map and Kiln.Rules in the game; tests use a
-/// fake). Since 0.2.0-dev.32.17.</summary>
+/// <summary>What bases_place_altar and bases_remove_altar ask of the game (Kiln.Build, Kiln.Content, Kiln.Map and Kiln.Rules
+/// in the game; tests use a fake). Since 0.2.0-dev.32.17.</summary>
 internal interface IAltarGame
 {
     /// <summary>Why an altar cannot be checked or placed here now (no kiln.build, the game's placement checks off on this
-    /// build, no game data); null when it can.</summary>
+    /// build, no game data); null when it can. Placing's only: removing asks <see cref="RemoveOff"/>.</summary>
     string? Off();
+
+    /// <summary>Why a standing altar cannot be removed here now (no kiln.build: <see cref="Remove"/> and <see cref="Exists"/>
+    /// are its prop removal and prop read); null when it can. Not the placement checks or the item data: only placing uses
+    /// them. Since 0.2.0-dev.32.18.</summary>
+    string? RemoveOff();
 
     /// <summary>The item that founds the base: <paramref name="item"/> (a name, <c>0x</c> id or GUID) when given, else the
     /// first item whose data says <c>equipment.requiresAltarSlot</c>. Null when there is none.</summary>
@@ -357,27 +362,40 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
     /// <summary><c>bases_remove_altar {altar}</c>: <c>altar</c> is the altar's id (a GUID) or its entity. Removes the altar
     /// and its owner record and founder together; when the altar's base keeps other altars and its record was the base's,
     /// the record moves to the next of them (the base keeps its owner). An altar already gone has its record removed.</summary>
+    /// <remarks>Asks only for what it uses (since 0.2.0-dev.32.18; in 0.2.0-dev.32.17 it refused whenever placing could not
+    /// run, <c>build.placement</c> off included): a read of the bases now (which base holds the altar, its id and entity,
+    /// whose record is the base's; without it the op is an error and removes nothing), Kiln.Admin's own base store, and for
+    /// an altar still standing kiln.build's prop removal (<see cref="IAltarGame.RemoveOff"/>). Not the game's placement
+    /// checks or the item data.</remarks>
     public JsonObject Remove(JsonObject req)
     {
-        if (game.Off() is { } off) throw new AdminError(off);
-        guard.Sync();
-        string? id = null;
+        var g = Guid.Empty;
+        var d = 0d;
+        var byId = req["altar"] is JsonValue v && v.TryGetValue<string>(out var s) && Guid.TryParse(s, out g) && g != Guid.Empty;
+        if (!byId && !(req["altar"] is JsonValue n && n.TryGetValue<double>(out d) && d >= 1 && d <= uint.MaxValue && d == Math.Floor(d)))
+            throw new AdminError("altar: a Flame Altar's id (a GUID) or its entity");
+        // an older read is not enough: an altar it lists may be gone, one it lacks may stand, and the base may have merged or split
+        if (!guard.Sync())
+            throw new AdminError("the bases cannot be read on this server now (Kiln.Bases: stations.read), so the Flame Altar's " +
+                                 "base and owner record are not known: nothing was removed");
+        string? id;
         EntityId entity = default;
-        BaseInfo? b = null;
-        if (req["altar"] is JsonValue v && v.TryGetValue<string>(out var s) && Guid.TryParse(s, out var g) && g != Guid.Empty)
+        BaseInfo? b;
+        if (byId)
         {
             id = g.ToString();
             b = guard.BaseOfAltar(id);
             if (b?.Altars.FirstOrDefault(a => a.Id.Value == g) is { } found) entity = found.Entity;
         }
-        else if (req["altar"] is JsonValue n && n.TryGetValue<double>(out var d) && d >= 1 && d <= uint.MaxValue && d == Math.Floor(d))
+        else
         {
             entity = new EntityId((uint)d);
             b = guard.Bases.FirstOrDefault(x => x.Altars.Any(a => a.Entity == entity));
             id = b?.Altars.First(a => a.Entity == entity).Id.ToString();
-            if (id is null && !game.Exists(entity)) throw new AdminError($"no Flame Altar has the entity {entity} now");
         }
-        else throw new AdminError("altar: a Flame Altar's id (a GUID) or its entity");
+        // a standing altar (an entity to read or remove) is kiln.build's prop; the record of one already gone is the store's
+        if (!entity.IsNone && game.RemoveOff() is { } off) throw new AdminError(off);
+        if (id is null && !game.Exists(entity)) throw new AdminError($"no Flame Altar has the entity {entity} now");
         if (id is not null && b is null && store.Get(id) is null && !store.HasFounder(id)) throw new AdminError($"no base has the Flame Altar {id} now");
         var removed = false;
         if (!entity.IsNone)
@@ -410,8 +428,8 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
 }
 
 /// <summary>The game behind bases_place_altar (Kiln.Build's placement checks and props, Kiln.Content's item data, Kiln.Map's
-/// ground search, Kiln.Rules' base structures). Every read that is off here answers as off; a missing service DLL is caught
-/// by the op.</summary>
+/// ground search, Kiln.Rules' base structures) and bases_remove_altar (Kiln.Build's props only). Every read that is off here
+/// answers as off; a missing service DLL is caught by the op.</summary>
 internal sealed class GameAltars : IAltarGame
 {
     private string? _item;  // the item found by its data, checked again at each use
@@ -424,6 +442,10 @@ internal sealed class GameAltars : IAltarGame
         if (!Content.GameDataAvailable) return "kiln.gamedata is unavailable: the altar's item data can't be read";
         return null;
     }
+
+    // Build.RemoveProp and Build.Prop need kiln.build and nothing more (capability kiln.build; native prop_remove)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public string? RemoveOff() => Build.Available ? null : "kiln.build is unavailable on this server build: Flame Altars can't be removed";
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public string? AltarItem(string? item)
