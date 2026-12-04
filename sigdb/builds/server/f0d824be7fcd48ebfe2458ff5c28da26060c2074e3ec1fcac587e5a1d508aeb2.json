@@ -44,7 +44,7 @@
     }
   },
   "declared": {
-    "symbols": 1094,
+    "symbols": 1095,
     "constants": 1136,
     "features": 266
   },
@@ -373,6 +373,7 @@
     "build/VoxelReadBatch": "0x836910",
     "build/VoxelTileReady": "0x840b70",
     "build/VoxelWrite": "0x83fa70",
+    "build/WaterSaveRecord": "0x8e69f0",
     "build/voxel.base_size": "0xbe8e5c",
     "characters/Capture": "0x72b440",
     "characters/JoinApply": "0x7a93a0",
@@ -2291,6 +2292,7 @@
         "build/VoxelReadBatch": "lab",
         "build/VoxelTileReady": "lab",
         "build/VoxelWrite": "lab",
+        "build/WaterSaveRecord": "static",
         "build/voxel.base_size": "lab"
       },
       "constants": {

@@ -17,6 +17,10 @@
     {
       "name": "limits.altar_ui_layout", "section": "features", "sides": ["client"], "level": "fail",
       "why": "kiln.content: the client base menu's altar fill and layout. With the guard missing, a world that has more than 32 altars in one base can crash the client"
+    },
+    {
+      "name": "build/WaterSaveRecord", "section": "symbols", "sides": ["server", "client"], "level": "warn",
+      "why": "kiln.build: the world save's water save of one record. Without it kiln.build warns at start (kiln.log) and the water inside Kiln's save boxes is lost at every restart: the game's load drops it (their terrain is kept; docs/re/build.md §12)"
     }
   ]
 }

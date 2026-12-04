@@ -549,7 +549,12 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:830"
+          "at": "native/services/build/regions.cpp:882"
+        },
+        {
+          "symbol": "build/WaterSaveRecord",
+          "mode": "steer",
+          "at": "native/services/build/regions.cpp:893"
         }
       ],
       "writes": [
@@ -563,17 +568,25 @@
           ],
           "literals": [
             "native/services/build/regions.cpp:60 kEntry = 0x30",
-            "native/services/build/regions.cpp:637 min at +0x10, max at +0x20 (regions.cpp:638)",
-            "native/services/build/regions.cpp:615 GameArray {data, count, capacity, grow}"
+            "native/services/build/regions.cpp:646 min at +0x10, max at +0x20 (regions.cpp:647)",
+            "native/services/build/regions.cpp:617 GameArray {data, count, capacity, grow}"
           ],
-          "at": "native/services/build/regions.cpp:623-640"
+          "at": "native/services/build/regions.cpp:636-650"
+        },
+        {
+          "what": "the world save's water save of a Kiln box gets the box's chunk bounds instead of its record bounds (0.05 m inside its chunks): the load counts the record's water columns from the bounds the save file keeps, in whole half metres, and drops water saved with another count; every other record's water save goes through unchanged",
+          "via": [
+            "build/WaterSaveRecord"
+          ],
+          "at": "native/services/build/regions.cpp:845-859"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:591-594",
-        "native/services/build/regions.cpp:786-810",
-        "native/services/build/regions.cpp:813-837",
-        "native/services/build/regions.cpp:615-640"
+        "native/services/build/regions.cpp:822-843",
+        "native/services/build/regions.cpp:865-897",
+        "native/services/build/regions.cpp:617-650",
+        "native/services/build/regions.cpp:652-677"
       ],
       "confidence": "checked",
       "note": "build/bzs.bases_data is declared but not read by kiln.build"
@@ -599,7 +612,7 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:830"
+          "at": "native/services/build/regions.cpp:882"
         }
       ],
       "writes": [
@@ -614,12 +627,12 @@
           "literals": [
             "native/services/build/regions.cpp:60 kEntry = 0x30"
           ],
-          "at": "native/services/build/regions.cpp:800-802"
+          "at": "native/services/build/regions.cpp:836-838"
         }
       ],
       "evidence": [
         "native/services/build/regions.cpp:308-343",
-        "native/services/build/regions.cpp:824-829"
+        "native/services/build/regions.cpp:876-881"
       ],
       "confidence": "checked"
     },
