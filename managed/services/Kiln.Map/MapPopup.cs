@@ -13,6 +13,7 @@ internal static class MapPopup
     {
         public required MapClick Click;
         public required IReadOnlyList<MapMenuItem> Items;
+        public IReadOnlyList<MapMenuItem>? Next;  // rows that came later (a server's offer's submenu): the next frame takes them
         public readonly Stack<MapMenuItem> Path = new();  // the submenus walked into
         public bool HeldLast = true;                       // a button already held when it opened is not a click outside
         public volatile bool Closing;
@@ -37,8 +38,23 @@ internal static class MapPopup
     {
         get
         {
-            lock (Lock) return _open?.Items;
+            lock (Lock) return _open is { } o ? Volatile.Read(ref o.Next) ?? o.Items : null;
         }
+    }
+
+    /// <summary>The open menu of <paramref name="click"/> gets <paramref name="items"/> instead of its rows (main thread): a
+    /// server's offer's submenu came (MapOfferClient). The overlay's next frame takes them, keeping the submenu the player
+    /// is in where it is still there. A menu with no entry left closes. Another click's menu, or none, is left alone.</summary>
+    internal static void Update(MapClick click, IReadOnlyList<MapMenuItem> items)
+    {
+        bool close;
+        lock (Lock)
+        {
+            if (_open is not { Closing: false } o || !ReferenceEquals(o.Click, click)) return;
+            close = !items.Any(i => !i.IsHeading);
+            if (!close) Volatile.Write(ref o.Next, items);
+        }
+        if (close) Close();
     }
 
     /// <summary>Shows <paramref name="items"/> at the click (main thread).</summary>
@@ -98,6 +114,7 @@ internal static class MapPopup
     private static void Draw(UiDraw ui, Open_ o)
     {
         if (o.Closing) return;
+        if (Interlocked.Exchange(ref o.Next, null) is { } next) TakeNext(o, next);
         var level = o.Path.Count > 0 ? o.Path.Peek().Children : o.Items;
         if (o.Path.Count > 0)
         {
@@ -146,6 +163,24 @@ internal static class MapPopup
         o.HeldLast = held;
     }
 
+    /// <summary>The rows that came later (render thread, where the path lives): the submenus walked into are found again
+    /// in them, the same row or the offer's new row with the same label; where one is gone the path stops there.</summary>
+    private static void TakeNext(Open_ o, IReadOnlyList<MapMenuItem> next)
+    {
+        var walked = o.Path.Reverse().ToArray();
+        o.Items = next;
+        o.Path.Clear();
+        IReadOnlyList<MapMenuItem> level = next;
+        foreach (var old in walked)
+        {
+            var found = level.FirstOrDefault(i => ReferenceEquals(i, old))
+                ?? level.FirstOrDefault(i => i.Offer is { } k && k == old.Offer && i.Label == old.Label && i.Children.Count > 0);
+            if (found is null) break;
+            o.Path.Push(found);
+            level = found.Children;
+        }
+    }
+
     private static void Choose(Open_ o, MapMenuItem item)
     {
         o.Closing = true;
@@ -181,8 +216,16 @@ internal static class MapPopup
             MapCalls.Invoke(item.Owner, () => on(r), "a map menu entry's OnResult", item.ModId);
             return;
         }
-        if (r.Ok || !Ui.Available) return;
-        Hud.Toast($"{item.Label}: {r.Reason}", r.Status == MapActionStatus.Refused ? ToastKind.Warning : ToastKind.Error);
+        if (Toast(item, r) is not { } t || !Ui.Available) return;
+        Hud.Toast(t.Text, t.Kind);
+    }
+
+    /// <summary>The toast Kiln shows for an answer when no mod's OnResult takes it, or null. A server's offer (no mod here to
+    /// show it: MapActions.Offer) also shows an ok's message, as the server wrote it.</summary>
+    internal static (string Text, ToastKind Kind)? Toast(MapMenuItem item, MapActionResult r)
+    {
+        if (r.Ok) return item.Offer is not null && r.Message is { Length: > 0 } m ? (m, ToastKind.Success) : null;
+        return ($"{item.Label}: {r.Reason}", r.Status == MapActionStatus.Refused ? ToastKind.Warning : ToastKind.Error);
     }
 
     internal static void ResetForTests()

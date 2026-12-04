@@ -70,7 +70,8 @@ public sealed record MapClick(MapButton Button, KeyMods Mods, Vector2 Pixel, Wor
     public double? Height { get; init; }
 
     /// <summary>Kiln's map menu took this click: a plain right-click the game did not get (a mod cancelled or moved the
-    /// game's map menu, <see cref="MapGameMenu"/>) where a mod's entry applies.</summary>
+    /// game's map menu, <see cref="MapGameMenu"/>) where a mod's entry applies, or the server's trigger for Kiln's menu
+    /// (<see cref="MapMenu.ServerTrigger"/>, since 0.2.0-dev.32.17) where an entry applies.</summary>
     public bool OpenedMenu { get; init; }
 
     /// <summary>The game got this press as without Kiln. False for a right-click Kiln kept from it: a cancelled

@@ -3,9 +3,10 @@
 // providers and callbacks (as their mod, guarded): Kiln.Map.Tests builds menus here without a game.
 namespace Kiln;
 
-/// <summary>One built menu row: a group heading or an entry (with its submenu).</summary>
+/// <summary>One built menu row: a group heading or an entry (with its submenu). <paramref name="Offer"/>: the server's offer
+/// the row shows (MapActions.Offer, 0.2.0-dev.32.17), its top-level row and every row of its submenu.</summary>
 internal sealed record MapMenuItem(string Label, bool Enabled, string? Reason, MapMenuEntry? Entry, ModContext? Owner,
-    string ModId, IReadOnlyList<MapMenuItem> Children, bool IsHeading = false);
+    string ModId, IReadOnlyList<MapMenuItem> Children, bool IsHeading = false, MapOfferKey? Offer = null);
 
 internal static class MapMenuModel
 {
@@ -19,6 +20,11 @@ internal static class MapMenuModel
         public required MapScope Scope;
         public MapMenuEntry? Entry;
         public Func<MapClick, IEnumerable<MapMenuEntry>?>? Provider;
+        /// <summary>A server's offer (0.2.0-dev.32.17): its row, built when it came (no mod code runs for it here), its
+        /// heading and its order. Kiln's, not the mod's: none of MapMenu's per-mod counts apply to it.</summary>
+        public MapMenuItem? Offered;
+        public string? OfferGroup;
+        public int OfferOrder;
         public long Seq;
         public int Faults;
         public volatile bool Live = true;
@@ -92,6 +98,18 @@ internal static class MapMenuModel
         return new MapMenuRegistration(true, null) { Entry = r };
     }
 
+    /// <summary>The server's offers (MapOfferClient): <paramref name="replace"/> go, <paramref name="add"/> come, in one
+    /// swap (a menu built meanwhile sees the old set or the new one). Kiln's own registrations: no per-mod count.</summary>
+    internal static void SwapOffered(IReadOnlyList<Registration> replace, IReadOnlyList<Registration> add)
+    {
+        lock (Lock)
+        {
+            foreach (var r in replace) r.Live = false;
+            foreach (var r in add) r.Seq = ++_seq;
+            _all = [.. _all.Where(x => !replace.Any(o => ReferenceEquals(o, x))), .. add];
+        }
+    }
+
     internal static void Remove(Registration r)
     {
         r.Live = false;
@@ -126,11 +144,17 @@ internal static class MapMenuModel
     {
         var rows = new List<(string Group, long GroupSeq, int Order, long Seq, MapMenuItem Item)>();
         var perMod = new Dictionary<string, int>(StringComparer.Ordinal);
+        var modRows = 0;  // the client mods' rows (MapMenu's limits count these; a server's offers are not counted)
         foreach (var r in All)
         {
             if (!r.Live || !r.Scope.Matches(click.Marker, r.ModId)) continue;
+            if (r.Offered is { } offered)
+            {
+                rows.Add((r.OfferGroup ?? r.ModName, r.Seq, r.OfferOrder, r.Seq, offered));
+                continue;
+            }
             perMod.TryGetValue(r.ModId, out var n);
-            var room = Math.Min(MapMenu.MaxEntriesPerMod - n, MapMenu.MaxEntries - rows.Count);
+            var room = Math.Min(MapMenu.MaxEntriesPerMod - n, MapMenu.MaxEntries - modRows);
             if (room <= 0) continue;
             var pass = new Pass(r, click, room);
             var ok = MapCalls.Invoke(r.Owner, pass.Collect, r.Entry is null ? "a map menu provider" : "a map menu entry", r.ModId);
@@ -141,6 +165,7 @@ internal static class MapMenuModel
             }
             else r.Faults = 0;
             perMod[r.ModId] = n + pass.Items.Count;
+            modRows += pass.Items.Count;
             foreach (var (group, order, item) in pass.Items) rows.Add((group, r.Seq, order, r.Seq, item));
         }
         var groupSeq = new Dictionary<string, long>(StringComparer.Ordinal);

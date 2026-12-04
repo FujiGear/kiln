@@ -15,11 +15,30 @@ internal sealed record MapActionWire(uint Request, string Mod, string Action, do
     public void Encode(NetWriter w)
     {
         w.UInt32(Request).String(Mod).String(Action).Double(X).Double(Z).Bool(Height.HasValue).Double(Height ?? 0)
-            .Byte(Button).Byte(Mods).Bool(Marker is not null);
-        if (Marker is { } m)
-            w.String(m.Id).String(m.Owner).Byte((byte)m.Source).UInt32(m.Icon.Id).Position(m.Position);
+            .Byte(Button).Byte(Mods);
+        EncodeMarker(w, Marker);
         w.Bool(Argument is not null);
         if (Argument is not null) w.String(Argument);
+    }
+
+    /// <summary>The marker under the cursor as kiln:map carries it (also kiln:map.offers' menu requests).</summary>
+    internal static void EncodeMarker(NetWriter w, MapMarkerRef? marker)
+    {
+        w.Bool(marker is not null);
+        if (marker is { } m)
+            w.String(m.Id).String(m.Owner).Byte((byte)m.Source).UInt32(m.Icon.Id).Position(m.Position);
+    }
+
+    internal static MapMarkerRef? DecodeMarker(ref NetReader r)
+    {
+        if (!r.Bool()) return null;
+        var id = r.String(64);
+        var owner = r.String(64);
+        var source = (MarkerSource)r.Byte();
+        var icon = r.UInt32();
+        var pos = r.Position3();
+        if (!Finite(pos.X) || !Finite(pos.Y) || !Finite(pos.Z)) throw new NetFormatException("kiln:map: a marker position is not finite");
+        return new MapMarkerRef(id, owner, source, new MarkerIcon(icon), pos);
     }
 
     public static MapActionWire Decode(ref NetReader r)
@@ -33,23 +52,13 @@ internal sealed record MapActionWire(uint Request, string Mod, string Action, do
         var h = r.Double();
         var button = r.Byte();
         var mods = r.Byte();
-        MapMarkerRef? marker = null;
-        if (r.Bool())
-        {
-            var id = r.String(64);
-            var owner = r.String(64);
-            var source = (MarkerSource)r.Byte();
-            var icon = r.UInt32();
-            var pos = r.Position3();
-            if (!Finite(pos.X) || !Finite(pos.Y) || !Finite(pos.Z)) throw new NetFormatException("kiln:map: a marker position is not finite");
-            marker = new MapMarkerRef(id, owner, source, new MarkerIcon(icon), pos);
-        }
+        var marker = DecodeMarker(ref r);
         string? arg = r.Bool() ? r.String(MapActions.MaxArgumentBytes) : null;
         if (!Finite(x) || !Finite(z) || (hasH && !Finite(h))) throw new NetFormatException("kiln:map: a position is not finite");
         return new MapActionWire(req, mod, action, x, z, hasH ? h : null, button, mods, marker, arg);
     }
 
-    private static bool Finite(double v) => double.IsFinite(v) && Math.Abs(v) < 1e7;
+    internal static bool Finite(double v) => double.IsFinite(v) && Math.Abs(v) < 1e7;
 }
 
 /// <summary>The server's answer.</summary>
@@ -136,6 +145,7 @@ internal static class MapActionServer
                 throw new ArgumentException($"{modId} declares {MapActions.MaxActionsPerMod} map actions already", nameof(id));
             Actions[(modId, id)] = a;
         }
+        MapOfferServer.Changed();  // an offer of this action can go out now
         if (owner is not null)
         {
             bool watch;
@@ -153,6 +163,7 @@ internal static class MapActionServer
             a.Live = false;
             lock (Lock)
                 if (Actions.TryGetValue((a.Mod, a.Id), out var cur) && ReferenceEquals(cur, a)) Actions.Remove((a.Mod, a.Id));
+            MapOfferServer.Changed();
         }
     }
 
@@ -167,6 +178,7 @@ internal static class MapActionServer
             }
             Watched.Remove(mod);
         }
+        MapOfferServer.Changed();
     }
 
     internal static Action_? Find(string mod, string id)
@@ -206,15 +218,19 @@ internal static class MapActionServer
         }
     }
 
-    private static bool Admit(EntityId player, long now)
+    private static bool Admit(EntityId player, long now) => Admit(Recent, player, now);
+
+    /// <summary>Anti-abuse (a remote player's requests, not a limit on mods): at most <see cref="RatePer10s"/> of one kind of
+    /// request a player per 10 seconds.</summary>
+    internal static bool Admit(Dictionary<EntityId, Queue<long>> recent, EntityId player, long now)
     {
         lock (Lock)
         {
-            if (!Recent.TryGetValue(player, out var q)) Recent[player] = q = new Queue<long>();
+            if (!recent.TryGetValue(player, out var q)) recent[player] = q = new Queue<long>();
             while (q.Count > 0 && now - q.Peek() >= 10_000) q.Dequeue();
             if (q.Count >= RatePer10s) return false;
             q.Enqueue(now);
-            if (Recent.Count > 512) foreach (var k in Recent.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList()) Recent.Remove(k);
+            if (recent.Count > 512) foreach (var k in recent.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList()) recent.Remove(k);
             return true;
         }
     }

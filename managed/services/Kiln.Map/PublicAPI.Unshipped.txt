@@ -1,1 +1,33 @@
 #nullable enable
+Kiln.MapActionRequest.OfferCheck.get -> bool
+Kiln.MapActionRequest.OfferCheck.init -> void
+static Kiln.MapActions.MenuTrigger.get -> Kiln.MapTrigger?
+static Kiln.MapActions.Offer(string! id, Kiln.MapOffer! offer) -> System.IDisposable!
+static Kiln.MapActions.OfferProvider(string! id, System.Func<Kiln.MapActionRequest!, System.Collections.Generic.IReadOnlyList<Kiln.MapOffer!>?>! children) -> System.IDisposable!
+static Kiln.MapActions.RefreshOffers(Kiln.EntityId? player = null) -> void
+static Kiln.MapActions.SetMenuTrigger(Kiln.MapTrigger! trigger) -> System.IDisposable!
+static Kiln.MapMenu.ServerTrigger.get -> Kiln.MapTrigger?
+Kiln.MapOffer
+Kiln.MapOffer.<Clone>$() -> Kiln.MapOffer!
+Kiln.MapOffer.Argument.get -> string?
+Kiln.MapOffer.Argument.init -> void
+Kiln.MapOffer.Children.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapOffer!>?
+Kiln.MapOffer.Children.init -> void
+Kiln.MapOffer.Deconstruct(out string! Label) -> void
+Kiln.MapOffer.Equals(Kiln.MapOffer? other) -> bool
+override Kiln.MapOffer.Equals(object? obj) -> bool
+override Kiln.MapOffer.GetHashCode() -> int
+Kiln.MapOffer.Group.get -> string?
+Kiln.MapOffer.Group.init -> void
+Kiln.MapOffer.Label.get -> string!
+Kiln.MapOffer.Label.init -> void
+Kiln.MapOffer.LabelKey.get -> string?
+Kiln.MapOffer.LabelKey.init -> void
+Kiln.MapOffer.MapOffer(string! Label) -> void
+Kiln.MapOffer.Order.get -> int
+Kiln.MapOffer.Order.init -> void
+Kiln.MapOffer.Scope.get -> Kiln.MapScope!
+Kiln.MapOffer.Scope.init -> void
+override Kiln.MapOffer.ToString() -> string!
+static Kiln.MapOffer.operator !=(Kiln.MapOffer? left, Kiln.MapOffer? right) -> bool
+static Kiln.MapOffer.operator ==(Kiln.MapOffer? left, Kiln.MapOffer? right) -> bool

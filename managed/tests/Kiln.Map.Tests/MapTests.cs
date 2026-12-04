@@ -59,6 +59,7 @@ internal sealed class FakeTransport : IMapTransport
 public abstract class MapTestBase : IDisposable
 {
     internal readonly FakeTransport T = new();
+    internal readonly FakeOfferTransport OT = new();  // kiln:map.offers (0.2.0-dev.32.17)
     internal List<MapMarkerRow> Markers = new();
     internal MapViewData? ViewData;
     internal readonly List<string> Logs = new();
@@ -78,6 +79,9 @@ public abstract class MapTestBase : IDisposable
         ClientArea.SizeOverride = () => new Vector2(2560, 1440);
         ClientArea.CursorOverride = () => null;
         MapRuntime.Transport = T;
+        MapOfferRuntime.Transport = OT;
+        MapOfferServer.ResetForTests();
+        MapOfferClient.ResetForTests();
         MapRuntime.IsClientOverride = () => false;
         MapCalls.TestLog = (_, s) => Logs.Add(s);
         MapMenuModel.ResetForTests();
@@ -101,6 +105,8 @@ public abstract class MapTestBase : IDisposable
         MapMenuModel.ResetForTests();
         MapRuntime.ResetForTests();
         MapPopup.ResetForTests();
+        MapOfferServer.ResetForTests();
+        MapOfferClient.ResetForTests();
     }
 
     internal static MapView ViewOf(MapViewData d, float w = 2560, float h = 1440) => new(d, new Vector2(w, h));

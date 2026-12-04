@@ -74,6 +74,24 @@ public sealed record MapScope
 
     private bool Prefixed(MapMarkerRef m) => IdPrefix is null || m.Id.StartsWith(IdPrefix, StringComparison.Ordinal);
 
+    // kiln:map.offers (0.2.0-dev.32.17): a scope as the wire carries it. The numbers are the wire's, fixed whatever the
+    // enum's order: 0 anywhere, 1 ground, 2 any marker, 3 own markers, 4 another mod's markers, 5 an icon's.
+    internal byte WireKind => _kind switch { K.Ground => 1, K.AnyMarker => 2, K.Own => 3, K.Mod => 4, K.Icon => 5, _ => 0 };
+
+    internal string? WireMod => _mod;
+
+    /// <summary>The scope a wire's numbers name, or null for a kind this Kiln does not know (the offer is left out).</summary>
+    internal static MapScope? FromWire(byte kind, string? mod, string? prefix, uint icon) => kind switch
+    {
+        0 => Anywhere,
+        1 => Ground,
+        2 => AnyMarker,
+        3 => new(K.Own, null, prefix),
+        4 when !string.IsNullOrWhiteSpace(mod) => new(K.Mod, mod, prefix),
+        5 => new(K.Icon, null, null, new MarkerIcon(icon)),
+        _ => null,
+    };
+
     /// <inheritdoc />
     public override string ToString() => _kind switch
     {
@@ -174,7 +192,10 @@ public sealed class MapMenuRegistration : IDisposable, IKilnResult
 /// marker) unless a mod opted in: it cancelled the game's menu for that press (<see cref="MapGameMenu.Opening"/>) or moved
 /// it to another trigger (<see cref="MapGameMenu.Rebind"/>, e.g. Shift+right-click). Only then, and only where a
 /// registration's scope matches what is under the cursor, does Kiln's menu open; with no mod opting in, entries never take
-/// a right-click from the game. A provider whose scope matches but that returns nothing opens no menu.</para>
+/// a right-click from the game. A provider whose scope matches but that returns nothing opens no menu. Since
+/// 0.2.0-dev.32.17 the server's mods can also opt in for their players: <see cref="ServerTrigger"/> (applies while no mod
+/// here moved the game's menu), and the entries they offer (<see cref="MapActions.Offer"/>) show here among the
+/// others.</para>
 /// <para>Limits (Kiln's policy): 64 registrations per mod, 32 entries per mod in one menu, 128 in all, labels up to 128
 /// characters, submenus three deep. A provider or state callback that throws five times in a row is removed.</para>
 /// <para>Threads: registration any thread. Providers, <see cref="MapMenuEntry.State"/> and <see cref="MapMenuEntry.OnSelect"/>
@@ -221,6 +242,12 @@ public static class MapMenu
     /// <summary>Kiln's map menu is open now.</summary>
     [AnyThread]
     public static bool IsOpen => MapPopup.IsOpen;
+
+    /// <summary>What the server this game is in set to open Kiln's map menu (<see cref="MapActions.SetMenuTrigger"/>), or
+    /// null: it set none (or this game is in no server's world yet). It applies while no mod here moved the game's own map
+    /// menu (<see cref="MapGameMenu.Rebind"/>). Since 0.2.0-dev.32.17.</summary>
+    [AnyThread]
+    public static MapTrigger? ServerTrigger => MapOfferClient.Trigger;
 
     /// <summary>Closes Kiln's map menu if it is open. Any thread.</summary>
     [AnyThread]

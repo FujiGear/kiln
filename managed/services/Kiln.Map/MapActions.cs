@@ -64,6 +64,12 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
     /// <summary>The game is hosted by the player who asked: client and server are this process.</summary>
     public bool Hosted { get; init; }
 
+    /// <summary>Kiln asks whether to offer the action to this player (<see cref="MapActions.Offer"/>), not to run it: there is
+    /// no click yet, so <see cref="Position"/> is the origin, <see cref="Marker"/> null and <see cref="Argument"/> the
+    /// offer's. A permission that depends on the click can let the offer through here: the run checks it again with the
+    /// click. Since 0.2.0-dev.32.17.</summary>
+    public bool OfferCheck { get; init; }
+
     /// <summary>How long the client still waits for the answer (its limit is 10 seconds from the request, less a second's
     /// margin for the network here); zero once it has given up, and then an answer only reaches nobody while the action's
     /// effects still happen. Budget a handler that waits (loads, teleports) with it. Since mod API 0.2.29 (dev.32).</summary>
@@ -176,12 +182,14 @@ public abstract record MapPermission
 
     /// <summary>The owner of the marker the click was on: <paramref name="ownerOf"/> says who owns it (the mod knows: a
     /// base's owner, its own records), or null for nobody. Refused off a marker, for a marker without an owner, and for
-    /// everyone else.</summary>
+    /// everyone else. At an offer check (<see cref="MapActionRequest.OfferCheck"/>: no click, no marker yet) it lets the
+    /// offer through; the run checks the marker (since 0.2.0-dev.32.17).</summary>
     public static MapPermission MarkerOwner(Func<MapActionRequest, EntityId?> ownerOf)
     {
         ArgumentNullException.ThrowIfNull(ownerOf);
         return new Fn(r =>
         {
+            if (r.OfferCheck && r.Marker is null) return null;  // nothing to check before the click: the run checks it
             if (r.Marker is null) return "this needs a marker";
             var owner = ownerOf(r);
             return owner is { } o && o == r.Player ? null : "only its owner may do this";
@@ -241,8 +249,10 @@ public abstract record MapPermission
 /// <summary>Map actions: the server half of a map menu entry. The server declares an action with its permission check
 /// (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>); a client runs it with a click
 /// (<see cref="Run"/>, or <see cref="MapMenuEntry.Action"/>). The same mod registers both halves (a mod with side
-/// <c>both</c>). Kiln carries the request and the answer: from a joined client over the channel <c>kiln:map</c>, in a
-/// hosted game directly. Since mod API 0.2.29 (dev.32).</summary>
+/// <c>both</c>), or a server mod offers the entry itself (<see cref="Offer"/>, since 0.2.0-dev.32.17): Kiln's game shows it
+/// to the players the action's permission lets through, without the mod installed there. Kiln carries the request and the
+/// answer: from a joined client over the channel <c>kiln:map</c>, in a hosted game directly. Since mod API 0.2.29
+/// (dev.32).</summary>
 /// <remarks>
 /// <para>The server knows the sender from its connection: <see cref="MapActionRequest.Player"/> is never taken from the
 /// message. The marker, position and argument are what the client sent: check what matters (the mod's own records, the
@@ -252,7 +262,7 @@ public abstract record MapPermission
 /// <para>Threads: the permission check and the handler run on the server world's tick thread. <see cref="Run"/> any thread;
 /// its task completes on the client's main thread.</para>
 /// </remarks>
-public static class MapActions
+public static partial class MapActions
 {
     /// <summary>The most UTF-8 bytes of <see cref="MapMenuEntry.Argument"/>.</summary>
     public const int MaxArgumentBytes = 512;
