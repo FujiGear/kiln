@@ -191,5 +191,10 @@ public sealed unsafe class GameplayHeldInputsTests : FakeTableTest
         ProtectHolds.Start();
         Assert.Empty(ProtectHolds.Filters);
         Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceMissing), (Row.State, Row.Reason));
+        // no table: a filter asks nothing, is never on, and lets the action run
+        var f = new ProtectHolds.Filter(0, "inventoryTransferAction");
+        Assert.False(f.On);
+        Assert.False(f.Decide(2, 7, new byte[12], false));
+        Assert.Empty(Calls);
     }
 }

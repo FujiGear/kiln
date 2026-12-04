@@ -45,7 +45,7 @@ internal static unsafe class ProtectHolds
             var t = ProtectNative.T;
             var filters = new List<Filter>();
             var unreadable = new List<(string, string)>();
-            if (ProtectNative.Has(t, &t->HeldInputInfo) && t->HeldInputInfo != null && ProtectNative.Has(t, &t->HeldDecide) && t->HeldDecide != null)
+            if (t != null && ProtectNative.Has(t, &t->HeldInputInfo) && t->HeldInputInfo != null && ProtectNative.Has(t, &t->HeldDecide) && t->HeldDecide != null)
             {
                 for (uint i = 0; ; i++)
                 {
@@ -71,7 +71,7 @@ internal static unsafe class ProtectHolds
     private static bool Wanted(uint index)
     {
         var t = ProtectNative.T;
-        if (!ProtectNative.Has(t, &t->HeldInputInfo) || t->HeldInputInfo == null) return false;
+        if (t == null || !ProtectNative.Has(t, &t->HeldInputInfo) || t->HeldInputInfo == null) return false;
         var info = new ProtectNative.HeldInput { Size = (uint)sizeof(ProtectNative.HeldInput) };
         return t->HeldInputInfo(index, &info) == ProtectNative.Ok && info.Wanted != 0;
     }
@@ -81,7 +81,7 @@ internal static unsafe class ProtectHolds
     {
         if (canceled) return true;  // the generic event canceled it: the game never runs it, nothing to judge
         var t = ProtectNative.T;
-        if (!ProtectNative.Has(t, &t->HeldDecide) || t->HeldDecide == null) return false;
+        if (t == null || !ProtectNative.Has(t, &t->HeldDecide) || t->HeldDecide == null) return false;
         uint cancel = 0;
         int rc;
         fixed (byte* p = payload)
