@@ -382,6 +382,7 @@ static Kiln.Arg.Player() -> Kiln.ArgumentType!
 static Kiln.Arg.Players() -> Kiln.ArgumentType!
 static Kiln.Arg.Position() -> Kiln.ArgumentType!
 static Kiln.Arg.String() -> Kiln.ArgumentType!
+static Kiln.Arg.Suggest(System.Func<string!, Kiln.CommandSource!, System.Collections.Generic.IEnumerable<string!>!>! suggest) -> Kiln.ArgumentType!
 static Kiln.Arg.TimeOfDay() -> Kiln.ArgumentType!
 static Kiln.Arg.Word() -> Kiln.ArgumentType!
 static Kiln.Chat.Available.get -> bool

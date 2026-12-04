@@ -121,6 +121,7 @@ Kiln.GameplayActions.Interact = 8 -> Kiln.GameplayActions
 Kiln.GameplayActions.Loot = 16 -> Kiln.GameplayActions
 Kiln.GameplayActions.None = 0 -> Kiln.GameplayActions
 Kiln.GameplayActions.Spawn = 64 -> Kiln.GameplayActions
+Kiln.GameplayActions.Station = 512 -> Kiln.GameplayActions
 Kiln.GameplayActions.Terraform = 4 -> Kiln.GameplayActions
 Kiln.GameplayActions.Transfer = 128 -> Kiln.GameplayActions
 Kiln.GameplayCancelableEvent

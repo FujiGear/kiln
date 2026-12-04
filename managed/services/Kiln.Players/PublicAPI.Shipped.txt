@@ -108,6 +108,10 @@ Kiln.Player.IsGrappling.get -> bool
 Kiln.Player.IsGrounded.get -> bool
 Kiln.Player.IsInBase.get -> bool
 Kiln.Player.IsInCombat.get -> bool
+Kiln.Player.IsInGameplay.get -> bool
+Kiln.Player.IsInGameplay.init -> void
+Kiln.Player.IsInGameplayKnown.get -> bool
+Kiln.Player.IsInGameplayKnown.init -> void
 Kiln.Player.IsInShroud.get -> bool
 Kiln.Player.IsJumping.get -> bool
 Kiln.Player.IsSitting.get -> bool
@@ -1507,6 +1511,7 @@ static Kiln.Players.Find(Kiln.EntityId entity) -> Kiln.Player?
 static Kiln.Players.Find(string! name) -> Kiln.Player?
 static Kiln.Players.FindBySteamId(ulong steamId) -> Kiln.Player?
 static Kiln.Players.FindPerson(Kiln.PlayerRef person) -> Kiln.Player?
+static Kiln.Players.InGameplayAvailable.get -> bool
 static Kiln.Players.IsPlayer(Kiln.EntityId entity) -> bool
 static Kiln.Players.Joined -> System.Action<Kiln.Player!>!
 static Kiln.Players.JoinedOrPresent -> System.Action<Kiln.Player!>!

@@ -191,6 +191,19 @@ Kiln.DialogueOption.Text.set -> void
 Kiln.DialogueOption.Voice.get -> string?
 Kiln.DialogueOption.Voice.set -> void
 Kiln.Dialogues
+Kiln.ExperienceWithheldEvent
+Kiln.ExperienceWithheldEvent.Amount.get -> uint
+Kiln.ExperienceWithheldEvent.AmountKnown.get -> bool
+Kiln.ExperienceWithheldEvent.Category.get -> Kiln.KnowledgeCategory
+Kiln.ExperienceWithheldEvent.DisplayName.get -> string!
+Kiln.ExperienceWithheldEvent.Entries.get -> int
+Kiln.ExperienceWithheldEvent.ExperienceId.get -> uint
+Kiln.ExperienceWithheldEvent.Kind.get -> Kiln.WithheldExperienceKind
+Kiln.ExperienceWithheldEvent.KnowledgeId.get -> uint
+Kiln.ExperienceWithheldEvent.Player.get -> Kiln.Player?
+Kiln.ExperienceWithheldEvent.PlayerEntity.get -> Kiln.EntityId
+Kiln.ExperienceWithheldEvent.Source.get -> Kiln.ExperienceSource
+Kiln.ExperienceWithheldEvent.Step.get -> ulong
 Kiln.FlameChange
 Kiln.FlameChange.<Clone>$() -> Kiln.FlameChange!
 Kiln.FlameChange.After.get -> int
@@ -433,6 +446,7 @@ Kiln.KnowledgeCategory
 Kiln.KnowledgeCategory.Achievement = 4096 -> Kiln.KnowledgeCategory
 Kiln.KnowledgeCategory.DialogueLine = 8 -> Kiln.KnowledgeCategory
 Kiln.KnowledgeCategory.DialogueOutcome = 16 -> Kiln.KnowledgeCategory
+Kiln.KnowledgeCategory.Discovery = 32768 -> Kiln.KnowledgeCategory
 Kiln.KnowledgeCategory.ElixirWell = 64 -> Kiln.KnowledgeCategory
 Kiln.KnowledgeCategory.FlameShrine = 2048 -> Kiln.KnowledgeCategory
 Kiln.KnowledgeCategory.Item = 8192 -> Kiln.KnowledgeCategory
@@ -794,6 +808,8 @@ Kiln.KnowledgeShareStatus.Reason.get -> string!
 Kiln.KnowledgeShareStatus.Reason.init -> void
 Kiln.KnowledgeShareStatus.RunningCatchUps.get -> int
 Kiln.KnowledgeShareStatus.RunningCatchUps.init -> void
+Kiln.KnowledgeShareStatus.WithheldEvents.get -> bool
+Kiln.KnowledgeShareStatus.WithheldEvents.init -> void
 Kiln.KnowledgeShareStatus.WorldObjects.get -> int
 Kiln.KnowledgeShareStatus.WorldObjects.init -> void
 Kiln.KnowledgeState
@@ -1852,6 +1868,9 @@ Kiln.SurvivorResult.SurvivorResult(bool Ok, string? Reason, Kiln.SurvivorInfo! B
 Kiln.SurvivorSummonedEvent
 Kiln.SurvivorToolGivenEvent
 Kiln.Survivors
+Kiln.WithheldExperienceKind
+Kiln.WithheldExperienceKind.Knowledge = 1 -> Kiln.WithheldExperienceKind
+Kiln.WithheldExperienceKind.QuestReward = 2 -> Kiln.WithheldExperienceKind
 Kiln.WorldDifficulty
 Kiln.WorldDifficulty.<Clone>$() -> Kiln.WorldDifficulty!
 Kiln.WorldDifficulty.Deconstruct(out string? Preset, out System.Collections.Generic.IReadOnlyDictionary<string!, object!>! Settings) -> void
@@ -1945,6 +1964,7 @@ override Kiln.ConversationView.ToString() -> string!
 override Kiln.DialogueDefinition.ToString() -> string!
 override Kiln.DialogueKnowledgeEvent.ToString() -> string!
 override Kiln.DialogueLineEvent.ToString() -> string!
+override Kiln.ExperienceWithheldEvent.ToString() -> string!
 override Kiln.FlameChange.Equals(object? obj) -> bool
 override Kiln.FlameChange.GetHashCode() -> int
 override Kiln.FlameChange.ToString() -> string!

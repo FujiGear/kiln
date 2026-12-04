@@ -138,8 +138,13 @@ Kiln.DockSide.Left = 0 -> Kiln.DockSide
 Kiln.DockSide.Right = 1 -> Kiln.DockSide
 Kiln.DockSide.Top = 2 -> Kiln.DockSide
 Kiln.EntityScreenKind
+Kiln.EntityScreenKind.AltarDeactivate = 8 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.AltarItemPickup = 10 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.AltarReskill = 9 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.AltarUpgrade = 6 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.Factory = 4 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.FlameAltar = 5 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.FlameUpgrade = 7 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.NpcCrafting = 1 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.StationCrafting = 2 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.StorageChest = 3 -> Kiln.EntityScreenKind
@@ -169,6 +174,7 @@ Kiln.EntityScreenOpenResult.Refusal.get -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenOpenResult.Refusal.init -> void
 Kiln.EntityScreenOpenResult.Screen.get -> Kiln.EntityScreenKind
 Kiln.EntityScreenOpenResult.Screen.init -> void
+Kiln.EntityScreenOpenResult.ServerConfirmed.get -> bool
 Kiln.EntityScreenOpenResult.Target.get -> Kiln.EntityId
 Kiln.EntityScreenOpenResult.Target.init -> void
 Kiln.EntityScreenRefusal
@@ -187,6 +193,7 @@ Kiln.EntityScreenRefusal.NotInStationBase = 11 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NotInWorld = 1 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NotOffered = 15 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NotSeen = 8 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.Protected = 19 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.Replaced = 7 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.ServerMissing = 16 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.TargetGone = 5 -> Kiln.EntityScreenRefusal
@@ -404,6 +411,24 @@ Kiln.GemForgeCandidatesSnapshot.SelectedWeapon.get -> Kiln.UiItemView?
 Kiln.GemForgeCandidatesSnapshot.SelectedWeapon.init -> void
 Kiln.GemForgeCandidatesSnapshot.Session.get -> ulong
 Kiln.GemForgeCandidatesSnapshot.Session.init -> void
+Kiln.GpuFrameClock
+Kiln.GpuFrameClock.Available.get -> bool
+Kiln.GpuFrameClock.Available.init -> void
+Kiln.GpuFrameClock.Completed.get -> long
+Kiln.GpuFrameClock.Completed.init -> void
+Kiln.GpuFrameClock.Deconstruct(out bool Available, out long Next, out long Submitted, out long Completed, out int FramesInFlight, out string! Detail) -> void
+Kiln.GpuFrameClock.Detail.get -> string!
+Kiln.GpuFrameClock.Detail.init -> void
+Kiln.GpuFrameClock.Equals(Kiln.GpuFrameClock other) -> bool
+Kiln.GpuFrameClock.FramesInFlight.get -> int
+Kiln.GpuFrameClock.FramesInFlight.init -> void
+Kiln.GpuFrameClock.GpuFrameClock() -> void
+Kiln.GpuFrameClock.GpuFrameClock(bool Available, long Next, long Submitted, long Completed, int FramesInFlight, string! Detail) -> void
+Kiln.GpuFrameClock.IsFinished(long frame) -> bool
+Kiln.GpuFrameClock.Next.get -> long
+Kiln.GpuFrameClock.Next.init -> void
+Kiln.GpuFrameClock.Submitted.get -> long
+Kiln.GpuFrameClock.Submitted.init -> void
 Kiln.Hud
 Kiln.HudAnchor
 Kiln.HudAnchor.BottomCenter = 7 -> Kiln.HudAnchor
@@ -2936,6 +2961,7 @@ const Kiln.BuildCursor.Capability = "client.build_cursor" -> string!
 const Kiln.PadInput.Controllers = 4 -> int
 const Kiln.Render.FaceDepthCapability = "ui.world_faces.depth" -> string!
 const Kiln.Render.FacesCapability = "ui.world_faces" -> string!
+const Kiln.Render.GpuFramesCapability = "render.gpu_frames" -> string!
 const Kiln.Render.MaxFacesPerBatch = 131072 -> int
 const Kiln.Render.TextureCapability = "ui.render_texture" -> string!
 const Kiln.Render.WorldImageCapability = "ui.world_image" -> string!
@@ -3005,6 +3031,7 @@ override Kiln.GemForgeCandidatesResult.ToString() -> string!
 override Kiln.GemForgeCandidatesSnapshot.Equals(object? obj) -> bool
 override Kiln.GemForgeCandidatesSnapshot.GetHashCode() -> int
 override Kiln.GemForgeCandidatesSnapshot.ToString() -> string!
+override Kiln.GpuFrameClock.GetHashCode() -> int
 override Kiln.InventoryPanelOptions.Equals(object? obj) -> bool
 override Kiln.InventoryPanelOptions.GetHashCode() -> int
 override Kiln.InventoryPanelOptions.ToString() -> string!
@@ -3139,6 +3166,8 @@ static Kiln.GemForgeCandidatesResult.operator !=(Kiln.GemForgeCandidatesResult? 
 static Kiln.GemForgeCandidatesResult.operator ==(Kiln.GemForgeCandidatesResult? left, Kiln.GemForgeCandidatesResult? right) -> bool
 static Kiln.GemForgeCandidatesSnapshot.operator !=(Kiln.GemForgeCandidatesSnapshot? left, Kiln.GemForgeCandidatesSnapshot? right) -> bool
 static Kiln.GemForgeCandidatesSnapshot.operator ==(Kiln.GemForgeCandidatesSnapshot? left, Kiln.GemForgeCandidatesSnapshot? right) -> bool
+static Kiln.GpuFrameClock.operator !=(Kiln.GpuFrameClock left, Kiln.GpuFrameClock right) -> bool
+static Kiln.GpuFrameClock.operator ==(Kiln.GpuFrameClock left, Kiln.GpuFrameClock right) -> bool
 static Kiln.Hud.Remove(Kiln.HudLine! line) -> void
 static Kiln.Hud.Remove(string! id) -> void
 static Kiln.Hud.Show(string! id, System.Func<string!>! text, Kiln.HudAnchor anchor = Kiln.HudAnchor.TopLeft, Kiln.Color? color = null) -> Kiln.HudLine!
@@ -3182,6 +3211,8 @@ static Kiln.Render.FaceStats.get -> Kiln.WorldFaceStats?
 static Kiln.Render.FacesAvailable.get -> bool
 static Kiln.Render.FieldOfViewIsHorizontal.get -> bool
 static Kiln.Render.FieldOfViewIsHorizontal.set -> void
+static Kiln.Render.GpuFrames.get -> Kiln.GpuFrameClock
+static Kiln.Render.GpuFramesAvailable.get -> bool
 static Kiln.Render.HandlerBudgetMs.get -> double
 static Kiln.Render.HandlerBudgetMs.set -> void
 static Kiln.Render.Stats.get -> Kiln.RenderStats
@@ -3443,6 +3474,8 @@ virtual Kiln.UiTooltipValuesProvider.Invoke(in Kiln.UiValueContext context, in K
 ~override Kiln.GameHudResult.ToString() -> string
 ~override Kiln.GameScreen.Equals(object obj) -> bool
 ~override Kiln.GameScreen.ToString() -> string
+~override Kiln.GpuFrameClock.Equals(object obj) -> bool
+~override Kiln.GpuFrameClock.ToString() -> string
 ~override Kiln.InventoryScreen.Equals(object obj) -> bool
 ~override Kiln.InventoryScreen.ToString() -> string
 ~override Kiln.KeyChord.Equals(object obj) -> bool

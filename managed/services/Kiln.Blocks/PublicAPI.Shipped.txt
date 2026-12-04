@@ -4413,11 +4413,15 @@ Kiln.StationPlayerActionEvent.Action.get -> Kiln.StationPlayerAction
 Kiln.StationPlayerActionEvent.Amount.get -> int
 Kiln.StationPlayerActionEvent.CanCancel.get -> bool
 Kiln.StationPlayerActionEvent.Choices.get -> System.Collections.Generic.IReadOnlyList<Kiln.CategoryChoice>!
+Kiln.StationPlayerActionEvent.DeniedByObject.get -> uint
+Kiln.StationPlayerActionEvent.DeniedByZone.get -> uint
 Kiln.StationPlayerActionEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.StationPlayerActionEvent.ObjectName.get -> string!
 Kiln.StationPlayerActionEvent.Player.get -> Kiln.EntityId
 Kiln.StationPlayerActionEvent.Recipe.get -> uint
 Kiln.StationPlayerActionEvent.Station.get -> Kiln.EntityId
 Kiln.StationPlayerActionEvent.UseAllOptions.get -> bool
+Kiln.StationPlayerActionEvent.ZoneName.get -> string!
 Kiln.StationRecipe
 Kiln.StationRecipe.<Clone>$() -> Kiln.StationRecipe!
 Kiln.StationRecipe.AlwaysUnlocked.get -> bool
@@ -7864,11 +7868,13 @@ static Kiln.LootChestResult.operator ==(Kiln.LootChestResult? left, Kiln.LootChe
 static Kiln.LootChests.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootChestInfo!>!
 static Kiln.LootChests.Available.get -> bool
 static Kiln.LootChests.Clear(Kiln.EntityId chest) -> Kiln.LootChestResult!
+static Kiln.LootChests.ClearPolicy(Kiln.EntityId chest, Kiln.BuildOptions? options = null) -> Kiln.LootChestResult!
 static Kiln.LootChests.Get(Kiln.EntityId chest) -> Kiln.LootChestInfo?
 static Kiln.LootChests.LocksAvailable.get -> bool
 static Kiln.LootChests.RefillNow(Kiln.EntityId chest) -> Kiln.LootChestResult!
 static Kiln.LootChests.Set(Kiln.EntityId chest, Kiln.LootChestPolicy! policy) -> Kiln.LootChestResult!
 static Kiln.LootChests.SetLocked(Kiln.EntityId chest, bool locked) -> Kiln.LootChestResult!
+static Kiln.LootChests.SetPolicy(Kiln.EntityId chest, Kiln.LootChestPolicy! policy, Kiln.BuildOptions? options = null) -> Kiln.LootChestResult!
 static Kiln.LootChests.Waiting.get -> int
 static Kiln.LootEntry.operator !=(Kiln.LootEntry? left, Kiln.LootEntry? right) -> bool
 static Kiln.LootEntry.operator ==(Kiln.LootEntry? left, Kiln.LootEntry? right) -> bool

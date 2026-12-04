@@ -1,6 +1,1 @@
 #nullable enable
-Kiln.Player.IsInGameplay.get -> bool
-Kiln.Player.IsInGameplay.init -> void
-Kiln.Player.IsInGameplayKnown.get -> bool
-Kiln.Player.IsInGameplayKnown.init -> void
-static Kiln.Players.InGameplayAvailable.get -> bool

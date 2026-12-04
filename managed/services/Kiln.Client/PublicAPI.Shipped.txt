@@ -105,6 +105,7 @@ Kiln.GameInputHandler
 Kiln.GameInputSample
 Kiln.GameInputSample.BowFullyDrawn.get -> bool
 Kiln.GameInputSample.GameInputSample() -> void
+Kiln.GameInputSample.HeldItem.get -> Kiln.ItemId?
 Kiln.GameInputSample.HeldKind.get -> Kiln.ActionKind?
 Kiln.GameInputSample.IsHeld(Kiln.GameAction action) -> bool
 Kiln.GameInputSample.Player.get -> Kiln.EntityId
@@ -190,6 +191,7 @@ static Kiln.Crosshair.TryGet(out Kiln.CrosshairHit hit) -> bool
 static Kiln.CrosshairHit.operator !=(Kiln.CrosshairHit left, Kiln.CrosshairHit right) -> bool
 static Kiln.CrosshairHit.operator ==(Kiln.CrosshairHit left, Kiln.CrosshairHit right) -> bool
 static Kiln.GameInput.Available.get -> bool
+static Kiln.GameInput.HeldItem.get -> Kiln.ItemId?
 static Kiln.GameInput.IsHeld(Kiln.GameAction action) -> bool
 static Kiln.GameInput.OnSample(Kiln.GameInputHandler! handler) -> System.IDisposable!
 static Kiln.GameInput.Repeat(Kiln.GameAction action, System.TimeSpan interval, System.Func<bool>? whileHeld = null) -> System.IDisposable!
