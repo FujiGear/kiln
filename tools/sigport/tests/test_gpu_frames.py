@@ -234,6 +234,19 @@ class GpuFramesSignatures(unittest.TestCase):
                 self.assertEqual(k["render/device.frame_submitted"] + 8, k["render/device.frame_completed"])
                 self.assertEqual(0, k["render/device.frame_next"] % 8)
 
+    def test_the_first_frame_is_one(self):
+        # The graphics device's set-up stores next = 1 (mov qword [r13 + next], 1; the constructor leaves submitted and
+        # completed 0), once on each build: frame numbers start at 1, so completed 0 claims no frame finished and a stamp
+        # taken from next is never reached before the GPU finished that frame (review r184, static read).
+        first_frame_store = {26430625: 0xFDC280, 27054636: 0xFFF6F0, 27063612: 0x10001D0, 27093864: 0x1000A60}
+        for build, image in self.each():
+            k = CONSTANTS[build]
+            r = Resolver(image, merged(ROOT / "sigdb/symbols/client.json"))
+            rx, _holes, _n = parse("49 C7 85 " + " ".join(f"{x:02X}" for x in struct.pack("<I", k["render/device.frame_next"]))
+                                   + " 01 00 00 00")
+            with self.subTest(build=build):
+                self.assertEqual([first_frame_store[build]], r.scan(rx, r.text_lo, r.text_hi, limit=3))
+
     def test_losing_a_definition_holds_only_the_feature(self):
         builds = [c for c in self.each()]
         build, image = next(((b, i) for b, i in builds if b == 26430625), builds[0])
