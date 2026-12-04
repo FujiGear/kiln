@@ -272,7 +272,13 @@ NAMED_AFTER = re.compile(r'\s*(?:[,;)}\]]|$)')
 # 2^31 - 1)
 ORDINARY_FLOATS = {0.0, 0.5, 1.0, 2.0, 10.0, 100.0, 1000.0, 90.0, 180.0, 360.0, 255.0}
 PI_KIN = (math.pi, 2 * math.pi, math.pi / 2, math.pi / 180, 180 / math.pi)
-FLOAT_LIMIT_NAME = re.compile(r'(?i)(?:min|max)(?:imum)?$')  # with KILN_LIMIT_NAME: a constant named as a limit
+# a float constant named as a limit: one of its words (kMaxDistance, ToolRadiusMinimum, kHardCap, MAX_SPEED) says so.
+# Whole words, not KILN_LIMIT_NAME's prefixes: kCapsuleRadius, CaptionOver, kMinuteSeconds and kMinimapScale are not limits.
+FLOAT_LIMIT_WORDS = {'max', 'min', 'maximum', 'minimum', 'limit', 'cap', 'version', 'magic'}
+
+
+def float_limit_name(name):
+    return any(w.lower() in FLOAT_LIMIT_WORDS for w in WORDS.findall(name))
 
 
 def float_value(lit):
@@ -424,18 +430,6 @@ def hits_in(code, comment, above='', cont=None, cases=None, near=None):
     for m in ACCESSOR.finditer(bare):
         if not HASH_LIKE.match(m.group(2)):
             add('offset', m, 2, '%s(,%s)' % (norm(m.group(1)), norm(m.group(2))))
-    enum_body = bool(cont and cont[0] == 'enum' and (enum_decl or GAME_TYPE.search(opened)))
-    if enum_here or GAME_TYPE.search(line) or enum_body:
-        for m in ENUM_NEAR.finditer(bare):
-            if int(m.group(1)) >= 2:
-                add('enum', m)
-        if re.search(r'\benum\b', code) or enum_body:
-            for m in ENUM_DEF.finditer(bare):
-                add('enum', m)
-    if names_game(comment, GAME_ENUMS):  # a bare number where the comment names a game enum: f(x, 0x38 /* PlayerInputType: none */)
-        for m in ENUM_ARG.finditer(bare):
-            if int(m.group(1), 0) >= 2:
-                add('enum', m)
 
     def add_span(kind, a, b, literal, spans=None):
         if any(a < y and x < b for x, y in (taken if spans is None else spans)):
@@ -444,7 +438,9 @@ def hits_in(code, comment, above='', cont=None, cases=None, near=None):
         found.append((a, b))
         out.append((kind, literal))
 
-    # a HUD screen or UI state number, by the name it is compared with (whatever the comments say)
+    # a HUD screen or UI state number, by the name it is compared with (whatever the comments say). Before the enum rules:
+    # a comment naming keen::HudScreenType on the line would otherwise turn `hud_screen==4` into a bare `4`, and an
+    # allowlist row would no longer match after a comment edit.
     if NEEDS_SCREEN.search(bare):
         for m in SCREEN_CMP.finditer(bare):
             if screen_name(m.group(1)) and screen_number(m.group(3)):
@@ -462,16 +458,30 @@ def hits_in(code, comment, above='', cont=None, cases=None, near=None):
     for a, b, literal in cases or ():  # the case labels of a switch on a screen (scan keeps the switch from line to line)
         add_span('enum', a, b, literal)
 
-    # a decimal number in a statement about the game's data
+    enum_body = bool(cont and cont[0] == 'enum' and (enum_decl or GAME_TYPE.search(opened)))
+    if enum_here or GAME_TYPE.search(line) or enum_body:
+        for m in ENUM_NEAR.finditer(bare):
+            if int(m.group(1)) >= 2:
+                add('enum', m)
+        if re.search(r'\benum\b', code) or enum_body:
+            for m in ENUM_DEF.finditer(bare):
+                add('enum', m)
+    if names_game(comment, GAME_ENUMS):  # a bare number where the comment names a game enum: f(x, 0x38 /* PlayerInputType: none */)
+        for m in ENUM_ARG.finditer(bare):
+            if int(m.group(1), 0) >= 2:
+                add('enum', m)
+
+    # a decimal number in a statement about the game's data (a keen:: type or game enum named in a message string does
+    # not make the line's math the game's: the code test reads `bare`)
     if NEEDS_FLOAT.search(bare) and (GAME_SAID.search(comment + ' ' + (above if near is None else near) + ' ' + opened) or
-                                     GAME_TYPE.search(code) or names_game(code, GAME_ENUMS)):
+                                     GAME_TYPE.search(bare) or names_game(bare, GAME_ENUMS)):
         for m in FLOAT.finditer(bare):
             lit = m.group(1)
             if ordinary_float(float_value(lit)):
                 continue
             named = NAMED_BEFORE.search(bare, 0, m.start())
             if named and NAMED_AFTER.match(bare, m.end()):  # a named constant's whole value: `name=value`
-                if KILN_LIMIT_NAME.search(named.group(1)) or FLOAT_LIMIT_NAME.search(named.group(1)):
+                if float_limit_name(named.group(1)):
                     continue
                 add_span('float', m.start(1), m.end(1), '%s=%s' % (named.group(1), lit.lower()))
             else:
@@ -481,8 +491,8 @@ def hits_in(code, comment, above='', cont=None, cases=None, near=None):
                 continue
             end = bare.find(';', t.end())
             for m in FLOAT_TYPED_INT.finditer(bare, t.end(), end if end >= 0 else len(bare)):
-                if not ordinary_float(float(m.group(2))) and not KILN_LIMIT_NAME.search(m.group(1)) and \
-                        not FLOAT_LIMIT_NAME.search(m.group(1)):  # an integer constant the rules above passed is judged again
+                if not ordinary_float(float(m.group(2))) and not float_limit_name(m.group(1)):
+                    # an integer constant the rules above passed is judged again
                     add_span('float', m.start(2), m.end(2), '%s=%s' % (m.group(1), m.group(2)), found)
     return out
 

@@ -143,6 +143,11 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.scan('var kind = (byte)st.Screen switch { 9 or 4 => 1u, 22 => 2u, _ => 0u };\n'
                                    'var z = op switch { 9 => 1, _ => 0 };\n', 'x.cs'),
                          [(1, 'enum', 'Screen==9'), (1, 'enum', 'Screen==4'), (1, 'enum', 'Screen==22')])
+        # a label whose comment names the game's enum keeps the switch's literal (gv-gate review)
+        self.assertEqual(self.scan('void f(const KilnUiScreen& s) {\n    switch (s.hud_screen) {\n'
+                                   '        case 4:   // keen::HudScreenType InGameMenu\n        case 22:  // StorageChest\n'
+                                   '            return;\n    }\n}\n'),
+                         [(3, 'enum', 'hud_screen==4'), (4, 'enum', 'hud_screen==22')])
         # an annotation on a label covers its own statement
         self.assertEqual(self.scan('switch (hud) {\n    case 5: return 1;  // kiln-game-value: kiln.types keen::HudScreenType.Map\n'
                                    '    case 6: return 2;\n}\n'), [(3, 'enum', 'hud==6')])
@@ -238,6 +243,11 @@ class Lines(unittest.TestCase):
         # C# patterns: "is 1 or 4" (InGame or the in-game menu), "is not"
         self.assertEqual(self.line('var open = view.HudScreen is 1 or 4;'), [('enum', 'HudScreen==1'), ('enum', 'HudScreen==4')])
         self.assertEqual(self.line('if (s.HudScreen is not 5) return;'), [('enum', 'HudScreen!=5')])
+        # the literal does not depend on the comments: a comment naming keen::HudScreenType (or a game enum) keeps
+        # `hud_screen==4`, so an allowlist row still matches after the comment is edited (gv-gate review: before, the enum
+        # rule took the span first and the literal became a bare `4`)
+        self.assertEqual(self.line('if (s.hud_screen == 4) return;  // keen::HudScreenType InGameMenu'),
+                         [('enum', 'hud_screen==4')])
         # not screen numbers: no screen (0), a range check, another name, a Kiln struct's offset check, a size
         for text in ('if (s.hud_screen == 0) return;', 'if (hud < 0 || hud > 255) return;', 'if (hud_anchor == 3) return;',
                      'static_assert(offsetof(KilnMapView, hud_screen) == 120);', 'if (screen.Size != 0) return;',
@@ -261,6 +271,16 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.line('internal const float ShippedCreep = 0.15f, ShippedArmorOffset = 23;  // the game\'s'),
                          [('float', 'ShippedCreep=0.15f'), ('float', 'ShippedArmorOffset=23')])
         self.assertEqual(self.line('let v = x * 1.5_f32;  // the game\'s'), [('float', '1.5_f32')])
+        # a game enum named in the code (outside strings) makes the line the game's
+        self.assertEqual(self.line('var s = k == PlayerInputType.Sprint ? 1.25f : 1f;'), [('float', '1.25f')])
+        # a limit is named by a whole word; a name that only starts like one is judged (gv-gate review: KILN_LIMIT_NAME's
+        # prefixes let kCapsuleRadius, CaptionOver and kMinuteSeconds through)
+        self.assertEqual(self.line('constexpr float kCapsuleRadius = 0.35f;  // the game\'s player capsule'),
+                         [('float', 'kCapsuleRadius=0.35f')])
+        self.assertEqual(self.line('internal const float CaptionOver = 20;  // the game\'s caption'),
+                         [('float', 'CaptionOver=20')])
+        self.assertEqual(self.line('constexpr float kMinuteSeconds = 60.5f;  // the game\'s'),
+                         [('float', 'kMinuteSeconds=60.5f')])
         # not game values: no word of the game near it, ordinary math, a tolerance, a limit's name, a parameter's default,
         # a range, a tuple field, hex digits
         for text in ('var growth = lv * 0.01f + 1f;', 'var x = w * 0.85f;  // Kiln\'s own look',
@@ -269,7 +289,11 @@ class Lines(unittest.TestCase):
                      'constexpr double kMaxDistance = 31.5;  // the game\'s reach', 'const double ToolRadiusMinimum = 0.25;  // the game\'s',
                      'void Follow(double distance = 4) { }  // the game\'s walk', 'var r = list[1..3];  // the game\'s',
                      'var t = pair.0 + pair.1;  // the game\'s', 'var m = flags & 0x1f;  // the game\'s',
-                     'var f = 4294967296.0;  // the game\'s 32.32 fixed point'):
+                     'var f = 4294967296.0;  // the game\'s 32.32 fixed point',
+                     # a keen:: type in a message string is not the code naming it (gv-gate review)
+                     'Log($"keen::ItemInfo scale {x}"); var y = x * 1.25;',
+                     # limits by a whole word of their name
+                     'constexpr float kHardCap = 7.5f;  // the game\'s', 'const float MAX_SPEED = 7.5f;  // the game\'s'):
             self.assertEqual(self.line(text), [], text)
 
     def test_not_game_values(self):
