@@ -439,6 +439,9 @@ KilnResult graphics_status(KilnUiGraphicsStatus* out);     // any thread
 bool vk_install();  // called once vulkan-1.dll is loaded (from the LoadLibraryExW hook)
 void vk_extent(uint32_t* width, uint32_t* height);  // the game window's swapchain (any thread; 0 before one exists)
 void vk_status(KilnUiStatus* out);
+// A window message the display's scale follows (display_scale.h: WM_DPICHANGED, WM_DISPLAYCHANGE, WM_WINDOWPOSCHANGED):
+// noted for the next overlay frame, which works the scale out again. The window procedure's thread (input.cpp).
+void vk_display_message(HWND hwnd, uint32_t msg, uint64_t wparam);
 uint64_t vk_presents();  // frames the game presented through Kiln's present hook (the overlay crash guard)
 bool vk_drawing();       // a present call is making the overlay's frame right now (vk.cpp draw(), past its checks)
 KilnResult vk_subscribe_pre_overlay(KilnUiPreOverlayFn fn, KilnUiSwapchainGoneFn gone, void* user, KilnHandle* out);

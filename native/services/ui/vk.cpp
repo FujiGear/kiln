@@ -46,6 +46,7 @@
 #include "backends/imgui_impl_vulkan.h"
 #include "imgui.h"
 #include "safetyhook.hpp"
+#include "display_scale.h"
 #include "image_budget.h"
 #include "render_texture_vk.h"
 #include "faces.h"
@@ -276,6 +277,7 @@ std::atomic<bool> g_has_device{false};
 std::atomic<uint32_t> g_swap_count{0};  // live swapchains (status only)
 std::atomic<uint32_t> g_width{0}, g_height{0}, g_format{0}, g_colorspace{0};
 std::atomic<float> g_dpi{1.0f};
+kui::dpi::Watch g_display;  // a display change the window procedure saw, for the next frame (display_scale.h)
 std::atomic<double> g_frame_ms{0};
 bool g_logged_draw = false;
 // kiln.render's render textures (render_texture.cpp): the overlay frame being built (0: none), and whether a pre-overlay
@@ -558,6 +560,17 @@ vk_present::QueueUse present_queue(Device& d, VkQueue queue, uint32_t* family) {
     return use;
 }
 
+// At a frame start, before the frame reads g_dpi: the display's scale again when the window procedure saw Windows' scale
+// or the window's monitor change (vk_display_message). build_frame then rebuilds the looks at it before this frame.
+void refresh_display_scale(const Swap& s) {
+    float scale = 0;
+    if (!g_display.take(static_cast<float>(s.extent.height), [&] { return GetDpiForWindow(s.hwnd); }, &scale)) return;
+    const float was = g_dpi.exchange(scale);
+    if (scale != was)
+        logf(KILN_LOG_INFO, "ui: the display's scale changed from %.2f to %.2f (Windows' display scale or the game window's "
+             "monitor): Kiln's menus and windows follow from this frame", was, scale);
+}
+
 // The overlay's work inside one present. False = present as the game asked.
 bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, uint64_t t0) {
     // the drawing went off on another present thread (frame generation's) while this one waited for g_mu: no frame
@@ -633,6 +646,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         return fail(KILN_LOG_ERROR, "its Vulkan resources could not be made",
                     "the overlay's command pool, image views, framebuffers, fences or semaphores for the %ux%u swapchain could not be made",
                     s->extent.width, s->extent.height);
+    refresh_display_scale(*s);  // a Windows display-scale or monitor change since the last frame (display_scale.h)
     const float dpi = g_dpi.load();
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: resources ready, creating ImGui");
     if (!imgui_ready() && !imgui_create(s->hwnd, dpi)) return fail(KILN_LOG_ERROR, "ImGui could not start", "ImGui's Win32 backend could not start");
@@ -1233,13 +1247,8 @@ VkResult VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInf
     g_height.store(s.extent.height);
     g_format.store(static_cast<uint32_t>(s.format));
     g_colorspace.store(static_cast<uint32_t>(s.color_space));
-    if (s.hwnd) {
-        const UINT dpi = GetDpiForWindow(s.hwnd);
-        float scale = dpi ? dpi / 96.0f : 1.0f;
-        // Wine often reports 96 dpi on large screens: scale with the height too
-        scale = std::max(scale, static_cast<float>(s.extent.height) / 1440.0f);
-        g_dpi.store(std::clamp(scale, 1.0f, 3.0f));
-    }
+    // Windows' DPI for the window, at least the height's share of 1440 (Wine often reports 96 dpi on large screens)
+    if (s.hwnd) g_dpi.store(dpi::scale_of(GetDpiForWindow(s.hwnd), static_cast<float>(s.extent.height)));
     logf(KILN_LOG_INFO, "ui: swapchain %ux%u format %d colour space %d, %u+ images, window %p%s", s.extent.width,
          s.extent.height, static_cast<int>(s.format), static_cast<int>(s.color_space), s.min_images,
          reinterpret_cast<void*>(s.hwnd), drawable ? "" : " (no colour-attachment usage: overlay off)");
@@ -1819,6 +1828,14 @@ int vk_install_count() { return g_installs; }
 void vk_extent(uint32_t* width, uint32_t* height) {
     if (width) *width = g_width.load();
     if (height) *height = g_height.load();
+}
+
+static_assert(dpi::kDpiChanged == WM_DPICHANGED && dpi::kDisplayChange == WM_DISPLAYCHANGE && dpi::kPosChanged == WM_WINDOWPOSCHANGED,
+              "display_scale.h's message numbers are winuser.h's");
+void vk_display_message(HWND hwnd, uint32_t msg, uint64_t wparam) {
+    dpi::on_message(g_display, msg, wparam, [&] {
+        return static_cast<const void*>(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL));
+    });
 }
 
 void vk_status(KilnUiStatus* out) {

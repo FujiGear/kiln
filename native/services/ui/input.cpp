@@ -1055,7 +1055,12 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             enqueue(h, m, w, l);
             break;
         case WM_DPICHANGED:
+            vk_display_message(h, m, w);  // Kiln's looks follow at the next overlay frame (ImGui's backend ignores it)
             enqueue(h, m, w, l);
+            break;
+        case WM_DISPLAYCHANGE:
+        case WM_WINDOWPOSCHANGED:
+            vk_display_message(h, m, w);  // the desktop's resolution or monitors, or the window on another monitor
             break;
         case WM_ACTIVATEAPP:
             if (fed) {
