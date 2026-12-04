@@ -45,9 +45,8 @@ internal static class StationGuard
     {
         lock (Gate)
         {
-            if (_tick is not null) return;
-            ClientActionFilters.Add(Instance);
-            _tick = ServiceTick.Add("kiln.stations.guard", Tick);
+            ClientActionFilters.Add(Instance);  // once: a second Add of the same filter adds nothing
+            _tick ??= ServiceTick.Add("kiln.stations.guard", Tick);
         }
     }
 

@@ -1487,6 +1487,7 @@ public sealed unsafe class StationsTests : IDisposable
     [Fact]
     public void TheFiltersOfAnActionDecideAfterTheGenericVerdict()
     {
+        using var kiln = Kiln();
         try
         {
             ClientActionFilters.ResetForTests();
@@ -1496,11 +1497,12 @@ public sealed unsafe class StationsTests : IDisposable
             StationGuard.DeniedOverride = (EntityId _, EntityId _, out uint obj, out uint zone) => { obj = 9; zone = 0; return true; };
             StationGuard.Update(listened: false, protecting: false, selective: true);
             Assert.Empty(ClientActionFilters.Wanted());
-            Assert.False(ClientActionFilters.Decide(StationsCore.CraftingActionName, 2, 1, Button(StationPlayerAction.Select), false));  // off: not asked
+            Assert.False(kiln.Run(() => ClientActionFilters.Decide(StationsCore.CraftingActionName, 2, 1, Button(StationPlayerAction.Select), false)));  // off: not asked
             StationGuard.Update(listened: false, protecting: true, selective: true);
             Assert.Equal([StationsCore.CraftingActionName], ClientActionFilters.Wanted());
-            Assert.True(ClientActionFilters.Decide(StationsCore.CraftingActionName, 2, 1, Button(StationPlayerAction.Select), false));
-            Assert.False(ClientActionFilters.Decide("changeEquipmentAction", 2, 1, Button(StationPlayerAction.Select), false));  // not its action
+            Assert.True(kiln.Run(() => ClientActionFilters.Decide(StationsCore.CraftingActionName, 2, 1, Button(StationPlayerAction.Select), false)));
+            Assert.False(kiln.Run(() => ClientActionFilters.Decide("changeEquipmentAction", 2, 1, Button(StationPlayerAction.Select), false)));  // not its action
+            Assert.True(kiln.Run(() => ClientActionFilters.Decide(StationsCore.CraftingActionName, 2, 1, Button(StationPlayerAction.Stop), true)));  // the generic verdict stands
         }
         finally
         {
