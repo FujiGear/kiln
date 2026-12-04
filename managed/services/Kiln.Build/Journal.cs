@@ -27,7 +27,9 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
 {
     /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
     /// back without the scale it had: since 0.2.0-dev.32.17 only one that is not uniform, or one other than its
-    /// template's own while <c>build.prop_scale</c> is off); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
+    /// template's own while <c>build.prop_scale</c> is off; since 0.2.0-dev.32.18 a removed container's items that could
+    /// not be read or put back, or a container left alone because its items changed since); empty when complete. Never
+    /// null. Since 0.2.0-dev.32.16.</summary>
     public string Reason { get; init; } = "";
     /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.17.</summary>
     public double WaterRestored { get; init; }
@@ -65,6 +67,10 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
     public IReadOnlyList<EntityId> RemovedIds => Removed.Select(r => r.Entity).ToList();
     public readonly List<WaterPatch> Water = new();
     public long WaterUnknownUnits;
+    // Since 0.2.0-dev.32.18 (JournalItems.cs): the items each removed container held, by the id it had; and for a container
+    // this entry's reversal put back, what it held right after (null: not known), compared before it is removed again.
+    public readonly Dictionary<EntityId, JournalInventory> RemovedItems = new();
+    public readonly Dictionary<EntityId, string?> PlacedItems = new();
     public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
         || States.Count > 0;
     public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
@@ -137,12 +143,14 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
         if (Build.Prop(id) is { } p) PlacedState[id] = p;
     }
 
-    // states: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval), recorded with its removal.
-    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null)
+    // states, items: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval, JournalItems.Snapshot),
+    // recorded with its removal.
+    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null)
     {
-        // Placed then removed in one entry: neither is recorded, nor state patches on it (JournalStates.cs).
+        // Placed then removed in one entry: neither is recorded, nor state patches or items on it (JournalStates.cs).
         if (ForgetPlaced(p.Entity)) return;
         if (states is not null) States.AddRange(states);
+        if (items is not null) RemovedItems[p.Entity] = items;
         Removed.Add(p);
     }
 
@@ -155,9 +163,10 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
         {
             Placed.Add(id);
             if (other.PlacedState.TryGetValue(id, out var p)) PlacedState[id] = p;
+            if (other.PlacedItems.TryGetValue(id, out var items)) PlacedItems[id] = items;
         }
         States.AddRange(other.States);
-        foreach (var p in other.Removed) AddRemoved(p);
+        foreach (var p in other.Removed) AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity));
     }
 }
 
@@ -260,7 +269,15 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     private int _removed, _putBack;
     private bool _complete = true;
     private readonly List<string> _why = new();
-    internal bool Done => _patch < 0 && _props && _waterPatch < 0;
+    // Since 0.2.0-dev.32.18 (JournalItems.cs): the containers this reversal put back whose items are being given back.
+    private readonly List<(EntityId Container, Task<JournalItems.Outcome> Task)> _restores = new();
+    private bool _itemsDone;
+    /// <summary>The props are back and the items of a container put back are still being given back (they wait for its
+    /// inventory, then a tick or two for the gives).</summary>
+    internal bool WaitingForItems { get; private set; }
+    /// <summary>How long a container put back may take to set up its inventory before its items are given up on.</summary>
+    internal TimeSpan ItemsTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _itemsDone;
     internal UndoResult Result
     {
         get
@@ -288,6 +305,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     internal int Step(int budget)
     {
         WaitingForWater = false;
+        WaitingForItems = false;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
         if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) return StepWater();
         if (_patch >= 0)
@@ -327,6 +345,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
                 // decides, as before 0.2.0-dev.32.16.
                 if (p.Entity == id && entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { Incomplete("a placed prop changed since and was left alone"); continue; }
+                // A container whose items this history put back is removed again only while it holds exactly those (since
+                // 0.2.0-dev.32.18): items put in or taken out since are a later change, which wins.
+                if (entry.PlacedItems.TryGetValue(id, out var items) && JournalItems.Changed(p.Entity, items) is { } changed) { Incomplete(changed); continue; }
                 if (Build.RemovePropCore(p, Inverse)) _removed++; else Incomplete("a placed prop could not be removed");
             }
             foreach (var p in entry.Removed)
@@ -341,13 +362,49 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
                 states.PutBack(p.Entity, id);
+                // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs)
+                if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
+                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, DateTime.UtcNow + ItemsTimeout)));
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
             states.After();
             _props = true;
         }
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
-        return _waterPatch >= 0 ? StepWater() : 0;
+        return _waterPatch >= 0 ? StepWater() : StepItems();
+    }
+
+    // The items of the containers put back: done once every restore has ended (each ends itself: given, refused, or its
+    // container's inventory not ready in time). What a container holds right after goes into the inverse, for its redo.
+    private int StepItems()
+    {
+        if (_itemsDone) return 0;
+        foreach (var r in _restores)
+            if (!r.Task.IsCompleted) { WaitingForItems = true; return 0; }
+        foreach (var (container, task) in _restores)
+        {
+            var o = task.IsCompletedSuccessfully ? task.Result
+                : new JournalItems.Outcome([$"the items of a container put back could not all be given back ({task.Exception?.GetBaseException().Message ?? "canceled"})"], null);
+            foreach (var why in o.Why) Incomplete(why);
+            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = o.After;
+        }
+        _itemsDone = true;
+        return 0;
+    }
+
+    /// <summary>Stops waiting for the items still being given back: each container left is named in the result, and
+    /// redo leaves it alone (its items are not known).</summary>
+    internal void GiveUpItems(string why)
+    {
+        if (_itemsDone) return;
+        foreach (var (container, task) in _restores)
+        {
+            if (task.IsCompleted) continue;
+            Incomplete(why);
+            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = null;
+        }
+        _restores.RemoveAll(r => !r.Task.IsCompleted);
+        StepItems();
     }
 
     private int StepWater()
@@ -526,7 +583,7 @@ public static partial class Build
             Ensure("Build history");
             // Loading can yield: an edit/configuration may have evicted or invalidated this record in the meantime.
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
-            var reversal = new JournalReversal(e, redo);
+            var reversal = new JournalReversal(e, redo) { ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20) };
             var waitStart = DateTime.UtcNow;
             var waterSteps = 0;
             while (!reversal.Done)
@@ -536,6 +593,15 @@ public static partial class Build
                 var count = reversal.Step(int.MaxValue);
                 if (count == 0 && !reversal.Done)
                 {
+                    if (reversal.WaitingForItems)
+                    {
+                        // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
+                        // for the gives); this bound only stops a give whose answer never comes.
+                        if (DateTime.UtcNow - waitStart >= (timeout ?? TimeSpan.FromSeconds(20)) * 2)
+                            reversal.GiveUpItems("the items of a container put back were not all given back in time");
+                        else await JournalItems.IO.NextTick();
+                        continue;
+                    }
                     if (!reversal.WaitingForWater)
                         throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
                     if (DateTime.UtcNow - waitStart >= (timeout ?? TimeSpan.FromSeconds(20)))

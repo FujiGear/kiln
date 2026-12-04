@@ -387,6 +387,25 @@ other at its template's own; [Prop scale](#prop-scale-since-020-dev3217)). A sca
 or one other than the template's own while `build.prop_scale` is off) is put back at the template's own; the result
 then has `Complete = false` and a `Reason` naming the lost scale, rather than dropping the prop or hiding the loss.
 
+**A removed container's items (since 0.2.0-dev.32.18).** Removing a prop that holds items (a chest, a station) destroys
+them with it; before 0.2.0-dev.32.18 undo brought the prop back empty. A journaled removal (`RemoveProp`, a paste's
+`ClearProps`, an undo or redo that removes a prop) now reads the prop's items right before the game destroys it: every
+stack and the slot it was in, and for an item with an item entity (gear, a tool, a can) what a give can make again: its
+level, rarity, upgrades, dye, wear, gem slot and water. Undo puts the prop back, waits until the game has set up its
+inventory (up to the call's `timeout`, 20 s by default), then gives each stack back into the slot it was in (never
+merged into another stack, all of a stack or none of it), as Kiln's own give, not the calling mod's. The undo's task
+completes once the gives have run, a tick or two later. Redo removes the container again, with its items, only while it
+holds exactly what the undo put back (the same item and count in each slot); items put in or taken out since are a
+later change, which wins: the container is left alone and `Reason` says "a container's items changed since and it was
+left alone" (or that they could not be checked). The same rule holds for the undo of a redo. What cannot be kept is
+named in `Reason` with `Complete = false`, never dropped silently: items that could not be read when the prop was
+removed (kiln.items off; the prop comes back, and the reason says its items, if it held any, are not back), a stack the
+game would not take back (no room, refused), an inventory not set up in time, a piece of gear whose values could not be
+read (it comes back at its level and rarity only), and a gem that sat in a gem slot (it comes back beside its gear, in
+the container, not in the slot). Not kept: the item entities themselves (gear comes back as new items with the same
+values, so data kept on the old item entity, such as Kiln.Saves' instance data, does not follow it) and the prop's own
+water (a barrel's). A prop placed and removed in one entry records neither.
+
 **State another Kiln service keeps (since 0.2.0-dev.32.17).** An entry can also hold per-entity state that is not cells or
 props: today a loot chest's policy ([`LootChests.SetPolicy`/`ClearPolicy`](loot-chests.md#undo-and-redo-since-020-dev3217)).
 Undo puts the state from before back only while the entity still has what the edit left (`Reason` says so otherwise), and
@@ -438,7 +457,8 @@ complete rollback before shutdown is required. New jobs refuse while stopping or
 
 `Build.JobSettings` / `ConfigureJobs(new BuildJobSettings { CellsPerTick = 8192, MinimumTicksPerSecond = 15 })`
 configure **one budget per server shared by every mod/job**, including job cancellation rollback. Ordinary
-`Undo`/`Redo` still run synchronously once their tiles are loaded; only queued jobs are automatically sliced. Waiting jobs do not consume cells;
+`Undo`/`Redo` still run synchronously once their tiles are loaded (an undo or redo that puts back a container waits a
+few ticks more for its items, since 0.2.0-dev.32.18); only queued jobs are automatically sliced. Waiting jobs do not consume cells;
 round-robin scheduling prevents one large job from permanently starving another. Writes and rollback pause below the
 configured observed tick rate (`TickInfo.WallDeltaMs`); zero disables that pause. The threshold and budget are
 mechanisms chosen by the caller/server, not player permissions or Shaper limits. Streaming waits use the edit's

@@ -146,7 +146,7 @@ public sealed class BuildJob
                 var count = _rollback.Step(budget);
                 if (_rollback.Done) Finish(false, _rollback.Result.Complete);
                 else if (count == 0 && TileWaitExpired())
-                { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
+                { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : _rollback.WaitingForItems ? "; rollback could not give a container's items back in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
                 else if (count > 0) _loadingSince = null;
                 return count;
             }

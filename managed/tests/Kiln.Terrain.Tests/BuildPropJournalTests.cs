@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Undo and redo of journaled prop removals and placements (since 0.2.0-dev.32.18): a removed prop comes back at the scale
-// it had (also one Kiln never set, such as a scattered prop's random size) and with the state another service keeps on it
-// (a loot chest's policy in production; MemStatePatch here), and the events list the props a reversal actually put back
-// and removed. The fake kiln.build table stands in for the engine (FakeBuildTable.TemplateScales: the
+// it had (also one Kiln never set, such as a scattered prop's random size), with the items it held (FakeJournalItems
+// stands in for Kiln.Items) and with the state another service keeps on it (a loot chest's policy in production;
+// MemStatePatch here), and the events list the props a reversal actually put back and removed. The fake kiln.build table stands in for the engine (FakeBuildTable.TemplateScales: the
 // templates' own scales, as game data has them); what the game does with a put-back prop is lab evidence
 // (out/prop-journal).
 using System.Numerics;
@@ -168,6 +168,180 @@ public sealed class BuildPropJournalTests
         var q = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
         Assert.True(kiln.Run(() => Build.RemoveProp(q, Options(95023))));
         Assert.Equal(1, reads);
+    }
+
+    // ---- items (since 0.2.0-dev.32.18) ----
+
+    private static readonly ItemId Wood = new(0x1001), Sword = new(0x2002), Can = new(0x3003), Ruby = new(0x4004);
+
+    // a container template and the items service that knows it
+    private static (FakeJournalItems Items, Guid Chest) Containers()
+    {
+        var items = new FakeJournalItems();
+        var chest = Guid.NewGuid();
+        items.ContainerTemplates.Add(chest);
+        JournalItems.IO = items;
+        return (items, chest);
+    }
+
+    // a chest that has been in the world a while: its inventory is set up
+    private static EntityId Chest(KilnHarness kiln, FakeJournalItems items, Guid template)
+    {
+        var chest = kiln.Run(() => Build.PlaceProp(template, At, options: new BuildOptions { Journal = false }));
+        items.Of(chest);
+        return chest;
+    }
+
+    private static readonly JournalGear Upgraded = new(34, 4, new ItemId(0x5005), true, 300, 1200, Socket: true, ItemId.None, 0);
+
+    [Fact]
+    public async Task Undo_gives_a_removed_containers_items_back_into_their_slots_and_redo_removes_them_with_it()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        const string owner = "player:95030";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        items.PutGear(x, 3, Sword, 34, ItemRarity.Epic, Upgraded);
+        items.PutGear(x, 5, Can, 0, ItemRarity.Common, new JournalGear(0, 0, ItemId.None, false, 0, 0, false, ItemId.None, 0), fuel: 300);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95030))));
+
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(undo!.Complete, undo.Reason);
+        var y = FakeBuildTable.LastPlaced;
+        var slots = items.Of(y).Slots;
+        Assert.Equal((Wood, 20), (slots[0].Item, slots[0].Count));
+        Assert.Equal((Sword, 34, (ItemRarity?)ItemRarity.Epic), (slots[3].Item, slots[3].Level, slots[3].Rarity));
+        Assert.Equal(Upgraded, items.Gears[slots[3].Entity]);       // its upgrades, dye, wear and gem slot asked for again
+        Assert.Equal(Can, slots[5].Item);
+        Assert.Equal(300, items.Fuels[slots[5].Entity]);            // and the can's water
+        Assert.Equal(new[] { 0, 3, 5 }, items.Gives.Select(g => g.Slot.Index));
+        Assert.All(items.Gives, g => Assert.Equal(y, g.Slot.Inventory));
+        Assert.True(items.Ticks > 0);                                 // the undo waited for the gives
+
+        var redo = await kiln.Run(() => Build.Redo(owner));          // removes it again, with its items
+        Assert.True(redo!.Complete, redo.Reason);
+        Assert.Equal(1, redo.PropsRemoved);
+        Assert.Null(kiln.Run(() => Build.Prop(y)));
+        var again = await kiln.Run(() => Build.Undo(owner));         // and puts both back again
+        Assert.True(again!.Complete, again.Reason);
+        var z = items.Of(FakeBuildTable.LastPlaced).Slots;
+        Assert.Equal((Wood, 20), (z[0].Item, z[0].Count));
+        Assert.Equal(Upgraded, items.Gears[z[3].Entity]);
+        Assert.Equal(300, items.Fuels[z[5].Entity]);
+    }
+
+    [Fact]
+    public async Task Redo_leaves_a_container_whose_items_changed_since_alone()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        const string owner = "player:95031";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95031))));
+        Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);
+        var y = FakeBuildTable.LastPlaced;
+        items.Put(y, 0, Wood, 15);                                    // a player took 5
+
+        var redo = await kiln.Run(() => Build.Redo(owner));
+        Assert.False(redo!.Complete);
+        Assert.Contains("a container's items changed since and it was left alone", redo.Reason);
+        Assert.Equal(0, redo.PropsRemoved);
+        Assert.NotNull(kiln.Run(() => Build.Prop(y)));
+        Assert.Equal(15, items.Of(y).Slots[0].Count);
+    }
+
+    [Fact]
+    public async Task An_empty_container_comes_back_empty_and_redo_leaves_it_once_something_was_put_in()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        const string owner = "player:95032";
+        var x = Chest(kiln, items, template);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95032))));
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Empty(items.Gives);
+        items.Put(FakeBuildTable.LastPlaced, 2, Wood, 1);
+        var redo = await kiln.Run(() => Build.Redo(owner));
+        Assert.False(redo!.Complete);
+        Assert.Equal(0, redo.PropsRemoved);
+    }
+
+    [Fact]
+    public async Task Items_that_could_not_be_read_at_removal_are_named_and_the_prop_still_comes_back()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        items.Unreadable = true;
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95033))));
+        items.Unreadable = false;
+        var undo = await kiln.Run(() => Build.Undo("player:95033"));
+        Assert.Equal(1, undo!.PropsRestored);
+        Assert.False(undo.Complete);
+        Assert.Contains("could not be read when it was removed", undo.Reason);
+        Assert.Contains("switched off by the test", undo.Reason);
+    }
+
+    [Fact]
+    public async Task Items_that_could_not_be_given_back_are_named_and_the_rest_come_back()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        items.PutGear(x, 1, Sword, 34, ItemRarity.Epic, Upgraded);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95034))));
+        items.Refuse = (Wood, "the game refused it");
+        var undo = await kiln.Run(() => Build.Undo("player:95034"));
+        Assert.False(undo!.Complete);
+        Assert.Contains("20 x", undo.Reason);
+        Assert.Contains("could not be put back", undo.Reason);
+        Assert.Contains("the game refused it", undo.Reason);
+        Assert.Equal(Sword, items.Of(FakeBuildTable.LastPlaced).Slots[1].Item);
+    }
+
+    [Fact]
+    public async Task A_container_whose_inventory_is_not_set_up_in_time_comes_back_without_its_items_and_says_so()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        const string owner = "player:95035";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95035))));
+        items.ReadyAfter = int.MaxValue;
+        var undo = await kiln.Run(() => Build.Undo(owner, TimeSpan.FromMilliseconds(100)));
+        Assert.Equal(1, undo!.PropsRestored);
+        Assert.False(undo.Complete);
+        Assert.Contains("was not ready in time", undo.Reason);
+        Assert.Empty(items.Gives);
+        var redo = await kiln.Run(() => Build.Redo(owner));           // what it holds is not known: left alone
+        Assert.Contains("could not be checked", redo!.Reason);
+        Assert.Equal(0, redo.PropsRemoved);
+    }
+
+    [Fact]
+    public async Task Gear_whose_values_could_not_be_read_and_a_socketed_gem_are_named()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.PutGear(x, 1, Sword, 20, ItemRarity.Rare, gear: null);
+        items.PutGear(x, 2, Sword, 34, ItemRarity.Epic, Upgraded with { Gem = Ruby, GemLevel = 5 });
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95036))));
+        var undo = await kiln.Run(() => Build.Undo("player:95036"));
+        Assert.False(undo!.Complete);
+        Assert.Contains("without its upgrades, dye, wear or gem slot", undo.Reason);
+        Assert.Contains("beside it, not in the slot", undo.Reason);
+        var slots = items.Of(FakeBuildTable.LastPlaced).Slots;
+        Assert.Equal((Sword, 20, (ItemRarity?)ItemRarity.Rare), (slots[1].Item, slots[1].Level, slots[1].Rarity));  // its level and rarity
+        var gem = Assert.Single(items.Gives, g => g.Stack.Item == Ruby);
+        Assert.Equal(5, gem.Stack.Level);
+        Assert.Contains(slots, s => s.Item == Ruby);
     }
 
     [Fact]
