@@ -40,7 +40,7 @@ another path): every reader of a manifest refuses them (`bundle::validate`).
 | `emf` | server, client | yes | `kiln/plugins/kiln-emf.{dll,pdb}` and `kiln/plugins/emf-lua/` (upstream Lua host, manifest, licenses and source pointer) |
 | `eml` | server, client | yes | `kiln/plugins/kiln-eml.dll` (GPL-3.0, `gpl/kiln-eml`) + `kiln-eml.LICENSE.txt`, `kiln-eml.NOTICE.txt` |
 | `shroudforge` | server, client | yes | `kiln/plugins/shroudforge/**`: ShroudForge's runtime (GPL-3.0, `third_party/shroudforge`), its notice, source pointer and licences; `profiles/enshrouded/<side>/` also gets `sigdb/engine/<side>/*.json` of both sides over the fork's catalog (one profile per exe, stage.sh checks) |
-| `enshwick` | server, client | yes | `kiln/plugins/enshwick/{enshwick.dll,enshwick-version.txt,LICENSE.txt}`: Enshwick's own loader (MIT), built from the pinned tag and commit by `native/plugins/enshwick/tools/build-runtime.sh`; kiln-enshwick runs it when the game has no `mods/enshwick/enshwick.dll` |
+| `enshwick` | server, client | yes | `kiln/plugins/enshwick/{enshwick.dll,enshwick.tag,LICENSE.txt}`: Enshwick's own loader (MIT), built from the pinned tag and commit by `native/plugins/enshwick/tools/build-runtime.sh` (`enshwick.tag`: that tag, then the commit); kiln-enshwick runs it when the game has no `mods/enshwick/enshwick.dll` |
 | `samples` | server | no | `kiln/mods/hello/`, `kiln/plugins/kiln-native-hello.dll` |
 
 Kiln runs every engine's mods, so every compatibility plugin is installed by default on both sides: the
