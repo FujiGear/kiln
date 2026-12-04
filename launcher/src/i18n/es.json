@@ -3493,7 +3493,7 @@
     "typeToConfirmHint": "Desactivado: quitar un mod es un clic en Quitar. Desinstalar, perfiles, servidores y copias de seguridad siempre preguntan.",
     "rows": {
       "removeReplaced": "Cuando una actualización reemplaza un mod, quitar la versión antigua de la Biblioteca.",
-      "removeReplacedMore": "Solo si ningún perfil usa esa versión y no se conserva para volver atrás. Las copias anteriores no se eliminan automáticamente. Limpiar puede eliminar versiones sin usar más tarde.",
+      "removeReplacedMore": "Solo si ningún perfil usa esa versión y no se conserva para volver atrás. Esta actualización también elimina las copias anteriores que deja fuera del número elegido. Desactivado: las versiones antiguas permanecen hasta Limpiar.",
       "steamcmd": "Instala y actualiza tus servidores dedicados.",
       "steamcmdMore": "El programa o la carpeta donde está: steamcmd.exe en Windows, steamcmd.sh o steamcmd en Linux. El launcher lo comprueba al guardar y no ejecuta nada más. Solo el launcher lo configura: el panel web de un servidor lo muestra, pero no puede cambiarlo. Vacío: steamcmd del PATH.",
       "trayKeep": "Cerrar la ventana oculta Kiln en la bandeja. Sal desde su icono.",

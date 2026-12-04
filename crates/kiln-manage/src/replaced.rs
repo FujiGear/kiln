@@ -7,9 +7,9 @@
 //! Mods install or update, a found mod added to the active profile, a Library-only drop put into a profile). Not "Use
 //! <version>" in a mod's menu (the player picks among the versions the Library holds), a roll back or an Undo.
 //!
-//! What: per mod the update changed, only the version it replaced. Earlier roll-back copies are never swept, even
-//! when this update pushes them past `keepVersions`; manual Clean up can remove those ordinary versions later.
-//! Each goes by Clean up's rule ([`crate::library::unused`]), read after the profile was saved and written
+//! What: per mod the update changed, the version it replaced and the earlier roll-back copies this update pushes
+//! past `keepVersions`. Copies still kept within the count are untouched. Each candidate goes through the hardened
+//! Clean up rule ([`crate::library::unused`]), read after the profile was saved and written
 //! into the game: no profile (any of them, a saved pre-beta one too) and no game's profile file lists it, and no roll
 //! back keeps it. A version `keepVersions` still keeps stays (`keepVersions` means what it did). The removal is Clean
 //! up's ([`crate::library::remove_unused_of`]): never while a game, or a server that may read the version, runs.
@@ -19,6 +19,7 @@
 //! until the next Play), nothing is removed and the sentence says so.
 
 use crate::library::LibraryRef;
+use crate::manifest::ModKind;
 use crate::paths::DataDirs;
 use crate::quick::{AddedMod, ProfileChange};
 use serde::{Deserialize, Serialize};
@@ -57,11 +58,13 @@ pub struct Outcome {
     pub notices: Vec<String>,
 }
 
-/// The versions this update directly replaces, finished once its profile is saved and written into the game.
+/// The versions this update replaces and its changed mods' kept copies before the update; finished after placement.
 #[derive(Debug, Clone)]
 pub(crate) struct Watch {
     /// Each change's version before, with its name (read while it is surely in the Library).
     left: Vec<AddedMod>,
+    /// Candidate discovery only: the hardened unused rule rechecks retention under its locks before deleting.
+    kept_before: Vec<AddedMod>,
 }
 
 fn of(r: &AddedMod) -> LibraryRef {
@@ -100,11 +103,26 @@ impl Watch {
         if left.is_empty() {
             return None;
         }
-        Some(Watch { left })
+        let kept_before = Self::kept_of(dirs, &left);
+        Some(Watch { left, kept_before })
+    }
+
+    fn kept_of(dirs: &DataDirs, left: &[AddedMod]) -> Vec<AddedMod> {
+        let mut mods: Vec<(ModKind, &str)> = left.iter().map(|m| (m.kind, m.id.as_str())).collect();
+        mods.sort();
+        mods.dedup();
+        let mut out = Vec::new();
+        for (kind, id) in mods {
+            for v in crate::kept::kept_versions(dirs, kind, id) {
+                let m = named(dirs, LibraryRef { kind, id: id.to_string(), version: v.version, hash: v.hash });
+                if !out.iter().any(|x| same(x, &m)) { out.push(m); }
+            }
+        }
+        out
     }
 
     /// After the profile was saved (and, with the game closed, written into the game): removes what Clean up's rule
-    /// allows of the versions directly replaced. `running`: the game runs, so its
+    /// allows of the versions directly replaced and the copies this update pushed past retention. `running`: the game runs, so its
     /// profile file still names the versions left: nothing is removed, and each one no roll back keeps gets a sentence.
     pub(crate) fn finish(self, dirs: &DataDirs, running: bool) -> Outcome {
         let mut finder = crate::proc::Finder::default();
@@ -118,10 +136,16 @@ impl Watch {
         running: bool,
         find: &mut dyn FnMut(&Path, &str) -> crate::Result<Option<crate::proc::ProcessInfo>>,
     ) -> Outcome {
-        let candidates = self.left;
+        let kept_now = Self::kept_of(dirs, &self.left);
+        let mut candidates = self.left;
+        for old in self.kept_before {
+            if !kept_now.iter().any(|k| same(k, &old)) && !candidates.iter().any(|m| same(m, &old)) {
+                candidates.push(old);
+            }
+        }
         let mut out = Outcome::default();
         if running {
-            for m in candidates.into_iter().filter(|m| !crate::kept::is_kept(dirs, &of(m))) {
+            for m in candidates.into_iter().filter(|m| !kept_now.iter().any(|k| same(k, m))) {
                 out.notices.push(format!("{} {} stays in your Library for now: the game is running. Clean up ({WHERE}) removes it once nothing uses it.",
                     m.name, m.version));
                 out.not_removed.push(NotRemoved { entry: m, reason: "The game is running.".into() });

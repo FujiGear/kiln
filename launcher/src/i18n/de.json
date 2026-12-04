@@ -3493,7 +3493,7 @@
     "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach.",
     "rows": {
       "removeReplaced": "Wenn ein Update eine Mod ersetzt, die alte Version aus der Bibliothek entfernen.",
-      "removeReplacedMore": "Nur wenn kein Profil diese Version nutzt und sie nicht für Zurückrollen behalten wird. Ältere Rückrollkopien werden nicht automatisch entfernt. Aufräumen kann ungenutzte Versionen später entfernen.",
+      "removeReplacedMore": "Nur wenn kein Profil diese Version nutzt und sie nicht für Zurückrollen behalten wird. Dieses Update entfernt auch ältere Rückrollkopien, die es über die gewählte Anzahl hinaus verdrängt. Aus: Alte Versionen bleiben bis zum Aufräumen.",
       "steamcmd": "Installiert und aktualisiert deine dedizierten Server.",
       "steamcmdMore": "Das Programm oder der Ordner, in dem es liegt: steamcmd.exe unter Windows, steamcmd.sh oder steamcmd unter Linux. Der Launcher prüft es beim Speichern und startet nichts anderes. Nur der Launcher legt es fest: das Webpanel eines Servers zeigt es an, kann es aber nicht ändern. Leer: steamcmd aus PATH.",
       "trayKeep": "Schließen versteckt Kiln in der Systemleiste. Beenden über das Symbol.",

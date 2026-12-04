@@ -3493,7 +3493,7 @@
     "typeToConfirmHint": "Spento: rimuovere una mod è un clic su Rimuovi. Disinstallazione, profili, server e backup chiedono sempre conferma.",
     "rows": {
       "removeReplaced": "Quando un aggiornamento sostituisce una mod, rimuovi la versione vecchia dalla Libreria.",
-      "removeReplacedMore": "Solo se nessun profilo usa quella versione e non è conservata per il ripristino. Le copie precedenti non vengono rimosse automaticamente. Pulisci può rimuovere le versioni inutilizzate in seguito.",
+      "removeReplacedMore": "Solo se nessun profilo usa quella versione e non è conservata per il ripristino. Questo aggiornamento rimuove anche le copie precedenti che porta oltre il numero da conservare. Disattivato: le vecchie versioni restano fino a Pulisci.",
       "steamcmd": "Installa e aggiorna i tuoi server dedicati.",
       "steamcmdMore": "Il programma, o la cartella che lo contiene: steamcmd.exe su Windows, steamcmd.sh o steamcmd su Linux. Il launcher lo controlla al salvataggio e non avvia nient'altro. Solo il launcher lo imposta: il pannello web di un server lo mostra ma non può cambiarlo. Vuoto: steamcmd dal PATH.",
       "trayKeep": "Chiudere la finestra nasconde Kiln nell'area di notifica. Esci dalla sua icona.",

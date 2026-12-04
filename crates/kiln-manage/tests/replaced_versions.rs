@@ -2,7 +2,7 @@
 //! settings.json, off by default): an update or import that replaces a mod's version in a profile removes the version it
 //! left from the Library when Clean up would (no profile and no game's profile file lists it, no roll back keeps it).
 //! Off, nothing changes; a version another profile uses, or one `keepVersions` keeps for a roll back, stays; a kept one
-//! the update pushes out stays for manual Clean up; while the game runs nothing goes and the add says so; Undo never puts back a version the
+//! the update pushes out is removed when unused; while the game runs nothing goes and the add says so; Undo never puts back a version the
 //! Library no longer has.
 
 use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
@@ -135,27 +135,27 @@ fn with_the_setting_off_every_version_stays() {
 }
 
 /// `keepVersions` keeps its meaning: the version an update keeps for a roll back stays (with its settings, Roll back
-/// still works); a later update never automatically sweeps the earlier copies it pushes out.
+/// still works); a later update removes the older copy it pushes past the count, only when unused.
 #[test]
-fn roll_back_copies_stay_even_when_pushed_out() {
+fn roll_back_copies_within_the_count_stay_and_the_pushed_past_copy_goes() {
     let w = world("kept", r#"{ "removeReplacedVersions": true, "keepVersions": 1 }"#);
     w.drop_stacks("1.0.0", false);
     let r = w.drop_stacks("1.1.0", false);
     assert!(r.removed_from_library.is_empty() && r.not_removed.is_empty(), "{r:?}");
     assert_eq!(w.versions(), [v("1.1.0", false), v("1.0.0", true)]);
     let r = w.drop_stacks("1.2.0", false);
-    assert!(r.removed_from_library.is_empty(), "{r:?}");
-    assert_eq!(w.versions(), [v("1.2.0", false), v("1.0.0", false), v("1.1.0", true)]);
-    assert_eq!(library::unused(&w.dirs).unwrap(), [w.entry("1.0.0")]);
+    assert_eq!(r.removed_from_library.iter().map(|m| m.version.as_str()).collect::<Vec<_>>(), ["1.0.0"], "{r:?}");
+    assert_eq!(w.versions(), [v("1.2.0", false), v("1.1.0", true)]);
+    assert!(library::unused(&w.dirs).unwrap().is_empty());
     // the roll back copy works as before
     let back = kept::rollback(&w.dirs, Some(&w.g), &w.pid(), ModKind::Kiln, "stacks", None).unwrap();
     assert_eq!(back.to.version, "1.1.0");
     assert_eq!(w.in_profile(&w.pid()), ["1.1.0"]);
     // a roll back is no update: 1.2.0 is kept now, nothing was removed
-    assert_eq!(w.versions(), [v("1.1.0", false), v("1.0.0", false), v("1.2.0", true)]);
+    assert_eq!(w.versions(), [v("1.1.0", false), v("1.2.0", true)]);
 }
 
-/// Kept copies are not automatic-removal candidates, even after their retention ends.
+/// The sweep removes only copies this update pushes past the retention count, never ones still kept.
 #[test]
 fn kept_versions_within_the_count_are_untouched() {
     let w = world("kept-two", r#"{ "removeReplacedVersions": true, "keepVersions": 2 }"#);
@@ -165,8 +165,8 @@ fn kept_versions_within_the_count_are_untouched() {
     }
     assert_eq!(w.versions(), [v("1.2.0", false), v("1.1.0", true), v("1.0.0", true)]);
     let r = w.drop_stacks("1.3.0", false);
-    assert!(r.removed_from_library.is_empty());
-    assert_eq!(w.versions(), [v("1.3.0", false), v("1.0.0", false), v("1.2.0", true), v("1.1.0", true)]);
+    assert_eq!(r.removed_from_library.iter().map(|m| m.version.as_str()).collect::<Vec<_>>(), ["1.0.0"]);
+    assert_eq!(w.versions(), [v("1.3.0", false), v("1.2.0", true), v("1.1.0", true)]);
 }
 
 /// The toast's Undo after the old version went: the profile keeps the new one instead of naming a version the Library
@@ -340,4 +340,65 @@ fn unhashed_and_modified_library_files_are_not_automatically_deleted() {
         assert!(folder.join(file).is_file());
         assert!(!r.notices.is_empty());
     }
+}
+
+
+#[test]
+fn a_pushed_past_copy_another_profile_references_stays() {
+    let w = world("sweep-other-profile", r#"{ "removeReplacedVersions": true, "keepVersions": 1 }"#);
+    w.drop_stacks("1.0.0", false);
+    w.drop_stacks("1.1.0", false);
+    let mut other = profile::create(&w.dirs, "Keep the old version", None).unwrap();
+    let old = w.entry("1.0.0");
+    other.mods.kiln.push(ProfileMod { id: old.id, version: old.version, hash: old.hash, enabled: false });
+    let other = profile::save(&w.dirs, &other).unwrap();
+    let r = w.drop_stacks("1.2.0", false);
+    assert!(r.removed_from_library.is_empty() && r.not_removed.is_empty(), "{r:?}");
+    assert_eq!(w.versions(), [v("1.2.0", false), v("1.0.0", false), v("1.1.0", true)]);
+    assert_eq!(w.in_profile(&other.id), ["1.0.0"]);
+}
+
+#[test]
+fn with_the_toggle_off_pushed_past_copies_are_not_removed() {
+    let w = world("sweep-off", r#"{ "removeReplacedVersions": false, "keepVersions": 1 }"#);
+    for version in ["1.0.0", "1.1.0", "1.2.0"] {
+        let r = w.drop_stacks(version, false);
+        assert!(r.removed_from_library.is_empty() && r.not_removed.is_empty(), "{r:?}");
+    }
+    assert_eq!(w.versions(), [v("1.2.0", false), v("1.0.0", false), v("1.1.0", true)]);
+}
+
+#[test]
+fn pushed_past_copies_use_the_same_safety_guards() {
+    for guard in ["edited", "hidden", "unreadable", "running"] {
+        let w = world(&format!("sweep-{guard}"), r#"{ "removeReplacedVersions": true, "keepVersions": 1 }"#);
+        w.drop_stacks("1.0.0", false);
+        w.drop_stacks("1.1.0", false);
+        let folder = library::path_of(&w.dirs, &w.entry("1.0.0")).unwrap();
+        match guard {
+            "edited" => put(&folder, "personal.json", b"player data"),
+            "hidden" => put(&folder, ".personal.json", b"player data"),
+            "unreadable" => put(&w.dirs.root, "profiles/broken/meta.json", b"not json"),
+            _ => {},
+        }
+        let r = w.drop_stacks("1.2.0", guard == "running");
+        assert!(r.removed_from_library.is_empty(), "{guard}: {r:?}");
+        assert!(r.not_removed.iter().any(|m| m.entry.version == "1.0.0"), "{guard}: {r:?}");
+        assert!(!r.notices.is_empty(), "{guard}");
+        assert_eq!(w.entry("1.0.0").version, "1.0.0");
+        assert!(kept::is_kept(&w.dirs, &w.entry("1.1.0")));
+    }
+}
+
+
+#[test]
+fn undo_after_sweeping_an_expired_copy_restores_the_still_kept_version() {
+    let w = world("sweep-undo", r#"{ "removeReplacedVersions": true, "keepVersions": 1 }"#);
+    w.drop_stacks("1.0.0", false);
+    w.drop_stacks("1.1.0", false);
+    let r = w.drop_stacks("1.2.0", false);
+    assert_eq!(r.removed_from_library.iter().map(|m| m.version.as_str()).collect::<Vec<_>>(), ["1.0.0"]);
+    let p = quick::revert(&w.dirs, r.profile_id.as_deref().unwrap(), &r.changes).unwrap();
+    assert_eq!(p.mods.kiln[0].version, "1.1.0");
+    assert_eq!(w.versions(), [v("1.1.0", false), v("1.2.0", true)]);
 }

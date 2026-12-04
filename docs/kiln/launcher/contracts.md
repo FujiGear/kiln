@@ -1278,9 +1278,9 @@ Deactivate: move `profile.json` to `kiln/backups/profile-<ts>.json`, clear `[pro
 7. `missing`: what the added Kiln mods (non-optional `dependencies`, not `kiln`) and native mods (`requires`) need and
    the profile lacks (enabled, any version).
 8. (0.2.0-dev.32.17) With `removeReplacedVersions` on in `settings.json` (`kiln_manage::replaced`), after step 6: the
-   versions the add directly replaced (an entry of the same id in another version or build) are removed from the
-   Library when Clean up's rule (`library_unused`) allows it. Older roll-back copies pushed past `keepVersions` stay
-   for manual Clean up. Nothing may reference the version: no profile, saved pre-beta profile or known game's
+   versions the add directly replaced (an entry of the same id in another version or build), plus copies of those
+   mods this update pushed past `keepVersions`, are removed from the Library when Clean up's rule (`library_unused`)
+   allows it. Copies still kept within the count are untouched; already-unused ordinary versions are not swept. Nothing may reference the version: no profile, saved pre-beta profile or known game's
    profile file, and no roll back keeps it. Removal uses Clean up's checks (`library_remove_many`). `removedFromLibrary: AddedMod[]` lists what went;
    `notRemoved: {entry: AddedMod, reason}[]` what could not (a game or a server that may read it running, a file in
    use), each also one sentence in `notices`; the add never fails for it. While the game runs (`running`), nothing is

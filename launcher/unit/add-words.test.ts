@@ -77,3 +77,11 @@ test("the toast names the old versions an add removed from the Library, and Undo
   // the same id and version in another build (hash) is not the one removed
   expect(goneBefore({ ...add([owl13, { ...pm(owl12), hash: "other" }]), removedFromLibrary: [owl12] })).toEqual([]);
 });
+
+
+test("removing only a pushed-past copy does not prevent Undo restoring the still-kept version", () => {
+  const expired = mod("night-owl", "Night Owl", "1.1.0");
+  const r = { ...add([owl13, pm(owl12)]), removedFromLibrary: [expired] };
+  expect(removedLine(r)).toBe("Removed the old version from your Library. Undo cannot restore it.");
+  expect(goneBefore(r)).toEqual([]);
+});

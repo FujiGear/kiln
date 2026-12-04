@@ -3619,7 +3619,7 @@
     "typeToConfirmHint": "Wyłączone: usunięcie moda to jedno kliknięcie Usuń. Odinstalowanie, profile, serwery i kopie zawsze pytają.",
     "rows": {
       "removeReplaced": "Gdy aktualizacja zastępuje moda, usuń starą wersję z Biblioteki.",
-      "removeReplacedMore": "Tylko gdy żaden profil nie używa tej wersji i nie jest ona zachowana do przywrócenia. Starsze kopie do przywrócenia nie są usuwane automatycznie. Wyczyść może później usunąć nieużywane wersje.",
+      "removeReplacedMore": "Tylko gdy żaden profil nie używa tej wersji i nie jest ona zachowana do przywrócenia. Ta aktualizacja usuwa też starsze kopie, które wypchnie poza wybraną liczbę. Wyłączone: stare wersje zostają do użycia Wyczyść.",
       "steamcmd": "Instaluje i aktualizuje twoje serwery dedykowane.",
       "steamcmdMore": "Program albo folder, w którym się znajduje: steamcmd.exe w Windows, steamcmd.sh lub steamcmd w Linuksie. Launcher sprawdza go przy zapisie i nie uruchamia niczego innego. Ustawia go tylko launcher: panel webowy serwera go pokazuje, ale nie może go zmienić. Puste: steamcmd z PATH.",
       "trayKeep": "Zamknięcie okna chowa Kiln w zasobniku. Zakończ z jego ikony.",

@@ -267,9 +267,10 @@ ShroudForge, SET, Greeneye, Flame, XHL and the other loaders' mods.
   install or update from Nexus Mods, a mod found in the game folder added to the loaded profile, a Library-only drop put
   into a profile), the version it replaced leaves your Library once nothing uses it, by the same rule as **Clean up**:
   no profile (any of them, not just the loaded one) and no game's profile file lists it, and it is not kept for a roll
-  back. **Earlier versions to keep** means what it did: roll-back copies stay. Even when a later update pushes a
-  copy past that count, it stays as an ordinary Library version for manual **Clean up**. Only the version this update
-  directly replaced is considered. "Use <version>", a roll back, Undo, Replace DLL, modpack installs and found mods
+  back. **Earlier versions to keep** means what it did: copies still within that count stay. This update also removes
+  older copies it pushes past the count, using the same safety checks. With the default count of 1, an update from
+  B to C keeps B for Roll back and can remove the older A, once nothing uses A. Already-unused ordinary versions
+  are not swept; manual **Clean up** handles those. "Use <version>", a roll back, Undo, Replace DLL, modpack installs and found mods
   added to a non-active profile do not trigger this removal. While the
   game runs, it still uses the old version, so the old version stays and the update's message says so (Clean up
   removes it later). A version Kiln could not remove (a game running from another folder, a file in use) stays, the

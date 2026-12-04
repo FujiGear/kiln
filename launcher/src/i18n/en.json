@@ -4537,7 +4537,7 @@
     },
     "rows": {
       "removeReplaced": "When an update replaces a mod, remove the old version from the Library.",
-      "removeReplacedMore": "Only when no profile uses that version and it is not kept for Roll back. Older roll-back copies are not removed automatically. Clean up can remove unused versions later.",
+      "removeReplacedMore": "Only when no profile uses that version and it is not kept for Roll back. This update also removes older roll-back copies pushed past the number to keep. Off: old versions stay until Clean up.",
       "languageLauncher": "The launcher's own texts. Applies at once.",
       "languageGame": "Kiln's own menus and messages in the game.",
       "fire": "The fire on Play. Off: a plain Play button.",

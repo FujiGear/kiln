@@ -357,7 +357,7 @@ pub struct AddReport {
     #[serde(default)]
     pub notices: Vec<String>,
     /// (0.2.0-dev.32.17) "Remove replaced versions" on ([`crate::replaced`]): the earlier versions this add removed from
-    /// the Library (only the ones it directly replaced that nothing uses any more).
+    /// the Library (the ones it replaced and kept copies this update pushed past retention, once unused).
     #[serde(default)]
     pub removed_from_library: Vec<AddedMod>,
     /// (0.2.0-dev.32.17) The earlier versions it could not remove now, with the reason; they stay in the Library, and
@@ -1044,7 +1044,7 @@ fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs:
     };
     let (missing, added) = details().map_err(|e| if target.created { cleanup_created(dirs, install, &p.id, e) } else { e })?;
     progress.report(None, &format!("adding to {}", p.name));
-    // "Remove replaced versions" (crate::replaced): only the versions this change directly replaces
+    // "Remove replaced versions" (crate::replaced): the replaced versions and kept copies before this update
     let replaced = crate::replaced::Watch::start(dirs, &changes);
     // another version of a mod in the profile: the one it replaced is kept for a roll back, with its settings as its
     // game-folder copy holds them now (before the placement below carries them over), unless Settings keeps none. One
