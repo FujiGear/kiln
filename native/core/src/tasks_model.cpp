@@ -40,6 +40,7 @@ struct Record {
     std::atomic<bool> cancel{false};
     // guarded by the model mutex
     State state = State::Queued;
+    std::atomic<State> diagnostic_state{State::Queued};  // lock-free watchdog mirror, release/acquire published
     bool waiting = false;          // in the owner's AFTER_STEP list
     bool segment_running = false;  // a body or continuation of this task is running
     bool armed = false;            // the running segment awaits one resumption
@@ -200,6 +201,7 @@ void Model::drop_from_table(Owner& o, Record& r) {
 
 void Model::publish_terminal(Owner& o, const std::shared_ptr<Record>& r, State state) {
     r->state = state;  // exactly once: only Queued/Running records reach here
+    r->diagnostic_state.store(state, std::memory_order_release);
     if (r->hops) {
         r->done_held = true;  // queued by the last hop_end: a lease is not quiescent while a hop is pending
     } else {
@@ -772,7 +774,10 @@ bool Model::dequeue(Slot slot, Work* out) {
         }
         if (!r) continue;
         note_ready(-1);
-        if (kind == Work::Kind::Body) r->state = State::Running;
+        if (kind == Work::Kind::Body) {
+            r->state = State::Running;
+            r->diagnostic_state.store(State::Running, std::memory_order_release);
+        }
         if (kind != Work::Kind::Done) r->segment_running = true;
         if (slot == Slot::Normal) ++o.running_normal;
         else {
@@ -863,6 +868,19 @@ State Model::diag_state(KilnHandle task) const {
     Lock lock(*this);
     const auto r = find_lease(task);
     return r ? r->state : State::None;
+}
+
+Model::Diagnostic Model::diagnostic(KilnHandle task) const {
+    Lock lock(*this);
+    return {find_lease(task)};
+}
+
+State Model::Diagnostic::state() const {
+    return record ? record->diagnostic_state.load(std::memory_order_acquire) : State::None;
+}
+
+bool Model::Diagnostic::cancel_requested() const {
+    return record && record->cancel.load(std::memory_order_acquire);
 }
 
 Counts Model::counts() const {

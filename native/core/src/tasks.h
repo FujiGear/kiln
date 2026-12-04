@@ -148,8 +148,8 @@ public:
     void end_session(uint64_t session);
     // A world's Post edge, on its tick thread: never waits for a lock another thread may hold for long (0.2.0-dev.32.17,
     // a 2.1 s watchdog sweep froze both worlds' Post). The edge goes to Model::post_edge (applied now when the model is
-    // free, else by the model's next holder) and the workers are woken without waiting for the pool mutex (when it is
-    // held, the wake is owed: the next wake of any kind, the next edge or the maintenance thread's next turn gives it).
+    // free, else by the model's next holder). Workers wait on an atomic generation, published and notified without
+    // taking the pool mutex or depending on a later edge or maintenance turn.
     void edge(uint32_t world, uint64_t session, uint64_t edge);
     void end_session(uint32_t world, uint64_t session);
 
@@ -197,6 +197,7 @@ public:
     enum class Point : uint32_t {
         MetaPrepared,        // inside submit, everything allocated, before publication (a test may throw here)
         SubmitPublished,     // inside submit, after the model published, before it returns (under the pool mutex)
+        WatchStatesRead,     // watchdog model reads complete, before the pool's recheck (outside every lock)
         MaintenanceStopped,  // inside shutdown, after the maintenance thread was joined, before the workers are
     };
     void set_test_hook(std::function<void(Point)> hook);

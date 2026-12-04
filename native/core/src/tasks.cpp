@@ -41,6 +41,7 @@ struct Meta {
     std::string name;
     uint64_t queued_since = 0;   // when it was accepted (the watchdog checks the model's state too)
     uint64_t running_since = 0;  // when its current body started (valid while `running`)
+    uint64_t segment = 0;        // a segment's identity, even when the clock repeats
     bool running = false;
     bool reported_running = false, reported_queued = false;  // the watchdog says each once
     // KILN_TASK_RESIDENT: runs until cancelled. The watchdog's running clock starts at the first sweep that sees its
@@ -86,13 +87,11 @@ struct Pool::Core : std::enable_shared_from_this<Pool::Core> {
     PoolConfig config;
     uint32_t normal_workers = 0, long_running_workers = 0;
 
-    mutable std::mutex mutex;  // wake generation, metadata, roster, retirement
-    std::condition_variable work_cv, exit_cv, maintenance_cv;
-    uint64_t generation = 0;
-    // A wake the tick could not give without waiting (wake_nowait found the mutex held): the next wake of any kind gives
-    // it (it bumps `generation`), at the latest the next Post edge or the maintenance thread's next turn. Taken with an
-    // exchange under the mutex, so the waker that takes it also orders the tick's published edge before the workers.
-    std::atomic<bool> wake_owed{false};
+    mutable std::mutex mutex;  // metadata, roster, retirement (the wake generation is atomic)
+    std::condition_variable exit_cv, maintenance_cv;
+    // Workers sleep on the generation itself: a Post publishes and notifies without the pool mutex. Unlike a
+    // condition variable notified without its mutex, atomic::wait cannot miss a change just before it sleeps.
+    std::atomic<uint64_t> generation{0};
     bool stopping = false;
     // The process exit parked the pool (park): no worker takes another item, the maintenance thread does nothing.
     // Written under `mutex` (every waiter's predicate reads it there), never cleared; atomic for drain_owner's read.
@@ -159,9 +158,6 @@ struct Pool::Core : std::enable_shared_from_this<Pool::Core> {
     void maintenance_loop();
     void sweep_watchdog(WatchFn fn, void* user);
     void wake_all();
-    // The tick's wake (Post edges): never waits for the mutex. Free: as wake_all; held (a sweep, a submit, a worker): the
-    // wake is owed (wake_owed) and a free worker's next dequeue still finds the edge's work (the model applies it first).
-    void wake_nowait();
     void leave_busy(bool had_item);
     void release_meta(KilnHandle task);
     std::shared_ptr<Meta> find_meta(KilnHandle task);
@@ -251,17 +247,23 @@ void Pool::Core::worker_loop(Worker& self) {
     uint64_t seen = 0;
     bool done = false;
     while (!done) {
+        bool ready = false;
         {
-            // parked (the process exit): it waits here, holding nothing, until the process ends (or the destructor)
-            std::unique_lock lock(mutex);
-            work_cv.wait(lock, [&] { return stopping || self.faulted || (!parking.load() && generation != seen); });
-            if (stopping || self.faulted) done = true;
-            seen = generation;
+            std::lock_guard lock(mutex);
+            done = stopping || self.faulted;
+            const uint64_t current = generation.load(std::memory_order_acquire);
+            ready = !parking.load() && current != seen;
+            seen = current;
         }
-        while (!done && run_one(self)) {  // drain the ready work for this slot before sleeping again
+        if (done) break;
+        if (!ready) {
+            generation.wait(seen, std::memory_order_acquire);
+            continue;
+        }
+        while (run_one(self)) {  // drain the ready work for this slot before sleeping again
             std::lock_guard l(mutex);
-            if (stopping || self.faulted) done = true;
-            seen = generation;
+            if (stopping || self.faulted) { done = true; break; }
+            seen = generation.load(std::memory_order_acquire);
         }
     }
     {
@@ -296,6 +298,7 @@ bool Pool::Core::run_one(Worker& self) {
         if (it != meta.end() && work.kind != Work::Kind::Done) {
             Meta& m = *it->second;
             m.running_since = platform.now_ns();
+            ++m.segment;
             m.running = true;
             if (m.resident) {
                 ++resident_running;
@@ -488,8 +491,7 @@ void Pool::Core::maintenance_loop() {
             bool started = false;
             for (const Start& st : to_start) started |= start_worker(st.slot, st.index, st.counted);
             if (started) {
-                ++generation;  // a new worker: let it look for work accepted while none could run
-                work_cv.notify_all();
+                wake_all();  // a new worker: let it look for work accepted while none could run
             }
             // a slot that lost its last worker, or got one back: said once each way (no admission change here)
             const auto slot_note = [&notes](PoolNote::Kind kind, Slot slot) {
@@ -518,30 +520,12 @@ void Pool::Core::maintenance_loop() {
         if (note)
             for (const PoolNote& n : notes) note(n, note_to);  // outside every lock: the sink logs
         if (sweep) sweep_watchdog(sweep, sweep_user);  // outside every lock: the sink logs
-        // a Post edge that found the pool mutex held (most often by this thread) left its wake owed: given here at the latest
-        if (wake_owed.load(std::memory_order_acquire)) wake_all();
     }
 }
 
 void Pool::Core::wake_all() {
-    {
-        std::lock_guard lock(mutex);
-        ++generation;
-        wake_owed.exchange(false, std::memory_order_acq_rel);  // this wake gives an owed one too
-    }
-    work_cv.notify_all();
-}
-
-void Pool::Core::wake_nowait() {
-    std::unique_lock lock(mutex, std::try_to_lock);
-    if (!lock.owns_lock()) {
-        wake_owed.store(true, std::memory_order_release);
-        return;
-    }
-    ++generation;
-    wake_owed.exchange(false, std::memory_order_acq_rel);
-    lock.unlock();
-    work_cv.notify_all();
+    generation.fetch_add(1, std::memory_order_release);
+    generation.notify_all();
 }
 
 void Pool::Core::release_meta(KilnHandle task) {
@@ -566,7 +550,7 @@ void Pool::Core::shutdown() {
         std::lock_guard lock(mutex);
         stopping = true;
     }
-    work_cv.notify_all();
+    wake_all();
     maintenance_cv.notify_all();
     if (maintenance_started) platform.join_thread(maintenance_thread);
     std::vector<Live> to_join;
@@ -776,7 +760,7 @@ void Pool::end_session(uint64_t session) { end_session(KILN_WORLD_SERVER, sessio
 void Pool::edge(uint32_t world, uint64_t session, uint64_t edge) {
     // the tick thread's: it never waits for the model or the pool mutex (0.2.0-dev.32.17; tasks.h Pool::edge)
     core_->model.post_edge(world, session, edge);
-    core_->wake_nowait();
+    core_->wake_all();
 }
 
 void Pool::end_session(uint32_t world, uint64_t session) {
@@ -844,18 +828,17 @@ void Pool::Core::sweep_watchdog(WatchFn fn, void* user) {
     // Three short steps, so a sweep never holds the pool mutex while it waits for anything else (0.2.0-dev.32.17: a 2.1 s
     // sweep held it while it took the model's mutex and the stats' writer flag, and both worlds' Post edges waited on it):
     //  1. under the pool mutex alone: copy each task that may be due (its metadata, the clock it is judged by);
-    //  2. under no pool lock: ask the model for each one's state (and a resident one's cancellation);
-    //  3. under the pool mutex again: mark what is reported; a task whose segment or metadata changed meanwhile waits for
+    //  2. under no pool lock: pin each model record for a lock-free state/cancellation recheck;
+    //  3. under the pool mutex again: read that current state and mark what is reported; a changed segment or metadata waits for
     //     the next sweep.
     // The stats, the owner names and the sink come after, outside every lock. A task is still reported at most once per
     // kind, and only when the model's state says so (a cancelled or finished task never reports).
     struct Due {
         std::shared_ptr<Meta> meta;  // its name never changes after submit: read outside the lock
         KilnHandle task;
-        uint64_t running_since;  // the segment it was judged by (step 3 reports only the same one)
+        uint64_t segment;  // step 3 reports only the same segment (timestamps can repeat)
         bool running, queued, ask_cancel;
-        State state;
-        bool cancel;
+        Model::Diagnostic diagnostic;
     };
     std::vector<Due> due;
     uint64_t now = 0;
@@ -872,15 +855,20 @@ void Pool::Core::sweep_watchdog(WatchFn fn, void* user) {
                                  over(since, config.running_watchdog_ns);
             const bool queued = !m->running && !m->reported_queued && over(m->queued_since, config.queued_watchdog_ns);
             if (running || queued || ask_cancel)
-                due.push_back({m, task, m->running_since, running, queued, ask_cancel, State::None, false});
+                due.push_back({m, task, m->segment, running, queued, ask_cancel, {}});
         }
     }
     if (due.empty()) return;
     for (Due& d : due) {
         // by handle, not the owner-scoped public status: a body that outlives its retired owner is still named
-        d.state = model.diag_state(d.task);
-        if (d.ask_cancel && d.state == State::Running) d.cancel = model.cancel_requested(d.task);
+        d.diagnostic = model.diagnostic(d.task);
     }
+    std::function<void(Point)> recheck_hook;
+    {
+        std::lock_guard lock(mutex);
+        recheck_hook = hook;
+    }
+    if (recheck_hook) recheck_hook(Point::WatchStatesRead);
     std::vector<Watch> reports;
     std::vector<std::pair<int, bool>> too_long;  // the stats' owner slot of each report, and whether it ran
     {
@@ -889,18 +877,19 @@ void Pool::Core::sweep_watchdog(WatchFn fn, void* user) {
             const auto it = meta.find(d.task);
             if (it == meta.end() || it->second != d.meta) continue;  // released meanwhile
             Meta& m = *d.meta;
-            if (d.ask_cancel && d.cancel && !m.cancel_seen) {
+            const State state = d.diagnostic.state();  // atomic, current at this report's decision, no model lock
+            if (d.ask_cancel && state == State::Running && d.diagnostic.cancel_requested() && !m.cancel_seen) {
                 m.cancel_seen = true;
                 m.cancel_seen_ns = now;  // its age counts from here: nothing to report in this sweep
                 continue;
             }
-            if (d.running && d.state == State::Running && m.running && m.running_since == d.running_since &&
+            if (d.running && state == State::Running && m.running && m.segment == d.segment &&
                 !m.reported_running) {
                 const uint64_t since = m.resident ? std::max(m.running_since, m.cancel_seen_ns) : m.running_since;
                 m.reported_running = true;
                 reports.push_back({Watch::Kind::RunningTooLong, m.owner, d.task, {}, now - since, {}, m.resident});
                 too_long.emplace_back(m.stats_slot, true);
-            } else if (d.queued && d.state == State::Queued && !m.running && !m.reported_queued) {
+            } else if (d.queued && state == State::Queued && !m.running && m.segment == d.segment && !m.reported_queued) {
                 m.reported_queued = true;
                 reports.push_back({Watch::Kind::QueuedTooLong, m.owner, d.task, {}, now - m.queued_since, {}, false});
                 too_long.emplace_back(m.stats_slot, false);
@@ -997,7 +986,7 @@ Pool::ParkResult Pool::park(uint64_t timeout_ns) {
     const uint32_t own = t_core == &c ? 1 : 0;
     std::unique_lock lock(c.mutex);
     c.parking.store(true);
-    c.work_cv.notify_all();
+    c.wake_all();
     c.maintenance_cv.notify_all();
     // the wait is for every worker past the line (it may still take an item); the report counts items in hand
     r.running_at_start = c.in_item - own;

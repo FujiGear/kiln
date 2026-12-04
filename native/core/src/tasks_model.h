@@ -224,6 +224,14 @@ public:
     // Diagnostics (the watchdog): a record's state by handle alone, also after its owner was retired, for as long as
     // the record is outstanding; None once released or unknown. Not an owner-scoped public lookup.
     State diag_state(KilnHandle task) const;
+    // A pinned record for the watchdog's last recheck under the pool mutex, without taking the model mutex.
+    // State is published atomically at each model transition; the record remains alive after release/retire.
+    struct Diagnostic {
+        std::shared_ptr<Record> record;
+        State state() const;
+        bool cancel_requested() const;
+    };
+    Diagnostic diagnostic(KilnHandle task) const;
     std::string owner_name(KilnOwner owner) const;  // the bounded copy, also after retire ("" when unknown)
 
     // Test seam: called (outside the model mutex) at the points below; nullptr in production.

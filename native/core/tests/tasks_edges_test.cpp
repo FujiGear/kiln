@@ -13,6 +13,7 @@
 #include "tasks.h"
 #include "tasks_platform_host.h"
 #include "tasks_test_support.h"
+#include <unordered_set>
 
 using namespace kiln::tasks;
 using kiln::tasks::test::check;
@@ -518,6 +519,76 @@ KILN_TASKS_TEST(edge_never_waits_for_a_stalled_sweep) {
     pool.set_watch_sink(nullptr, nullptr);
 }
 
+// A failed try-wake must reach idle workers even when maintenance is stuck in its sink.
+KILN_TASKS_TEST(edge_wakes_without_maintenance_progress) {
+    StallPlatform p;
+    Env env;
+    PoolConfig c = config();
+    c.watchdog_interval_ns = 1000 * 1000;
+    c.queued_watchdog_ns = 1000;
+    Pool pool(c, &p);
+    Service s(pool, env);
+    s.session_started(1);
+    s.post_edge(1, 1);
+    Job j;
+    KilnHandle h = 0;
+    const auto i = after_step("no maintenance wake");
+    check(s.submit(1, &i, &body, &done, &j, &h, nullptr) == KILN_OK, "waiting for edge 2");
+    std::this_thread::sleep_for(std::chrono::milliseconds(30)); // workers have consumed submit's wake
+    p.advance(5000);
+    Gate sink_release;
+    std::atomic<bool> in_sink{false};
+    struct Sink { Gate* release; std::atomic<bool>* entered; } sink{&sink_release, &in_sink};
+    p.stall_maintenance = true;
+    pool.set_watch_sink(+[](const Watch&, void* u) {
+        auto& s = *static_cast<Sink*>(u);
+        *s.entered = true;
+        s.release->wait();
+    }, &sink);
+    check(until([&] { return p.stalled.load(); }), "maintenance holds the pool mutex");
+    s.post_edge(1, 2); // cannot take that mutex
+    p.gate.open();
+    const bool completed = until([&] { return j.done_calls.load() == 1; }, kEdgeBoundMs);
+    sink_release.open();
+    pool.set_watch_sink(nullptr, nullptr);
+    check(completed, "idle workers receive the edge without maintenance returning from its callback");
+    check(until([&] { return j.done_calls.load() == 1; }), "cleanup completed");
+}
+
+KILN_TASKS_TEST(watchdog_rechecks_a_cancelled_candidate) {
+    HostPlatform p;
+    Env env;
+    auto c = config();
+    c.queued_watchdog_ns = 1000;
+    Pool pool(c, &p);
+    Service s(pool, env);
+    s.session_started(1);
+    s.post_edge(1, 1);
+    struct Cancelled : Job { Gate entered, release_done; } j;
+    KilnHandle h = 0;
+    const auto i = after_step("cancel between watchdog phases");
+    check(s.submit(1, &i, &body, +[](KilnHandle task, uint32_t state, void* u) {
+        auto& j = *static_cast<Cancelled*>(u);
+        j.entered.open();
+        j.release_done.wait();
+        done(task, state, &j);
+    }, &j, &h, nullptr) == KILN_OK, "queued candidate");
+    p.advance(5000);
+    // Keep terminal metadata alive in its done, so neither pointer identity nor m.running detects the cancellation.
+    pool.set_test_hook([&](Pool::Point at) {
+        if (at != Pool::Point::WatchStatesRead) return;
+        uint32_t state = 0;
+        s.cancel(1, h, &state);
+        j.entered.wait();
+    });
+    std::vector<Watch> reports;
+    pool.run_watchdog(+[](const Watch& w, void* u) { static_cast<std::vector<Watch>*>(u)->push_back(w); }, &reports);
+    pool.set_test_hook(nullptr);
+    check(reports.empty(), "a candidate cancelled after the model read is not reported as queued");
+    j.release_done.open();
+    check(until([&] { return j.done_calls.load() == 1; }), "cancelled task completes");
+}
+
 KILN_TASKS_TEST(edge_never_waits_for_the_stats_writer) {
     HostPlatform p;
     Env env;
@@ -652,6 +723,53 @@ KILN_TASKS_TEST(published_edges_keep_their_order) {
     check(ready == 2 && cancelled == 1,
           "edge 3 (the later of the two) released the tasks captured at 1 and 2 before the end cancelled the one at 3");
 }
+// Both single-entry slots are overwritten many times while a reader drains them. A later edge covers every
+// earlier edge in that same session; no task may run twice, move worlds, or survive its owner's drain.
+KILN_TASKS_TEST(published_edges_two_world_stress) {
+    for (uint32_t round = 1; round <= 30; ++round) {
+        Model m;
+        check(m.open_owner(1, "stress") == KILN_OK, "stress owner");
+        for (uint32_t world : {KILN_WORLD_SERVER, KILN_WORLD_CLIENT}) {
+            for (uint64_t edge = 0; edge < 40; ++edge) {
+                SubmitArgs a;
+                a.name = "waiting";
+                a.after_step = true;
+                a.world = world;
+                a.session = round;
+                a.edge = edge;
+                KilnHandle h = 0;
+                check(m.submit(1, a, &h, nullptr) == KILN_OK, "stress wait accepted");
+            }
+        }
+        kiln::tasks::test::StartLine start(3);
+        auto post = [&](uint32_t world) {
+            start.arrive();
+            for (uint64_t edge = 1; edge <= 40; ++edge) m.post_edge(world, round, edge);
+        };
+        std::thread server(post, KILN_WORLD_SERVER), client(post, KILN_WORLD_CLIENT);
+        start.arrive();
+        uint32_t bodies = 0, dones = 0;
+        std::unordered_set<KilnHandle> seen;
+        while (dones < 80) {
+            Work w;
+            if (!m.dequeue(Slot::Normal, &w)) { std::this_thread::yield(); continue; }
+            if (w.kind == Work::Kind::Body) {
+                check(seen.insert(w.task).second, "each released body runs exactly once");
+                ++bodies;
+                m.segment_ended(w, false, Outcome::Completed);
+            } else {
+                ++dones;
+                m.done_returned(w);
+            }
+        }
+        server.join();
+        client.join();
+        uint32_t left = 99;
+        m.seal(1, &left);
+        check(bodies == 80 && left == 0 && m.counts().waiting == 0, "both slots drain without lost or duplicate edges");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) { return kiln::tasks::test::run(argc, argv, "tasks edges"); }
