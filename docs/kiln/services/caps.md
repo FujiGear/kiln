@@ -854,3 +854,9 @@ per exact game build: the sigdb qualification of a feature names the builds and 
 | `kiln.rules.base_count` | service (kiln-rules.dll, since 0.2.0-dev.32.16) | core | - | the table is here; `set()` refuses while `rules.base_count` cannot work, `state()` says why |
 | `net.entity_hold` | managed (static) | Kiln.Network, at its first use: `service-older` when kiln.net has no kiln.net.holds (older, or a game that serves no world), `symbol-missing` when the replication queue hook is not in (`net.withhold`) | - | `NetEntityHolds` (since 0.2.0-dev.32.16): one entity (and its children) kept out of chosen players' games ([network.md](../network.md#entity-holds)) |
 | `kiln.net.holds` | service (kiln-net.dll, since 0.2.0-dev.32.16) | core | - | the table is here (a process that serves a world); `hold()` refuses while the queue hook is not in |
+
+## Rows added in 0.2.0-dev.32.17
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `build.prop_scale` | service row (server) | kiln.build, in its `on_ready` and again at each `Pre` until decided: `pending`/`session` ("waiting for the game's type table") until a world runs; Kiln.Build declares it with the service when kiln.build is missing | how a scaled prop draws and collides on a joined client; its collision after a restart | `BuildOptions.Scale` and `Build.PropScaleAvailable` ([build.md](build.md#prop-scale-since-020-dev3217)): kiln.build checked its view of `keen::WorldTransform` (size, position, orientation, a `keen::float3` scale) and `keen::ecs::ScaleComponent.uniformScale` (a float32 in the component) against this build's own type table (kiln.types). Unavailable `service-missing` without kiln.build's props, `symbol-missing` with the check that failed |
