@@ -2,7 +2,9 @@
 // bases_place_altar and bases_remove_altar (since 0.2.0-dev.32.17, Kilnwarden's KILN-ASK item 2): the game's own placement
 // checks answer with a refusal code and place nothing; dryRun answers the same without placing; a placed altar's base is
 // founded with its owner in the server step the base first shows; the owner is checked before anything is placed; the
-// remove takes the altar and its owner record together. The game is a fake (IAltarGame), the bases BaseWorldFake.
+// remove takes the altar and its owner record together, and asks only for what it uses (since 0.2.0-dev.32.18: a read of
+// the bases now and, for a standing altar, kiln.build; not the placement checks or the item data). The game is a fake
+// (IAltarGame), the bases BaseWorldFake.
 using System.Numerics;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -298,6 +300,134 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.Equal([Ann], _store.Get(other.ToString())!.Players);
     }
 
+    // Removal asks only for what it uses (0.2.0-dev.32.18). The reasons are the ones GameAltars.Off gives when placing can't
+    // run (build.placement off; no item data). Fails on 0.2.0-dev.32.17: its Remove asked Off() first and threw that reason
+    // before it read anything, so neither remove below ran.
+    [Theory]
+    [InlineData("the game's placement checks are off on this server build (build.placement: the game's no-build query does not resolve on this game build)")]
+    [InlineData("kiln.gamedata is unavailable: the altar's item data can't be read")]
+    public void Removing_needs_neither_the_placement_checks_nor_the_item_data(string placingOff)
+    {
+        var other = Guid.Parse("30000000-0000-0000-0000-000000000003");
+        _world.Bases!.Add(BaseWorldFake.Base(other, 301, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}"""), Old.ToString(), _ => true);
+        _game.OffWhy = placingOff;
+        // placing refuses with it, as before
+        Assert.Equal(placingOff, Assert.Throws<AdminError>(() => Place("""{"x":500,"z":500,"y":100}""")).Message);
+        Assert.Empty(_game.Placed);
+        // removing uses neither: the altar goes with its owner record and founder, by id ...
+        var r = _placer.Remove(J.O($$$"""{"altar":"{{{Old}}}"}"""));
+        Assert.True(r["removed"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.True(r["record"]!.GetValue<bool>());
+        Assert.Null(_store.Get(Old.ToString()));
+        Assert.Null(_store.FounderOf(Old.ToString()));
+        // ... and by entity
+        r = _placer.Remove(J.O("""{"altar":301}"""));
+        Assert.True(r["removed"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.Equal(other.ToString(), r["altar"]!.GetValue<string>());
+        Assert.Equal([300u, 301u], _game.Removed);
+    }
+
+    // kiln.build is what removes a standing altar (Build.RemoveProp, Build.Prop): without it the refusal names it, and the
+    // altar keeps its record. Fails on 0.2.0-dev.32.17: its Remove never asked about kiln.build on its own (only inside
+    // placing's Off(), which this fake answers null), so it removed the altar here instead of refusing.
+    [Fact]
+    public void Without_kiln_build_a_standing_altar_is_refused_by_name_and_one_already_gone_still_loses_its_record()
+    {
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), Old.ToString(), _ => true);
+        _game.RemoveOffWhy = "kiln.build is unavailable on this server build: Flame Altars can't be removed";
+        Assert.Equal(_game.RemoveOffWhy, Assert.Throws<AdminError>(() => _placer.Remove(J.O($$$"""{"altar":"{{{Old}}}"}"""))).Message);
+        Assert.Equal(_game.RemoveOffWhy, Assert.Throws<AdminError>(() => _placer.Remove(J.O("""{"altar":300}"""))).Message);
+        Assert.Empty(_game.Removed);
+        Assert.NotNull(_store.Get(Old.ToString()));  // the altar stands, so its record stays with it
+        // an altar the bases no longer list has no prop to remove: its record is Kiln.Admin's own and goes without kiln.build
+        var gone = Guid.NewGuid().ToString();
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), gone, _ => true);
+        var r = _placer.Remove(J.O($$$"""{"altar":"{{{gone}}}"}"""));
+        Assert.False(r["removed"]!.GetValue<bool>());
+        Assert.True(r["record"]!.GetValue<bool>());
+        Assert.Null(_store.Get(gone));
+    }
+
+    // Which base holds the altar (and whether it still stands) comes from a read of the bases now. Fails on
+    // 0.2.0-dev.32.17: its Remove ignored a failed read and worked from the guard's last one (the base at the origin, read
+    // when the test began), so it removed entity 300 with Old's record, and called the unlisted altar already gone and
+    // dropped its record, all while the bases could not be read.
+    [Fact]
+    public void Without_a_read_of_the_bases_nothing_is_removed_and_the_error_says_why()
+    {
+        var unlisted = Guid.NewGuid().ToString();
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), Old.ToString(), _ => true);
+        _store.Set(J.O($$$"""{"players":["{{{Bo}}}"]}"""), unlisted, _ => true);
+        _world.Bases = null;  // stations.read off, or no server world: the guard still has its last read
+        foreach (var altar in new[] { $"\"{Old}\"", "300", $"\"{unlisted}\"" })
+        {
+            var e = Assert.Throws<AdminError>(() => _placer.Remove(J.O($$$"""{"altar":{{{altar}}}}""")));
+            Assert.Contains("the bases cannot be read", e.Message);
+            Assert.Contains("stations.read", e.Message);
+            Assert.Contains("nothing was removed", e.Message);
+        }
+        Assert.Empty(_game.Removed);
+        Assert.NotNull(_store.Get(Old.ToString()));
+        Assert.NotNull(_store.Get(unlisted));
+        // a request without meaning is still answered as such
+        Assert.Contains("altar:", Assert.Throws<AdminError>(() => _placer.Remove(J.O("""{"altar":"x"}"""))).Message);
+    }
+
+    // The op through the bridge (KAP's res is this result plus id). Fails on 0.2.0-dev.32.17: bases_remove_altar answered
+    // placing's reason as its error and removed nothing, and no result carried code "refused".
+    [Fact]
+    public void Bases_remove_altar_answers_through_the_bridge_with_the_placement_checks_off()
+    {
+        Ops.DataDirectory = Dir;
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        var teams = Ops.RegisterTeams(bridge, Log);
+        var game = new AltarGameFake { OffWhy = "the game's placement checks are off on this server build (build.placement: the game's no-build query does not resolve on this game build)" };
+        Ops.RegisterBases(bridge, Log, teams, _world, () => _now, _members, game);
+        JsonObject? r = null;
+        bridge.Execute(J.O($$$"""{"op":"bases_remove_altar","altar":"{{{Old}}}"}"""), x => r = x);
+        Assert.True(r!["ok"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.True(r["data"]!["removed"]!.GetValue<bool>());
+        Assert.Equal([300u], game.Removed);
+        Assert.Null(r["code"]);
+        // kiln.build off: the error names it, and says nothing changed (code refused)
+        game.RemoveOffWhy = "kiln.build is unavailable on this server build: Flame Altars can't be removed";
+        bridge.Execute(J.O("""{"op":"bases_remove_altar","altar":301}"""), x => r = x);
+        Assert.False(r!["ok"]!.GetValue<bool>());
+        Assert.Contains("kiln.build is unavailable", r["error"]!.GetValue<string>());
+        Assert.Equal("refused", r["code"]!.GetValue<string>());
+        // the bases not readable: the same
+        _world.Bases = null;
+        bridge.Execute(J.O("""{"op":"bases_remove_altar","altar":301}"""), x => r = x);
+        Assert.Contains("the bases cannot be read", r!["error"]!.GetValue<string>());
+        Assert.Equal("refused", r["code"]!.GetValue<string>());
+        Assert.Equal([300u], game.Removed);
+    }
+
+    // An altar the bases do not list yet can still be expected: bases_place_altar keeps it so when a failure after placing
+    // could not take it away again (since 0.2.0-dev.32.18; in 0.2.0-dev.32.17 any throw there left it so). Removing that
+    // altar ends the expectation, or the next base that lists its entity would be founded with the old request's owner.
+    // Fails before the altar-remove review: Remove left the expectation, so the record assert fails.
+    [Fact]
+    public void Removing_an_altar_still_expected_ends_the_expectation()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        _game.RefuseRemove = true;
+        Assert.ThrowsAny<Exception>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        var entity = _game.LastEntity;
+        Assert.True(_game.Exists(new EntityId(entity)));
+        _game.RefuseRemove = false;
+        var r = _placer.Remove(J.O($$$"""{"altar":{{{entity}}}}"""));
+        Assert.True(r["removed"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.Null(r["altar"]);
+        // a base that lists that entity now (another altar that got it) is founded with no record
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
     [Fact]
     public void Bases_with_owners_have_no_Kiln_cap()
     {
@@ -341,9 +471,13 @@ public sealed class AltarPlaceTests : AdminTest
 internal sealed class AltarGameFake : IAltarGame
 {
     public string? OffWhy;
+    /// <summary>What <see cref="RemoveOff"/> answers (GameAltars: kiln.build off); <see cref="OffWhy"/> is placing's only.</summary>
+    public string? RemoveOffWhy;
     public string? Item = "AltarItem";
     public PlacementZones Refused;
     public bool RequiresAltarSlot = true, WaterAllowed = true, Loads = true, RefuseRemove;
+    /// <summary>Set: <see cref="Remove"/> takes the prop away, then throws this (the game failed part way).</summary>
+    public Exception? RemoveThrows;
     public bool? WaterThere = false;
     public double? GroundY;
     public int Count = 2, Limit = 4, Hard = 16, World = 2;
@@ -358,6 +492,7 @@ internal sealed class AltarGameFake : IAltarGame
     private int _steps;
 
     public string? Off() => Throw is { } e ? throw e : OffWhy;
+    public string? RemoveOff() => RemoveOffWhy;
     public string? AltarItem(string? item) => item ?? Item;
 
     public PlacementCheck Check(string item, WorldPosition at, Quaternion rotation)
@@ -392,6 +527,11 @@ internal sealed class AltarGameFake : IAltarGame
 
     public bool Remove(EntityId altar)
     {
+        if (RemoveThrows is { } thrown)
+        {
+            _props.Remove(altar.Value);
+            throw thrown;
+        }
         if (RefuseRemove || !_props.Remove(altar.Value)) return false;
         Removed.Add(altar.Value);
         return true;

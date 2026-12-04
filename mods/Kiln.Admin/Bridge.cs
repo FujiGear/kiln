@@ -249,8 +249,13 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
         }
     }
 
+    /// <summary>The result's <c>code</c> (and KAP's) when an op refused with <see cref="AdminError.Refused"/>: nothing was
+    /// changed. Since 0.2.0-dev.32.18.</summary>
+    public const string RefusedCode = "refused";
+
     /// <summary>Runs one request ({"op": name, ...args}) on the tick thread. <paramref name="done"/> gets the result
-    /// object {op, data, ok, ms} | {op, ok, error, ms} (unknown op: {op, ok, error}): at once for a synchronous op,
+    /// object {op, data, ok, ms} | {op, ok, error, code?, ms} (code: <see cref="RefusedCode"/> when the op provably changed
+    /// nothing, since 0.2.0-dev.32.18; unknown op: {op, ok, error}): at once for a synchronous op,
     /// from a later <see cref="Poll"/>/<see cref="FinishPending"/> for an async one. Key order is the file bridge's
     /// (the file format is stable, byte for byte).</summary>
     public void Execute(JsonObject request, Action<JsonObject> done)
@@ -289,6 +294,7 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
         {
             result["ok"] = false;
             result["error"] = e.Message;
+            if (e.Refused) result["code"] = RefusedCode;
         }
         catch (Exception e)
         {
@@ -320,6 +326,7 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
                 var e = p.Task.Exception?.GetBaseException();
                 result["ok"] = false;
                 result["error"] = e?.Message ?? "cancelled";
+                if (e is AdminError { Refused: true }) result["code"] = RefusedCode;
                 if (e is not AdminError and not null) log.Error(e, $"op {p.Name}");
             }
             result["ms"] = (int)System.Diagnostics.Stopwatch.GetElapsedTime(p.Started).TotalMilliseconds;
@@ -386,4 +393,12 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
 }
 
 /// <summary>An expected failure: its message goes to the dashboard as-is, no stack trace in the log.</summary>
-internal sealed class AdminError(string message) : Exception(message);
+/// <param name="message">What the dashboard shows.</param>
+/// <param name="refused">The op provably changed nothing (it stopped before its first change): the result says
+/// <c>code: "refused"</c> and KAP answers code <c>refused</c> (since 0.2.0-dev.32.18). Otherwise KAP answers
+/// <c>op_failed</c>, which a client takes as "something may have changed".</param>
+internal sealed class AdminError(string message, bool refused = false) : Exception(message)
+{
+    /// <summary>The op provably changed nothing (<see cref="Bridge.RefusedCode"/>).</summary>
+    public bool Refused { get; } = refused;
+}

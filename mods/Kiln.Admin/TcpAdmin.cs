@@ -304,7 +304,8 @@ internal sealed class TcpAdmin : IDisposable
         var json = Bridge.Serialize(result);  // {"op":..., ...}
         var sb = new StringBuilder(json.Length + 48);
         sb.Append("{\"t\":\"res\",\"id\":").Append(id).Append(',').Append(json, 1, json.Length - 2);
-        if (!ok) sb.Append(",\"code\":\"").Append(_bridge.Has(op) ? "op_failed" : "unknown_op").Append('"');
+        // a refusal's code (refused: nothing changed) is the bridge's own, in the result already
+        if (!ok && result["code"] is null) sb.Append(",\"code\":\"").Append(_bridge.Has(op) ? "op_failed" : "unknown_op").Append('"');
         sb.Append('}');
         var bytes = Encoding.UTF8.GetBytes(sb.ToString());
         if (bytes.Length > MaxServerFrame)

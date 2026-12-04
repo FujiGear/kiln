@@ -202,6 +202,23 @@ fn wait_for(mut f: impl FnMut() -> bool, secs: u64) -> bool {
 }
 
 #[test]
+fn res_codes_refused_and_unknown_still_decode() {
+    // refused (Kiln 0.2.0-dev.32.18): the op changed nothing; an op failure with its text, kapCode "refused"
+    let f = protocol::decode_known(br#"{"t":"res","id":1,"ok":false,"op":"bases_remove_altar","ms":0,"error":"no base has the Flame Altar x now","code":"refused"}"#)
+        .unwrap()
+        .unwrap();
+    let protocol::Frame::Res { code, .. } = f else { panic!("not a res frame") };
+    assert_eq!(code, Some(protocol::KapErrorCode::Refused));
+    assert_eq!(protocol::error_code(code), ErrorCode::OpFailed);
+    assert_eq!(serde_json::to_value(code).unwrap(), json!("refused"));
+    // a code this crate does not know (a newer server): still a res, not a bad frame that closes the connection
+    let f = protocol::decode_known(br#"{"t":"res","id":2,"ok":false,"op":"x","error":"?","code":"from_a_newer_server"}"#).unwrap().unwrap();
+    let protocol::Frame::Res { code, .. } = f else { panic!("not a res frame") };
+    assert_eq!(code, Some(protocol::KapErrorCode::Other));
+    assert_eq!(protocol::error_code(code), ErrorCode::OpFailed);
+}
+
+#[test]
 fn tcp_handshake_calls_pushes_and_pings() {
     let m = Mock::start(TOKEN, false);
     let dir = temp_dir("tcp");
