@@ -628,7 +628,7 @@ enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
 - `CellsAdded { get; init; } -> double` — Full-cell volume added.
 - `CellsRemoved { get; init; } -> double` — Full-cell volume removed.
 - `Columns { get; init; } -> int` — Columns processed.
-- `ColumnsRefused { get; init; } -> int` — Columns not processed because of a refusal.
+- `ColumnsRefused { get; init; } -> int` — Columns refused or left incomplete by a refusal; can include an attempted column counted in Columns.
 - `DisplayName { get; } -> string` — Never-null outcome name.
 - `JournalId { get; init; } -> long` — Committed edit id; zero for an uncommitted group or unjournaled edit.
 - `Ok { get; init; } -> bool` — Every requested column or game call succeeded.

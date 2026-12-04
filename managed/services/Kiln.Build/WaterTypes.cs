@@ -52,7 +52,7 @@ public sealed record WaterOptions
 /// <param name="CellsAdded">Full-cell volume added.</param>
 /// <param name="CellsRemoved">Full-cell volume removed.</param>
 /// <param name="Columns">Columns processed.</param>
-/// <param name="ColumnsRefused">Columns not processed because of a refusal.</param>
+/// <param name="ColumnsRefused">Columns refused or left incomplete by a refusal; can include an attempted column counted in Columns.</param>
 /// <param name="JournalId">Committed edit id; zero for an uncommitted group or unjournaled edit.</param>
 public sealed record WaterResult(bool Ok, string Reason, double CellsAdded, double CellsRemoved, int Columns,
     int ColumnsRefused, long JournalId) : IKilnResult
