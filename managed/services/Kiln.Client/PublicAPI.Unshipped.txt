@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.GameInputSample.HeldItem.get -> Kiln.ItemId?
+static Kiln.GameInput.HeldItem.get -> Kiln.ItemId?

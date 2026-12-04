@@ -48,10 +48,12 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 | `GameInput.Available` | a game client with a local player, the game's input sites resolved here (row `client.game_input`) |
 | `GameInput.IsHeld(action)` | held at the last sample, as the game sampled it; false when there is no fresh sample (250 ms) of the live client world. Any thread, never throws |
 | `GameInput.WasPressed(action)` | held at the last sample and not at the one before it in the same world. Any thread, never throws |
+| `GameInput.HeldItem` | `ItemId?`: the item held at the last sample (any item, from the game's own held item); null when nothing is held, without a fresh sample (250 ms) or where `Available` is false. Any thread, never throws. Since 0.2.0-dev.32.17 |
 | `GameInput.OnSample(handler)` | calls `handler(ref sample)` at each sample while the gates are open, on the game's main thread, until the returned handle is disposed or the mod unloads; five throws in a row remove it |
 | `GameInput.Repeat(action, interval, whileHeld = null)` | presses `action` for one sample, releases it until `interval` (at least 50 ms) after that press, presses again, while `whileHeld` is true (default: the action itself is held) and the gates are open; ends when disposed, when the world ends (it belongs to the world of its first sample) or when the mod unloads |
 | `GameInputSample.Player` | the local player |
 | `GameInputSample.HeldKind` | `ActionKind?` of the held item: Melee, Bow, Tool (axes and pickaxes; also the fishing rods, instruments and camera, which share the axes' equipment slot), or null (`ActionKind` is in Kiln.Api: no Kiln.Combat reference needed) |
+| `GameInputSample.HeldItem` | `ItemId?` of the held item at this sample, of any kind (not only what `HeldKind` names); null when nothing is held. `Items.Get(id)` gives its name. Since 0.2.0-dev.32.17 |
 | `GameInputSample.BowFullyDrawn` | a bow draw has reached its effective charge duration (`ActionSpeed` included) |
 | `GameInputSample.IsHeld(action)` | the action as the game sampled it, before any handler |
 | `GameInputSample.Press(action)` / `Release(action)` | down / up for this sample; the later call wins, also across handlers (they run in the order they subscribed); only inside the sample's own handler call |
@@ -152,7 +154,7 @@ repeat starts again in a new world instead of ending (Kiln.Client ends its own).
 | Row | When available |
 |---|---|
 | `client.input_observation` | sigdb feature: the local input writer's observation point and the `ClientPlayerInput` layout on this build |
-| `client.game_input_sites` | sigdb feature: the held item at that point, the input message's copy, the world clock, the action bits and the `NetworkRangedWeapon` fields |
+| `client.game_input_sites` | sigdb feature: the held item at that point (`client/play.held_item`, read for `HeldKind` and, since 0.2.0-dev.32.17, `HeldItem`), the input message's copy, the world clock, the action bits and the `NetworkRangedWeapon` fields |
 | `client.game_input` | a game client with kiln.client.game_input and both features: "ready ... hooked at the first use", then "hooked". Unavailable: `wrong-side`, `policy` (safe idle), `service-missing`, `symbol-missing` (the reason names what is missing), `faulted` (the first use's install failed) |
 | `client.actionbar_input` | sigdb feature (since 0.2.0-dev.32.16): the action bar's selection input in `ClientPlayerInput`, captured from the input sample's fill and the action-bar update's read (both must agree) |
 | `client.actionbar_hold` | `client.game_input` and `client.actionbar_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.32.16): "proven ... checked at the first use", then "checked and held". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only the action-bar hold is refused then |

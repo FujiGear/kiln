@@ -5,7 +5,8 @@
 // sample and its Press/Release reach the native answer (the later call wins, only inside its own call), handlers end with
 // their handle, their mod's unload or five faults, and Repeat sends the clamped interval, evaluates its condition (the
 // action's own held bit by default) and ends when the world does. v2 (0.2.0-dev.32.16): Kiln.ToolInput's internal hold
-// sends what it holds, refuses with the row's reason, and ends with its handle; a v1 table has no hold.
+// sends what it holds, refuses with the row's reason, and ends with its handle; a v1 table has no hold. 0.2.0-dev.32.17: the
+// held item (GameInputSample.HeldItem, GameInput.HeldItem) is the sample's held_item, null for 0 and wherever reads are false.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -133,17 +134,21 @@ public sealed unsafe class GameInputTests : IDisposable
     {
         var input = typeof(GameInput);
         Assert.True(input.IsAbstract && input.IsSealed);  // static
-        Assert.Equal(new[] { "Available", "IsHeld", "OnSample", "Repeat", "WasPressed" },
+        Assert.Equal(new[] { "Available", "HeldItem", "IsHeld", "OnSample", "Repeat", "WasPressed" },
             input.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
         var sample = typeof(GameInputSample);
         Assert.True(sample.IsByRefLike);
-        Assert.Equal(new[] { "BowFullyDrawn", "HeldKind", "IsHeld", "Player", "Press", "Release" },
+        Assert.Equal(new[] { "BowFullyDrawn", "HeldItem", "HeldKind", "IsHeld", "Player", "Press", "Release" },
             sample.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true } && m is not System.Reflection.ConstructorInfo)
                 .Select(m => m.Name).Order());
         Assert.Null(sample.GetProperty("Player")!.SetMethod);
         Assert.Equal(typeof(ActionKind?), sample.GetProperty("HeldKind")!.PropertyType);
+        Assert.Equal(typeof(ItemId?), sample.GetProperty("HeldItem")!.PropertyType);
+        Assert.Null(sample.GetProperty("HeldItem")!.SetMethod);
+        Assert.Equal(typeof(ItemId?), input.GetProperty("HeldItem")!.PropertyType);
+        Assert.Null(input.GetProperty("HeldItem")!.SetMethod);
         var invoke = typeof(GameInputHandler).GetMethod("Invoke")!;
         Assert.True(invoke.GetParameters()[0].ParameterType.IsByRef);
         var repeat = input.GetMethod("Repeat")!;
@@ -225,6 +230,49 @@ public sealed unsafe class GameInputTests : IDisposable
         FakeGameInputTable.Reason = GameInputNative.ReasonNoSample;
         Assert.False(GameInput.WasPressed(GameAction.Block));
         Assert.Equal(72u, FakeGameInputTable.LastSize);
+    }
+
+    [Fact]
+    public void HeldItem_reads_the_last_fresh_samples_item_and_null_otherwise()
+    {
+        FakeGameInputTable.Last = new GameInputNative.Sample { Size = 72, HeldItem = 0xbe8b0750, HeldKind = -1, Sequence = 9, ClientSession = 3 };
+        Assert.Equal(new ItemId(0xbe8b0750), GameInput.HeldItem);  // any item, also one HeldKind leaves null
+        FakeGameInputTable.Last.HeldItem = 0;
+        Assert.Null(GameInput.HeldItem);  // nothing in hand
+        FakeGameInputTable.Last.HeldItem = 100;
+        FakeGameInputTable.Reason = GameInputNative.ReasonStale;
+        Assert.Null(GameInput.HeldItem);
+        FakeGameInputTable.Reason = GameInputNative.ReasonNoSample;
+        Assert.Null(GameInput.HeldItem);
+        FakeGameInputTable.Reason = GameInputNative.ReasonNone;
+        FakeGameInputTable.Last.Sequence = 0;  // no sample yet
+        Assert.Null(GameInput.HeldItem);
+        FakeGameInputTable.Last.Sequence = 10;
+        Assert.Equal(new ItemId(100), GameInput.HeldItem);
+        _backend.Features.Remove(GameInput.Capability);  // the row off: null, never a throw
+        Assert.Null(GameInput.HeldItem);
+    }
+
+    [Fact]
+    public void No_table_reads_no_HeldItem()
+    {
+        _backend.Tables.Remove(GameInputNative.Service);  // before any call, as in No_table_refuses_and_reads_are_false
+        FakeGameInputTable.Last = new GameInputNative.Sample { Size = 72, HeldItem = 100, Sequence = 9, ClientSession = 3 };
+        Assert.Null(GameInput.HeldItem);
+    }
+
+    [Fact]
+    public void A_handler_reads_its_samples_held_item()
+    {
+        var seen = new List<ItemId?>();
+        using var h = GameInput.OnSample((ref GameInputSample s) => seen.Add(s.HeldItem));
+        var sword = FakeGameInputTable.Sample(held: 0, kind: 0, flags: 0);
+        sword.HeldItem = 0xbe8b0750;
+        FakeGameInputTable.Raise(0, &sword);
+        var empty = FakeGameInputTable.Sample(held: 0, kind: -1, flags: 0);
+        FakeGameInputTable.Raise(0, &empty);
+        Assert.Equal(new ItemId?[] { new ItemId(0xbe8b0750), null }, seen);
+        Assert.Null(default(GameInputSample).HeldItem);
     }
 
     [Fact]

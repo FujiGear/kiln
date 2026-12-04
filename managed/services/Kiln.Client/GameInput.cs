@@ -60,6 +60,13 @@ public unsafe ref struct GameInputSample
     public ActionKind? HeldKind =>
         _sample != null && _sample->HeldKind is >= (int)ActionKind.Melee and <= (int)ActionKind.Tool ? (ActionKind)_sample->HeldKind : null;
 
+    /// <summary>The item the local player holds, or null when nothing is held. Since 0.2.0-dev.32.17.</summary>
+    /// <remarks>The game's own held item at this sample (the id its input writer looks up for the step), of any kind, not
+    /// only the weapons and tools <see cref="HeldKind"/> names; Kiln.Items (<c>Items.Get</c>) gives its name and details.
+    /// Read on the game client at the same place and under the same capability row as <see cref="HeldKind"/>
+    /// (<c>client.game_input</c>); a default instance reads null.</remarks>
+    public ItemId? HeldItem => _sample != null && _sample->HeldItem != 0 ? new ItemId(_sample->HeldItem) : null;
+
     /// <summary>A bow draw has reached its effective charge duration (ActionSpeed included).</summary>
     /// <remarks>The game's own test: its ranged weapon state is AimAndCharge for the held bow, and the client world's
     /// time since the draw started has reached the charge duration the game took at the draw's start (with skills and
@@ -146,6 +153,14 @@ public static unsafe class GameInput
     /// <remarks>Held at the last sample and not at the one before it in the same client world. Any thread; never
     /// throws.</remarks>
     public static bool WasPressed(GameAction action) => TryLast(out var s) && (s.Pressed & GameInputNative.Bit(action)) != 0;
+
+    /// <summary>The item the local player held at the last sample, or null. Since 0.2.0-dev.32.17.</summary>
+    /// <remarks>The last sample's <see cref="GameInputSample.HeldItem"/>: the game's own held item, fresh within 250 ms in the
+    /// live client world. Null when nothing is held, when there is no fresh sample (none yet in this client world, or the
+    /// last one older than 250 ms) and where <see cref="Available"/> is false (a dedicated server, capability
+    /// <c>client.game_input</c> off). A read is a use of game input, as <see cref="IsHeld"/> is: the first use installs its
+    /// hooks. Any thread; never throws.</remarks>
+    public static ItemId? HeldItem => TryLast(out var s) && s.HeldItem != 0 ? new ItemId(s.HeldItem) : null;
 
     /// <summary>Calls <paramref name="handler"/> for each local input sample until the returned handle is disposed.</summary>
     /// <remarks>On the game's main thread, only while the gates are open (see the class remarks). Handlers run in the
