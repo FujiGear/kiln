@@ -34,6 +34,10 @@ descriptor that no longer fits the function's code, turns that name's row (`sig/
 entries keep working, and the game runs as without your hook. Check the row before you rely on the function, and say in
 your log what the player loses (the sample does).
 
+The SDK's manifest `built` field dates the artifacts, not their game compatibility
+([manifest.md](manifest.md#built)). A portable fragment can work across game updates, so an old date alone never
+produces a launcher warning. Continue checking your fragment against the current game build.
+
 ## What a client hook may do
 
 - **Any function of the game client your fragment describes** (or Kiln describes): rendering, UI, input, sound, the

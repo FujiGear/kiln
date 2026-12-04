@@ -32,7 +32,8 @@ the project folder is validated and copied. JSON with `//` comments and trailing
   "writes": ["Fuel"],        // dev.27+: component types written with World.Write/Update/WriteField/WriteAt (max 64)
   "boot": false,             // dev.28+: true | "required": Mod.OnBoot runs before the game starts (boot.md)
   "updates": { "provider": "github", "repository": "me/my-mod" },   // dev.28+: where new versions are published
-  "kilnBuild": { "version": "0.2.0-dev.29.19+…", "created": "…" }  // written by the build: the Kiln.Api it compiled against
+  "kilnBuild": { "version": "0.2.0-dev.29.19+…", "created": "…" },  // written by the build: the Kiln.Api it compiled against
+  "built": "2026-12-01T08:25:00Z"  // dev.32.17+, written by the build: when it built the mod (UTC)
 }
 ```
 `apiVersion` is a minimum when written as a bare version. Kiln.Sdk writes its own `KilnApiVersion`; a hand-written manifest
@@ -57,6 +58,11 @@ refused there: check it with `Capabilities.Is` at run time.
 
 dev.29+: `"systems": { "replaces": [...] }` is a declaration for tools; nothing reads it yet. `kilnBuild` lets Kiln and
 the launcher tell a player whose Kiln is older than the mod to update it.
+`built` (dev.32.17+): the newest artifact time of the built assembly and the project's own `sigdb/client.json` /
+`sigdb/server.json`, added only to the output manifest (omitted without inputs). No-op builds keep it unchanged.
+It does not declare game compatibility: portable signatures and DLLs can survive updates, so dates never trigger a
+warning. Only explicit older `native.json` build lists or Flame build keys without recipes do. Never write `built`
+by hand (a different hand-written time is KILN003); invalid times are ignored with a warning (KL103).
 `writes`: Kiln.Sdk adds the types your code passes to `World.Write` / `World.Update`; list by hand what `WriteField` and
 `WriteAt` name as a string. Read when the server starts (a hot-loaded change counts from the next start). A list Kiln
 cannot read loads the mod with a warning and refuses only its tracked writes.

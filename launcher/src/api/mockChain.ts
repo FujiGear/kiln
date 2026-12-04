@@ -4,7 +4,7 @@
 // The "last session" saw XHL-Core hook ChatLogAdd before Kiln, ReShade hook over a ShroudForge target, and
 // ShroudForge refuse SpawnNpc because FPS Unlock patched it first. Rules: the shipped "xhl-after-sf" (fires when the
 // profile runs ShroudForge mods) and a warn on the chat overlap.
-import type { ChainOverlap, ChainView, ChainViewEntry, CompatRuleResult, ForeignClashes, KilnError, LibraryEntry, Profile } from "./commands";
+import type { ChainOverlap, ChainView, ChainViewEntry, CompatRuleResult, ForeignClashes, KilnError, LibraryEntry, ModAge, ModAgeView, Profile } from "./commands";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 interface Deps {
@@ -99,11 +99,23 @@ function clashes(p: Profile, library: LibraryEntry[]): ForeignClashes {
   ] }] };
 }
 
+/** `?modage`: FPS Unlock explicitly lists only older game builds. Portable mods' dates produce no warnings. */
+const AGE_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("modage");
+
+function modAge(library: LibraryEntry[]): ModAgeView {
+  const game = { linked: "2026-12-02T16:15:09Z", build: "27093864" };
+  if (!AGE_SEED) return { game, mods: [] };
+  const mods: ModAge[] = (library.find((l) => l.kind === "native" && l.id === "fps-unlock")?.versions ?? [])
+    .map((v) => ({ kind: "native", id: "fps-unlock", version: v.version, hash: v.hash, signal: "builds", soft: false }));
+  return { game, mods };
+}
+
 export function chainMockHandlers({ profiles, library, reject }: Deps): Record<string, Handler> {
   const get = (id: unknown) => profiles.get(String(id ?? "")) ?? reject("not_found", "No such profile.");
   return {
     chain_view: (a) => view(get(a.profileId), library),
     foreign_clashes: (a) => clashes(get(a.profileId), library),
+    mod_age: () => modAge(library),
     chain_set_late: (a) => {
       const p = get(a.profileId);
       const path = String(a.path ?? "");

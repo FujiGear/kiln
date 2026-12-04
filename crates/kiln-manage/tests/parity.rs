@@ -108,6 +108,9 @@ fn describe(m: &KilnManifest) -> Value {
     if let Some(icon) = &m.icon {
         v["icon"] = json!(icon);
     }
+    if let Some(built) = &m.built {
+        v["built"] = json!(built);
+    }
     match &m.updates {
         Some(manifest::UpdatesSpec::Github { repository, tag_pattern, asset, channel }) => {
             v["updates"] = json!({"provider": "github", "repository": repository, "tagPattern": tag_pattern, "asset": asset, "channel": channel.as_str()});

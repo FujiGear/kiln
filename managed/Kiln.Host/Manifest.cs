@@ -91,7 +91,14 @@ internal sealed class Manifest
         "systems",  // dev.29 06a: {"replaces": [program names]}, a declaration for tools (Kiln.Systems); the host only accepts it
         "views",  // 0.2.0-dev.32: "prepare" (default) or "advanced" (the mod reads only advanced registry views)
         "icon",  // 0.2.0-dev.32.2 UI: the mod's icon, a PNG in the mod folder (ParseIcon)
+        "built",  // 0.2.0-dev.32.17: the UTC time Kiln.Sdk built the mod (artifact metadata, not game compatibility)
     ];
+
+    /// <summary>The warning for a <c>"built"</c> that is not a UTC time (kiln-manage's manifest.rs has the same text).</summary>
+    internal const string BuiltWarning = "built must be the UTC time Kiln.Sdk built the mod (yyyy-MM-ddTHH:mm:ssZ) (ignored)";
+
+    /// <summary>A UTC time as <c>"built"</c> holds it (ASCII digits only, as manifest.rs reads it).</summary>
+    private static readonly Regex BuiltTime = new(@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z", RegexOptions.CultureInvariant);
 
     /// <summary>A component's short name, as kiln.world takes it in <c>"writes"</c>.</summary>
     private static readonly Regex ComponentName = new(@"\A[A-Za-z0-9_]{1,120}\z", RegexOptions.CultureInvariant);
@@ -146,6 +153,11 @@ internal sealed class Manifest
 
     /// <summary>The Kiln build the mod was compiled against (<c>"kilnBuild"</c>, written by Kiln.Sdk); null when unknown.</summary>
     public KilnBuild? BuiltWith { get; init; }
+
+    /// <summary><c>"built"</c> (0.2.0-dev.32.17): the UTC time Kiln.Sdk built the mod (<c>2026-12-01T08:25:00Z</c>); null when
+    /// absent or not a UTC time (a warning says so). Artifact metadata only: it does not declare game compatibility
+    /// or decide whether the mod loads.</summary>
+    public string? Built { get; init; }
 
     /// <summary><c>"gate"</c> as written: 0 or 1, the Gate's generation of the mod (Kiln.Sdk writes 1 for every build with the
     /// Gate's SDK; an author may write it). Null when absent or not 0 or 1 (a warning says so). The mod's generation is
@@ -270,6 +282,15 @@ internal sealed class Manifest
                     else warnings.Add("kilnBuild.api must be the mod API version the mod compiled against, e.g. \"0.2.29\" (ignored)");
                 }
             }
+            // "built" (0.2.0-dev.32.17): when Kiln.Sdk built the mod, never a reason to refuse a mod
+            string? built = null;
+            if (root.TryGetProperty("built", out var bu) && bu.ValueKind != JsonValueKind.Null)
+            {
+                var t = bu.ValueKind == JsonValueKind.String ? bu.GetString()!.Trim() : null;
+                if (t is not null && BuiltTime.IsMatch(t) && DateTime.TryParseExact(t, "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _)) built = t;
+                else warnings.Add(BuiltWarning);
+            }
             // the Gate (0.2.0-dev.32 round 3): "gate": 0 or 1, never a reason to refuse a mod
             int? gate = null;
             if (root.TryGetProperty("gate", out var gt) && gt.ValueKind != JsonValueKind.Null)
@@ -354,6 +375,7 @@ internal sealed class Manifest
                 Views = views,
                 Tests = ParseTests(root),
                 BuiltWith = builtWith,
+                Built = built,
                 Gate = gate,
                 Writes = writes,
                 WritesError = writesError,

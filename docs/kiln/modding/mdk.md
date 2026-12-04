@@ -80,7 +80,11 @@ Without a `kiln.mod.json` in the project folder, the build generates one from th
 validates it and copies it. Either way the result is parsed by **the loader's own parser** (the task compiles
 `managed/Kiln.Host/Manifest.cs`), so a manifest that builds is a manifest Kiln accepts. Errors: `KILN001` invalid
 manifest (the message names the field), `KILN002` `entryAssembly` is not the built assembly, `KILN004` unknown
-service in `KilnServices`; warning `KILN003` (unknown keys, short versions, id differs from `KilnModId`).
+service in `KilnServices`; warning `KILN003` (unknown keys, short versions, id differs from `KilnModId`, a hand-written
+`built` that is not this build's). Both output copies get `kilnBuild`, `gate` and (since 0.2.0-dev.32.17) `built`,
+the newest artifact time of the assembly and the project's own `sigdb/client.json` and `sigdb/server.json` (omitted
+without inputs). No-op builds keep it unchanged; the source manifest is not edited. Artifact dates do not declare
+game compatibility and do not trigger launcher warnings ([manifest.md](manifest.md#built)).
 
 ### Targets
 - `dotnet build`: the output folder **is** the mod folder (`<Mod>.dll`, `.pdb`, `kiln.mod.json`, NuGet dependencies).

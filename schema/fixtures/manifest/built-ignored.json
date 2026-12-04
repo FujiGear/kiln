@@ -1,0 +1,36 @@
+{
+  "raw": "{\n  \"id\": \"stamped\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"Stamped.dll\",\n  \"kilnBuild\": { \"version\": \"0.2.0-dev+20261106.0f0a3f6\", \"created\": \"2026-11-06T12:12:16Z\" },\n  // not a UTC time: ignored with a warning, the mod loads\n  \"built\": \"2026-12-01 08:25\",\n}",
+  "expect": {
+    "ok": true,
+    "manifest": {
+      "id": "stamped",
+      "name": "stamped",
+      "version": "1.0.0",
+      "parsedVersion": "1.0.0",
+      "apiVersion": "0.2",
+      "entryAssembly": "Stamped.dll",
+      "entryType": null,
+      "side": "server",
+      "clients": "none",
+      "authors": [],
+      "description": "",
+      "license": null,
+      "url": null,
+      "dependencies": [],
+      "loadBefore": [],
+      "loadAfter": [],
+      "incompatible": [],
+      "features": [],
+      "exports": [],
+      "advanced": false,
+      "tests": null,
+      "kilnBuild": {
+        "version": "0.2.0-dev+20261106.0f0a3f6",
+        "created": "2026-11-06T12:12:16Z"
+      },
+      "warnings": [
+        "built must be the UTC time Kiln.Sdk built the mod (yyyy-MM-ddTHH:mm:ssZ) (ignored)"
+      ]
+    }
+  }
+}

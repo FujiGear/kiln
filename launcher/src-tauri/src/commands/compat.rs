@@ -1,11 +1,13 @@
 //! Tauri commands: closed DLL mods on a profile's native page (dev.21). The chain entries with their late switch, the
 //! compat rules and the last session's overlaps (kiln_manage::compat::view); the late switch of one entry. 0.2.0-dev.32.12:
 //! two other mods whose patches met at the last start (kiln_manage::foreign_overlap), for the Mods page's warning.
+//! 0.2.0-dev.32.17: the mods made before the current game update (kiln_manage::mod_age), for the Mods list's note.
 
 use crate::state::{blocking, dirs};
 use kiln_manage::Error;
 use kiln_manage::compat::{self, ChainView};
 use kiln_manage::foreign_overlap::{self, ForeignClashes};
+use kiln_manage::mod_age::{self as age, FoundRef, ModAgeView};
 use kiln_manage::profile;
 use tauri::AppHandle;
 
@@ -59,6 +61,19 @@ pub async fn foreign_clashes(profile_id: String, game_id: String) -> Result<Fore
         let d = dirs()?;
         let g = crate::state::game(&game_id)?;
         foreign_overlap::view(&d, &profile::get(&d, &profile_id)?, &g)
+    })
+    .await
+}
+
+/// (0.2.0-dev.32.17) The Library versions made before the game's current update, and the mods `found` in its folder
+/// (their paths there) that were, using explicit native `builds` or Flame build keys (kiln_manage::mod_age).
+/// Artifact dates alone never count. A note only: nothing is switched off. Runs on a blocking worker, not the UI thread.
+#[tauri::command]
+pub async fn mod_age(game_id: String, found: Option<Vec<FoundRef>>) -> Result<ModAgeView, Error> {
+    blocking(move || {
+        let d = dirs()?;
+        let g = crate::state::game(&game_id)?;
+        age::view(&d, &g, &found.unwrap_or_default())
     })
     .await
 }

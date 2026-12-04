@@ -136,6 +136,12 @@
         "api": { "description": "The mod API version of the Kiln.Api the mod compiled against (Kiln.Mods.ApiVersion), written by Kiln.Sdk since 0.2.0-dev.32 round 3. At or above the Gate's switch API (0.2.33, the mod API of the release that ships the Gate) the mod is built for the Gate (see \"gate\"). Another form is ignored with a warning." }
       }
     },
+    "built": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "x-kiln-severity": "warning",
+      "description": "Written by Kiln.Sdk into the output manifest (since 0.2.0-dev.32.17): the newest UTC artifact time of the assembly and the project's own sigdb/client.json and sigdb/server.json, yyyy-MM-ddTHH:mm:ssZ. No-op builds keep the value; without inputs it is omitted. This dates artifacts, not game compatibility, and never triggers a launcher warning by itself. Leave it out of a hand-written manifest: the build adds it. Invalid values are ignored with a warning (KL103), never a reason to refuse a mod. Docs: docs/kiln/modding/manifest.md, \"built\"."
+    },
     "gate": {
       "description": "The Gate's generation of the mod (0.2.0-dev.32 round 3). 1: built for the Gate: its relative registry and content ops stack on the value beneath them (a mod that multiplies a stack size by 4 over another mod's 2000 gives 8000), and its layers lie above every older mod's whatever the load order. 0: built before the Gate: a relative op keeps the game's value as its base, so its numbers stay what they were (x4 on the game's 250 gives 1000). Kiln.Sdk writes 1 for every build (KilnGate=0 keeps 0); a data-only mod may write it by hand. Without it: 1 when kilnBuild.api, or a data-only mod's apiVersion lower bound, is at least the Gate's switch API, else 0. Never a reason to refuse a mod: another value is ignored with a warning (KL103). Docs: docs/kiln/modding/manifest.md, \"gate\".",
       "x-kiln-severity": "warning",

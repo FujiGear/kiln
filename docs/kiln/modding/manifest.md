@@ -35,7 +35,8 @@ the same file). v1 manifests (id, name, version, apiVersion, entryAssembly, entr
   "tests": { "autoRun": true, "timeoutSeconds": 20 },  // Kiln.Testing (testing.md)
   "boot": false,                        // true | "required": Mod.OnBoot runs before the game starts (see "Boot content")
   "updates": { "provider": "github", "repository": "me/my-mod" },  // where new versions are published (see "updates")
-  "kilnBuild": { "version": "0.2.0-dev+20261106.0f0a3f6", "created": "2026-11-06T12:12:16Z" }  // written by the build
+  "kilnBuild": { "version": "0.2.0-dev+20261106.0f0a3f6", "created": "2026-11-06T12:12:16Z" },  // written by the build
+  "built": "2026-12-01T08:25:00Z"       // written by the build: when it built the mod (see "built")
 }
 ```
 Unknown keys are kept but logged as warnings (`mod my-mod: unknown key 'dependecies' (ignored)`).
@@ -58,6 +59,41 @@ newer than the player's Kiln; the stamp can:
 
 Order: the semantic version, then `created` when both sides have it, else the day. A runtime or mod built from a tree
 without git has no stamp, and nothing is compared before the load.
+
+<a id="built"></a>
+
+## When the mod was built (`built`, since 0.2.0-dev.32.17)
+Kiln.Sdk adds `built` to the **output copy** of kiln.mod.json: the newest UTC file time of the built assembly and the
+project's own `sigdb/client.json` and `sigdb/server.json`, in `yyyy-MM-ddTHH:mm:ssZ` form. It does not edit the source
+manifest. A build that changes none of these artifacts writes the same manifest, including a rebuild that reuses an
+unchanged assembly. If none of these files exists, the field is omitted: no wall-clock time is invented.
+
+This is an **artifact date, not a compatibility declaration**. A rebuilt mod can still have an old date, and old
+signatures or native code can work across game updates. Neither `built` nor DLL link times trigger an age warning.
+The game's exe link time identifies its compiled build, not when Steam released an update; a data-only update can keep
+the same exe, and a small patch can relink it without breaking a mod. Clock differences are not incompatibility either.
+
+Don't write `built` by hand: a project's manifest that says another time keeps it, with warning `KILN003` ("leave built
+out, the build writes it"). An invalid value, including an impossible calendar date, is ignored with a warning
+(`KL103` in `kiln lint`), never a reason to refuse the mod. An older Kiln.Host logs `unknown key 'built' (ignored)` and
+loads the mod.
+
+### The launcher's older-game note
+The launcher shows "Built before the game update" only for explicit build metadata:
+- **Native mods:** `native.json` has a nonempty `builds` list of exe sha256s that excludes this exe. Every listed build,
+  and the current exe, must have a matching build record for this side, and every listed Steam build must be older.
+  An unknown build in the list means no note. A generated `native.json` without a build list gets no note.
+- **Flame mods:** every JSON file in `sigs/` has an understood, older build key, none is the current exe's key, and there
+  are no JSON recipes in `symbols/` that could resolve a new build. If its declared game-folder copy exists, both
+  copies must meet this rule: current keys or recipes in either suppress the note. Unknown keys or an incomplete
+  directory read mean no note.
+- **All other mods:** no note. In particular, Kiln mods (including mods with their own portable signatures), native
+  DLLs without an explicit build list, managed assemblies and data-only mods are not judged by artifact dates.
+
+The row's hover explains the metadata and says "Built before the current game update. It may not work until its
+author updates it." The displayed game date is the exe's **build date**, not its release date. The active profile's
+enabled mods with this note are named in support reports (`mod-built-for-older-game`). The note never blocks loading
+or switches anything off, and is not proof that a mod caused a crash.
 
 ## Built for the Gate (`gate`, since 0.2.0-dev.32 round 3)
 `"gate": 1` says the mod is built for the Gate (generation 1); `"gate": 0`, or no such signal, says it was built before it
