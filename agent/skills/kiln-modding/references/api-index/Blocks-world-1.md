@@ -6,10 +6,10 @@
 - `Entity { get; init; } -> EntityId` — The altar's entity this session.
 - `Id { get; init; } -> BaseId` — The altar's own id: the GUID the game keeps in the save.
 
-## BaseBuildAnswer `upcoming` — What `Bases.MayBuild` answers.
+## BaseBuildAnswer `0.2.44` — What `Bases.MayBuild` answers.
 enum: NotInBase, Owner, Member, Unowned, NotMember, NoGroupRight, GroupRightUnknown
 
-## BaseBuildCheck `upcoming` — Whether a player may build in a base: the base's members (`BaseMembers`) and the player's user group's base right, with the facts behind the answer.
+## BaseBuildCheck `0.2.44` — Whether a player may build in a base: the base's members (`BaseMembers`) and the player's user group's base right, with the facts behind the answer.
 - `Allowed { get; } -> bool` — True when the player may build there: `BaseBuildAnswer.NotInBase`, `BaseBuildAnswer.Owner`, `BaseBuildAnswer.Member`...
 - `Answer { get; } -> BaseBuildAnswer` — Why, as a kind.
 - `Base { get; } -> BaseInfo?` — The base asked about; null for `BaseBuildAnswer.NotInBase`.
@@ -59,7 +59,7 @@ enum: Moved, PlayerLeft, BaseChanged
 - `Reason { get; } -> BaseLeaveReason` — Why.
 - `To { get; } -> BaseId` — The base they are in now (two bases side by side), or `BaseId.None`.
 
-## BaseMembers `upcoming` — Who belongs to a base, kept by Kiln for every mod (since 0.2.0-dev.32.16): an owner and members per base, by SteamID64, kept by one of the base's Flame Altars (its...
+## BaseMembers `0.2.44` — Who belongs to a base, kept by Kiln for every mod (since 0.2.0-dev.32.16): an owner and members per base, by SteamID64, kept by one of the base's Flame Altars (its...
 - `static All { get; } -> IReadOnlyList<BaseMembership>` — Every membership Kiln holds now, by altar id.
 - `static Available { get; } -> bool` — True when the store works here now: the bases are read in this process (`stations.read`), Kiln's file was read (or...
 - `const Capability = "bases.members" -> string` — The capability row of the store (`bases.members`).
@@ -70,7 +70,7 @@ enum: Moved, PlayerLeft, BaseChanged
 - `static Remove(BaseId altar) -> BaseMembershipResult` — Takes away the membership kept by a Flame Altar (whoever wrote it).
 - `static Set(BaseId altar, ulong owner, IReadOnlyCollection<ulong> members, bool keep = true) -> BaseMembershipResult` — Writes the membership kept by a Flame Altar, in place of the one it had (whoever wrote that).
 
-## BaseMembership `upcoming` — Who belongs to a base: its owner and its members, as a mod wrote them (`BaseMembers.Set`), kept by one of the base's Flame Altars.
+## BaseMembership `0.2.44` — Who belongs to a base: its owner and its members, as a mod wrote them (`BaseMembers.Set`), kept by one of the base's Flame Altars.
 - `Altar { get; } -> BaseId` — The Flame Altar it is kept by: the altar's own id (`BaseAltar.Id`).
 - `By { get; } -> string` — The mod that wrote it last (its id; `kiln` when no mod's code did).
 - `Changed { get; } -> DateTimeOffset` — When it was written (UTC).
@@ -80,10 +80,10 @@ enum: Moved, PlayerLeft, BaseChanged
 - `Members { get; } -> IReadOnlyList<ulong>` — The other players who belong to the base, by SteamID64, each once, in the order the writer gave them.
 - `Owner { get; } -> ulong` — The owner's SteamID64; 0 when the writer names no owner (Kiln.Admin, for one, lists a base's team or players as...
 
-## BaseMembershipRefusal `upcoming` — Why `BaseMembers.Set` or `BaseMembers.Remove` did nothing.
+## BaseMembershipRefusal `0.2.44` — Why `BaseMembers.Set` or `BaseMembers.Remove` did nothing.
 enum: None, NotFound, Full, NotSaved
 
-## BaseMembershipResult `upcoming` — The answer of `BaseMembers.Set` and `BaseMembers.Remove`.
+## BaseMembershipResult `0.2.44` — The answer of `BaseMembers.Set` and `BaseMembers.Remove`.
 - `Membership { get; } -> BaseMembership?` — Set: the membership kept now.
 - `Ok { get; } -> bool` — True when it happened.
 - `Reason { get; } -> string?` — Why it did not happen, in words; null when `BaseMembershipResult.Ok`.
@@ -97,10 +97,10 @@ enum: None, NotFound, Full, NotSaved
 - `static Chests(BaseId id) -> IReadOnlyList<EntityId>` `0.2.17` — The base's chests (since 0.2.0-dev.31, GitHub issue #138): its ordinary storage containers and its Magic chests...
 - `static FindRoomFor(BaseId id, ItemId item) -> EntityId?` — A crafting-stock container of the base that takes deposits (`Bases.Storage` with deposit) for `item`: one that holds...
 - `static Get(BaseId id) -> BaseInfo?` — The base with this id; null when none has it now.
-- `static MayBuild(Player player, BaseInfo base) -> BaseBuildCheck` `upcoming` — As `Bases.MayBuild`, for a base already found (`Bases.All`, `Bases.At`): for an edit that covers more than one...
-- `static MayBuild(Player player, WorldPosition position) -> BaseBuildCheck` `upcoming` — Whether `player` may build at `position` as far as bases go: in the base the game's own lookup puts there...
-- `static MayBuildAvailable { get; } -> bool` `upcoming` — True when `Bases.MayBuild` answers now: its row is on and a server world's bases are read here (`Bases.Available`).
-- `const MayBuildCapability = "bases.may_build" -> string` `upcoming` — The capability row of `Bases.MayBuild` (`bases.may_build`): the bases are read here (`stations.read`), the members...
+- `static MayBuild(Player player, BaseInfo base) -> BaseBuildCheck` `0.2.44` — As `Bases.MayBuild`, for a base already found (`Bases.All`, `Bases.At`): for an edit that covers more than one...
+- `static MayBuild(Player player, WorldPosition position) -> BaseBuildCheck` `0.2.44` — Whether `player` may build at `position` as far as bases go: in the base the game's own lookup puts there...
+- `static MayBuildAvailable { get; } -> bool` `0.2.44` — True when `Bases.MayBuild` answers now: its row is on and a server world's bases are read here (`Bases.Available`).
+- `const MayBuildCapability = "bases.may_build" -> string` `0.2.44` — The capability row of `Bases.MayBuild` (`bases.may_build`): the bases are read here (`stations.read`), the members...
 - `static Of(EntityId entity) -> BaseInfo?` — The base the entity stands in (the game's own lookup by position); null when none.
 - `static Stock(BaseId id) -> IReadOnlyDictionary<ItemId, long>` — What the base's crafting-stock containers hold, per item; empty when no base has this id now (as `Bases.Storage`).
 - `static Stock(BaseId id, ItemId item) -> long` — How many of `item` the base's crafting-stock containers hold.
@@ -328,7 +328,7 @@ enum: UpTo, Add
 - `WaterPerCraft { get; init; } -> int` — Water one craft needs (Fuel units, 64 a charge); 0 when the recipe needs none or the options pour none.
 - `WaterStock { get; init; } -> int` — Water in the base's water sources (units).
 
-## GameShape `upcoming` — One of the game's building or terrain shapes, as a `ScaledShapeBlock` names it.
+## GameShape `0.2.44` — One of the game's building or terrain shapes, as a `ScaledShapeBlock` names it.
 - `GameShape(string Id, string DebugName, Guid Item, uint ItemId, int SizeX, int SizeY, int SizeZ, int Cells, bool Terrain)`
 - `Cells { get; init; } -> int` — What a placement of it fills in the open: its cells, or for a terrain shape its fill in whole cells.
 - `DebugName { get; init; } -> string` — Its item's debug name.
@@ -411,20 +411,20 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `static readonly Shut -> Guid` — The state the game's lids and doors play while shut.
 - `ShutState { get; init; } -> Guid?` — The graph's state while the lid is shut, by GUID.
 
-## LootChestEntry `upcoming` — One stack a `LootChestPolicy` can give (the fields of a `LootEntry`, by the game's item id).
+## LootChestEntry `0.2.44` — One stack a `LootChestPolicy` can give (the fields of a `LootEntry`, by the game's item id).
 - `Chance { get; init; } -> double` — 0..1: how often this entry gives anything when it comes up.
 - `CountMax { get; init; } -> int?` — How many, at most.
 - `CountMin { get; init; } -> int` — How many, at least.
 - `Item { get; init; } -> ItemId` — The item (`Items.Lookup(name).Id`).
 - `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked.
 
-## LootChestFilledEvent `upcoming` — A loot chest's fill went in.
+## LootChestFilledEvent `0.2.44` — A loot chest's fill went in.
 - `Chest { get; } -> EntityId` — The chest.
 - `Fills { get; } -> int` — The chest's fills so far, this one included.
 - `Lost { get; } -> int` — How many items did not fit.
 - `Stacks { get; } -> IReadOnlyList<LootStack>` — The stacks the fill gave (by the game's item names), as rolled.
 
-## LootChestInfo `upcoming` — A loot chest as Kiln keeps it: its policy and where it stands.
+## LootChestInfo `0.2.44` — A loot chest as Kiln keeps it: its policy and where it stands.
 - `Active { get; } -> bool` — True while the policy applies: the mod that set it is loaded.
 - `Chest { get; } -> EntityId` — The chest.
 - `DisplayName { get; } -> string` — The chest's name as players see it (never null or empty).
@@ -442,16 +442,16 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `Unlocking { get; } -> bool` — True while a player's payment for the lock is being committed.
 - `Unlocks { get; } -> int` — How many times the lock was paid since the policy was set.
 
-## LootChestLock `upcoming` — A loot chest's lock: the item and amount a player pays to open it.
+## LootChestLock `0.2.44` — A loot chest's lock: the item and amount a player pays to open it.
 - `Amount { get; init; } -> int` — How many it takes per unlock, 1..65535: all of them in one take, or none.
 - `Hint { get; init; } -> string?` — What a player whose press it refuses is told (up to 200 characters).
 - `Item { get; init; } -> ItemId` — The item the lock takes (a key, a lockpick, any item).
 - `Mode { get; init; } -> LootChestLockMode` — Once open, open for good; or locked again whenever the chest is refilled.
 
-## LootChestLockMode `upcoming` — When a paid lock locks again.
+## LootChestLockMode `0.2.44` — When a paid lock locks again.
 enum: OneShot, Repeating
 
-## LootChestPolicy `upcoming` — What a loot chest holds, when it fills again, and its lock.
+## LootChestPolicy `0.2.44` — What a loot chest holds, when it fills again, and its lock.
 - `Entries { get; init; } -> IReadOnlyList<LootChestEntry>?` — The loot, written here: up to 256 entries, rolled as a loot table's are (`LootChestPolicy.Rolls`...
 - `GearLevel { get; init; } -> int` — The level gear is given at, 1..255; 0: the item's own lowest.
 - `Lock { get; init; } -> LootChestLock?` — The lock, or null for none.
@@ -462,20 +462,20 @@ enum: OneShot, Repeating
 - `Slots { get; init; } -> int` — At most this many stacks go in per fill, picked at random from what rolled (0: all of them, 0..120).
 - `Table { get; init; } -> string?` — The loot, as a loot table block of a mod: `"mod:name"` (a `LootTableHandle`'s `ToString()`).
 
-## LootChestRefusedEvent `upcoming` — A loot chest's lock refused a player's press: they hold too few of its item, or the take found too few.
+## LootChestRefusedEvent `0.2.44` — A loot chest's lock refused a player's press: they hold too few of its item, or the take found too few.
 - `Chest { get; } -> EntityId` — The chest.
 - `Have { get; } -> int` — How many the player held when Kiln looked.
 - `Item { get; } -> ItemId` — The lock's item.
 - `Need { get; } -> int` — How many the lock takes.
 - `Player { get; } -> EntityId` — The player.
 
-## LootChestResult `upcoming` — The answer of a `LootChests` call.
+## LootChestResult `0.2.44` — The answer of a `LootChests` call.
 - `Chest { get; } -> EntityId` — The chest.
 - `Ok { get; } -> bool` — True when it happened.
 - `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
 - `Status { get; } -> LootChestStatus` — How it went.
 
-## LootChests `upcoming` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
+## LootChests `0.2.44` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
 - `static All { get; } -> IReadOnlyList<LootChestInfo>` — Every loot chest of the world that is loaded now, whichever mod set it.
 - `static Available { get; } -> bool` — True when loot chests work here (`LootChests.Capability`).
 - `const Capability = "world.loot_chests" -> string` — The capability: policies, fills and refills (kiln.items gives into a chest and Kiln can see what it committed...
@@ -488,10 +488,10 @@ enum: OneShot, Repeating
 - `static SetLocked(EntityId chest, bool locked) -> LootChestResult` — Locks or unlocks the chest's lock without a payment (an admin's reset).
 - `static Waiting { get; } -> int` — Saved policies not matched to their chest yet: the world loads its props for some seconds after it starts (a chest...
 
-## LootChestStatus `upcoming` — Why a loot chest call did not happen.
+## LootChestStatus `0.2.44` — Why a loot chest call did not happen.
 enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
 
-## LootChestUnlockedEvent `upcoming` — A player paid a loot chest's lock: the item was taken and the chest opens at their next press.
+## LootChestUnlockedEvent `0.2.44` — A player paid a loot chest's lock: the item was taken and the chest opens at their next press.
 - `Amount { get; } -> int` — How many were taken.
 - `Chest { get; } -> EntityId` — The chest.
 - `Item { get; } -> ItemId` — The item taken.

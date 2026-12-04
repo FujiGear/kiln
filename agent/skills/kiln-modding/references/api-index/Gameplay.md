@@ -169,12 +169,12 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2
 - `WorldRunning { get; init; } -> bool` — True when a server world is stepping.
 - `Zones { get; init; } -> int` — How many protection zones are registered.
 
-## HammerMaterialResult `upcoming` — What `HammerMaterials.Set` did.
+## HammerMaterialResult `0.2.44` — What `HammerMaterials.Set` did.
 - `HammerMaterialResult(bool Ok, string? Reason)`
 - `Ok { get; init; } -> bool` — The player's hammer places in the material from now on.
 - `Reason { get; init; } -> string?` — Why not; null when `Ok`.
 
-## HammerMaterials `upcoming` — A voxel material per player for the game's own hammer: while a player has one, every shape that player's hammer places is made of it instead of the material the...
+## HammerMaterials `0.2.44` — A voxel material per player for the game's own hammer: while a player has one, every shape that player's hammer places is made of it instead of the material the...
 - `static Available { get; } -> bool` — Hammer materials can be set here: the row is on and kiln.gameplay.hammer is there.
 - `const Capability = "gameplay.hammer_material" -> string` — The capability row: available where kiln-gameplay found the hammer's material site on this game build (hooked at the...
 - `static Clear(EntityId player) -> bool` — Takes away `player`'s hammer material if the calling mod set it: the selected item's material is used again.
@@ -344,7 +344,7 @@ enum: None, Pending, Active, Removing
 - `Min { get; init; } -> WorldPosition` — The lowest corner of a box (the lowest height of a cylinder).
 - `MinY { get; init; } -> double` — Cylinder height range (sets Min.Y / Max.Y).
 - `Name { get; init; } -> string` — The zone's name, as `GameplayCancelableEvent.ZoneName` reports it.
-- `Overlap { get; init; } -> ZoneOverlap` `upcoming` — How the zone combines with the zones it overlaps (default `ZoneOverlap.Combine`, as before).
+- `Overlap { get; init; } -> ZoneOverlap` `0.2.44` — How the zone combines with the zones it overlaps (default `ZoneOverlap.Combine`, as before).
 - `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
 - `Shape { get; init; } -> ZoneShape` — The zone's shape (default `ZoneShape.Sphere`).
 
@@ -369,7 +369,7 @@ enum: None, Pending, Active, Removing
 - `Update(ProtectionZone zone) -> void` — Replaces the zone's shape, actions and owners.
 - `Zone { get; } -> ProtectionZone` — The zone as it is registered now (`ZoneHandle.Update` replaces it).
 
-## ZoneOverlap `upcoming` — How a `ProtectionZone` combines with the zones it overlaps.
+## ZoneOverlap `0.2.44` — How a `ProtectionZone` combines with the zones it overlaps.
 enum: Combine, SmallestWins
 
 ## ZoneShape — Shape of a `ProtectionZone`.

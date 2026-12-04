@@ -496,7 +496,7 @@ enum: None, NoScrollbar, NoScrollWithMouse, NoBackground, AlwaysVerticalScrollba
 - `TransformFlags { get; init; } -> uint` — Bit flags of the unit-to-pixel transform: 8 the viewport numbers are sane, 16 the pixel mapping is verified.
 - `ViewportPixels { get; init; } -> UiRect` — The viewport in pixels.
 
-## WorldCellSide `upcoming` — A side of an axis-aligned cell, for `WorldFace.CellSide` (x east, y up, z north).
+## WorldCellSide `0.2.44` — A side of an axis-aligned cell, for `WorldFace.CellSide` (x east, y up, z north).
 enum: West, East, Down, Up, South, North
 
 ## WorldDraw — Drawing at world positions (metres) with the frame's camera.
@@ -513,7 +513,7 @@ enum: West, East, Down, Up, South, North
 - `ToScreen(WorldPosition p, out Vector2 screen) -> bool` — Pixels of `p`; false when it is behind the camera or there is no camera.
 - `ToScreenClamped(WorldPosition p, float margin, out Vector2 screen, out float angle) -> bool` — Like `WorldDraw.ToScreen`, but a point off screen or behind the camera is placed on the screen's edge (inset by...
 
-## WorldFace `upcoming` — One flat four-sided face of a `WorldFaceBatch`: the parallelogram `Corner + a * EdgeU + b * EdgeV` for a and b in 0..1, in metres relative to the batch's origin...
+## WorldFace `0.2.44` — One flat four-sided face of a `WorldFaceBatch`: the parallelogram `Corner + a * EdgeU + b * EdgeV` for a and b in 0..1, in metres relative to the batch's origin...
 - `WorldFace()` — A face from a corner and two edges (metres, relative to the batch's origin).
 - `WorldFace(Vector3 corner, Vector3 edgeU, Vector3 edgeV, Color color)` — A face from a corner and two edges (metres, relative to the batch's origin).
 - `static CellSide(Vector3 min, float size, WorldCellSide side, Color color) -> WorldFace` — The `side` of the cube from `min` to `min` + `size` on each axis (metres from the batch's origin), its front facing...
@@ -525,7 +525,7 @@ enum: West, East, Down, Up, South, North
 - `static operator !=(WorldFace a, WorldFace b) -> bool` — Not the same corner, edges or colour.
 - `static operator ==(WorldFace a, WorldFace b) -> bool` — Same corner, edges and colour.
 
-## WorldFaceBatch `upcoming` — A set of translucent faces in the world for a mod (since 0.2.0-dev.32.16), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows and...
+## WorldFaceBatch `0.2.44` — A set of translucent faces in the world for a mod (since 0.2.0-dev.32.16), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows and...
 - `DepthTested { get; } -> bool` — The last frame's faces were tested against the scene depth.
 - `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
 - `DisplayName { get; } -> string` — The name given at creation, or "World faces".
@@ -541,16 +541,16 @@ enum: West, East, Down, Up, South, North
 - `Shown { get; } -> WorldFaceShown` — What the last overlay frame did with it.
 - `State { get; } -> WorldFaceBatchState` — The current state, also after disposal.
 
-## WorldFaceBatchReason `upcoming` — Why a `WorldFaceBatch` is in its state, or why a change was refused.
+## WorldFaceBatchReason `0.2.44` — Why a `WorldFaceBatch` is in its state, or why a change was refused.
 enum: None, NoBackend, OverlayOff, Released, OwnerUnloaded, WorldChanged, OwnerLimit, TotalLimit, FaceLimit
 
-## WorldFaceBatchState `upcoming` — A `WorldFaceBatch`'s state.
+## WorldFaceBatchState `0.2.44` — A `WorldFaceBatch`'s state.
 enum: Live, Ended, Failed, Unavailable
 
-## WorldFaceDepth `upcoming` — How a `WorldFaceBatch` meets the game's scene (`WorldFaceOptions.Depth`).
+## WorldFaceDepth `0.2.44` — How a `WorldFaceBatch` meets the game's scene (`WorldFaceOptions.Depth`).
 enum: Tested, TestedOrPlain, Plain
 
-## WorldFaceOptions `upcoming` — Where and how a `WorldFaceBatch` draws.
+## WorldFaceOptions `0.2.44` — Where and how a `WorldFaceBatch` draws.
 - `CullBackFaces { get; init; } -> bool` — Draw each face only from its front (`WorldFace`).
 - `Depth { get; init; } -> WorldFaceDepth` — How the faces meet the scene (default `WorldFaceDepth.Tested`).
 - `DepthBias { get; init; } -> float` — Metres a face may lie behind the scene and still count as in front, 0..1000 (default 0.02: a face on a surface stays...
@@ -560,10 +560,10 @@ enum: Tested, TestedOrPlain, Plain
 - `Origin { get; init; } -> WorldPosition` — The world position the faces are relative to (metres, within 1e9 of 0).
 - `Priority { get; init; } -> int` — The frame budget's order (higher first) and the drawing order (higher on top).
 
-## WorldFaceShown `upcoming` — What Kiln's last overlay frame did with a live `WorldFaceBatch`.
+## WorldFaceShown `0.2.44` — What Kiln's last overlay frame did with a live `WorldFaceBatch`.
 enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, Gpu
 
-## WorldFaceStats `upcoming` — `Render.FaceStats`: the world faces of every mod.
+## WorldFaceStats `0.2.44` — `Render.FaceStats`: the world faces of every mod.
 - `WorldFaceStats()`
 - `WorldFaceStats(bool Available, bool Depth, bool DepthLive, int Batches, int Faces, int Drawn, int Budget, int DepthWidth, int DepthHeight, long DepthFrames, long Frames, string Detail, string DepthDetail)`
 - `Available { get; init; } -> bool` — Batches draw now (`Render.FacesCapability`'s native side).

@@ -38,19 +38,19 @@ enum: Append, Replace
 - `Count { get; init; } -> int` — The number shown next to it, a picture, not inventory; a negative count shows as 0.
 - `Item { get; init; } -> ItemId` — The item the row shows.
 
-## BuildCursor `upcoming` — A mod's target for the game's own building cursor: while a session has one, the hammer's shapes and a held prop are placed at that world position and surface normal...
+## BuildCursor `0.2.44` — A mod's target for the game's own building cursor: while a session has one, the hammer's shapes and a held prop are placed at that world position and surface normal...
 - `static Available { get; } -> bool` — Sessions can begin here (capability `client.build_cursor`).
 - `static Begin(BuildCursorOptions? options = null) -> BuildCursorSession` — Begins a building cursor session for the calling mod, without a target yet (the game's own hit is used until...
 - `const Capability = "client.build_cursor" -> string` — The capability row: available on a game client whose build has the game's cursor query verified (hooked at the first...
 
-## BuildCursorEnd `upcoming` — Why a building cursor session ended (`BuildCursorSession.Ended`).
+## BuildCursorEnd `0.2.44` — Why a building cursor session ended (`BuildCursorSession.Ended`).
 enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
 
-## BuildCursorOptions `upcoming` — How `BuildCursor.Begin` begins a session.
+## BuildCursorOptions `0.2.44` — How `BuildCursor.Begin` begins a session.
 - `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
 - `OnEnd { get; init; } -> Action<BuildCursorEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
 
-## BuildCursorSession `upcoming` — A building cursor session (`BuildCursor.Begin`): while it has a target, the game's building cursor aims there.
+## BuildCursorSession `0.2.44` — A building cursor session (`BuildCursor.Begin`): while it has a target, the game's building cursor aims there.
 - `Active { get; } -> bool` — It began and has not ended.
 - `Applied { get; } -> ulong` — The game's cursor steps that took this session's target so far (0 when it never began).
 - `ClearTarget() -> void` — Takes the target away: the game's own hit under the crosshair is used again; the session stays.
@@ -119,10 +119,10 @@ enum: Left, Right, Top, Bottom
 ## EntityScreenKind `0.2.35` — A game screen about an entity that `Ui.OpenEntityScreen` opens for the local player: the screen the game opens itself when the player talks to that NPC or uses that...
 enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, FlameAltar `0.2.36`
 
-## EntityScreenNavEnd `upcoming` — Why a navigation session ended (`EntityScreenSession.EndReason`).
+## EntityScreenNavEnd `0.2.44` — Why a navigation session ended (`EntityScreenSession.EndReason`).
 enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
 
-## EntityScreenNavEntry `upcoming` — One entry of a navigation session's bar (`Ui.OpenEntityScreenSession`): its label, drawn by the game in the crafting screen's top bar with the game's look.
+## EntityScreenNavEntry `0.2.44` — One entry of a navigation session's bar (`Ui.OpenEntityScreenSession`): its label, drawn by the game in the crafting screen's top bar with the game's look.
 - `EntityScreenNavEntry(UiText label)` — An entry with this label.
 - `DisplayName { get; } -> string` — The label in the game's language now; never null.
 - `Label { get; } -> UiText` — The label, in the game's text language when shown (it follows a language change).
@@ -140,7 +140,7 @@ enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
 enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`
 
-## EntityScreenSession `upcoming` — A mod's navigation session over an NPC's or a station's crafting screen (`Ui.OpenEntityScreenSession`): the mod's `EntityScreenSession.Entries` in the screen's top...
+## EntityScreenSession `0.2.44` — A mod's navigation session over an NPC's or a station's crafting screen (`Ui.OpenEntityScreenSession`): the mod's `EntityScreenSession.Entries` in the screen's top...
 - `DisplayName { get; } -> string` — The session in words, for a log; never null.
 - `Dispose() -> void` — The same as `EntityScreenSession.End`.
 - `End() -> void` — Ends the session: the game's own bar is back at the next UI frame (the screen stays up); `EntityScreenSession.Ended`...
@@ -158,7 +158,7 @@ enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorksho
 - `SwitchTo(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` — Switches the session's screen to `screen` about `target`, as `Ui.OpenEntityScreen` does: the session follows the...
 - `Target { get; } -> EntityId` — The entity the session's screen is about now (it follows `EntityScreenSession.SwitchTo`).
 
-## EntityScreenSessionResult `upcoming` — What `Ui.OpenEntityScreenSession` did: `EntityScreenSessionResult.Session` when the game shows the screen with the mod's entries; otherwise null and...
+## EntityScreenSessionResult `0.2.44` — What `Ui.OpenEntityScreenSession` did: `EntityScreenSessionResult.Session` when the game shows the screen with the mod's entries; otherwise null and...
 - `DisplayName { get; } -> string` — The session in words, for a log; never null.
 - `Ok { get; } -> bool` — True when the session is open over the shown screen.
 - `Open { get; } -> EntityScreenOpenResult` — The screen's open: `EntityScreenOpenResult.Refusal` says why it did not; `EntityScreenRefusal.Busy` when another...
@@ -496,16 +496,16 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
 - `static Camera { get; } -> RenderCamera` — The latest camera.
 - `static CameraAvailable { get; } -> bool` — The game's camera is found on this build (world drawing works).
-- `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `upcoming` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
+- `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `0.2.44` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
 - `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
-- `static FaceDepthAvailable { get; } -> bool` `upcoming` — `Render.FaceDepthCapability` is available now.
-- `const FaceDepthCapability = "ui.world_faces.depth" -> string` `upcoming` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
-- `static FacesAvailable { get; } -> bool` `upcoming` — `Render.FacesCapability` is available now.
-- `const FacesCapability = "ui.world_faces" -> string` `upcoming` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
-- `static FaceStats { get; } -> WorldFaceStats?` `upcoming` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
+- `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
+- `const FaceDepthCapability = "ui.world_faces.depth" -> string` `0.2.44` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
+- `static FacesAvailable { get; } -> bool` `0.2.44` — `Render.FacesCapability` is available now.
+- `const FacesCapability = "ui.world_faces" -> string` `0.2.44` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
+- `static FaceStats { get; } -> WorldFaceStats?` `0.2.44` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
 - `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
-- `const MaxFacesPerBatch = 131072 -> int` `upcoming` — Faces a batch holds at most (131,072).
+- `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
 - `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
 - `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.

@@ -107,7 +107,7 @@ enum: Exact, Major, Any
 ## NetDirection — Which way a message travels.
 enum: ToServer, ToClient, Both
 
-## NetEntityHolds `upcoming` — Keeps one entity out of chosen players' games: the server does not send it (nor its child entities) to any player's game except the host's own and those of the...
+## NetEntityHolds `0.2.44` — Keeps one entity out of chosen players' games: the server does not send it (nor its child entities) to any player's game except the host's own and those of the...
 - `static Available { get; } -> bool` — True when holds work here (`NetEntityHolds.Capability`).
 - `const Capability = "net.entity_hold" -> string` — The capability: holds keep entities out of players' games here.
 - `static Hold(EntityId entity, IReadOnlyCollection<EntityId>? seenBy = null) -> NetHoldResult` — Holds `entity` (and its child entities) back from every player's game except the host's and those of `seenBy`...
@@ -117,7 +117,7 @@ enum: ToServer, ToClient, Both
 ## NetFormatException — A message could not be decoded (truncated, oversized field, bad value).
 - `NetFormatException(string message)`
 
-## NetHoldResult `upcoming` — The result of a `NetEntityHolds` call.
+## NetHoldResult `0.2.44` — The result of a `NetEntityHolds` call.
 - `Entity { get; } -> EntityId` — The entity.
 - `Ok { get; } -> bool` — True when the hold is in place.
 - `Reason { get; } -> string?` — Why not, in words; null when `NetHoldResult.Ok`.

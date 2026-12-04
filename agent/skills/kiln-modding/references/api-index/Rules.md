@@ -3,14 +3,14 @@
 ## ActiveAltarPlacementRules `0.2.42` — Optional checks on ordinary object and hammer placements within an active Flame Altar's full bounds.
 enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemiesNearby, IgnoreTooFarAway, IgnoreAreaOccupied, IgnoreSurfaceAngle, IgnoreTerrainMaterial, BuildInWater, IgnoreWaterSourceLimit, IgnoreTameAnimalLimit
 
-## AltarClass `upcoming` — What a mod marks a Flame Altar with.
+## AltarClass `0.2.44` — What a mod marks a Flame Altar with.
 - `Exempt { get; init; } -> RuleExemptions` — Who the class does not apply to (the host always).
 - `Hidden { get; init; } -> bool` — Other players' games are not sent the altar nor its child entities (its map marker comes with the altar): only the...
 - `Name { get; init; } -> string` — The class's name, as events and lists show it (empty: "altar" and the altar's entity).
 - `NoTeleport { get; init; } -> bool` — Players who are not exempt cannot fast travel to the altar (the teleport is refused; a respawn there stands).
 - `Uncounted { get; init; } -> bool` — The altar does not count toward the base limit, as far as the game's base structures allow: at most (16 - the altar...
 
-## AltarClasses `upcoming` — Altar classes: a mod marks a Flame Altar (admin hubs, event areas) so that players cannot fast travel to it, kept with the altar across restarts.
+## AltarClasses `0.2.44` — Altar classes: a mod marks a Flame Altar (admin hubs, event areas) so that players cannot fast travel to it, kept with the altar across restarts.
 - `static All { get; } -> IReadOnlyList<AltarClassInfo>` — Every altar with a class.
 - `static Available { get; } -> bool` — True when altar classes work here (`AltarClasses.Capability`).
 - `const Capability = "rules.altar_classes" -> string` — The capability: classes are kept and their teleport gate holds.
@@ -23,7 +23,7 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 - `static UncountedAvailable { get; } -> bool` — True when `AltarClass.Uncounted` works here (`AltarClasses.UncountedCapability`).
 - `const UncountedCapability = "rules.altar_classes.uncounted" -> string` — The capability of `AltarClass.Uncounted`.
 
-## AltarClassInfo `upcoming` — A Flame Altar's class as it stands.
+## AltarClassInfo `0.2.44` — A Flame Altar's class as it stands.
 - `Active { get; } -> bool` — True while it applies: its mod is loaded.
 - `Altar { get; } -> EntityId` — The altar.
 - `Class { get; } -> AltarClass` — The class as set.
@@ -31,16 +31,16 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 - `Kept { get; } -> bool` — True when the class is kept with the altar for a restart (kiln.saves knows the altar by its template and place)...
 - `Owner { get; } -> string` — The id of the mod that set the class.
 
-## AltarClassResult `upcoming` — The result of an `AltarClasses` call.
+## AltarClassResult `0.2.44` — The result of an `AltarClasses` call.
 - `Altar { get; } -> EntityId` — The altar.
 - `Ok { get; } -> bool` — True when `AltarClassResult.Status` is `AltarClassStatus.Ok`.
 - `Reason { get; } -> string?` — Why not, in words; null when `AltarClassResult.Ok`.
 - `Status { get; } -> AltarClassStatus` — What happened.
 
-## AltarClassStatus `upcoming` — What an `AltarClasses` call did.
+## AltarClassStatus `0.2.44` — What an `AltarClasses` call did.
 enum: Ok, NotFound, NotAnAltar, PartUnavailable
 
-## AltarRoom `upcoming` — How many more Flame Altars may be marked `AltarClass.Uncounted` now, and why not (`AltarClasses.Room`).
+## AltarRoom `0.2.44` — How many more Flame Altars may be marked `AltarClass.Uncounted` now, and why not (`AltarClasses.Room`).
 - `Available { get; } -> bool` — True when Uncounted works here and its room could be read now; false: `AltarRoom.Reason` says why.
 - `Hard { get; } -> int` — The game's base structures, the hard cap on altars (16 on every build so far); -1 when unknown.
 - `LeftOut { get; } -> int` — The altars Kiln took off the game's count in its last server step (0 before the first).
@@ -50,7 +50,7 @@ enum: Ok, NotFound, NotAnAltar, PartUnavailable
 - `Total { get; } -> int` — How many altars may be left out at the altar limit now: `AltarRoom.Hard` - `AltarRoom.Limit`, never below 0 (a...
 - `Used { get; } -> int` — The altars marked Uncounted whose mod is loaded: each takes one place of `AltarRoom.Total`.
 
-## AltarTeleportRefusedEvent `upcoming` — A player was refused a fast travel to an altar whose class has `AltarClass.NoTeleport` (the teleport was canceled; the player stays where they are).
+## AltarTeleportRefusedEvent `0.2.44` — A player was refused a fast travel to an altar whose class has `AltarClass.NoTeleport` (the teleport was canceled; the player stays where they are).
 - `Altar { get; } -> AltarClassInfo` — The altar and its class.
 - `From { get; } -> WorldPosition` — Where the player was.
 - `Player { get; } -> EntityId` — The player.
@@ -107,10 +107,10 @@ enum: Off, Unlimited, BuildingArea
 - `BuildOutsideBases { get; init; } -> bool` — The player may build outside bases (`PlayerRules.BuildOutsideBases`).
 - `BuildRefund { get; init; } -> double` — The multiplier on what dismantling and undo give back (`PlayerRules.BuildRefund`).
 - `CharacterFlight { get; init; } -> CharacterFlightMode` — The character flight mode in force (`PlayerRules.CharacterFlight`); `CharacterFlightMode.Off` when none.
-- `DecayRadius { get; init; } -> double` `upcoming` — The multiplier on the radius of the player's decay edits (`PlayerRules.DecayRadius`).
+- `DecayRadius { get; init; } -> double` `0.2.44` — The multiplier on the radius of the player's decay edits (`PlayerRules.DecayRadius`).
 - `Denied { get; init; } -> IReadOnlyList<string>` — What the server's limits or unavailable features took away, when they did.
 - `DigDamage { get; init; } -> double` — The multiplier on the damage the player's tools deal to terrain and building blocks (`PlayerRules.DigDamage`).
-- `DigRadius { get; init; } -> double` `upcoming` — The multiplier on the radius of the player's digging (`PlayerRules.DigRadius`), `PlayerRules.ToolRadiusMinimum` to...
+- `DigRadius { get; init; } -> double` `0.2.44` — The multiplier on the radius of the player's digging (`PlayerRules.DigRadius`), `PlayerRules.ToolRadiusMinimum` to...
 - `FallSpeed { get; init; } -> double` `0.2.40` — The multiplier on how fast the character falls outside a glide (`PlayerRules.FallSpeed`), 0 to...
 - `FlightCarriesBody { get; init; } -> bool` — The character goes where the player flew and is put on the ground when the flight ends...
 - `FlyAnywhere { get; init; } -> bool` — The building fly mode works outside bases too (`PlayerRules.FlyAnywhere`).
@@ -132,7 +132,7 @@ enum: Off, Unlimited, BuildingArea
 - `IsDefault { get; } -> bool` — True when nothing differs from the game's own rules.
 - `KeepBuildsOutsideBases { get; init; } -> bool` — What the player builds outside bases is kept in the save (`PlayerRules.KeepBuildsOutsideBases`).
 - `KeepConsumables { get; init; } -> bool` — Used consumables are not removed (`PlayerRules.KeepConsumables`).
-- `MineAnyMaterial { get; init; } -> bool` `upcoming` — The player's tools break any material (`PlayerRules.MineAnyMaterial`).
+- `MineAnyMaterial { get; init; } -> bool` `0.2.44` — The player's tools break any material (`PlayerRules.MineAnyMaterial`).
 - `MinHealth { get; init; } -> double` — The fraction of maximum health the player is kept at least at, 0 to 1 (`PlayerRules.MinHealth`).
 - `MinMana { get; init; } -> double` — The fraction of maximum mana the player is kept at least at, 0 to 1 (`PlayerRules.MinMana`).
 - `MinShroudTime { get; init; } -> double` — The fraction of its maximum the Shroud timer never drops below, 0 to 1 (`PlayerRules.MinShroudTime`).
@@ -141,12 +141,12 @@ enum: Off, Unlimited, BuildingArea
 - `NoFallDamage { get; init; } -> bool` — The player takes no damage from falls (`PlayerRules.NoFallDamage`).
 - `NoGlider { get; init; } -> bool` `0.2.40` — The player cannot open the glider (`PlayerRules.NoGlider`).
 - `static None(EntityId player) -> EffectiveRules` — Rules that change nothing for `player`: the game's own rules.
-- `OvergrowthRadius { get; init; } -> double` `upcoming` — The multiplier on the radius of the player's overgrowth edits (`PlayerRules.OvergrowthRadius`).
+- `OvergrowthRadius { get; init; } -> double` `0.2.44` — The multiplier on the radius of the player's overgrowth edits (`PlayerRules.OvergrowthRadius`).
 - `Player { get; init; } -> EntityId` — The player entity these rules are for.
 - `PlayerCompassDistance { get; init; } -> float?` `0.2.35` — The local viewer's compass radius in metres; null keeps vanilla (200 m).
 - `PlayerNameplateDistance { get; init; } -> float?` `0.2.35` — The local viewer's nameplate radius in metres; null keeps vanilla (70 m).
 - `PlayerNearDistance { get; init; } -> float?` `0.2.35` — The local viewer's near-flag radius in metres; null keeps vanilla (50 m).
-- `RakeRadius { get; init; } -> double` `upcoming` — The multiplier on the radius of the player's flattening (`PlayerRules.RakeRadius`).
+- `RakeRadius { get; init; } -> double` `0.2.44` — The multiplier on the radius of the player's flattening (`PlayerRules.RakeRadius`).
 - `SameAs(EffectiveRules o) -> bool` — The same values, ignoring `EffectiveRules.From`.
 - `SkillCost { get; init; } -> double` `0.2.30` — The factor of the game's price that unlocking a skill node costs, 0 to 1 (`PlayerRules.SkillCost`); 1 when no rule...
 - `UnlimitedGliding { get; init; } -> bool` — The glider never forces the player down for a gameplay reason (`PlayerRules.UnlimitedGliding`).
@@ -208,9 +208,9 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `CharacterFlight { get; init; } -> CharacterFlightMode?` — The character itself flies (not the building spark): airborne, it takes off; jump climbs, sneak sinks, sprint is...
 - `static Creative { get; } -> PlayerRules` — Kiln's built-in "creative" preset: free flight and building anywhere outside other players' bases, nothing costs or...
 - `static CreativeExtras { get; } -> PlayerRules` — What `/creative` requests in addition to the preset where it says nothing.
-- `DecayRadius { get; init; } -> double?` `upcoming` — x the radius in which the player's tools add or remove decay (the game's DecayAdd and DecayRemove edits).
+- `DecayRadius { get; init; } -> double?` `0.2.44` — x the radius in which the player's tools add or remove decay (the game's DecayAdd and DecayRemove edits).
 - `DigDamage { get; init; } -> double?` — x the damage the player's tools deal to terrain and building blocks (1000 breaks anything breakable in one hit...
-- `DigRadius { get; init; } -> double?` `upcoming` — x the radius of the player's digging (the pickaxe and every other tool whose hit removes terrain).
+- `DigRadius { get; init; } -> double?` `0.2.44` — x the radius of the player's digging (the pickaxe and every other tool whose hit removes terrain).
 - `FallSpeed { get; init; } -> double?` `0.2.40` — x how fast the character falls outside a glide (1 = the game's; 0.5 = half as fast, a floaty fall; 0 = it does not...
 - `const FallSpeedLimit = 10 -> double` `0.2.40` — The fastest `PlayerRules.FallSpeed` any rule may give: 10 times the game's.
 - `FlightCarriesBody { get; init; } -> bool?` — The character goes where the player flew: when the flight ends (the fly key, a hit, or the rule ending outside a...
@@ -232,7 +232,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `Invulnerable { get; init; } -> bool?` — No damage from hits (Kiln.Combat's invulnerability).
 - `KeepBuildsOutsideBases { get; init; } -> bool?` — Keep what the player builds outside bases in the save (the game saves terrain only inside bases): Kiln adds those...
 - `KeepConsumables { get; init; } -> bool?` — Used consumables are not removed: fired arrows, thrown items and staff ammunition, food, drinks, potions and...
-- `MineAnyMaterial { get; init; } -> bool?` `upcoming` — The player's tools break any material: where the game refuses a material for its hardness (an unbreakable one, or...
+- `MineAnyMaterial { get; init; } -> bool?` `0.2.44` — The player's tools break any material: where the game refuses a material for its hardness (an unbreakable one, or...
 - `MinHealth { get; init; } -> double?` — Health is kept at least at this fraction of its max (1 = always full).
 - `MinMana { get; init; } -> double?` — Mana is kept at least at this fraction of its max.
 - `MinShroudTime { get; init; } -> double?` — The Shroud timer never drops below this fraction of its max (1 = always full): below it, it recovers at the game's...
@@ -240,16 +240,16 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `NoClip { get; init; } -> bool?` `0.2.2` — The character moves through terrain, blocks and props: it flies as with `PlayerRules.CharacterFlight` (at once, from...
 - `NoFallDamage { get; init; } -> bool?` — No damage from falls, from any height, and no hard-landing stagger (Kiln.Combat's fall event, canceled on the server).
 - `NoGlider { get; init; } -> bool?` `0.2.40` — The player cannot open the glider: the game's own check of whether the glider may open (a glider equipped, in the...
-- `OvergrowthRadius { get; init; } -> double?` `upcoming` — x the radius in which the player's tools add or remove overgrowth (the game's OvergrowthAdd and OvergrowthRemove edits).
+- `OvergrowthRadius { get; init; } -> double?` `0.2.44` — x the radius in which the player's tools add or remove overgrowth (the game's OvergrowthAdd and OvergrowthRemove edits).
 - `PlayerCompassDistance { get; init; } -> float?` `0.2.35` — Other players' compass marks within this horizontal distance, in metres.
 - `PlayerNameplateDistance { get; init; } -> float?` `0.2.35` — Other players' nameplates within this three-axis distance, in metres.
 - `PlayerNearDistance { get; init; } -> float?` `0.2.35` — The client UI's near-player flag within this three-axis distance, in metres.
 - `Problems() -> IReadOnlyList<string>` — Out-of-range values, by member name; empty when the rules are fine.
-- `RakeRadius { get; init; } -> double?` `upcoming` — x the radius of the player's flattening (the rake: the game's Flatten and FlattenHorizontal edits).
+- `RakeRadius { get; init; } -> double?` `0.2.44` — x the radius of the player's flattening (the rake: the game's Flatten and FlattenHorizontal edits).
 - `SkillCost { get; init; } -> double?` `0.2.30` — What unlocking a skill node costs, as a factor of the game's points: 0 = free, 0.5 = half, null = the game's.
 - `ToJson() -> string` — These rules as indented JSON with camelCase members; members that are not set are left out.
-- `const ToolRadiusLimit = 4 -> double` `upcoming` — The largest tool radius factor any rule may give (`PlayerRules.DigRadius`, `PlayerRules.RakeRadius`...
-- `const ToolRadiusMinimum = 0.25 -> double` `upcoming` — The smallest tool radius factor any rule may give: a quarter of the game's radius.
+- `const ToolRadiusLimit = 4 -> double` `0.2.44` — The largest tool radius factor any rule may give (`PlayerRules.DigRadius`, `PlayerRules.RakeRadius`...
+- `const ToolRadiusMinimum = 0.25 -> double` `0.2.44` — The smallest tool radius factor any rule may give: a quarter of the game's radius.
 - `UnlimitedGliding { get; init; } -> bool?` — The glider never forces the player down for a gameplay reason: gliding costs no stamina and does not end when...
 - `Water { get; init; } -> WaterRule?` — The player's water containers get water back (Kiln.Items' refill policies).
 - `With(PlayerRules other) -> PlayerRules` — These rules with every member `other` sets taking its place.
@@ -262,13 +262,13 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `Before { get; } -> EffectiveRules` — The player's rules before the change.
 - `Player { get; } -> EntityId` — The player entity whose rules changed.
 
-## PlayerRuleZoneChangedEvent `upcoming` — The rule zone that decides where a player stands changed (they walked in or out, or a zone changed around them).
+## PlayerRuleZoneChangedEvent `0.2.44` — The rule zone that decides where a player stands changed (they walked in or out, or a zone changed around them).
 - `From { get; } -> RuleZoneInfo?` — The zone before; null: none.
 - `Player { get; } -> EntityId` — The player.
 - `Rules { get; } -> ZoneRules` — The rules of `PlayerRuleZoneChangedEvent.To` that apply to this player (`ZoneRules.None` when exempt or none).
 - `To { get; } -> RuleZoneInfo?` — The zone now; null: none.
 
-## RuleExemptions `upcoming` — Who a rule does not apply to.
+## RuleExemptions `0.2.44` — Who a rule does not apply to.
 - `Admins { get; init; } -> bool` — Players Kiln.Permissions counts as admins (an admin group, the game's admin rights).
 - `Groups { get; init; } -> IReadOnlyCollection<string>` — Players in any of these Kiln.Permissions groups (`kiln/config/permissions.json`: their own, their server user...
 - `static None { get; } -> RuleExemptions` — No exemptions (only the host).
@@ -283,15 +283,15 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `const ChannelName = "kiln:rules" -> string` — The network channel a player's game applies its rules from (flight and the build cursor).
 - `static ClientOf(EntityId player) -> RulesClient` — Whether a player's game applies the client-side half of the rules (flight, the build cursor).
 - `static DefinePreset(string name, PlayerRules rules) -> IDisposable` — Defines a preset for as long as the calling mod is loaded (a server file of the same name wins).
-- `static MineAnyMaterialAvailable { get; } -> bool` `upcoming` — True when this build can let a player's tools break any material (the capability `Rules.MineAnyMaterialCapability`).
-- `const MineAnyMaterialCapability = "rules.mine_any" -> string` `upcoming` — The capability of `PlayerRules.MineAnyMaterial`: inside kiln.rules' terrain damage hook (with...
+- `static MineAnyMaterialAvailable { get; } -> bool` `0.2.44` — True when this build can let a player's tools break any material (the capability `Rules.MineAnyMaterialCapability`).
+- `const MineAnyMaterialCapability = "rules.mine_any" -> string` `0.2.44` — The capability of `PlayerRules.MineAnyMaterial`: inside kiln.rules' terrain damage hook (with...
 - `static Of(EntityId player) -> EffectiveRules` — A player's rules as they stand now (every rule set that applies, combined, the server's limits held).
 - `static Policy { get; } -> RulesPolicy` — The server's limits on everyone's rules (`<configDir>/rules.json`; edits apply within a second).
 - `static Preset(string name) -> PlayerRules?` — A named set of rules: `<configDir>/rules/<name>.json` on this server first, then one a mod defined...
 - `static Presets { get; } -> IReadOnlyList<string>` — Names of every preset: the server's files, the mods', Kiln's.
 - `static Status() -> RulesStatus?` — The native hooks' state and counters (null when kiln.rules is not loaded).
-- `static ToolRadiusAvailable { get; } -> bool` `upcoming` — True when this build scales the radius of a player's terraforming (the capability `Rules.ToolRadiusCapability`).
-- `const ToolRadiusCapability = "rules.tool_radius" -> string` `upcoming` — The capability of the tool radius rules (`PlayerRules.DigRadius`, `PlayerRules.RakeRadius`...
+- `static ToolRadiusAvailable { get; } -> bool` `0.2.44` — True when this build scales the radius of a player's terraforming (the capability `Rules.ToolRadiusCapability`).
+- `const ToolRadiusCapability = "rules.tool_radius" -> string` `0.2.44` — The capability of the tool radius rules (`PlayerRules.DigRadius`, `PlayerRules.RakeRadius`...
 
 ## RulesClient — Whether a player's game applies the client-side half of the rules.
 enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
@@ -339,7 +339,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `AllowIgnoreTooFarAway { get; set; } -> bool` `0.2.35` — Players may build farther away than the game's reach (`PlayerRules.IgnoreTooFarAway`).
 - `AllowInvulnerable { get; set; } -> bool` — Players may be made invulnerable (`PlayerRules.Invulnerable`).
 - `AllowKeepConsumables { get; set; } -> bool` — Allows requesting `PlayerRules.KeepConsumables`: arrows, ammunition, food and potions are not used up.
-- `AllowMineAnyMaterial { get; set; } -> bool` `upcoming` — A player's tools may break any material (`PlayerRules.MineAnyMaterial`).
+- `AllowMineAnyMaterial { get; set; } -> bool` `0.2.44` — A player's tools may break any material (`PlayerRules.MineAnyMaterial`).
 - `AllowNoClip { get; set; } -> bool` `0.2.2` — A player may move through terrain, blocks and props (`PlayerRules.NoClip`, also `/noclip`).
 - `AllowNoFallDamage { get; set; } -> bool` — Falls may do no damage for a player (`PlayerRules.NoFallDamage`).
 - `AllowUnlimitedGliding { get; set; } -> bool` — Gliding may cost no stamina for a player (`PlayerRules.UnlimitedGliding`).
@@ -351,7 +351,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `MaxManaFloor { get; set; } -> double` — The highest mana floor any rule may keep, 0 to 1 (1 is full).
 - `MaxShroudFloor { get; set; } -> double` — The highest Shroud timer floor any rule may keep, 0 to 1 (1 is full).
 - `MaxStaminaFloor { get; set; } -> double` — The highest stamina floor any rule may keep, 0 to 1 (1 is full).
-- `MaxToolRadius { get; set; } -> double` `upcoming` — The largest tool radius factor any rule may give (`PlayerRules.DigRadius`, `PlayerRules.RakeRadius`...
+- `MaxToolRadius { get; set; } -> double` `0.2.44` — The largest tool radius factor any rule may give (`PlayerRules.DigRadius`, `PlayerRules.RakeRadius`...
 - `MinBuildCost { get; set; } -> double` — The lowest building cost multiplier any rule may give, 0 to 1000 (0 allows free building).
 - `MinSkillCost { get; set; } -> double` `0.2.30` — The lowest `PlayerRules.SkillCost` any rule set may bring a player to, 0 to 1 (default 0: skills may be made free; 1...
 
@@ -381,8 +381,8 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `KeptConsumables { get; init; } -> bool` — The two consume removals (KeepConsumables: fired arrows, thrown items, staff ammunition).
 - `KeptFoodAndPotions { get; init; } -> bool` — The buff item's consume removal (KeepConsumables: food, drinks, potions, bandages).
 - `MapReveal { get; init; } -> bool` — Game client: the fog of war's discover call (the creative menu's map reveal).
-- `MineAnyHits { get; init; } -> ulong` `upcoming` — Materials `PlayerRules.MineAnyMaterial` made a hit damage so far.
-- `MineAnyMaterial { get; init; } -> bool` `upcoming` — `PlayerRules.MineAnyMaterial` works on this build (inside `RulesStatus.Mining`'s terrain damage hook).
+- `MineAnyHits { get; init; } -> ulong` `0.2.44` — Materials `PlayerRules.MineAnyMaterial` made a hit damage so far.
+- `MineAnyMaterial { get; init; } -> bool` `0.2.44` — `PlayerRules.MineAnyMaterial` works on this build (inside `RulesStatus.Mining`'s terrain damage hook).
 - `Mining { get; init; } -> bool` — The dig damage hook works (DigDamage).
 - `NoClip { get; init; } -> bool` `0.2.2` — NoClip's hook on the character's collision step (NoClip; only ever on with `RulesStatus.CharacterFlight`).
 - `NoGlider { get; init; } -> bool` `0.2.40` — The glider's eligibility check (`PlayerRules.NoGlider`; player_can_trigger_glider) is available on this build.
@@ -391,12 +391,12 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `RefundsScaled { get; init; } -> ulong` — Material lists scaled when dismantling and undoing.
 - `ShroudHeld { get; init; } -> ulong` — Shroud timer steps held or recovered instead of draining.
 - `ShroudTimer { get; init; } -> bool` — The Shroud timer's hook (FreezeShroudTimer, MinShroudTime).
-- `ToolRadius { get; init; } -> bool` `upcoming` — The terraforming link of the tool radius rules (`PlayerRules.DigRadius` and the others; TerraformImpact) is installed.
-- `ToolsScaled { get; init; } -> ulong` `upcoming` — Terraforming hits whose radius (and a dig's damage) a tool radius rule scaled so far.
-- `ToolsSkipped { get; init; } -> ulong` `upcoming` — Terraforming hits of a player with a tool radius rule left as the game's: their arguments did not read as the game's...
+- `ToolRadius { get; init; } -> bool` `0.2.44` — The terraforming link of the tool radius rules (`PlayerRules.DigRadius` and the others; TerraformImpact) is installed.
+- `ToolsScaled { get; init; } -> ulong` `0.2.44` — Terraforming hits whose radius (and a dig's damage) a tool radius rule scaled so far.
+- `ToolsSkipped { get; init; } -> ulong` `0.2.44` — Terraforming hits of a player with a tool radius rule left as the game's: their arguments did not read as the game's...
 - `ZoneForced { get; init; } -> ulong` — Building-zone tests turned to "near a base".
 
-## RuleZone `upcoming` — A rule zone: an area and the rules that hold in it.
+## RuleZone `0.2.44` — A rule zone: an area and the rules that hold in it.
 - `Altar { get; init; } -> EntityId` — A Flame Altar (as `Build.Bases` lists it): the zone is its build area, followed as it changes.
 - `Center { get; init; } -> WorldPosition` — The centre of a sphere or a cylinder.
 - `Exempt { get; init; } -> RuleExemptions` — Who the rules do not apply to (the host always).
@@ -410,7 +410,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `Shape { get; init; } -> ZoneShape` — The shape (default a box).
 - `VisitorKinds { get; init; } -> InteractionKinds` — `ZoneRules.VisitorsOnly`: which hosts its interaction and item-move refusals cover (default all...
 
-## RuleZoneInfo `upcoming` — A rule zone as it stands.
+## RuleZoneInfo `0.2.44` — A rule zone as it stands.
 - `Active { get; } -> bool` — True while it decides its area: its mod is loaded and its area is known (an altar's zone needs the altar).
 - `DisplayName { get; } -> string` — Its name for players: `RuleZone.Name`, else the key.
 - `Enforced { get; } -> ZoneRules` — The rules enforced now (a rule waits while its mechanism is being installed, or is off on this build).
@@ -423,7 +423,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `Volume { get; } -> double` — Its volume in cubic metres: what "the smallest wins" compares.
 - `Zone { get; } -> RuleZone` — The zone as set.
 
-## RuleZoneRefusedEvent `upcoming` — A rule zone stopped a player (Kiln's post, after the game refused it or Kiln moved the respawn): show "a rule stopped you".
+## RuleZoneRefusedEvent `0.2.44` — A rule zone stopped a player (Kiln's post, after the game refused it or Kiln moved the respawn): show "a rule stopped you".
 - `Action { get; } -> GameplayActions` — The action kiln.gameplay refused (`GameplayActions.None` for a respawn).
 - `MovedTo { get; } -> WorldPosition?` — `ZoneRules.NoRespawn`: where Kiln sent the player instead; null when it had nowhere to send them (no earlier allowed...
 - `Player { get; } -> EntityId` — The player.
@@ -431,13 +431,13 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `Rule { get; } -> ZoneRules` — The rule that stopped it: `ZoneRules.NoBuilding`, `ZoneRules.NoTerraforming`, `ZoneRules.VisitorsOnly` or...
 - `Zone { get; } -> RuleZoneInfo` — The zone that decided there.
 
-## RuleZoneResult `upcoming` — The result of a `RuleZones` call.
+## RuleZoneResult `0.2.44` — The result of a `RuleZones` call.
 - `Key { get; } -> string` — The zone's key.
 - `Ok { get; } -> bool` — True when `RuleZoneResult.Status` is `RuleZoneStatus.Ok`.
 - `Reason { get; } -> string?` — Why not, in words; null when `RuleZoneResult.Ok`.
 - `Status { get; } -> RuleZoneStatus` — What happened.
 
-## RuleZones `upcoming` — Rule zones: areas with switchable rules (no building, no terraforming, no glider, no respawn, visitors only), exemptions by permission group, and one zone deciding...
+## RuleZones `0.2.44` — Rule zones: areas with switchable rules (no building, no terraforming, no glider, no respawn, visitors only), exemptions by permission group, and one zone deciding...
 - `static All { get; } -> IReadOnlyList<RuleZoneInfo>` — Every mod's zones, in the order they were made.
 - `static At(WorldPosition position) -> RuleZoneInfo?` — The zone that decides at `position` (the smallest active zone there, ties to the newest); null: none.
 - `static Available { get; } -> bool` — True when rule zones work here (`RuleZones.Capability`).
@@ -449,7 +449,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `static RulesFor(EntityId player, WorldPosition position) -> ZoneRules` — The rules that apply to `player` at `position`: the deciding zone's rules, `ZoneRules.None` when the player is...
 - `static Set(string key, RuleZone zone) -> RuleZoneResult` — Sets the calling mod's zone `key`, replacing the zone it had under that key (a replaced zone keeps its place in the...
 
-## RuleZoneStatus `upcoming` — What a `RuleZones` call did.
+## RuleZoneStatus `0.2.44` — What a `RuleZones` call did.
 enum: Ok, NotFound, RuleUnavailable, NoAltar, TooMany
 
 ## WaterRule — Water a player's containers get back (Kiln.Items' refill policies, on the player's inventories).
@@ -459,5 +459,5 @@ enum: Ok, NotFound, RuleUnavailable, NoAltar, TooMany
 - `KeepsFull { get; } -> bool` — True when the water never runs out: `WaterRule.ChargesPerSecond` is infinite.
 - `static Rate(double chargesPerSecond, params string[] items) -> WaterRule` — A rule that gives water back at a fixed rate.
 
-## ZoneRules `upcoming` — The rules a `RuleZone` holds, each a switch.
+## ZoneRules `0.2.44` — The rules a `RuleZone` holds, each a switch.
 enum: None, NoBuilding, NoTerraforming, NoGlider, NoRespawn, VisitorsOnly

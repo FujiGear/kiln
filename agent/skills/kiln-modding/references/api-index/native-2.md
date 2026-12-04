@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.43): part 2 of 4
+# Native ABI rows (mod API 0.2.44): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -81,14 +81,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay.h `KilnGameplayApi.component_change` @120 `0.2.0` — Queues one change of an interaction-offer component on 'entity' (never a player).
 - kiln_gameplay.h `KilnGameplayApi.request_build` @128 `0.2.4` — First-use build interest, AnyThread.
 - kiln_gameplay.h `KilnGameplayApi.request_hooks` @136 `0.2.4` — AnyThread.
-- kiln_gameplay.h `KilnGameplayApi.zone_denies_sphere` @144 `upcoming` — --- added later in v1 (since 0.2.0-dev.32.16): check header.size --- Would 'action' (one...
+- kiln_gameplay.h `KilnGameplayApi.zone_denies_sphere` @144 `0.2.44` — --- added later in v1 (since 0.2.0-dev.32.16): check header.size --- Would 'action' (one...
 
 ## services/kiln_gameplay_hammer.h — service `kiln.gameplay.hammer`
 ### KilnGameplayHammerApi — 40 bytes
-- kiln_gameplay_hammer.h `KilnGameplayHammerApi.set` @8 `upcoming` — Sets 'player''s material (a voxel material id, 1..255) for the hammer's placements in the live server world.
-- kiln_gameplay_hammer.h `KilnGameplayHammerApi.clear` @16 `upcoming` — Takes away 'player''s material if 'owner' set it (player 0: every one 'owner' set).
-- kiln_gameplay_hammer.h `KilnGameplayHammerApi.get` @24 `upcoming` — 'player''s material and the owner that set it (either out may be NULL).
-- kiln_gameplay_hammer.h `KilnGameplayHammerApi.status` @32 `upcoming` — A copy of the counters.
+- kiln_gameplay_hammer.h `KilnGameplayHammerApi.set` @8 `0.2.44` — Sets 'player''s material (a voxel material id, 1..255) for the hammer's placements in the live server world.
+- kiln_gameplay_hammer.h `KilnGameplayHammerApi.clear` @16 `0.2.44` — Takes away 'player''s material if 'owner' set it (player 0: every one 'owner' set).
+- kiln_gameplay_hammer.h `KilnGameplayHammerApi.get` @24 `0.2.44` — 'player''s material and the owner that set it (either out may be NULL).
+- kiln_gameplay_hammer.h `KilnGameplayHammerApi.status` @32 `0.2.44` — A copy of the counters.
 
 ## services/kiln_gameplay_protect.h — service `kiln.gameplay.protect`
 ### KilnGameplayProtectApi — 72 bytes
@@ -422,9 +422,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_net_holds.h — service `kiln.net.holds`
 ### KilnNetHoldsApi — 32 bytes
-- kiln_net_holds.h `KilnNetHoldsApi.status` @8 `upcoming`
-- kiln_net_holds.h `KilnNetHoldsApi.hold` @16 `upcoming` — Holds 'entity' back from every player's game but the local machine's and those of 'seen_by' (player...
-- kiln_net_holds.h `KilnNetHoldsApi.release` @24 `upcoming` — Lets 'entity' go: the games it was kept from get it queued again (when it is still relevant to them).
+- kiln_net_holds.h `KilnNetHoldsApi.status` @8 `0.2.44`
+- kiln_net_holds.h `KilnNetHoldsApi.hold` @16 `0.2.44` — Holds 'entity' back from every player's game but the local machine's and those of 'seen_by' (player...
+- kiln_net_holds.h `KilnNetHoldsApi.release` @24 `0.2.44` — Lets 'entity' go: the games it was kept from get it queued again (when it is still relevant to them).
 
 ## services/kiln_npcai.h — service `kiln.npcai`
 ### KilnNpcAiApi — 104 bytes
