@@ -12,7 +12,7 @@
 //    be done the kept write is refused. Otherwise a kept write of exactly the transient value, followed by a crash before
 //    the next compaction, would leave a record that the next start's put-back reads as "still transient" and undoes. A
 //    kept write that touches no journaled cell costs one map lookup per block. If its commit then faults, the blocks it
-//    did not commit get their records back (`undo_kept`).
+//    did not commit get their records back (`undo_write`).
 //  - Other changes (the put-back's settling, retiring put-back cells) are recorded the same way but best effort: if that
 //    fails the journal on disk says more than memory (a superset of cells that hold their earlier value again), which the
 //    put-back's per-cell rule makes harmless, and the next compaction writes the truth.
@@ -94,14 +94,16 @@ public:
     // cells it sets (`addressed`). True when the change is on disk (or there was nothing to record); false when it could
     // not be (no world, the journal is full, the disk refused): the write must then not commit. `why` says why.
     bool note_transient(const int32_t wo[3], const uint32_t wd[3], const Cell* old, const Cell* cur, const uint8_t* addressed,
-                        std::string* why);
+                        std::string* why, const std::vector<Key>* blocks = nullptr,
+                        std::vector<std::pair<Key, Entry>>* undo = nullptr);
     // A kept write, BEFORE it commits: the journaled cells it sets leave the journal, on disk first. True when that is
     // done (or no journaled cell is touched: nothing is written); false when it could not be on disk: the kept write must
-    // then not commit (`why`). `undo` gets the blocks' earlier states, for undo_kept.
+    // then not commit (`why`). `undo` gets the blocks' earlier states, for undo_write.
     bool note_kept_before(const int32_t wo[3], const uint32_t wd[3], const uint8_t* addressed,
-                          std::vector<std::pair<Key, Entry>>* undo, std::string* why);
-    // The kept write's commit faulted: the blocks of `undo` in `keys` (dirty, not committed) get their states back.
-    void undo_kept(const std::vector<std::pair<Key, Entry>>& undo, const std::vector<Key>& keys);
+                          std::vector<std::pair<Key, Entry>>* undo, std::string* why, const std::vector<Key>* blocks = nullptr);
+    // With blocks supplied, the inputs are dense arrays of the listed distinct blocks instead of one box.
+    // After a commit fault, the original states of the uncommitted blocks in keys are put back.
+    void undo_write(const std::vector<std::pair<Key, Entry>>& undo, std::vector<Key> keys);
 
     // Up to `max` blocks with pending cells, round robin, as copies (the put-back reads and commits without the lock).
     std::vector<std::pair<Key, Entry>> pending_work(size_t max);

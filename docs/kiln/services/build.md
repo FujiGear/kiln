@@ -616,8 +616,8 @@ writer touch only the blocks they fall in, each once. `Build.PatchesAvailable` /
 - `new BuildPatchSet(Build.Grid)` collects cells on any thread (each `Add` takes the set's lock): `Add(cell, after,
   expected?)` or `Add(box, after, expected, mask)`. It bins them into the engine's commit blocks (`VoxelGrid.BlockEdge`,
   8 cells, from the native grid). A cell with an expected value is a compare-and-write: it is written only while the
-  world still holds that value when its block commits; one that changed since is left as it is and counted
-  (`CellsKept`). Adding a cell again replaces it; a cell whose expected value equals its new value is dropped.
+  world still holds that value when its block commits. A mismatched cell is left alone and counted in `CellsKept`
+  if it also differs from the requested value. Adding a cell again replaces it; a cell whose expected value equals its new value is dropped.
   `Blocks`, `Cells`, `Bounds`, `Progress` and `DisplayName` read on any thread. The first apply seals the set.
 - `Build.ApplyPatches(set, maxBlocks, options)` (tick) applies the next blocks, at most `maxBlocks`, in **one native call**
   (`write_blocks`): per block read, set, commit once when a cell changed, read back. Call it again until
@@ -625,11 +625,11 @@ writer touch only the blocks they fall in, each once. `Build.PatchesAvailable` /
   `BuildEditingEvent`/`BuildEditEvent` (kind `Write`) over the box of its blocks' cells and one history entry. Pass a
   transaction's `Options` to join it, so the whole set undoes as one. Bases and zones are checked on every block's changed
   cells before anything commits: a refusal (`Refusal`, `Reason`) writes nothing of the call and the set stays where it
-  was. The call stops at the first block whose tiles are not loaded (`Waiting`; the blocks before it went). When that is
-  the first block, nothing is posted, so polling each step while tiles stream in is quiet. The call never waits, so
-  `LoadTimeout` plays no part. Save rules (`Transient`,
-  `GameSave`) are as for `Write`. `Unloaded` writes regardless. No `DryRun`. A writer fault throws `BuildException`
-  after recording the done blocks (and what changed of the faulted one) in the history entry.
+  was. The call stops at the first block that needs tiles (`Waiting`) and applies the blocks before it. A missing
+  first block detected before editing posts no events. The caller retries on a later tick. `Unloaded` bypasses
+  streaming for blocks without expected cells. `Transient` and `GameSave` follow `Write`'s save rules.
+  A writer fault throws `BuildException` after journaling the finished blocks and any changes that could be read
+  from the faulted block. Edit callbacks can prepare or apply other sets. Reapplying the active set throws.
 - `Build.StartPatchJob(set, options)` queues a `BuildJob` (same options rules as `StartJob`, so
   `LoadTimeout = Timeout.InfiniteTimeSpan` waits for tiles without an end) that walks only the set's
   blocks on the shared job budget or its own pace (`CellsPerTick`, `MillisecondsPerTick`), whole blocks a slice (one

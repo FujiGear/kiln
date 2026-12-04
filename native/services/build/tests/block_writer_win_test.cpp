@@ -11,7 +11,7 @@ namespace {
 KilnVoxel cells[16*16*16]{};
 uint64_t grid_data[7]{},wrapper[2]{},base_list[2]{};
 uint8_t editor[1024]{};
-bool readable_bases=true,on_tick=true,ready_ok=true;int commits=0,fail_commit=0;KilnEntity seen_actor=0;
+bool readable_bases=true,on_tick=true,ready_ok=true,deny_later_zone=false;int commits=0,fail_commit=0,unavailable_after_commit=-1,unavailable_x=-1;KilnEntity seen_actor=0;
 uint32_t session_state=KILN_SESSION_HOST;bool session_live=true;
 uint64_t session_id=1;
 int cap_lookups=0,cap_reports=0;bool fail_report=false;
@@ -29,7 +29,11 @@ uintptr_t KILN_CALL singleton(uintptr_t,KilnStr name){
     return kb::sv(name)=="ecs::VoxelGrid"?reinterpret_cast<uintptr_t>(grid_data):reinterpret_cast<uintptr_t>(base_list);
 }
 KilnResult KILN_CALL session(KilnSessionInfo* s){s->state=session_state;s->lifecycle=session_live?1:0;s->worlds[KILN_WORLD_SERVER]=123;s->sessions[KILN_WORLD_SERVER]=session_id;return KILN_OK;}
-bool KILN_CALL zone_check(KilnEntity actor,KilnVec3,uint32_t,uint32_t*){seen_actor=actor;return false;}
+bool KILN_CALL zone_check(KilnEntity actor,KilnVec3 p,uint32_t,uint32_t* zone){
+    seen_actor=actor;
+    if(!deny_later_zone || p.x<4) return false;
+    *zone=17;return true;
+}
 void native_write(uintptr_t,void* p,const uint32_t* d,const int32_t* o){
     ++commits;const auto* span=static_cast<kb::CellSpan*>(p);size_t j=0;
     for(uint32_t z=0;z<d[2];++z)for(uint32_t y=0;y<d[1];++y)for(uint32_t x=0;x<d[0];++x)
@@ -51,7 +55,7 @@ bool seh_read(uintptr_t,ReadRequest* r,uintptr_t,bool* ok){size_t j=0;
         r->data[j++]=r->origin[0]<0 || r->origin[1]<0 || r->origin[2]<0 ||
             r->origin[0]+x>=16 || r->origin[1]+y>=16 || r->origin[2]+z>=16?0:
             cells[at(r->origin[0]+x,r->origin[1]+y,r->origin[2]+z)];
-    *ok=true;return true;
+    *ok=ready_ok && commits!=unavailable_after_commit && r->origin[0]!=unavailable_x;return true;
 }
 bool seh_ready(uintptr_t,uintptr_t,float*,bool* ok){*ok=ready_ok;return true;}
 // fail_commit = n: the n-th commit from now faults (the writer's SEH guard caught it)
@@ -63,7 +67,7 @@ void regions_keep(const int32_t*,const uint32_t*){++keeps;}
 KilnResult transient_kept_before(const int32_t*,const uint32_t*,const uint8_t*){++kept_before;return KILN_OK;}
 KilnResult transient_note_before(const int32_t*,const uint32_t*,const KilnVoxel*,const KilnVoxel*,const uint8_t*){return KILN_OK;}
 int kept_failed_blocks=-1;
-void transient_kept_failed(const std::vector<std::array<int32_t,3>>& rest){kept_failed_blocks=static_cast<int>(rest.size());}
+void transient_write_failed(const std::vector<std::array<int32_t,3>>& rest){kept_failed_blocks=static_cast<int>(rest.size());}
 // write_blocks (since 0.2.0-dev.32.18): its once-a-call forms
 int note_blocks=0,kept_blocks_calls=0,block_keeps=0;size_t block_keep_count=0;
 KilnResult transient_note_before_blocks(const std::vector<std::array<int32_t,3>>&,const KilnVoxel*,const KilnVoxel*,const uint8_t*){++note_blocks;return KILN_OK;}
@@ -124,6 +128,8 @@ int main(){
         md[0]=KILN_BUILD_CELL_WRITE;nv[0]=a;               // block 0 (0,0,0) = world (0,8,8)
         md[B]=KILN_BUILD_CELL_EXPECT;nv[B]=b;              // block 1 (0,0,0) = world (8,8,8): holds c, not 0: kept
         md[B+1]=KILN_BUILD_CELL_EXPECT;nv[B+1]=b;          // block 1 (1,0,0) = world (9,8,8): holds the expected 0: written
+        cells[at(10,8,8)]=b;                              // mismatch, but already the requested value
+        md[B+2]=KILN_BUILD_CELL_EXPECT;nv[B+2]=b;
         md[2*B+5]=KILN_BUILD_CELL_WRITE;nv[2*B+5]=0;       // block 2 (5,0,0) = world (5,8,0): already 0
         KilnBuildBlockWrite bw{};bw.size=sizeof bw;bw.flags=KILN_BUILD_F_IN_BASES;bw.edge=8;bw.count=3;bw.origins=org.data();
         bw.cells=nv.data();bw.modes=md.data();bw.expected=ex.data();bw.before=bef.data();bw.after=aft.data();
@@ -161,17 +167,36 @@ int main(){
         readable_bases=true;bw.flags=KILN_BUILD_F_IN_BASES|KILN_BUILD_F_RESPECT_ZONES;  // g_gameplay is gone (above)
         check(kb::vox_write_blocks(&bw,&br,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_REVOKED && (br.flags&KILN_BUILD_R_ZONE) && br.at==0 &&
               commits==c1,"missing zone checks refuse every block of a RESPECT_ZONES call");
+        kb::g_gameplay=&gameplay;deny_later_zone=true;
+        md[B+2]=KILN_BUILD_CELL_WRITE;nv[B+2]=a;
+        check(kb::vox_write_blocks(&bw,&br,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_REVOKED && (br.flags&KILN_BUILD_R_ZONE) &&
+              br.at==1 && br.zone==17 && br.done==0 && commits==c1 && cells[at(0,8,8)]==a,
+              "a zone in the later block refuses the entire batch before the earlier commit");
+        deny_later_zone=false;kb::g_gameplay=nullptr;
         bw.flags=KILN_BUILD_F_IN_BASES;
         // tiles not loaded: nothing done, asked for, not an error
         ready_ok=false;
         check(kb::vox_write_blocks(&bw,&br,KILN_GAMEPLAY_DENY_BUILD)==KILN_OK && br.done==0 && (br.flags&KILN_BUILD_R_NOT_LOADED) &&
               commits==c1 && cells[at(0,8,8)]==a,"write_blocks stops at a block whose tiles are not loaded");
         ready_ok=true;
+        bw.flags|=KILN_BUILD_F_UNLOADED;
+        unavailable_x=8;
+        check(kb::vox_write_blocks(&bw,&br,KILN_GAMEPLAY_DENY_BUILD)==KILN_OK && br.done==1 && br.at==1 &&
+              (br.flags&KILN_BUILD_R_NOT_LOADED) && cells[at(10,8,8)]==b,
+              "an unloaded compare waits without touching the block; its predecessor goes through");
+        unavailable_x=-1;
+        bw.flags=KILN_BUILD_F_IN_BASES;
+        nv[0]=b;
+        unavailable_after_commit=commits+2;
+        check(kb::vox_write_blocks(&bw,&br,KILN_GAMEPLAY_DENY_BUILD)==KILN_OK && br.done==3 &&
+              !(br.flags&KILN_BUILD_R_VERIFIED) && aft[0]==b && aft[B+2]==a,
+              "a read-back with missing tiles stays unverified even when the returned cells match");
+        unavailable_after_commit=-1;
         // the writer faults at the second changed block
-        md[B+2]=KILN_BUILD_CELL_WRITE;nv[B+2]=a;fail_commit=2;
+        nv[0]=c;nv[B+2]=b;fail_commit=2;
         check(kb::vox_write_blocks(&bw,&br,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_INTERNAL && br.done==1 && br.at==1 &&
-              br.blocks_written==1 && cells[at(0,8,8)]==c && cells[at(10,8,8)]==0 && kb::kept_failed_blocks==1 && !kb::F.write &&
-              aft[0]==c && bef[B+2]==0,"a writer fault reports the blocks before it as done and gives the rest their records back");
+              br.blocks_written==1 && cells[at(0,8,8)]==c && cells[at(10,8,8)]==a && kb::kept_failed_blocks==2 && !kb::F.write &&
+              aft[0]==c && bef[B+2]==a,"a writer fault reports the blocks before it as done and gives the rest their records back");
         kb::F.write=true;fail_commit=0;
         readable_bases=false;  // as the checks above left it
     }

@@ -11,8 +11,8 @@ namespace Kiln;
 /// <see cref="Build.ApplyPatches"/> or <see cref="Build.StartPatchJob"/>. Fill it on a worker (each Add takes the set's
 /// lock), then apply it on the tick thread: the game's writer then reads, changes and commits only the blocks the set
 /// touches, each once. A cell added with an expected value is a compare-and-write: it is written only while the world still
-/// holds that value when its block commits; a cell that changed since is left as it is and counted in
-/// <see cref="BuildPatchProgress.CellsKept"/>. A cell added without one is written as given. Adding a cell again replaces
+/// holds that value when its block commits. A cell that changed since is left as it is and counted in
+/// <see cref="BuildPatchProgress.CellsKept"/> if it differs from the requested value. A cell added without one is written as given. Adding a cell again replaces
 /// what the set held for it; a cell whose expected value equals its new value changes nothing, so the set drops it (and what
 /// it held for that cell). The first apply seals the set (later Adds throw <see cref="InvalidOperationException"/>); its
 /// blocks then go in the order the set first touched them. Kiln sets no limit on a set's size: it holds a few bytes per cell
@@ -45,7 +45,7 @@ public sealed class BuildPatchSet
     private int _nonEmpty;
     private int _x0 = int.MaxValue, _y0 = int.MaxValue, _z0 = int.MaxValue, _x1 = int.MinValue, _y1 = int.MinValue, _z1 = int.MinValue;
     private bool _boundsStale;  // a cell was dropped: the inclusive corners above may be loose
-    private bool _sealed, _byCalls, _byJob;
+    private bool _sealed, _byCalls, _byJob, _applying;
     private int _next;          // the next block to apply
     private long _cellsDone, _changed, _kept;
     private bool _verified = true;
@@ -55,7 +55,7 @@ public sealed class BuildPatchSet
 
     /// <summary>An empty set for the blocks of <paramref name="grid"/> (<see cref="Build.Grid"/>; its
     /// <see cref="VoxelGrid.BlockEdge"/> bins the cells).</summary>
-    /// <exception cref="ArgumentException">The grid reports no commit block (a kiln.build older than 0.2.0-dev.32.18), or
+    /// <exception cref="ArgumentException">The grid reports no commit block, or
     /// one above 128 cells per edge.</exception>
     public BuildPatchSet(VoxelGrid grid)
     {
@@ -99,7 +99,9 @@ public sealed class BuildPatchSet
     public void Add(CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected = default, ReadOnlySpan<bool> mask = default)
     {
         if (box.IsEmpty) throw new ArgumentException($"cell box {box} is empty", nameof(box));
-        if (after.Length != box.Count) throw new ArgumentException($"{after.Length} cells for a box of {box.Count}", nameof(after));
+        // Check before multiplying: an oversized box can wrap CellBox.Count even inside the coordinate bound.
+        if (box.SizeX > after.Length / box.SizeY / box.SizeZ || after.Length != box.Count)
+            throw new ArgumentException($"{after.Length} cells do not fit box {box}", nameof(after));
         if (!expected.IsEmpty && expected.Length != box.Count)
             throw new ArgumentException($"{expected.Length} expected cells for a box of {box.Count}", nameof(expected));
         if (!mask.IsEmpty && mask.Length != box.Count) throw new ArgumentException($"{mask.Length} mask values for a box of {box.Count}", nameof(mask));
@@ -247,6 +249,18 @@ public sealed class BuildPatchSet
         }
     }
 
+    // BuildEditingEvent and BuildEditEvent handlers run on the tick and can call ApplyPatches again.
+    internal void EnterStep()
+    {
+        lock (_lock)
+        {
+            if (_applying) throw new InvalidOperationException("this patch set is already being applied in the current call");
+            _applying = true;
+        }
+    }
+
+    internal void LeaveStep() { lock (_lock) _applying = false; }
+
     private void SealLocked()
     {
         if (_sealed) return;
@@ -314,7 +328,7 @@ public sealed class BuildPatchSet
     }
 
     /// <summary>Moves past the <paramref name="done"/> blocks from <paramref name="first"/> that a native call finished.</summary>
-    internal void Advance(int first, int done, long changed, long kept, bool verified)
+    internal void Advance(int first, int done, long changed, long kept, bool verified, bool waiting)
     {
         lock (_lock)
         {
@@ -324,6 +338,9 @@ public sealed class BuildPatchSet
             _changed += changed;
             _kept += kept;
             _verified &= verified;
+            _lastWaiting = waiting;
+            _lastRefusal = BuildRefusal.None;
+            _lastZone = 0;
         }
     }
 
@@ -353,11 +370,11 @@ public sealed class BuildPatchProgress
     /// <summary>Blocks still to apply.</summary>
     public int BlocksLeft { get; }
 
-    /// <summary>Cells whose value changed so far.</summary>
+    /// <summary>Cells changed in applied blocks so far, using the intended changes if read-back failed.</summary>
     public long CellsChanged { get; }
 
     /// <summary>Cells added with an expected value that the world no longer held when their block committed, so they were left
-    /// as they are (a later change wins).</summary>
+    /// as they are. Cells that already hold the requested value are excluded.</summary>
     public long CellsKept { get; }
 
     /// <summary>Every block applied so far read back as it was written.</summary>
@@ -382,7 +399,9 @@ public sealed class BuildPatchProgress
     /// null.</summary>
     public string Reason => Refusal switch
     {
+        BuildRefusal.Zone when _zone == uint.MaxValue => "a protection zone denied the edit or zone checks are unavailable",
         BuildRefusal.Zone => $"a protection zone denies the edit (zone {_zone})",
+        BuildRefusal.Base when _zone == 0 => "the player-base mapping is unavailable or unreadable",
         BuildRefusal.Base => $"a block touches a player base (altar {_zone})",
         BuildRefusal.Canceled => "a BuildEditingEvent handler canceled the edit",
         BuildRefusal.None => Waiting ? "waiting for voxel tiles to stream in (asked for)" : "",
@@ -494,6 +513,7 @@ internal static unsafe class BuildPatchNative
     /// <summary>The table with write_blocks when this kiln.build has it, else null.</summary>
     public static TableBlocks* Blocks(BuildNative.Table* t) =>
         t != null && t->Header.Size >= (uint)sizeof(TableBlocks) && sizeof(BlockWrite) == 88 && sizeof(BlockResult) == 48
+            && ((TableBlocks*)t)->WriteBlocks != null
             ? (TableBlocks*)t : null;
 }
 
@@ -507,12 +527,12 @@ public static partial class Build
     /// (kiln.build's block writer, 0.2.0-dev.32.18 or later) and the rows of the reads and writes it makes,
     /// <c>build.read</c> and <c>build.write</c>. Since 0.2.0-dev.32.18.</summary>
     [AnyThread, CapabilityGuard(PatchesCapability, "build.read", "build.write")]
-    public static bool PatchesAvailable
+    public static unsafe bool PatchesAvailable
     {
         get
         {
             Rows.Ensure();
-            return Available && Capabilities.Is(PatchesCapability) && Capabilities.Is("build.read") && Capabilities.Is("build.write");
+            return BuildPatchNative.Blocks(T) != null && Capabilities.Is(PatchesCapability) && Capabilities.Is("build.read") && Capabilities.Is("build.write");
         }
     }
 
@@ -565,7 +585,8 @@ public static partial class Build
     /// changed cells before anything commits, and a refusal writes nothing of the call (the set stays where it was); the save
     /// rule (<see cref="BuildFlags.Transient"/>, <see cref="BuildFlags.GameSave"/>) as for <see cref="Write"/>. The call stops
     /// at the first block whose voxel tiles are not loaded and asks for them (<see cref="BuildPatchProgress.Waiting"/>;
-    /// nothing is posted when that is the first block); <see cref="BuildFlags.Unloaded"/> writes regardless. It never waits,
+    /// unloaded tiles found before editing post no events). <see cref="BuildFlags.Unloaded"/> can skip streaming for a
+    /// block whose cells have no expected values. It never waits,
     /// so <see cref="BuildOptions.LoadTimeout"/> plays no part (the caller calls again; a <see cref="StartPatchJob"/> waits
     /// up to its LoadTimeout). Since 0.2.0-dev.32.18.</para></summary>
     /// <param name="set">The cells to write.</param>
@@ -574,13 +595,13 @@ public static partial class Build
     /// defaults.</param>
     /// <returns>The set's progress after the call.</returns>
     /// <exception cref="ArgumentException">A dry run (there is none), or a set made for another block edge than this world's
-    /// grid.</exception>
+    /// grid, or transient flags combined with Unloaded or GameSave.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBlocks"/> is below 1.</exception>
-    /// <exception cref="InvalidOperationException">A build job applies the set.</exception>
+    /// <exception cref="InvalidOperationException">A build job or a call already in progress applies the set.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="PatchesAvailable"/> is false.</exception>
-    /// <exception cref="BuildException">The game's voxel writer faulted. The blocks before the faulted one are done and in
-    /// the history entry, with the cells of the faulted block that changed.</exception>
-    [TickThreadOnly, RequiresCapability(PatchesCapability)]
+    /// <exception cref="BuildException">A native read, write or save-region error. When journaling, finished blocks and
+    /// any changes that can be read from a partially committed block are recorded before the error is thrown.</exception>
+    [TickThreadOnly, RequiresCapability(PatchesCapability), RequiresCapability("build.read"), RequiresCapability("build.write")]
     public static BuildPatchProgress ApplyPatches(BuildPatchSet set, int maxBlocks, BuildOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(set);
@@ -589,16 +610,25 @@ public static partial class Build
         if (!PatchesAvailable) throw ServiceCaps.Unavailable(PatchesCapability, "block patches cannot be applied on this game build");
         var o = options ?? BuildOptions.Default;
         if ((o.Flags & BuildFlags.DryRun) != 0) throw new ArgumentException("ApplyPatches has no dry run", nameof(options));
+        CheckPatchFlags(o);
+        o.Transaction?.Validate(o);
         CheckEdge(set);
         set.ClaimCalls();
         ApplyPatchStep(set, maxBlocks, o);
         return set.Progress;
     }
 
+    private static void CheckPatchFlags(BuildOptions options)
+    {
+        if ((options.Flags & BuildFlags.Transient) != 0 && (options.Flags & (BuildFlags.Unloaded | BuildFlags.GameSave)) != 0)
+            throw new ArgumentException("a transient patch requires loaded writes and cannot use GameSave", nameof(options));
+    }
+
     private static void CheckEdge(BuildPatchSet set)
     {
-        if (set.BlockEdge != BlockEdge)
-            throw new ArgumentException($"the set's blocks have an edge of {set.BlockEdge} cells, this world's grid has {BlockEdge}", nameof(set));
+        var edge = G.BlockEdge;
+        if (set.BlockEdge != edge)
+            throw new ArgumentException($"the set's blocks have an edge of {set.BlockEdge} cells, this world's grid has {edge}", nameof(set));
     }
 
     // What one native call of a set's blocks did (ApplyPatches, a patch job's slice).
@@ -611,9 +641,14 @@ public static partial class Build
     // per changed block, whole; into o's transaction when it has one) and the set's progress.
     internal static PatchStep ApplyPatchStep(BuildPatchSet set, int maxBlocks, BuildOptions o)
     {
-        var step = ApplyPatchStepCore(set, maxBlocks, o);
-        set.Note(step.Waiting, step.Refusal, step.Zone);
-        return step;
+        set.EnterStep();
+        try
+        {
+            var step = ApplyPatchStepCore(set, maxBlocks, o);
+            if (step.Done == 0) set.Note(step.Waiting, step.Refusal, step.Zone);
+            return step;
+        }
+        finally { set.LeaveStep(); }
     }
 
     private static unsafe PatchStep ApplyPatchStepCore(BuildPatchSet set, int maxBlocks, BuildOptions o)
@@ -634,7 +669,9 @@ public static partial class Build
             var at = set.OriginAt(first);
             int* ro = stackalloc int[3] { at.X, at.Y, at.Z };
             uint* rd = stackalloc uint[3] { (uint)edge, (uint)edge, (uint)edge };
-            if (t->Ready(ro, rd) != BuildNative.Ok) return new(0, 0, true, true, BuildRefusal.None, 0);
+            var ready = t->Ready(ro, rd);
+            if (ready == BuildNative.Unavailable) return new(0, 0, true, true, BuildRefusal.None, 0);
+            Check(ready, "check patch tiles");
         }
         var n = count * per;
         var origins = new int[3 * count];
@@ -647,7 +684,7 @@ public static partial class Build
         {
             var bounds = set.Fill(first, count, origins, cells, modes, expected);
             if (!Editing(BuildEditKind.Write, bounds, o)) return new(0, 0, false, true, BuildRefusal.Canceled, 0);
-            var entry = o.Journal ? Journal.Begin(BuildEditKind.Write, o) : null;
+            var entry = o.Journal ? Journal.Begin(BuildEditKind.Write, o, composeChangesOnly: true) : null;
             var originBytes = System.Text.Encoding.UTF8.GetBytes(Caller);
             BuildPatchNative.BlockWrite w = default;
             w.Size = (uint)sizeof(BuildPatchNative.BlockWrite);
@@ -657,6 +694,7 @@ public static partial class Build
             w.Actor = o.Actor.Value;
             BuildPatchNative.BlockResult r = default;
             r.Size = (uint)sizeof(BuildPatchNative.BlockResult);
+            r.At = uint.MaxValue;  // an ABI failure before the native writer fills the result identifies no block
             int rc;
             fixed (int* po = origins)
             fixed (Voxel* pc = cells)
@@ -674,6 +712,7 @@ public static partial class Build
             {
                 // checked on every block before any commit: nothing of the call was written
                 var refusal = (r.Flags & BuildNative.RZone) != 0 ? BuildRefusal.Zone : BuildRefusal.Base;
+                set.Note(false, refusal, r.Zone);
                 Finish(BuildEditKind.Write, bounds, o, new BuildResult(0, 0, false, false, bounds, 0, refusal, r.Zone), entry);
                 return new(0, 0, false, true, refusal, r.Zone);
             }
@@ -691,7 +730,7 @@ public static partial class Build
             {
                 // The writer faulted at block r.At (UINT32_MAX: before anything was written). The blocks before it are done;
                 // what it changed of the faulted block is recorded too, so undo (or a job's rollback) restores it.
-                set.Advance(first, done, (long)r.CellsChanged, (long)r.CellsKept, false);
+                set.Advance(first, done, (long)r.CellsChanged, (long)r.CellsKept, false, false);
                 if (entry is not null && r.At < (uint)count)
                 {
                     var box = BlockBox(origins, (int)r.At, edge);
@@ -705,13 +744,15 @@ public static partial class Build
                 if (done > 0 || entry?.HasContent == true)
                     Finish(BuildEditKind.Write, bounds, o,
                         new BuildResult((long)r.CellsChanged, (int)r.BlocksWritten, false, kept, bounds, r.Milliseconds), entry);
-                var where = r.At < (uint)count ? $" at block {BlockBox(origins, (int)r.At, edge).Min}" : "";
-                throw new BuildException($"kiln.build apply patches: the voxel writer faulted{where}; voxel writes are off (see kiln.log)", rc);
+                if (r.At >= (uint)count) Check(rc, "apply patches");
+                throw new BuildException($"kiln.build apply patches: the voxel writer faulted at block {BlockBox(origins, (int)r.At, edge).Min}; voxel writes are off (see kiln.log)", rc);
             }
             var verified = (r.Flags & BuildNative.RVerified) != 0;
-            set.Advance(first, done, (long)r.CellsChanged, (long)r.CellsKept, verified);
-            Finish(BuildEditKind.Write, bounds, o, new BuildResult((long)r.CellsChanged, (int)r.BlocksWritten, verified, kept, bounds, r.Milliseconds), entry);
-            return new(done, (long)r.CellsChanged, (r.Flags & BuildNative.RNotLoaded) != 0, verified, BuildRefusal.None, 0);
+            var waiting = (r.Flags & BuildNative.RNotLoaded) != 0;
+            set.Advance(first, done, (long)r.CellsChanged, (long)r.CellsKept, verified, waiting);
+            if (done > 0)
+                Finish(BuildEditKind.Write, bounds, o, new BuildResult((long)r.CellsChanged, (int)r.BlocksWritten, verified, kept, bounds, r.Milliseconds), entry);
+            return new(done, (long)r.CellsChanged, waiting, verified, BuildRefusal.None, 0);
         }
         finally
         {

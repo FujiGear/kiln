@@ -416,6 +416,10 @@
           "members": 2
         },
         {
+          "name": "build.read",
+          "members": 2
+        },
+        {
           "name": "build.structures",
           "members": 4
         },
@@ -430,6 +434,10 @@
         {
           "name": "build.water",
           "members": 5
+        },
+        {
+          "name": "build.write",
+          "members": 2
         },
         {
           "name": "kiln.build",

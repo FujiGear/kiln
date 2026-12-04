@@ -153,6 +153,8 @@ internal static unsafe class FakeBuildTable
         _table->Size = enabled ? 240u : 136u;
         *((nint*)((byte*)_table + 232)) = (nint)(delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int>)&WriteBlocksFn;
     }
+    public static void ClearPatchSlot() => *((nint*)((byte*)_table + 232)) = 0;
+
     /// <summary>write_blocks: the block (index in the call) whose tiles are not loaded, -1 none (also not loaded while
     /// <see cref="Loaded"/> is false).</summary>
     public static int PatchNotLoadedAt = -1;
@@ -217,7 +219,11 @@ internal static unsafe class FakeBuildTable
             var ready = (int)count;
             for (var i = 0; i < count; i++)
             {
-                if (!unloaded && (!_loaded || i == PatchNotLoadedAt)) { ready = i; *(uint*)(r + 4) |= RNotLoaded; break; }
+                var compare = expects && (modes == null || new ReadOnlySpan<byte>(modes + i * per, per).Contains((byte)2));
+                if ((!unloaded || compare) && (!_loaded || i == PatchNotLoadedAt))
+                {
+                    ready = i; *(uint*)(r + 4) |= RNotLoaded; break;
+                }
                 int ox = origins[3 * i], oy = origins[3 * i + 1], oz = origins[3 * i + 2];
                 for (var k = 0; k < per; k++)
                 {

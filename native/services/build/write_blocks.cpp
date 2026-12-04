@@ -8,6 +8,8 @@
 // ("Prepared block writes") is the contract. Everything here runs on the tick thread.
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <limits>
 
 #include "internal.h"
 
@@ -49,9 +51,17 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
     const bool unloaded = (w->flags & KILN_BUILD_F_UNLOADED) != 0;
     if (w->edge != kBlock || w->reserved != 0 || (w->flags & KILN_BUILD_F_DRY_RUN) || (transient && (unloaded || game_save)))
         return finish(KILN_ERR_INVALID_ARGUMENT);
-    if (w->count == 0) return finish(KILN_OK);
+    if (!tick_thread()) return finish(KILN_ERR_WRONG_THREAD);
+    if (w->count == 0) {
+        r.flags = KILN_BUILD_R_VERIFIED;
+        return finish(KILN_OK);
+    }
     if (!w->origins || !w->cells) return finish(KILN_ERR_INVALID_ARGUMENT);
     const size_t n = w->count;
+    constexpr auto max_bytes = static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+    if (n > max_bytes / (kBlockCells * sizeof(KilnVoxel)) || n > max_bytes / (3 * sizeof(int32_t)))
+        return finish(KILN_ERR_INVALID_ARGUMENT);
+    const size_t total_cells = n * kBlockCells;
     {
         std::vector<std::array<int32_t, 3>> keys(n);
         for (size_t i = 0; i < n; ++i) {
@@ -66,12 +76,11 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
     }
     bool expects = !w->modes && w->expected;
     if (w->modes)
-        for (size_t k = 0; k < n * kBlockCells; ++k) {
+        for (size_t k = 0; k < total_cells; ++k) {
             if (w->modes[k] > KILN_BUILD_CELL_EXPECT) return finish(KILN_ERR_INVALID_ARGUMENT);
             expects |= w->modes[k] == KILN_BUILD_CELL_EXPECT;
         }
     if (expects && !w->expected) return finish(KILN_ERR_INVALID_ARGUMENT);
-    if (!tick_thread()) return finish(KILN_ERR_WRONG_THREAD);
     if (!F.write || !regions_lifecycle_safe() || (!transient && !game_save && !F.persist)) return finish(KILN_ERR_UNAVAILABLE);
     const VoxelWorld* v = vox();
     if (!v || !world_running()) return finish(KILN_ERR_UNAVAILABLE);
@@ -80,37 +89,43 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
     std::vector<KilnVoxel> own_before;
     KilnVoxel* old = w->before;
     if (!old) {
-        own_before.resize(n * kBlockCells);
+        own_before.resize(total_cells);
         old = own_before.data();
     }
-    std::vector<KilnVoxel> cur(n * kBlockCells);
-    std::vector<uint8_t> addressed(n * kBlockCells, 0);  // the cells this call sets (the transient journal's input)
+    std::vector<KilnVoxel> cur(total_cells);
+    std::vector<uint8_t> addressed(total_cells, 0);  // the cells this call sets (the transient journal's input)
     std::vector<uint8_t> dirty(n, 0);
     std::vector<std::array<KilnVec3, 2>> changed(n);     // each dirty block's changed cells, metres
     std::vector<uint32_t> block_changed(n, 0), block_kept(n, 0);
     size_t ready = n;
     for (size_t i = 0; i < n; ++i) {
         const int32_t* o = w->origins + 3 * i;
-        if (!unloaded && !vox_ready_box(*v, o, kBlockDims, true)) {
+        const size_t offset = i * kBlockCells;
+        // Unloaded writes may bypass streaming, but a compare needs the live value.
+        const auto* modes = w->modes ? w->modes + offset : nullptr;
+        const bool compare = unloaded && expects && (!modes || std::find(modes, modes + kBlockCells, KILN_BUILD_CELL_EXPECT) != modes + kBlockCells);
+        const bool needs_ready = !unloaded || compare;
+        if (needs_ready && !vox_ready_box(*v, o, kBlockDims, true)) {
             ready = i;  // asked for; the blocks before it go now
             r.flags |= KILN_BUILD_R_NOT_LOADED;
             break;
         }
-        KilnVoxel* ob = old + i * kBlockCells;
+        KilnVoxel* ob = old + offset;
         const KilnResult rc = vox_read(o, kBlockDims, ob, kBlockCells);
-        if (rc == KILN_ERR_UNAVAILABLE && !unloaded) {
+        if (rc == KILN_ERR_UNAVAILABLE && needs_ready) {
+            vox_ready_box(*v, o, kBlockDims, true);
             ready = i;
             r.flags |= KILN_BUILD_R_NOT_LOADED;
             break;
         }
         if (rc != KILN_OK && rc != KILN_ERR_UNAVAILABLE) return finish(rc);  // a read fault: nothing written
-        KilnVoxel* cb = cur.data() + i * kBlockCells;
+        KilnVoxel* cb = cur.data() + offset;
         std::memcpy(cb, ob, kBlockCells * sizeof(KilnVoxel));
         uint32_t lo[3] = {kBlock, kBlock, kBlock}, hi[3] = {0, 0, 0};
         for (uint32_t z = 0; z < kBlock; ++z)
             for (uint32_t y = 0; y < kBlock; ++y)
                 for (uint32_t x = 0; x < kBlock; ++x) {
-                    const size_t k = (static_cast<size_t>(z) * kBlock + y) * kBlock + x, at = i * kBlockCells + k;
+                    const size_t k = (static_cast<size_t>(z) * kBlock + y) * kBlock + x, at = offset + k;
                     const uint8_t mode = w->modes ? w->modes[at] : w->expected ? KILN_BUILD_CELL_EXPECT : KILN_BUILD_CELL_WRITE;
                     if (mode == KILN_BUILD_CELL_LEAVE) continue;
                     const KilnVoxel nv = w->cells[at];
@@ -160,6 +175,9 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
     // ---- the transient journal, on disk BEFORE the commits, or no commit (as write) ----
     std::vector<std::array<int32_t, 3>> origins(ready);
     for (size_t i = 0; i < ready; ++i) origins[i] = {w->origins[3 * i], w->origins[3 * i + 1], w->origins[3 * i + 2]};
+    std::vector<std::array<int32_t, 3>> committed;
+    committed.reserve(to_commit.size());
+    std::vector<KilnVoxel> back(kBlockCells);
     if (ready > 0) {
         const KilnResult rc = transient ? transient_note_before_blocks(origins, old, cur.data(), addressed.data())
                                         : transient_kept_before_blocks(origins, addressed.data());
@@ -171,8 +189,6 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
 
     // ---- commit each changed block once ----
     const auto t0 = std::chrono::steady_clock::now();
-    std::vector<std::array<int32_t, 3>> committed;
-    committed.reserve(to_commit.size());
     size_t faulted = SIZE_MAX;
     for (size_t i : to_commit) {
         if (!vox_commit_block(*v, w->origins + 3 * i, cur.data() + i * kBlockCells)) {
@@ -185,25 +201,29 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
     }
     r.milliseconds = ms_since(t0);
     r.blocks_written = static_cast<uint32_t>(committed.size());
-    if (faulted != SIZE_MAX && !transient) {
-        // the changed blocks not committed still hold their transient cells: their records come back (as write)
-        std::vector<std::array<int32_t, 3>> rest;
-        for (size_t i : to_commit)
-            if (i >= faulted) rest.push_back(origins[i]);
-        transient_kept_failed(rest);
+    if (faulted != SIZE_MAX) {
+        // Restore the transient journal states of blocks the writer never reached. A faulted transient block can
+        // have landed in part, so leave its prepared restoration record for the next start.
+        origins.erase(origins.begin(), origins.begin() + faulted + (transient ? 1 : 0));
+        try { transient_write_failed(origins); }
+        catch (...) { KB_E("write_blocks: could not restore the journal for the uncommitted blocks"); }
     }
     const size_t done = faulted == SIZE_MAX ? ready : faulted;
-    if (!committed.empty()) {
-        r.flags |= KILN_BUILD_R_CHANGED;
-        if (!transient && !game_save) {
+    if (!committed.empty()) r.flags |= KILN_BUILD_R_CHANGED;
+
+    bool keep_failed = false;
+    if (!committed.empty() && !transient && !game_save) {
+        try {
             regions_keep_blocks(committed, kBlock);  // once for the call
             r.flags |= KILN_BUILD_R_KEPT;
+        } catch (...) {
+            KB_E("write_blocks: could not keep save regions for %zu committed blocks", committed.size());
+            keep_failed = true;
         }
     }
 
     // ---- read back ----
     bool verified = true;
-    std::vector<KilnVoxel> back(kBlockCells);
     for (size_t i = 0; i < done; ++i) {
         KilnVoxel* after = w->after ? w->after + i * kBlockCells : nullptr;
         if (!dirty[i]) {
@@ -211,13 +231,20 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
             continue;
         }
         KilnVoxel* into = after ? after : back.data();
-        const bool read = vox_read(w->origins + 3 * i, kBlockDims, into, kBlockCells) != KILN_ERR_INTERNAL;
-        if (!read || std::memcmp(into, cur.data() + i * kBlockCells, kBlockCells * sizeof(KilnVoxel)) != 0) {
+        const KilnVoxel* wanted = cur.data() + i * kBlockCells;
+        const bool read = vox_read(w->origins + 3 * i, kBlockDims, into, kBlockCells) == KILN_OK;
+        if (!read || std::memcmp(into, wanted, kBlockCells * sizeof(KilnVoxel)) != 0) {
             verified = false;
             KB_W("write_blocks: block %d,%d,%d did not read back as written", w->origins[3 * i], w->origins[3 * i + 1],
                  w->origins[3 * i + 2]);
-            // the read-back faulted: report what the call set, the best knowledge there is
-            if (!read && after) std::memcpy(after, cur.data() + i * kBlockCells, kBlockCells * sizeof(KilnVoxel));
+            if (read) {
+                const KilnVoxel* was = old + i * kBlockCells;
+                block_changed[i] = 0;
+                for (size_t k = 0; k < kBlockCells; ++k) block_changed[i] += into[k] != was[k];
+            } else if (after) {
+                // Compare on reversal against the intended cells when there was no reliable observation.
+                std::memcpy(after, wanted, kBlockCells * sizeof(KilnVoxel));
+            }
         }
     }
     if (verified) r.flags |= KILN_BUILD_R_VERIFIED;
@@ -230,10 +257,11 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
         S.blocks_written.fetch_add(committed.size(), std::memory_order_relaxed);
     }
     if (faulted != SIZE_MAX) {
+        r.flags &= ~KILN_BUILD_R_NOT_LOADED;
         r.at = static_cast<uint32_t>(faulted);
         return finish(KILN_ERR_INTERNAL);
     }
-    return finish(KILN_OK);
+    return finish(keep_failed ? KILN_ERR_INTERNAL : KILN_OK);
 }
 
 }  // namespace kb

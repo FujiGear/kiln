@@ -97,6 +97,8 @@ public sealed class BuildPatchTests : IDisposable
         var tick = Environment.CurrentManagedThreadId;
         var (thread, at, copy, sub) = await Task.Run(() =>
         {
+            Assert.Throws<InvalidOperationException>(() => Build.ReadInto(box, new Voxel[box.Count]));
+            Assert.Throws<InvalidOperationException>(() => Build.Snapshot(box));
             var all = new Voxel[box.Count];
             snap.CopyTo(all);
             return (Environment.CurrentManagedThreadId, snap.At(new CellPos(66, 105, 65)), all,
@@ -164,6 +166,17 @@ public sealed class BuildPatchTests : IDisposable
         Assert.Equal(Voxel.Of(2), FakeBuildTable.Get(new CellPos(65, 105, 64)));
         Assert.Equal(Air, FakeBuildTable.Get(new CellPos(70, 104, 64)));
         Assert.Equal(Voxel.Of(7), FakeBuildTable.Get(new CellPos(-1, 104, -9)));
+    }
+
+    [Fact]
+    public void A_box_with_overflowing_volume_is_rejected_before_visiting_its_cells()
+    {
+        using var kiln = Start();
+        var set = new BuildPatchSet(Grid(kiln));
+        // The coordinates fit the grid bound, but the product wraps to zero in a long.
+        var box = new CellBox(0, 0, 0, 1 << 22, 1 << 22, 1 << 22);
+        Assert.Throws<ArgumentException>(() => set.Add(box, []));
+        Assert.Equal(0, set.Cells);
     }
 
     [Fact]
@@ -242,6 +255,53 @@ public sealed class BuildPatchTests : IDisposable
     }
 
     [Fact]
+    public void Undo_of_a_grouped_patch_preserves_later_edits_to_the_blocks_untouched_cells()
+    {
+        using var kiln = Start();
+        const string owner = "player:96008";
+        var later = new CellBox(64, 104, 64, 1, 1, 1);
+        var adjacent = new CellPos(65, 104, 64);
+        var set = new BuildPatchSet(Grid(kiln));
+        set.Add(adjacent, Voxel.Of(4));
+        kiln.Run(() =>
+        {
+            using var tx = Build.BeginTransaction(As(96008));
+            Build.Write(later, [Voxel.Of(3)], tx.Options);
+            Build.Write(later, [Voxel.Of(9)], new BuildOptions { Journal = false });
+            Assert.True(Build.ApplyPatches(set, 1, tx.Options).Done);
+        });
+
+        Assert.Single(Build.History(owner));
+        Undo(kiln, owner);
+        Assert.Equal(Voxel.Of(9), FakeBuildTable.Get(later.Min));
+        Assert.Equal(Air, FakeBuildTable.Get(adjacent));
+    }
+
+    [Fact]
+    public void An_edit_callback_cannot_apply_the_same_set_reentrantly()
+    {
+        using var kiln = Start();
+        var set = new BuildPatchSet(Grid(kiln));
+        set.Add(new CellPos(64, 104, 64), Voxel.Of(3));
+        set.Add(new CellPos(80, 104, 64), Voxel.Of(3));
+        var attempted = false;
+        var refused = false;
+        using var handler = kiln.Run(() => Events.On<BuildEditingEvent>(_ =>
+        {
+            if (attempted) return;
+            attempted = true;
+            try { Build.ApplyPatches(set, 1); }
+            catch (InvalidOperationException) { refused = true; }
+        }));
+
+        var p = kiln.Run(() => Build.ApplyPatches(set, 1));
+        Assert.True(attempted && refused);
+        Assert.Equal(1, FakeBuildTable.PatchCalls);
+        Assert.Equal(1, p.BlocksApplied);
+        Assert.True(kiln.Run(() => Build.ApplyPatches(set, 1)).Done);
+    }
+
+    [Fact]
     public void A_refusal_writes_nothing_of_the_call_and_the_set_stays_where_it_was()
     {
         using var kiln = Start();
@@ -257,6 +317,8 @@ public sealed class BuildPatchTests : IDisposable
         Assert.Equal(2, refused.BlocksLeft);
         Assert.Equal(0, FakeBuildTable.BlockCommits);
         Assert.Equal(Air, FakeBuildTable.Get(new CellPos(64, 104, 64)));
+        FakeBuildTable.PatchRefusalZone = 0;
+        Assert.Contains("player-base mapping", kiln.Run(() => Build.ApplyPatches(set, 8)).Reason);
         FakeBuildTable.PatchRefusal = 0;
         var p = kiln.Run(() => Build.ApplyPatches(set, 8));
         Assert.True(p.Done && !p.Refused);
@@ -328,6 +390,15 @@ public sealed class BuildPatchTests : IDisposable
         kiln.Run(() => Assert.Throws<ArgumentException>(() => Build.ApplyPatches(new BuildPatchSet(grid), 1, new BuildOptions { Flags = BuildFlags.DryRun })));
         kiln.Run(() => Assert.Throws<ArgumentOutOfRangeException>(() => Build.ApplyPatches(new BuildPatchSet(grid), 0)));
         Assert.Throws<ArgumentException>(() => new BuildPatchSet(grid with { BlockEdge = 0 }));
+
+        var invalid = new BuildPatchSet(grid);
+        kiln.Run(() => Assert.Throws<ArgumentException>(() =>
+            Build.ApplyPatches(invalid, 1, new BuildOptions { Flags = BuildFlags.Transient | BuildFlags.GameSave })));
+        invalid.Add(new CellPos(96, 104, 64), Voxel.Of(3));
+        var tx = kiln.Run(() => Build.BeginTransaction());
+        kiln.Run(() => tx.Commit());
+        kiln.Run(() => Assert.Throws<InvalidOperationException>(() => Build.ApplyPatches(invalid, 1, tx.Options)));
+        invalid.Add(new CellPos(104, 104, 64), Voxel.Of(3));
     }
 
     [Fact]
@@ -494,6 +565,14 @@ public sealed class BuildPatchTests : IDisposable
         Assert.True(kiln.Run(() => Capabilities.Is("build.patches")));
     }
 
+    [Fact]
+    public void A_table_with_an_empty_write_blocks_slot_does_not_advertise_patches()
+    {
+        using var kiln = Start();
+        FakeBuildTable.ClearPatchSlot();
+        Assert.False(kiln.Run(() => Build.PatchesAvailable));
+    }
+
     // The journal's compose index (JournalIndex.cs) must give exactly what the full scan gave: thousands of block patches
     // (and odd boxes, some below zero) over one small region, so most of them overlap, composed both ways.
     [Fact]
@@ -502,6 +581,8 @@ public sealed class BuildPatchTests : IDisposable
         var random = new Random(3218);
         var entry = new JournalEntry(BuildEditKind.Write, "test");
         var scan = new List<(CellBox Box, Voxel[] Before, Voxel[] After)>();
+        BuildEditKind[] kinds = Enum.GetValues<BuildEditKind>();
+        var inventory = new JournalInventory([], null);
         for (var n = 0; n < 3000; n++)
         {
             var box = random.Next(10) < 8
@@ -514,12 +595,18 @@ public sealed class BuildPatchTests : IDisposable
                 before[i] = Voxel.Of((byte)random.Next(3));
                 after[i] = random.Next(3) == 0 ? before[i] : Voxel.Of((byte)random.Next(3));
             }
-            // every tenth patch comes through Append, as a transaction's calls do, in an entry that also carries what the
-            // journal records besides cells since prop-journal (a state patch, water units): none of it takes part in compose
+            // Every tenth patch comes through Append, cycling through the journal kinds and carrying prop state, inventory
+            // and water data. None of those should change the voxel arrays.
             if (n % 10 == 9)
             {
-                var call = new JournalEntry(BuildEditKind.Write, "test") { WaterUnknownUnits = 1 };
-                call.States.Add(new NoState(new EntityId((uint)n)));
+                var call = new JournalEntry(kinds[(n / 10) % kinds.Length], "test") { WaterUnknownUnits = 1 };
+                var placed = new EntityId((uint)n);
+                var removed = new EntityId((uint)(n + 3000));
+                PlacedProp prop = new(placed, Guid.Empty, "test", default, default, default, 0, default, default);
+                call.Placed.Add(placed);
+                call.PlacedState[placed] = prop;
+                call.PlacedItems[placed] = "test items";
+                call.AddRemoved(prop with { Entity = removed }, [new NoState(removed)], inventory);
                 call.AddCells(box, before.ToArray(), after.ToArray());
                 entry.Append(call);
             }
@@ -529,6 +616,9 @@ public sealed class BuildPatchTests : IDisposable
             scan.Add((box, b, after.ToArray()));
         }
         Assert.Equal(300, entry.States.Count);
+        Assert.Equal(300, entry.PlacedState.Count);
+        Assert.Equal(300, entry.PlacedItems.Count);
+        Assert.Equal(300, entry.RemovedItems.Count);
         Assert.Equal(300, entry.WaterUnknownUnits);
         Assert.Equal(scan.Count, entry.Cells.Count);
         for (var i = 0; i < scan.Count; i++)

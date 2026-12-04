@@ -53,8 +53,9 @@ public sealed record BuildHistoryDepth
     public string DisplayName => $"{Entries} edits, {Cells} cells";
 }
 
-internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
+internal sealed partial class JournalEntry(BuildEditKind kind, string owner, bool composeChangesOnly = false)
 {
+    private readonly bool _composeChangesOnly = composeChangesOnly;
     public long Id;
     public string Owner { get; } = owner;
     public BuildEditKind Kind { get; } = kind;
@@ -125,13 +126,15 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
 
     // Compose overlapping patches: the first before and final after win. Older overlap becomes a no-op. This prevents
     // undo of an intermediate value written later by somebody else (A->B->C, now B must not be reverted to A).
-    public void AddCells(CellBox box, Voxel[] before, Voxel[] after)
+    public void AddCells(CellBox box, Voxel[] before, Voxel[] after) => AddCells(box, before, after, _composeChangesOnly);
+
+    private void AddCells(CellBox box, Voxel[] before, Voxel[] after, bool changesOnly)
     {
-        if (!Literal) Compose(box, before);
+        if (!Literal) Compose(box, before, changesOnly ? after : null);
         Cells.Add((box, before, after));
     }
 
-    private void Compose(CellBox box, Voxel[] before)
+    private void Compose(CellBox box, Voxel[] before, Voxel[]? after)
     {
         // Since 0.2.0-dev.32.18 only the patches that can overlap the box, in patch order (null: every patch; JournalIndex.cs)
         var candidates = Candidates(box);
@@ -147,7 +150,10 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
             {
                 var i = old.Box.Index(x - old.Box.X, y - old.Box.Y, z - old.Box.Z);
                 if (old.Before[i] == old.After[i]) continue;
-                before[box.Index(x - box.X, y - box.Y, z - box.Z)] = old.Before[i];
+                var j = box.Index(x - box.X, y - box.Y, z - box.Z);
+                // Prepared blocks include untouched cells. An intervening edit on one must still win on undo.
+                if (after is not null && before[j] == after[j]) continue;
+                before[j] = old.Before[i];
                 old.After[i] = old.Before[i];
             }
         }
@@ -172,7 +178,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
 
     public void Append(JournalEntry other)
     {
-        foreach (var c in other.Cells) AddCells(c.Box, c.Before, c.After);
+        foreach (var c in other.Cells) AddCells(c.Box, c.Before, c.After, other._composeChangesOnly);
         foreach (var w in other.Water) AddWater(w);
         WaterUnknownUnits += other.WaterUnknownUnits;
         foreach (var id in other.Placed)
@@ -193,10 +199,10 @@ internal static class Journal
     private static readonly Dictionary<string, long> Revisions = new();
     private static long _next = 1;
     public static string OwnerOf(BuildOptions o) => o.Actor.IsNone ? Build.Caller : $"player:{o.Actor.Value}";
-    public static JournalEntry Begin(BuildEditKind kind, BuildOptions o)
+    public static JournalEntry Begin(BuildEditKind kind, BuildOptions o, bool composeChangesOnly = false)
     {
         o.Transaction?.Validate(o);
-        return new(kind, OwnerOf(o));
+        return new(kind, OwnerOf(o), composeChangesOnly);
     }
     public static BuildHistoryDepth Depth(string owner) => Depths.GetValueOrDefault(owner) ?? new();
     public static long Revision(string owner) => Revisions.GetValueOrDefault(owner);

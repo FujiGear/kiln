@@ -38,7 +38,15 @@ public sealed partial class BuildJob
             if (!split) return 0;  // the rest of this tick's budget holds no whole block
             blocks = 1;
         }
-        var step = Build.ApplyPatchStep(set, blocks, _transaction.Options);
+        Build.PatchStep step;
+        try { step = Build.ApplyPatchStep(set, blocks, _transaction.Options); }
+        catch (BuildException)
+        {
+            // A writer can fault after a prefix committed and was added to the rollback journal.
+            _offset = set.CellsDone;
+            _changed = set.Progress.CellsChanged;
+            throw;
+        }
         if (step.Done == 0 && step.Waiting)
         {
             Set(BuildJobState.Waiting, "waiting for voxel tiles");
@@ -66,8 +74,9 @@ public static partial class Build
     /// budget (<see cref="JobSettings"/>, whole blocks of <see cref="BuildPatchSet.BlockEdge"/> cubed cells each), but it
     /// walks only the set's blocks, in the set's order, and calls no kernel: the set holds the cells. Each slice is one
     /// <see cref="ApplyPatches"/> call of the job's own transaction, so a successful job makes one history entry; failure and
-    /// cancellation roll back in budgeted slices (a later change wins). Cells added with an expected value that changed since
-    /// are left as they are (<see cref="BuildPatchSet.Progress"/> counts them). The job owns the set: no
+    /// cancellation roll back in budgeted slices (a later change wins). Cells added with an expected value that changed
+    /// since are left as they are. <see cref="BuildPatchSet.Progress"/> counts those whose values also differ from the
+    /// requested ones. The job owns the set: no
     /// <see cref="ApplyPatches"/> call or second job may apply it. No transaction, Journal=false, DryRun or Unloaded options,
     /// and no negative <see cref="BuildOptions.LoadTimeout"/> other than <see cref="Timeout.InfiniteTimeSpan"/> (no deadline
     /// for its tiles), as for <see cref="StartJob"/>. As a <see cref="StartJob"/> job, it can have its own pace
@@ -81,7 +90,7 @@ public static partial class Build
     /// <exception cref="InvalidOperationException">The set is already being applied, or the server is stopping or runs no
     /// world.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="PatchesAvailable"/> is false.</exception>
-    [TickThreadOnly, RequiresCapability(PatchesCapability)]
+    [TickThreadOnly, RequiresCapability(PatchesCapability), RequiresCapability("build.read"), RequiresCapability("build.write")]
     public static BuildJob StartPatchJob(BuildPatchSet set, BuildOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(set);
@@ -95,6 +104,7 @@ public static partial class Build
             || (o.LoadTimeout < TimeSpan.Zero && o.LoadTimeout != Timeout.InfiniteTimeSpan))
             throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout (or Timeout.InfiniteTimeSpan) " +
                                         "and no dry run", nameof(options));
+        CheckPatchFlags(o);
         CheckEdge(set);
         CheckJobPace(o);  // StartJob's: an own pace below 1 cell or with a time not above 0 would never run
         set.ClaimJob();

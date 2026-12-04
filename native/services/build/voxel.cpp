@@ -385,7 +385,7 @@ KilnResult vox_write(const KilnBuildWrite* w, KilnBuildResult* result, uint32_t 
                                         rest.push_back({wo[0] + static_cast<int32_t>(x2 * kBlock),
                                                         wo[1] + static_cast<int32_t>(y2 * kBlock),
                                                         wo[2] + static_cast<int32_t>(z2 * kBlock)});
-                        transient_kept_failed(rest);
+                        transient_write_failed(rest);
                     }
                     return done(KILN_ERR_INTERNAL);
                 }

@@ -348,13 +348,14 @@ typedef struct KilnBuildBreakResult {
 /* Since 0.2.0-dev.32.18 (the version stays 1; check header.size and the kiln.caps row build.patches). The caller hands
  * whole commit blocks (KilnBuildGrid.block cells per edge, each block at a multiple of it), each with its new cells and,
  * per cell, whether to leave it, write it, or write it only while the world still holds an expected value (a cell
- * compare-and-write: a cell that changed since the caller read it is left as it is and counted in cells_kept; the rest
- * of its block is still written). One call, per block in order: read the block, set its cells, commit the block once
+ * compare-and-write: a mismatched cell is left as it is and counted in cells_kept if it differs from the new value;
+ * the rest of its block is still written). One call, per block in order: read the block, set its cells, commit the block once
  * when a cell changed (the store commit write uses), read it back. Kiln save regions are kept once for the call.
  * write's rules: zones (RESPECT_ZONES, `actor`) and player bases (unless IN_BASES) are checked on each block's changed
  * cells before anything commits, and a refusal writes nothing; TRANSIENT and GAME_SAVE as for write. Without UNLOADED
- * the call stops at the first block whose streaming tiles are not loaded, asks the game for them (as ready does) and
- * reports the blocks before it as done with KILN_BUILD_R_NOT_LOADED: call again for the rest in a later step.
+ * the call stops at the first block whose streaming tiles are not loaded. A compare-and-write always needs loaded
+ * tiles. When a block needs tiles, the call asks for them (as ready does) and reports the blocks before it as done
+ * with KILN_BUILD_R_NOT_LOADED: call again for the rest in a later step.
  * Results:
  *   KILN_OK                    `done` blocks were done (all of them unless KILN_BUILD_R_NOT_LOADED)
  *   KILN_ERR_INVALID_ARGUMENT  a short record, edge not the grid's block, an origin off the block grid, out of write's
@@ -365,9 +366,9 @@ typedef struct KilnBuildBreakResult {
  *                              or the transient journal refused (status.detail says why); nothing was written
  *   KILN_ERR_REVOKED           a zone or a base refused block `at` (flags ZONE or BASE, zone = the zone or altar);
  *                              nothing was written
- *   KILN_ERR_INTERNAL          the engine's writer faulted at block `at` (writes are off now): the blocks before it
- *                              are done (before/after filled), block `at` may be committed in part (its `before` is
- *                              filled); at = UINT32_MAX when the call faulted before any commit (nothing was written) */
+ *   KILN_ERR_INTERNAL          a read, commit or save-region registration faulted. A commit fault disables writes and
+ *                              sets `at` to the faulted block (which may be partly committed; its `before` is filled).
+ *                              Otherwise `at` is UINT32_MAX. The first `done` blocks have before/after filled. */
 enum {
     KILN_BUILD_CELL_LEAVE = 0,  /* not written, not compared: the world's cell stays */
     KILN_BUILD_CELL_WRITE = 1,  /* written */
@@ -385,7 +386,7 @@ typedef struct KilnBuildBlockWrite {
     const KilnVoxel* expected; /* same layout; needed when a cell's mode is EXPECT, else may be NULL */
     KilnVoxel* before;         /* optional out, same layout: each block the call read, as it read it */
     KilnVoxel* after;          /* optional out, same layout: each done block as read back after its commit (as read
-                                  before when nothing in it changed) */
+                                  before if unchanged, or as written if the read-back failed) */
     KilnEntity actor;          /* who the edit is for (0 = Kiln); zone checks with RESPECT_ZONES */
     uint32_t reserved;         /* 0 */
     KilnStr origin_mod;        /* mod id, for events */
@@ -396,7 +397,7 @@ typedef struct KilnBuildBlockResult {
                                 when none was committed), ZONE, BASE, NOT_LOADED (stopped at a block not loaded), KEPT */
     uint32_t done;           /* blocks done, the first ones in order: committed, or nothing in them to change */
     uint32_t blocks_written; /* blocks committed */
-    uint64_t cells_changed;  /* cells whose value changed (0 on a refusal) */
+    uint64_t cells_changed;  /* cells changed in done blocks (planned if read-back failed; 0 on a refusal) */
     uint64_t cells_kept;     /* EXPECT cells left because the world held another value (not already the new one) */
     uint32_t zone;           /* ZONE: the denying zone; BASE: the base's flame altar */
     uint32_t at;             /* REVOKED: the first block refused; INTERNAL: the block whose commit faulted (UINT32_MAX:

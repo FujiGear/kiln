@@ -171,13 +171,10 @@ KilnResult transient_note_before(const int32_t wo[3], const uint32_t wd[3], cons
 // A kept write (any write without the flag) of the box, BEFORE it commits: the journaled cells it sets leave the journal,
 // on disk first. KILN_OK when done (or nothing journaled is touched); otherwise the write must not commit (detail set).
 KilnResult transient_kept_before(const int32_t wo[3], const uint32_t wd[3], const uint8_t* addressed);
-// That kept write's commit faulted: these block origins (dirty, not committed) get their journal records back.
-void transient_kept_failed(const std::vector<std::array<int32_t, 3>>& uncommitted);
-// The same two for whole blocks (write_blocks, since 0.2.0-dev.32.18): `blocks` are block origins and each array holds
-// kBlock^3 cells per block, block after block, x fastest. One refusal refuses them all: the kept form gives back the
-// records it took out of blocks before the one that failed; the transient form leaves the earlier blocks' records (a
-// cell the commit then does not write holds its old value and is not put back). transient_kept_failed after a kept one
-// gives back the records of every block it names.
+// A commit fault restores the previous journal states of the blocks the caller identifies as uncommitted.
+void transient_write_failed(const std::vector<std::array<int32_t, 3>>& uncommitted);
+// The same two for whole blocks (write_blocks, since 0.2.0-dev.32.18): each array holds kBlock^3 cells per block,
+// block after block, x fastest. All block changes are staged together before the journal writes them.
 KilnResult transient_note_before_blocks(const std::vector<std::array<int32_t, 3>>& blocks, const KilnVoxel* old,
                                         const KilnVoxel* cur, const uint8_t* addressed);
 KilnResult transient_kept_before_blocks(const std::vector<std::array<int32_t, 3>>& blocks, const uint8_t* addressed);
