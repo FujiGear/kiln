@@ -39,6 +39,7 @@ own (capability `wrong-side`): the server's Kiln runs them.
 | `LootChests.Clear(chest)` | an ordinary chest again (what it holds stays, the lock goes); `NoPolicy`, `Busy` |
 | `LootChests.RefillNow(chest)` | fills it at the next check (within a second) whatever its timer says, adding to what it holds; a repeating lock locks again after it, as after a timed refill. `NoPolicy` for a policy without loot, `Busy` while a fill is being given |
 | `LootChests.SetLocked(chest, locked)` | opens or shuts the lock without a payment (an admin's reset); `NoLock` for a policy without one |
+| `LootChests.SetPolicy(chest, policy, options)`, `ClearPolicy(chest, options)` | `Set` and `Clear` recorded in Build's history, so `Build.Undo` and `Build.Redo` put the policy back (since 0.2.0-dev.32.17; below) |
 | `LootChestUnlockedEvent` | a player paid the lock: `Chest`, `Player`, `Item`, `Amount` |
 | `LootChestRefusedEvent` | the lock refused a press: `Chest`, `Player`, `Item`, `Need`, `Have` (how many the player held) |
 | `LootChestFilledEvent` | a fill went in: `Chest`, `Stacks` (by the game's item names), `Lost` (did not fit), `Fills` |
@@ -87,6 +88,44 @@ and `Set`, `Clear` and `SetLocked` answer `Busy` until it is. A payment the game
 same save staging (kiln.items' committed-result peek, kiln.saves' final staging), so a crash keeps both the payment and the
 unlock or neither. A chest whose lock cannot be held here (object protection off, the entity refused) is never filled while
 it should be locked; kiln.log says so once.
+
+## Undo and redo (since 0.2.0-dev.32.17)
+
+`LootChests.SetPolicy(chest, policy, options)` and `LootChests.ClearPolicy(chest, options)` do what `Set` and `Clear` do and
+record the change in [Build's history](build.md#journal-and-undo). Pass a `BuildTransaction`'s `Options` and the policy is
+part of that edit: one undo takes off a chest a mod placed *and* its policy. Without a transaction the change is a history
+entry of its own (kind `BuildEditKind.State`, label "loot chest policy" or "loot chest policy cleared", or the options'
+`Label`); with `Journal = false` it is the plain `Set`/`Clear` (and, like an unjournaled Build edit, it clears that owner's
+redo). Only the options' `Transaction`, `Journal`, `Actor` (the history's owner, as for Build) and `Label` are read; the
+build flags are not (a policy is no world edit). A call that is refused (`NotAChest`, `NoPolicy`, a bad value...) records
+nothing, and a transaction of another caller or actor throws before the chest changes.
+
+```csharp
+if (!LootChests.Available || !Build.TransactionsAvailable) return;
+using var edit = Build.BeginTransaction(new BuildOptions { Actor = player, Label = "loot chest" });
+var chest = Build.PlaceProp("Prop_Decoration_T1_Storage_24", at, options: edit.Options);
+var r = LootChests.SetPolicy(chest, new LootChestPolicy { Table = "mymod:vault", RefillSeconds = 3600 }, edit.Options);
+if (!r.Ok) Build.RemoveProp(chest, new BuildOptions { Actor = player, Journal = false });  // nothing is left in history
+```
+
+- **Undo** puts the chest's record from before the edit back: its policy and owner, and the lock state, fill count and timers
+  it had (a fill that was being given then is not resumed). It does so only while the chest still has the policy the edit
+  left; another edit since wins, and the `UndoResult` says "a loot chest's policy changed since and was left alone" with
+  `Complete = false`. What the chest did since (fills, its lock paid and opened, timers) is not a change of policy.
+- **Redo** puts the edit's policy back under the same rule.
+- A chest that has a player's payment or a fill being given at that moment is left alone ("was busy").
+- Order within one entry: a chest's policy goes back before the props of the entry. Undo of "place a chest and give it a
+  policy" takes the policy off, then the chest. Redo puts the chest back (as a new entity, as Build does for every prop) and
+  then its policy on it. Several edits of one chest in one entry all go back, newest first.
+- A chest that undo or redo put back stands for the old one in later steps too. Say entry 1 placed a chest and entry 2 gave
+  it a policy: undo 2, undo 1, redo 1 (the chest is back, as a new entity), redo 2, and the policy goes onto that chest.
+- Each recorded call posts a `BuildEditEvent` of kind `BuildEditKind.State` (journal id 0 inside a transaction); a call
+  with `Journal = false` posts none, as the plain `Set`/`Clear` do not.
+- A failed setup leaves nothing: a prop placed in an open transaction and then removed outside it (`Journal = false`, as above,
+  another entry, or a schematic paste that clears props) is dropped from that transaction with its policy change, and a transaction left with nothing commits
+  nothing (`Commit()` returns 0). History that is already committed is never changed by this.
+- Not covered: removing a chest (with `Build.RemoveProp`) does not record its policy, so undo of that removal puts back an
+  ordinary chest. Plain `Set`/`Clear` are not recorded, as before.
 
 ## What is kept, and where
 

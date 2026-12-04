@@ -485,7 +485,11 @@ public sealed class Schematic
         {
             if (o.ClearProps)
                 foreach (var p in Build.Props(box, PropFilter.Placed))
-                    if ((p.Flags & PropFlags.Altar) == 0 && Build.RemovePropCore(p, entry)) cleared++;
+                    if ((p.Flags & PropFlags.Altar) == 0 && Build.RemovePropCore(p, entry))
+                    {
+                        cleared++;
+                        JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
+                    }
             var corner0 = Build.CornerOf(corner);
             foreach (var p in Props)
             {

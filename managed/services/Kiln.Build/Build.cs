@@ -708,6 +708,7 @@ public static partial class Build
         var entry = o.Journal ? Journal.Begin(BuildEditKind.RemoveProp, o) : null;
         var ok = RemovePropCore(info, entry);
         if (ok) Finish(BuildEditKind.RemoveProp, box, o, null, entry);
+        if (ok) JournalStates.Removed(entity, o.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
         return ok;
     }
 

@@ -40,6 +40,8 @@ internal interface ILootChestWorld
     /// <summary>The mod is loaded ("" = no mod: always).</summary>
     bool OwnerLoaded(string mod);
     LootChestProbe Probe(EntityId chest);
+    /// <summary>The entity is in the world now (a chest whose inventory is not set up yet included).</summary>
+    bool Exists(EntityId chest) => Probe(chest).IsChest;
     /// <summary>The chest's name as players see it.</summary>
     string ChestName(EntityId chest);
     /// <summary>The item exists in the game's catalog.</summary>
@@ -221,6 +223,9 @@ internal sealed class LootChestRecord
     };
 }
 
+/// <summary>What <see cref="LootChestCore.Restore"/> did.</summary>
+internal enum LootChestRestore { Ok, Gone, Changed, Busy, NotPersistent, Unreadable }
+
 /// <summary>The loot chests of one world. Tick thread.</summary>
 internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store, Random? random = null)
 {
@@ -329,6 +334,46 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
         Sync(live);
         return Ok(chest);
     }
+
+    // ---- Build's history (LootChests.SetPolicy/ClearPolicy, since 0.2.0-dev.32.17) ----
+
+    /// <summary>The record kept for the chest now (JSON); null when it has no policy.</summary>
+    internal string? Snapshot(EntityId chest) => Find(chest)?.Rec.ToJson();
+
+    /// <summary>Puts <paramref name="target"/> (a record kept before; null: no policy) back on the chest while its owner
+    /// and policy are still <paramref name="expected"/>'s. What the chest did since (fills, timers, its lock opened) is no
+    /// change of policy. <paramref name="fresh"/>: the chest was just put back under this identity, so it has no policy
+    /// yet. <paramref name="was"/>: the record it had (for the inverse).</summary>
+    internal LootChestRestore Restore(EntityId chest, string? expected, string? target, bool fresh, out string? was)
+    {
+        was = null;
+        if (chest.IsNone || chest.IsPlayer || !world.Exists(chest)) return LootChestRestore.Gone;
+        var live = Find(chest);
+        was = live?.Rec.ToJson();
+        if (fresh ? live is not null : Setting(live?.Rec) != Setting(expected)) return LootChestRestore.Changed;
+        if (live is not null && (live.Debit is not null || live.Give is not null)) return LootChestRestore.Busy;
+        if (target is null)
+        {
+            if (live is not null) Drop(live, "policy taken off by Build's history (undo or redo)", forget: true);
+            return LootChestRestore.Ok;
+        }
+        if (LootChestRecord.Parse(target, out _) is not { } rec) return LootChestRestore.Unreadable;
+        rec.Fill = null;  // a fill under way when the record was taken is not resumed: what it gave then may be gone
+        if (!store.Set(chest, rec.ToJson())) return LootChestRestore.NotPersistent;
+        if (live is null) _live[chest.Value] = live = new Live(chest, rec);
+        else live.Rec = rec;
+        live.RollWhy = null;
+        live.HoldGives = false;
+        live.GiveFailures = 0;
+        Sync(live);
+        world.Log(LogLevel.Info, $"loot chests: {Describe(live)}: policy put back by Build's history (undo or redo)");
+        return LootChestRestore.Ok;
+    }
+
+    // The part of a record an edit sets: the owner and the policy.
+    private static string? Setting(string? json) => json is null ? null : Setting(LootChestRecord.Parse(json, out _));
+    private static string? Setting(LootChestRecord? rec) =>
+        rec is null ? null : new LootChestRecord { Owner = rec.Owner, Policy = rec.Policy }.ToJson();
 
     // ---- kiln.saves ----
 

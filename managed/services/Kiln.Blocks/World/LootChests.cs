@@ -79,6 +79,51 @@ public static class LootChests
         return core.Set(chest, policy, ModContext.CurrentMod?.Info.Id ?? "");
     }
 
+    /// <summary><see cref="Set"/>, recorded in Build's history: pass a <see cref="BuildTransaction"/>'s
+    /// <see cref="BuildTransaction.Options"/> to make the policy part of that edit, or no transaction for an entry of its own
+    /// (<c>Journal = false</c>: the same as <see cref="Set"/>). <c>Build.Undo</c> puts the chest's policy from before back,
+    /// and <c>Build.Redo</c> this one, each only while the chest still has the policy the other left (a later edit wins and
+    /// the result says so). Only <see cref="BuildOptions.Transaction"/>, <see cref="BuildOptions.Journal"/>,
+    /// <see cref="BuildOptions.Actor"/> (the history's owner) and <see cref="BuildOptions.Label"/> are read. A refused call
+    /// records nothing. Since 0.2.0-dev.32.17.</summary>
+    /// <param name="chest">A container entity that the game saves.</param>
+    /// <param name="policy">What it holds, when it fills again and its lock.</param>
+    /// <param name="options">The history to record in; null: an entry of its own for the calling mod.</param>
+    /// <returns>As <see cref="Set"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="policy"/> is null.</exception>
+    /// <exception cref="ArgumentException">A value of the policy is out of range, or the options have a transaction and
+    /// <c>Journal = false</c>.</exception>
+    /// <exception cref="KilnUnavailableException">As <see cref="Set"/>.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or the transaction is closed or belongs to another
+    /// caller or actor.</exception>
+    [TickThreadOnly]
+    [RequiresCapability("world.loot_chests")]
+    public static LootChestResult SetPolicy(EntityId chest, LootChestPolicy policy, BuildOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var core = LootChestRuntime.Require("LootChests.SetPolicy");
+        if (policy.Lock is not null && !LocksAvailable)
+            throw new KilnUnavailableException(LocksCapability, Capabilities.Get(LocksCapability).ReasonText);
+        return LootChestHistory.Set(core, LootChestHistory.Live, chest, policy, ModContext.CurrentMod?.Info.Id ?? "",
+            options ?? BuildOptions.Default);
+    }
+
+    /// <summary><see cref="Clear"/>, recorded in Build's history as <see cref="SetPolicy"/> records: undo puts the policy
+    /// back, with the lock state, fills and timers it had when it was cleared (a fill that was under way is not resumed).
+    /// Since 0.2.0-dev.32.17.</summary>
+    /// <param name="chest">The loot chest.</param>
+    /// <param name="options">The history to record in; null: an entry of its own for the calling mod.</param>
+    /// <returns>As <see cref="Clear"/>.</returns>
+    /// <exception cref="ArgumentException">The options have a transaction and <c>Journal = false</c>.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or the transaction is closed or belongs to another
+    /// caller or actor.</exception>
+    [TickThreadOnly]
+    [RequiresCapability("world.loot_chests")]
+    public static LootChestResult ClearPolicy(EntityId chest, BuildOptions? options = null) =>
+        LootChestHistory.Clear(LootChestRuntime.Require("LootChests.ClearPolicy"), LootChestHistory.Live, chest,
+            options ?? BuildOptions.Default);
+
     /// <summary>The chest's policy and state; null when it has none.</summary>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>

@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.BuildEditKind.State = 15 -> Kiln.BuildEditKind
 Kiln.BuildEditKind.Water = 14 -> Kiln.BuildEditKind
 Kiln.BuildOptions.Scale.get -> float?
 Kiln.BuildOptions.Scale.init -> void

@@ -51,7 +51,7 @@ public sealed record BuildHistoryDepth
     public string DisplayName => $"{Entries} edits, {Cells} cells";
 }
 
-internal sealed class JournalEntry(BuildEditKind kind, string owner)
+internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
 {
     public long Id;
     public string Owner { get; } = owner;
@@ -65,7 +65,8 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
     public IReadOnlyList<EntityId> RemovedIds => Removed.Select(r => r.Entity).ToList();
     public readonly List<WaterPatch> Water = new();
     public long WaterUnknownUnits;
-    public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0;
+    public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
+        || States.Count > 0;
     public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
         + (WaterUnknownUnits + Kiln.Water.UnitsPerCell - 1) / Kiln.Water.UnitsPerCell;
 
@@ -138,8 +139,8 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
 
     public void AddRemoved(PlacedProp p)
     {
-        if (Placed.Remove(p.Entity)) PlacedState.Remove(p.Entity);
-        else Removed.Add(p);
+        // Placed then removed in one entry: neither is recorded, nor state patches on it (JournalStates.cs).
+        if (!ForgetPlaced(p.Entity)) Removed.Add(p);
     }
 
     public void Append(JournalEntry other)
@@ -152,6 +153,7 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
             Placed.Add(id);
             if (other.PlacedState.TryGetValue(id, out var p)) PlacedState[id] = p;
         }
+        States.AddRange(other.States);
         foreach (var p in other.Removed) AddRemoved(p);
     }
 }
@@ -217,6 +219,7 @@ internal static class Journal
             Entries.Remove(e); Redos.Remove(e);
         }
         TrimServer();
+        JournalStates.Prune(Entries.Concat(Redos));  // identities history put back, kept while an entry names them
     }
     public static IReadOnlyList<JournalInfo> List(string? owner, bool redo = false) => (redo ? Redos : Entries)
         .Where(e => owner is null || e.Owner == owner)
@@ -233,7 +236,7 @@ internal static class Journal
             Trim(e.Owner);
         }
     }
-    public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); Busy.Clear(); }
+    public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); Busy.Clear(); JournalStates.Clear(); }
 }
 
 // Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; no mod callback
@@ -310,13 +313,17 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         }
         if (!_props)
         {
+            var states = new JournalStateReversal(entry, Inverse, Incomplete);  // a chest's policy goes before the chest
+            states.Before();
             foreach (var id in entry.Placed)
             {
-                var p = Build.Prop(id);
+                // Or the prop an undo/redo put it back as, if still what was placed (since 0.2.0-dev.32.17; JournalStates.cs).
+                var p = JournalStates.PlacedNow(id, entry.PlacedState.GetValueOrDefault(id), out var moved);
+                if (moved is not null) { Incomplete(moved); continue; }
                 if (p is null) continue;
                 // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
                 // decides, as before 0.2.0-dev.32.16.
-                if (entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { Incomplete("a placed prop changed since and was left alone"); continue; }
+                if (p.Entity == id && entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { Incomplete("a placed prop changed since and was left alone"); continue; }
                 if (Build.RemovePropCore(p, Inverse)) _removed++; else Incomplete("a placed prop could not be removed");
             }
             foreach (var p in entry.Removed)
@@ -330,8 +337,10 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                     new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
+                states.PutBack(p.Entity, id);
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
+            states.After();
             _props = true;
         }
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.

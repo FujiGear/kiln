@@ -3,3 +3,5 @@ Kiln.StationPlayerActionEvent.DeniedByObject.get -> uint
 Kiln.StationPlayerActionEvent.DeniedByZone.get -> uint
 Kiln.StationPlayerActionEvent.ObjectName.get -> string!
 Kiln.StationPlayerActionEvent.ZoneName.get -> string!
+static Kiln.LootChests.ClearPolicy(Kiln.EntityId chest, Kiln.BuildOptions? options = null) -> Kiln.LootChestResult!
+static Kiln.LootChests.SetPolicy(Kiln.EntityId chest, Kiln.LootChestPolicy! policy, Kiln.BuildOptions? options = null) -> Kiln.LootChestResult!

@@ -40,6 +40,7 @@ public sealed class BuildTransaction : IDisposable
         Options = new BuildOptions { Actor = options.Actor, Flags = options.Flags, Label = options.Label,
             LoadTimeout = options.LoadTimeout, Transaction = this };
         if (!jobOwned && _mod is not null) _mod.Retiring += Retire;
+        JournalStates.Opened(this);
     }
     /// <summary>Options carrying this transaction and the original actor, flags, label and timeout.</summary>
     public BuildOptions Options { get; }
@@ -77,6 +78,7 @@ public sealed class BuildTransaction : IDisposable
     private long Close()
     {
         _closed = true;
+        JournalStates.Closed(this);
         if (_mod is not null) _mod.Retiring -= Retire;
         return _entry.HasContent ? Journal.Commit(_entry, _entry.Label) : 0;
     }
@@ -97,6 +99,7 @@ public sealed class BuildTransaction : IDisposable
     internal void Abandon()
     {
         _closed = true;
+        JournalStates.Closed(this);
         if (_mod is not null) _mod.Retiring -= Retire;
     }
     /// <summary>Commits the group. Tick thread.</summary>
