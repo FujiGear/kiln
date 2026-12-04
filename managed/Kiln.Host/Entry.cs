@@ -206,6 +206,11 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private ulong _uiTickHandle, _menuStep;
     private int _uiThread;  // the managed id of the game's UI thread (the main thread), from its first UI frame; 0 before
     private long _lastMenuServiceTick;
+    // Client hosting its world: a line when the hosted world stops stepping (the pause menu of a world hosted offline) and
+    // one when it steps again (HostedPause)
+    private readonly HostedPause _hostedPause = new();
+    private Action<string>? _infoLine;
+    private Action<string> InfoLine => _infoLine ??= text => Log(LogLevel.Info, text);
     private readonly DateTime _startedAt = DateTime.UtcNow;
     private int _queuedLines;
     private long _droppedLines;
@@ -669,6 +674,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                 _hostedStartPending = false;
                 HostedStarted(tick.Step);
             }
+            if (server) _hostedPause.Stepped(tick.Step, Environment.TickCount64, InfoLine);
             _mods.ProcessRequests();
             RunServiceTick(in tick);
             while (_testRequests.TryDequeue(out var tr)) StartTestRequest(tr.Id, tr.Filter, tr.Done);
@@ -687,6 +693,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private void HostedStarted(ulong step)
     {
         if (_mods.Hosting) _mods.StopHosting("a new hosted world started without a stop event");  // no WorldDestroy hook
+        _hostedPause.Reset();  // a world closed from the pause menu: this one's first step is no resume
         _started = true;
         Lifecycle.Phase = ServerPhase.Booting;
         var hosted = _mods.StartHosting();
@@ -771,8 +778,15 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     public void UiTick(ulong frame)
     {
         if (_uiThread == 0) Volatile.Write(ref _uiThread, Environment.CurrentManagedThreadId);
-        if (_stopping || InWorld()) return;
+        if (_stopping) return;
         var now = Environment.TickCount64;
+        if (_api->World(KilnAbi.WorldServer) != 0)
+        {
+            _hostedPause.Frame(now, InfoLine);  // a hosted world: the UI frame still runs while the pause menu stops it
+            return;
+        }
+        if (_api->World(KilnAbi.WorldClient) != 0) return;
+        _hostedPause.Reset();  // no world: the next hosted world starts afresh
         if (_modsLoaded && now - _lastMenuServiceTick < 33) return;
         lock (_drive)
         {
