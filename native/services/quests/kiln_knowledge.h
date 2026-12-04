@@ -283,6 +283,19 @@ enum {
                                            old_value / new_value = 0 locked / 1 unlocked, extra = the knowledge version
                                            of the new snapshot, request = the snapshot's revision. A knowledge version
                                            change alone, and a world's first snapshot, are not events. step: that world's */
+    KILN_KNOW_EVENT_XP_WITHHELD = 7,    /* since 0.2.0-dev.32.17: experience_guard kept XP from a player (posted in the Post of
+                                           the step it happened in; share_status.withheld_events): target = player, id = the
+                                           guarded id, flags = KILN_KNOW_WITHHELD_*. KNOWLEDGE: request = the XP entries taken
+                                           out, extra = the id's player object's experience value id (its experienceGainId; 0
+                                           when it did not read), old_value / new_value 0 (the game resolves the amount only
+                                           when it pays). QUEST_REWARD (one event per amount of the reward): request = 1,
+                                           old_value = the amount, new_value = its source (the game's ExperienceSourceType) */
+};
+
+/* KilnKnowledgeEvent.flags for XP_WITHHELD (since 0.2.0-dev.32.17) */
+enum {
+    KILN_KNOW_WITHHELD_KNOWLEDGE = 0x01,    /* the knowledge XP the per-player apply queued for the id, cut back out */
+    KILN_KNOW_WITHHELD_QUEST_REWARD = 0x02, /* an amount of a journal quest's reward (id = the quest's entry id) */
 };
 
 /* KilnKnowledgeEvent.flags for DIALOGUE_HELD */
@@ -576,7 +589,10 @@ typedef struct KilnKnowledgeShareStatus {
                                     quest_guard is 1 or the journal is read (a world's first steps; until then ids are
                                     refused as KILN_KNOW_GUARD_NOT_READY, and also while no world runs). Whether a
                                     player is in game is apart. */
-    uint8_t reserved_end[7];
+    uint8_t withheld_events;     /* since 0.2.0-dev.32.17 (was reserved, 0 before): experience_guard posts a
+                                    KILN_KNOW_EVENT_XP_WITHHELD for each withholding (the id, and the amount of a quest
+                                    reward) */
+    uint8_t reserved_end[6];
 } KilnKnowledgeShareStatus;      /* 232 bytes since 0.2.0-dev.32.14 (224 since kf-quest-xp, 0.2.0-dev.32.13; 216 before) */
 
 /* experience_guard_ex's *out_refusal (since 0.2.0-dev.32.14): which refusal a KILN_ERR_UNAVAILABLE was. Nothing changes
@@ -709,7 +725,9 @@ typedef struct KilnKnowledgeApi {
      *   the game pays it, whatever made the change (the player's own play, the game's triggers, a Kiln grant). With
      *   share_status.quest_guard (kf-quest-xp) a guarded id that is a journal quest's entry id (its "rewarded" mark) also
      *   keeps the XP trigger_quest_rewards pays for that quest: the mark is set, nothing is paid or announced, and
-     *   kiln.progression posts KILN_PROG_EVENT_EXPERIENCE_WITHHELD with the amounts. Other XP is not touched. UNAVAILABLE
+     *   kiln.progression posts KILN_PROG_EVENT_EXPERIENCE_WITHHELD with the amounts. Since 0.2.0-dev.32.17 each withholding
+     *   (knowledge XP and quest rewards) is also a KILN_KNOW_EVENT_XP_WITHHELD of this ring, with the id. Other XP is not
+     *   touched. UNAVAILABLE
      *   without quest_guard when an id is a quest's entry id (or the journal is not read yet), as its reward would still
      *   be paid (capability quests.quest_reward_guard); experience_guard_ex says which. The ids of every owner count; they
      *   are dropped when the player leaves, the world stops or that owner unloads. Catch-ups are cancelled on owner

@@ -428,6 +428,69 @@ void guard_after_faults() {
     }
     g_quest_state = 0;
 }
+// kindred-api (0.2.0-dev.32.17): what the guard withholds is posted as KILN_KNOW_EVENT_XP_WITHHELD in the step's Post: a
+// knowledge id with the XP entries cut and its player object's experience value id, a quest reward's amounts one by one;
+// nothing for what is paid, and share_status says the events come.
+static uint8_t t_xp_object[128] = {};  // the object at +32: the reads of the layout's type and flags stay inside
+void withheld_events() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    xp_setup();
+    quest_setup();
+    const kiln::qb::Layout& Q = kiln::qb::layout();
+    const uint32_t xp_value = 0xabcd1234;
+    std::memset(t_xp_object, 0, sizeof t_xp_object);
+    std::memcpy(t_xp_object + 32 + Q.obj_xp, &xp_value, 4);
+    F.player_find = [](const void*, uint32_t id) -> const uint8_t* { return id == 19 ? t_xp_object + 32 : nullptr; };
+    const uint32_t player = 1, quest = 0x77, id = 19, plain = 0x99, both[2] = {19, 0x77};
+    uint8_t out[8] = {};
+    XpList list;
+    Sink sink{&list};
+    KilnKnowledgeShareStatus st{};
+    st.size = sizeof st;
+    CHECK(t_share_status(&st) == KILN_OK && st.withheld_events == 1);
+    CHECK(t_experience_guard(7, player, both, 2) == KILN_OK);
+    KilnTickInfo tick{};
+    tick.step = 40;
+    on_post(&tick, nullptr);  // what the tests before withheld (a world stop keeps the step's notes: they are posted)
+    const uint64_t before = t_last_seq();
+    list.count = 2;
+    hk_apply_player(nullptr, &sink, &id, player);     // guarded: its entry is cut
+    hk_apply_player(nullptr, &sink, &plain, player);  // not guarded: paid, no event
+    hk_quest_reward(out, nullptr, &player, nullptr, quest);  // a guarded quest's reward: two amounts withheld
+    CHECK(paid == 0 && told.withheld == 1);
+    CHECK(t_last_seq() == before);  // posted in the step's Post, not from the game's threads
+    tick.step = 41;
+    on_post(&tick, nullptr);
+    KilnKnowledgeEvent ev[8] = {};
+    uint32_t n = 0;
+    CHECK(t_events(before, ev, 8, &n) == KILN_OK && n == 3);
+    CHECK(ev[0].kind == KILN_KNOW_EVENT_XP_WITHHELD && ev[0].target == player && ev[0].id == id &&
+          ev[0].flags == KILN_KNOW_WITHHELD_KNOWLEDGE && ev[0].request == 1 && ev[0].extra == xp_value &&
+          ev[0].old_value == 0 && ev[0].new_value == 0 && ev[0].step == 41);
+    CHECK(ev[1].kind == KILN_KNOW_EVENT_XP_WITHHELD && ev[1].target == player && ev[1].id == quest &&
+          ev[1].flags == KILN_KNOW_WITHHELD_QUEST_REWARD && ev[1].old_value == 500 && ev[1].new_value == 3 &&
+          ev[1].request == 1 && ev[1].extra == 0);
+    CHECK(ev[2].id == quest && ev[2].old_value == 250 && ev[2].flags == KILN_KNOW_WITHHELD_QUEST_REWARD);
+    // nothing new: no event; an id whose object does not read has experience value id 0
+    on_post(&tick, nullptr);
+    CHECK(t_last_seq() == before + 3);
+    const uint32_t other[1] = {0x55};
+    CHECK(t_experience_guard(7, player, other, 1) == KILN_OK);
+    hk_apply_player(nullptr, &sink, &other[0], player);
+    on_post(&tick, nullptr);
+    CHECK(t_events(before + 3, ev, 8, &n) == KILN_OK && n == 1 && ev[0].id == 0x55 && ev[0].extra == 0 && ev[0].request == 1);
+    // the guard off: what is paid is no event
+    xp_fault();
+    hk_apply_player(nullptr, &sink, &other[0], player);
+    on_post(&tick, nullptr);
+    CHECK(t_last_seq() == before + 4);
+    g_xp_faulted = false;
+    F.player_find = [](const void*, uint32_t) -> const uint8_t* { return nullptr; };
+    g_quest_state = 0;
+    world_reset();
+}
 // kf-api-fixes: list_states gives each set id's type from the build's static objects (as info() reads it) and its "new"
 // markers; an id the target's objects do not have, or whose objects did not read, is KILN_KNOW_NONE with the reason.
 struct ListBlock { uint64_t capacity = 8; uintptr_t values = 0, bits = 0, keys = 0; uint8_t valid = 1; };
@@ -614,6 +677,7 @@ int main() {
     guard_after_faults();
     list_states_types();
     guard_refusals();
+    withheld_events();
     objects_need_blob_capture();
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
