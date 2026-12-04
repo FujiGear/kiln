@@ -521,7 +521,7 @@
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:582-587",
+        "native/services/build/build.cpp:586-591",
         "native/services/build/props.cpp:184-195",
         "native/services/build/seh.cpp:52-60"
       ],
@@ -582,7 +582,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:592-595",
+        "native/services/build/build.cpp:607-610",
         "native/services/build/regions.cpp:889-910",
         "native/services/build/regions.cpp:953-998",
         "native/services/build/regions.cpp:622-655",
@@ -705,7 +705,7 @@
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:553-570",
+        "native/services/build/build.cpp:557-574",
         "native/services/build/voxel.cpp:40-95"
       ],
       "confidence": "checked",
@@ -835,7 +835,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:572-581",
+        "native/services/build/build.cpp:576-585",
         "native/services/build/voxel.cpp:242-409",
         "native/services/build/voxel.cpp:412-420",
         "native/services/build/seh.cpp:33-41"
@@ -874,7 +874,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:588-591",
+        "native/services/build/build.cpp:592-595",
         "native/services/build/policy.cpp:23-48"
       ],
       "confidence": "checked",
@@ -907,7 +907,7 @@
         "Build.CheckPlacement"
       ],
       "evidence": [
-        "native/services/build/build.cpp:595-604",
+        "native/services/build/build.cpp:596-605",
         "native/services/build/placement.cpp:16-55",
         "native/services/build/seh.cpp:72-93"
       ],
@@ -999,7 +999,7 @@
       ],
       "evidence": [
         "native/services/build/build.cpp:496-525",
-        "native/services/build/build.cpp:621-641",
+        "native/services/build/build.cpp:636-657",
         "native/services/build/props.cpp:206-317",
         "native/core/abi/services/kiln_build.h:48"
       ],
