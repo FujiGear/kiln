@@ -134,10 +134,18 @@ public static partial class Build
             BuildNative.Grid g;
             g.Size = (uint)sizeof(BuildNative.Grid);
             if (t->GetGrid(&g) != BuildNative.Ok) return null;
+            // at most the native write bound per axis (kiln_build.h: dims 1..4096); 0 = the grid names no block
+            _blockEdge = (int)Math.Min(g.Block, 4096u);
             return _grid = new VoxelGrid(g.CellSize, g.Origin.ToPosition(), g.CellsMax[0], g.CellsMax[2], (int)g.TileCells[0],
                 (int)g.Level);
         }
     }
+
+    private static int _blockEdge;
+
+    // The engine's commit block in cells per edge, as the native grid reports it (KilnBuildGrid.block), never compiled in;
+    // 1 (no alignment) without a grid or a block. Job slices and undo/redo slices are made of whole blocks of this edge.
+    internal static int BlockEdge => Grid is not null && _blockEdge > 0 ? _blockEdge : 1;
 
     private static VoxelGrid G => Grid ?? throw new BuildException("the voxel world is not running yet", BuildNative.Unavailable);
 

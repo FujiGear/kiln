@@ -343,6 +343,29 @@ old cells back **only where the world still holds what Kiln wrote** (a later cha
 `CellsKept` counts only cells the edit actually changed: a cell the edit left as it was, changed later by someone else,
 is no longer counted, so `Complete` can now be true where earlier builds reported false. `UndoResult.Reason` says in
 words why `Complete` is false (empty when complete). A paste is one entry.
+
+**Undo and redo are paced (since 0.2.0-dev.32.18).** `Undo`, `UndoEntry` and `Redo` go at the job pace: at most
+`BuildJobSettings.CellsPerTick` cells a tick, in whole engine blocks (as [jobs](#sliced-jobs-since-020-dev3216) do), so
+a large entry no longer stalls the server tick in which it is undone. An entry that fits in one tick's cells still
+finishes in the call, as before; a larger one finishes over the next ticks, and the returned task completes then (its
+`BuildEditEvent` is posted once, after the last step). Each undo or redo has this pace of its own, beside the jobs'
+shared budget, and the tick-rate pause of jobs does not pause it. Water steps keep their own pace (128 water steps a
+tick), as before.
+
+- **One at a time, in call order.** Undos and redos of every owner queue in call order and never interleave, so two
+  reversals of overlapping entries go one after the other. The entry is chosen when the call's turn comes, not when it
+  is made: two `Undo(owner)` calls in a row take that owner's two newest entries, the newest first. A queued call whose
+  entry is gone by its turn returns null. Before, a second undo/redo for the same owner while one ran refused with
+  `InvalidOperationException`; it now waits its turn.
+- **Edits between steps.** A cell changed after the undo began, before the undo reached it, is kept like any cell
+  changed since the edit (`CellsKept`); a cell the undo already restored is not written again, and if another edit
+  changes it after that, a redo of that undo leaves it as that edit left it (also where the entry's writes overlapped). An edit by the same
+  owner during a paced undo clears its redo stack as any edit does, so that undo leaves no redo record.
+- **Tiles.** Each step reloads the tiles it needs; a tile that streams out between steps is waited for up to the call's
+  timeout (default 20 s) before the call fails with "a voxel tile unloaded during reversal".
+- **Unload and stop.** A mod's undo/redo that is under way or queued still finishes after the mod unloads (it runs no
+  mod code); one waiting on water through that mod's scheduler gives its turn to the next call. A server stop fails
+  every queued or unfinished one ("the server world ended"), so none runs in a later session.
 Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells, across undo and redo combined.
 `Build.ConfigureHistory(new BuildHistoryDepth { Entries = 64, Cells = 24L << 20 }, owner)` changes one owner's limits;
 `HistoryDepth(owner)` reads them. Oldest entries of that owner are evicted, never another owner's. `Entries = 0`
@@ -372,7 +395,8 @@ refuses manual `Commit`/`Dispose` while active: the job closes it itself.
 world still holds the values undo restored. Both use `UndoResult` (`CellsRestored` means cells written by that
 reversal). A later change wins in either direction. Overlapping grouped writes compare against the group's final
 value, not intermediate values. A new changed edit by that owner clears its redo stack, including unjournaled edits;
-other owners do not clear it. Concurrent undo/redo for the same owner refuses with `InvalidOperationException`.
+other owners do not clear it. Undo/redo calls queue and run one at a time (since 0.2.0-dev.32.18; before, a second
+call for the same owner refused with `InvalidOperationException`); see Journal and undo.
 
 Placed props are tracked by entity identity **and** their recorded template/transform/item state: a moved or changed
 prop is left alone (a prop whose state could not be read when it was placed goes by identity alone). Restored props get new entity ids, which subsequent undo/redo tracks; a missing old identity is
@@ -403,8 +427,16 @@ History already committed is never changed by this, so an undo never skips a ste
 
 ### Sliced jobs (since 0.2.0-dev.32.16)
 `Build.JobsAvailable` / `build.jobs` guard the managed scheduler. `Build.StartJob(box, (position, before) => after,
-options)` returns a `BuildJob`. It transforms cells x fastest on the tick thread, loading each slice's tiles first.
-The callback must only compute a voxel, not change the world. The compare runs after `BuildEditingEvent` handlers;
+options)` returns a `BuildJob`. It transforms cells on the tick thread, loading each slice's tiles first.
+The callback must only compute a voxel, not change the world.
+
+**Slices are whole engine blocks (since 0.2.0-dev.32.18).** The native writer reads, compares, commits and reads back
+whole blocks (8 cells per edge, as the native grid reports it), so a job's slice is a run of whole blocks, rows of
+blocks or block layers that grows in z up to `CellsPerTick`. A block is split only when the whole budget is smaller
+than one block. Before, a slice was at most one z plane, so each block was committed once per plane and a job did at
+most one plane per tick. **The order in which the callback sees cells is unspecified**: each cell of the box is passed
+exactly once, but not x fastest across the box (it was before). Do not depend on the order; compute each cell from its
+position and its before voxel. Rollback (cancel, failure) goes back in whole blocks too, slice by slice. The compare runs after `BuildEditingEvent` handlers;
 a changed expected cell, refusal, unverified write, timeout or kernel exception stops the job and starts rollback.
 Each slice writes (and compares) only the cells the callback changed; cells it returns unchanged are not addressed,
 so their kept/transient save state stays as it was. A success is one transaction/history entry. `Progress.NotUndoable` / `Result.NotUndoable` (with
@@ -429,9 +461,15 @@ server stops before rollback finishes, `RollbackComplete` is false; cancel and a
 complete rollback before shutdown is required. New jobs refuse while stopping or without a server world.
 
 `Build.JobSettings` / `ConfigureJobs(new BuildJobSettings { CellsPerTick = 8192, MinimumTicksPerSecond = 15 })`
-configure **one budget per server shared by every mod/job**, including job cancellation rollback. Ordinary
-`Undo`/`Redo` still run synchronously once their tiles are loaded; only queued jobs are automatically sliced. Waiting jobs do not consume cells;
-round-robin scheduling prevents one large job from permanently starving another. Writes and rollback pause below the
+configure **one budget per server shared by every mod/job**, including job cancellation rollback. Since
+0.2.0-dev.32.18 `Undo`/`Redo` are sliced too, at most `CellsPerTick` cells a tick each, one at a time (Journal and undo);
+other synchronous writes are not. Waiting jobs do not consume cells;
+round-robin scheduling prevents one large job from permanently starving another. **A job uses all of the budget left to it
+(since 0.2.0-dev.32.18):** when a slice is smaller than that budget, more slices of whole blocks follow in the same tick,
+and its rollback does the same. Before, a job did one slice a tick of at most one z plane, so a box whose plane is smaller
+than the budget ran far below it (a 16 x 16 column did 256 cells a tick of an 8192 budget). A leftover smaller than the next whole block waits for the next
+tick or goes to the next job, and a job that such a leftover could not serve goes first in the next tick, with the whole
+budget, so a job that always leaves a small leftover cannot starve the others; rollback water still goes one cell a visit. The budget keeps its bounds (1 to 4 Mi cells). Writes and rollback pause below the
 configured observed tick rate (`TickInfo.WallDeltaMs`); zero disables that pause. The threshold and budget are
 mechanisms chosen by the caller/server, not player permissions or Shaper limits. Streaming waits use the edit's
 `LoadTimeout`, starting with the first missing-tile request for each slice, not time spent queued. A tick-rate pause

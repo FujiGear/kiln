@@ -109,9 +109,23 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
         return list;
     }
 
+    // An undo/redo's own record (JournalReversal.Inverse): each patch keeps what its write did, never composed with the
+    // patches before it. A reversal writes each cell at most once (the changed cells of an entry's patches never overlap),
+    // so there is nothing to compose; and since 0.2.0-dev.32.18 a reversal goes over several ticks, so another edit can
+    // land on a cell it already restored before a later slice of an overlapping patch reads that cell again. Composed,
+    // that slice would record the restored value as its before and the other edit's value as its after, and a redo would
+    // then overwrite the other edit.
+    public bool Literal;
+
     // Compose overlapping patches: the first before and final after win. Older overlap becomes a no-op. This prevents
     // undo of an intermediate value written later by somebody else (A->B->C, now B must not be reverted to A).
     public void AddCells(CellBox box, Voxel[] before, Voxel[] after)
+    {
+        if (!Literal) Compose(box, before);
+        Cells.Add((box, before, after));
+    }
+
+    private void Compose(CellBox box, Voxel[] before)
     {
         foreach (var old in Cells)
         {
@@ -128,7 +142,6 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
                 old.After[i] = old.Before[i];
             }
         }
-        Cells.Add((box, before, after));
     }
 
     public void AddPlaced(EntityId id)
@@ -163,7 +176,6 @@ internal static class Journal
     private static readonly List<JournalEntry> Entries = new(), Redos = new();
     private static readonly Dictionary<string, BuildHistoryDepth> Depths = new();
     private static readonly Dictionary<string, long> Revisions = new();
-    internal static readonly HashSet<string> Busy = new();
     private static long _next = 1;
     public static string OwnerOf(BuildOptions o) => o.Actor.IsNone ? Build.Caller : $"player:{o.Actor.Value}";
     public static JournalEntry Begin(BuildEditKind kind, BuildOptions o)
@@ -236,7 +248,7 @@ internal static class Journal
             Trim(e.Owner);
         }
     }
-    public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); Busy.Clear(); JournalStates.Clear(); }
+    public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); JournalStates.Clear(); }
 }
 
 // Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; no mod callback
@@ -250,8 +262,13 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     private readonly long _waterRecorded = entry.WaterUnknownUnits + entry.Water.Sum(p => p.Credits.Sum(c => (long)Math.Abs(c)));
     private WaterPatch? _waterInverse; // the current column's redo/undo record, added once the column is done
     internal bool WaitingForWater { get; private set; }
-    internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner);
-    private int _patch = entry.Cells.Count - 1, _offset;
+    internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner) { Literal = true };  // JournalEntry.Literal
+    private int _patch = entry.Cells.Count - 1;
+    private CellSlabs? _cells;  // the current patch's slices, whole engine blocks (since 0.2.0-dev.32.18)
+    // The last step wrote nothing because the rest of the caller's budget holds no whole block (and it allowed no split).
+    internal bool NeedsRoom { get; private set; }
+    // The last step was a water step (one cell of a column), not a voxel slice: callers pace water steps on their own.
+    internal bool StepWasWater { get; private set; }
     private bool _props;
     private long _restored, _kept;
     private int _removed, _putBack;
@@ -282,23 +299,27 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     internal static bool WaterShort(long missing, long recorded) =>
         missing >= 1 && (missing >= Kiln.Water.UnitsPerCell || missing * 100 >= recorded);
 
-    internal int Step(int budget)
+    // split: budget is the caller's whole per-tick budget, so a block bigger than it may go in parts (CellSlabs).
+    internal int Step(int budget, bool split = true)
     {
-        WaitingForWater = false;
+        WaitingForWater = false; NeedsRoom = false; StepWasWater = false;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
-        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) return StepWater();
+        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) { StepWasWater = true; return StepWater(); }
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
-            var (box, offset, count) = Build.JobSlice(c.Box, _offset, budget);
+            _cells ??= new(c.Box, Build.BlockEdge);
+            if (!_cells.TryNext(budget, split, out var box)) { NeedsRoom = true; return 0; }
             if (!Build.IsLoaded(box)) return 0;
             var now = Build.Read(box);
-            var before = c.Before.AsSpan(offset, count).ToArray();
+            var before = CellSlabs.Cut(c.Box, c.Before, box);  // the recorded arrays themselves when the slice is the patch
+            var after = CellSlabs.Cut(c.Box, c.After, box);
+            var count = (int)box.Count;
             var mask = new bool[count];
             for (var k = 0; k < count; k++)
             {
-                if (c.Before[offset + k] == c.After[offset + k]) continue;
-                if (now[k] == c.After[offset + k]) mask[k] = now[k] != before[k];
+                if (before[k] == after[k]) continue;
+                if (now[k] == after[k]) mask[k] = now[k] != before[k];
                 else if (now[k] != before[k]) _kept++;
             }
             if (mask.Contains(true))
@@ -307,8 +328,8 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 _restored += r.CellsChanged;
                 _complete &= !r.Refused && r.Verified;
             }
-            _offset += count;
-            if (_offset == c.Before.Length) { _patch--; _offset = 0; }
+            _cells.Advance(box);
+            if (_cells.Finished) { _patch--; _cells = null; }
             return count;
         }
         if (!_props)
@@ -344,7 +365,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             _props = true;
         }
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
-        return _waterPatch >= 0 ? StepWater() : 0;
+        if (_waterPatch < 0) return 0;
+        StepWasWater = true;
+        return StepWater();
     }
 
     private int StepWater()
@@ -459,84 +482,260 @@ public static partial class Build
         ArgumentNullException.ThrowIfNull(depth);
         Journal.Configure(owner ?? Caller, depth);
     }
-    /// <summary>Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*"). Loads tiles first.</summary>
+    /// <summary>Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*"). Loads tiles first.
+    /// Since 0.2.0-dev.32.18 it goes at the job pace: at most <see cref="BuildJobSettings.CellsPerTick"/> cells a tick, in
+    /// whole engine blocks, so a large entry finishes over several ticks (one that fits finishes in the call, as before).
+    /// Undos and redos queue in call order and never interleave: the entry is chosen when this one's turn comes, so two
+    /// calls take the two newest entries. Cells changed between steps are kept, as cells changed since the edit are.</summary>
     [TickThreadOnly, RequiresCapability("kiln.build")]
     public static async Task<UndoResult?> Undo(string? owner = null, TimeSpan? timeout = null)
     {
         Ensure("Build.Undo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
-        return await ReverseEntry(Journal.Last(owner == "*" ? null : owner ?? Caller), false, timeout);
+        var who = owner == "*" ? null : owner ?? Caller;
+        return await ReverseEntry(() => Journal.Last(who), false, timeout);
     }
-    /// <summary>Reverts a journal entry by id.</summary>
+    /// <summary>Reverts a journal entry by id. Paced and queued like <see cref="Undo"/> (since 0.2.0-dev.32.18).</summary>
     [TickThreadOnly, RequiresCapability("kiln.build")]
     public static async Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null)
     {
         Ensure("Build.Undo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
-        return await ReverseEntry(Journal.Find(id), false, timeout);
+        return await ReverseEntry(() => Journal.Find(id), false, timeout);
     }
     /// <summary>Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
-    /// A new edit by that owner clears redo. Since 0.2.0-dev.32.16.</summary>
+    /// A new edit by that owner clears redo. Since 0.2.0-dev.32.16. Paced and queued like <see cref="Undo"/> (since
+    /// 0.2.0-dev.32.18).</summary>
     [TickThreadOnly, RequiresCapability("build.transactions")]
     public static async Task<UndoResult?> Redo(string? owner = null, TimeSpan? timeout = null)
     {
         Ensure("Build.Redo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
-        return await ReverseEntry(Journal.Last(owner == "*" ? null : owner ?? Caller, true), true, timeout);
+        var who = owner == "*" ? null : owner ?? Caller;
+        return await ReverseEntry(() => Journal.Last(who, true), true, timeout);
     }
-    private static async Task<UndoResult?> ReverseEntry(JournalEntry? e, bool redo, TimeSpan? timeout)
+
+    private static HistoryQueue _history = new();
+    internal static HistoryQueue CurrentHistory => _history;
+
+    // Since 0.2.0-dev.32.18 undo and redo go at the job pace (BuildJobSettings.CellsPerTick a tick, whole engine blocks)
+    // and one at a time, in call order, across every owner. A reversal that has used its cells for this tick waits on
+    // Kiln's own job pump (HistoryWait), not a mod's scheduler, which drops queued continuations when its mod unloads.
+    // Water steps keep their own pace (128 a tick) and their wait (Water.World.NextTick), as before.
+    private static async Task<UndoResult?> ReverseEntry(Func<JournalEntry?> select, bool redo, TimeSpan? timeout)
     {
-        if (e is null) return null;
-        if (!Journal.Busy.Add(e.Owner)) throw new InvalidOperationException("an undo or redo is already running for this owner");
-        var revision = Journal.Revision(e.Owner);
+        EnsurePump();
         var session = Lifecycle.ServerSession;
-        var mod = e.Water.Count > 0 ? ModContext.CurrentMod : null;
-        // A retiring mod's scheduler drops queued continuations. Do not leave a player owner locked forever if
-        // that happens while this reversal is waiting for water.
-        Action retiring = () => Journal.Busy.Remove(e.Owner);
-        if (mod is not null) mod.Retiring += retiring;
+        var origin = Caller;
+        var mod = ModContext.CurrentMod;
+        var run = new HistoryRun(_history, mod);
+        if (mod is not null) mod.Retiring += run.Retired;
         try
         {
+            if (!run.Queue.TryEnter(run)) await new HistoryWait(run);
+            // (the queue ends at a server stop; the session and phase are checked once there is something to reverse, as before)
+            if (run.Queue.Ended) throw new BuildException("history: the server world ended before the reversal began", BuildNative.Unavailable);
+            var e = select();
+            if (e is null) return null;
+            var revision = Journal.Revision(e.Owner);
+            var limit = timeout ?? TimeSpan.FromSeconds(20);
             foreach (var c in e.Cells)
-                if (!await Load(c.Box, timeout ?? TimeSpan.FromSeconds(20)))
-                    throw new BuildException($"history: the voxel tiles under {c.Box} did not load", BuildNative.Unavailable);
+            {
+                var since = DateTime.UtcNow;
+                while (!IsLoaded(c.Box))
+                {
+                    if (DateTime.UtcNow - since > limit)
+                        throw new BuildException($"history: the voxel tiles under {c.Box} did not load", BuildNative.Unavailable);
+                    await new HistoryWait(run);
+                    if (Ended(run, session)) throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
+                }
+            }
             Ensure("Build history");
             // Loading can yield: an edit/configuration may have evicted or invalidated this record in the meantime.
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
             var reversal = new JournalReversal(e, redo);
             var waitStart = DateTime.UtcNow;
+            DateTime? tilesSince = null;
             var waterSteps = 0;
+            var left = _jobSettings.CellsPerTick;
             while (!reversal.Done)
             {
-                if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)
+                if (Ended(run, session))
                     throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
-                var count = reversal.Step(int.MaxValue);
+                var count = reversal.Step(Math.Max(left, 0), left >= _jobSettings.CellsPerTick);
                 if (count == 0 && !reversal.Done)
                 {
-                    if (!reversal.WaitingForWater)
-                        throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
-                    if (DateTime.UtcNow - waitStart >= (timeout ?? TimeSpan.FromSeconds(20)))
-                        throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
-                    await Kiln.Water.World.NextTick();
+                    if (reversal.WaitingForWater)
+                    {
+                        if (DateTime.UtcNow - waitStart >= limit)
+                            throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
+                        await WaterTick(run);
+                        continue;
+                    }
+                    // This tick's cells are used (or what is left holds no whole block): go on next tick.
+                    if (!reversal.NeedsRoom)
+                    {
+                        // A voxel tile streamed out between steps: wait for it, as for the first load.
+                        tilesSince ??= DateTime.UtcNow;
+                        if (DateTime.UtcNow - tilesSince.Value > limit)
+                            throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
+                    }
+                    await new HistoryWait(run);
+                    left = _jobSettings.CellsPerTick;
+                    continue;
                 }
-                else
-                {
-                    waitStart = DateTime.UtcNow;
-                    // Bound water reversal work too, including histories joined to ordinary voxel transactions.
-                    if (e.Water.Count > 0 && ++waterSteps >= 128 && !reversal.Done)
-                    { waterSteps = 0; await Kiln.Water.World.NextTick(); }
-                }
+                waitStart = DateTime.UtcNow; tilesSince = null;
+                if (!reversal.StepWasWater) left -= count;
+                // Bound water reversal work too, including histories joined to ordinary voxel transactions.
+                else if (++waterSteps >= 128 && !reversal.Done) { waterSteps = 0; await WaterTick(run); }
             }
             Journal.Reversed(e, reversal.Inverse, redo, revision);
             var result = reversal.Result;
             var kind = redo ? BuildEditKind.Redo : BuildEditKind.Undo;
             if (Events.HasSubscribers<BuildEditEvent>())
-                Events.Post(new BuildEditEvent(kind, e.Cells.Count > 0 ? e.Cells[0].Box : default, EntityId.None, Caller,
+                Events.Post(new BuildEditEvent(kind, e.Cells.Count > 0 ? e.Cells[0].Box : default, EntityId.None, origin,
                     (redo ? "redo " : "undo ") + e.Label, null, redo ? reversal.Inverse.Placed : [], redo ? reversal.Inverse.RemovedIds : e.Placed,
                     0, historyChanged: redo && (result.CellsRestored > 0 || result.WaterRestored > 0)));
             return result;
         }
         finally
         {
-            if (mod is not null) mod.Retiring -= retiring;
-            Journal.Busy.Remove(e.Owner);
+            if (mod is not null) mod.Retiring -= run.Retired;
+            run.Queue.Release(run);
         }
+    }
+
+    private static bool Ended(HistoryRun run, long session) =>
+        run.Queue.Ended || session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
+
+    // A water step's wait, as before 0.2.0-dev.32.18: the starting mod's scheduler, else Kiln's service tick. A mod's
+    // scheduler drops the continuation when the mod unloads; the run then gives up its turn (HistoryRun.Retired), so if it
+    // ever comes back it queues for the turn again rather than interleave with the run that has it.
+    private static async Task WaterTick(HistoryRun run)
+    {
+        run.WaterWait = run.Mod is not null;
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = run.Mod;
+        Task tick;
+        try { tick = Kiln.Water.World.NextTick(); }
+        finally { ModContext.CurrentMod = previous; }
+        await tick;
+        run.WaterWait = false;
+        // (an ended queue: the caller's next check fails the run)
+        if (!run.Queue.Ended && !run.Queue.Holds(run) && !run.Queue.TryEnter(run)) await new HistoryWait(run);
+    }
+
+    // Resumes the reversals that waited for this tick, each as the mod that started it (Kiln once that mod unloaded).
+    private static void RunHistorySteps()
+    {
+        var due = _history.TakeDue();
+        if (due is null) return;
+        foreach (var (run, resume) in due)
+        {
+            var previous = ModContext.CurrentMod;
+            ModContext.CurrentMod = run.Mod;
+            try { resume(); }
+            finally { ModContext.CurrentMod = previous; }
+        }
+    }
+
+    // A server stop: every waiting reversal resumes now and fails (Ended), so none runs in a later session.
+    private static void EndHistory()
+    {
+        var ended = _history;
+        _history = new();
+        foreach (var (run, resume) in ended.End())
+        {
+            var previous = ModContext.CurrentMod;
+            ModContext.CurrentMod = run.Mod;
+            try { resume(); }
+            finally { ModContext.CurrentMod = previous; }
+        }
+    }
+}
+
+// One undo/redo in the history queue (since 0.2.0-dev.32.18).
+internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod)
+{
+    internal readonly HistoryQueue Queue = queue;
+    // The mod that started it, while loaded: its steps run as that mod (null: as Kiln).
+    internal ModContext? Mod = mod;
+    internal bool WaterWait;
+    internal Action? Resume;  // parked while it waits for its turn
+    internal void Retired()
+    {
+        Mod = null;
+        // That mod's scheduler drops the water wait's continuation: give the turn to the next run.
+        if (WaterWait) Queue.Release(this);
+    }
+}
+
+// The undo/redo queue of one server session: one run holds the turn; the rest wait in call order. Tick thread only.
+internal sealed class HistoryQueue
+{
+    private readonly Queue<HistoryRun> _waiting = new();
+    private List<(HistoryRun Run, Action Resume)> _due = [];
+    private HistoryRun? _holder;
+    internal bool Ended { get; private set; }
+
+    internal bool Holds(HistoryRun run) => ReferenceEquals(_holder, run);
+
+    internal bool TryEnter(HistoryRun run)
+    {
+        if (!Ended && _holder is null && _waiting.Count == 0) { _holder = run; return true; }
+        _waiting.Enqueue(run);
+        return false;
+    }
+
+    // A run waits: for its turn (it is queued), else for the next tick. False once the queue ended (a server stop).
+    internal bool Park(HistoryRun run, Action resume)
+    {
+        if (Ended) return false;
+        if (Holds(run)) _due.Add((run, resume));
+        else run.Resume = resume;
+        return true;
+    }
+
+    // Resumes a run of an ended queue at the next tick, where its check fails it.
+    internal void Later(HistoryRun run, Action resume) => _due.Add((run, resume));
+
+    // Idempotent: only the holder gives the turn away, to the run queued first.
+    internal void Release(HistoryRun run)
+    {
+        if (!Holds(run)) return;
+        _holder = null;
+        if (Ended || _waiting.Count == 0) return;
+        var next = _waiting.Dequeue();
+        _holder = next;
+        if (next.Resume is { } resume) { next.Resume = null; _due.Add((next, resume)); }
+    }
+
+    internal List<(HistoryRun Run, Action Resume)>? TakeDue()
+    {
+        if (_due.Count == 0) return null;
+        var due = _due;
+        _due = [];
+        return due;
+    }
+
+    internal List<(HistoryRun Run, Action Resume)> End()
+    {
+        Ended = true;
+        _holder = null;
+        var all = TakeDue() ?? [];
+        while (_waiting.TryDequeue(out var run))
+            if (run.Resume is { } resume) { run.Resume = null; all.Add((run, resume)); }
+        return all;
+    }
+}
+
+// Awaits Kiln's job pump: the next tick, or the run's turn in the history queue.
+internal readonly struct HistoryWait(HistoryRun run) : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+{
+    public HistoryWait GetAwaiter() => this;
+    public bool IsCompleted => false;
+    public void GetResult() { }
+    public void OnCompleted(Action continuation) => UnsafeOnCompleted(continuation);
+    public void UnsafeOnCompleted(Action continuation)
+    {
+        Build.EnsurePump();
+        if (!run.Queue.Park(run, continuation)) Build.CurrentHistory.Later(run, continuation);
     }
 }
