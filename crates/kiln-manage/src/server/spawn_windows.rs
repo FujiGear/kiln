@@ -7,8 +7,8 @@
 //! to theirs, and a process cannot turn it off for its child (a creation attribute "prefer system32: always off" is
 //! ignored then; win1, lane win-deploy). A launcher that inherited it (from an installer, which had it from the program
 //! that started that) passes it to every server it starts: the server loads System32's dinput8.dll instead of Kiln's
-//! proxy, runs without Kiln and writes no kiln\logs\proxy.log. A player's Windows server did exactly that while the
-//! launcher his installer and self-update had started ran it (dev.32.15, dev.32.16).
+//! proxy, runs without Kiln and writes no kiln\logs\proxy.log. This mechanism was reproduced with a stand-in server;
+//! it is consistent with a player's failure after updating the launcher, not a measured policy from that PC.
 //!
 //! [`spawn`] with a `parent` starts the server as a child of that process (PROC_THREAD_ATTRIBUTE_PARENT_PROCESS: the
 //! rule, the token and the job come from it): run.rs passes the desktop's shell (Explorer, [`shell_process`]) when this
@@ -24,7 +24,7 @@ use std::path::Path;
 use std::process::ExitStatus;
 use windows_sys::Win32::Foundation::{
     CloseHandle, DuplicateHandle, GetLastError, DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS, HANDLE, INVALID_HANDLE_VALUE,
-    WAIT_OBJECT_0,
+    WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{
@@ -99,6 +99,49 @@ pub fn shell_process() -> Option<OwnedHandle> {
     (process_prefers_system32(h.as_raw_handle() as HANDLE) == Some(false)).then_some(h)
 }
 
+/// Whether a proposed parent has this process's user, session and integrity level. Reparenting inherits its token,
+/// not just its DLL search policy: an elevated launcher must not silently start an unelevated server (or pass its
+/// writable capture handle to another user's/session's shell). Unknown identity is an error, before any handle copy.
+fn same_identity(parent: HANDLE) -> io::Result<bool> {
+    use windows_sys::Win32::Security::{
+        EqualSid, GetTokenInformation, TokenIntegrityLevel, TokenSessionId, TokenUser, TOKEN_INFORMATION_CLASS,
+        TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows_sys::Win32::System::Threading::OpenProcessToken;
+    fn token(process: HANDLE) -> io::Result<OwnedHandle> {
+        let mut h = std::ptr::null_mut();
+        // SAFETY: process is a live borrowed process handle; the returned token is owned here.
+        if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut h) } == 0 { return Err(io::Error::last_os_error()); }
+        Ok(unsafe { OwnedHandle::from_raw_handle(h as _) })
+    }
+    fn info(token: &OwnedHandle, class: TOKEN_INFORMATION_CLASS) -> io::Result<Vec<usize>> {
+        let h = token.as_raw_handle() as HANDLE;
+        let mut size = 0u32;
+        // SAFETY: the first call asks only for the required buffer length.
+        unsafe { GetTokenInformation(h, class, std::ptr::null_mut(), 0, &mut size) };
+        if size == 0 { return Err(io::Error::last_os_error()); }
+        let mut buf = vec![0usize; (size as usize).div_ceil(std::mem::size_of::<usize>())];
+        // SAFETY: an aligned writable buffer of at least size bytes; token keeps its returned SIDs alive in buf.
+        if unsafe { GetTokenInformation(h, class, buf.as_mut_ptr().cast(), size, &mut size) } == 0 { return Err(io::Error::last_os_error()); }
+        Ok(buf)
+    }
+    let ours = token(unsafe { GetCurrentProcess() })?;
+    let theirs = token(parent)?;
+    let a_user = info(&ours, TokenUser)?;
+    let b_user = info(&theirs, TokenUser)?;
+    let a_il = info(&ours, TokenIntegrityLevel)?;
+    let b_il = info(&theirs, TokenIntegrityLevel)?;
+    let a_session = info(&ours, TokenSessionId)?;
+    let b_session = info(&theirs, TokenSessionId)?;
+    // SAFETY: GetTokenInformation filled these aligned buffers with the requested structures; embedded SID pointers
+    // remain valid until the buffers are dropped, after these comparisons.
+    Ok(unsafe {
+        EqualSid((*(a_user.as_ptr().cast::<TOKEN_USER>())).User.Sid, (*(b_user.as_ptr().cast::<TOKEN_USER>())).User.Sid) != 0
+            && EqualSid((*(a_il.as_ptr().cast::<TOKEN_MANDATORY_LABEL>())).Label.Sid, (*(b_il.as_ptr().cast::<TOKEN_MANDATORY_LABEL>())).Label.Sid) != 0
+            && *a_session.as_ptr().cast::<u32>() == *b_session.as_ptr().cast::<u32>()
+    })
+}
+
 /// A process [`spawn`] started: its pid and its handle (closed on drop; the process runs on).
 pub struct Spawned {
     pid: u32,
@@ -118,8 +161,10 @@ impl Spawned {
     pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         // SAFETY: the process handle this value owns.
         unsafe {
-            if WaitForSingleObject(self.handle(), 0) != WAIT_OBJECT_0 {
-                return Ok(None);
+            match WaitForSingleObject(self.handle(), 0) {
+                WAIT_OBJECT_0 => {}
+                WAIT_TIMEOUT => return Ok(None),
+                _ => return Err(io::Error::last_os_error()),
             }
             let mut code = 0u32;
             if GetExitCodeProcess(self.handle(), &mut code) == 0 {
@@ -299,6 +344,11 @@ fn copy_into(into: HANDLE, h: HANDLE) -> io::Result<Remote> {
 /// there, and the std handles are copied into it for the start (and closed there after).
 pub fn spawn(exe: &Path, dir: &Path, args: &[String], env: &[(OsString, Option<OsString>)], output: &std::fs::File, flags: u32,
              parent: Option<&OwnedHandle>) -> io::Result<Spawned> {
+    if let Some(parent) = parent {
+        if !same_identity(parent.as_raw_handle() as HANDLE)? {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the desktop parent must have the same user, session and integrity as the launcher"));
+        }
+    }
     let stdin = null_input()?;
     let out = inheritable(output.as_raw_handle() as HANDLE)?;
     let parent_handle: HANDLE = parent.map(|p| p.as_raw_handle() as HANDLE).unwrap_or(std::ptr::null_mut());
@@ -356,6 +406,144 @@ pub fn spawn(exe: &Path, dir: &Path, args: &[String], env: &[(OsString, Option<O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_failure_is_an_error_not_a_running_process() {
+        // This handle may query the current process but cannot wait on it (no SYNCHRONIZE access).
+        let h = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION, 0, std::process::id()) };
+        assert!(!h.is_null());
+        let mut child = Spawned { pid: std::process::id(), process: unsafe { OwnedHandle::from_raw_handle(h as _) } };
+        assert!(child.try_wait().is_err(), "WAIT_FAILED must not mean still running");
+    }
+
+    #[test]
+    fn a_lower_integrity_parent_is_rejected_before_copying_handles() {
+        let dir = std::env::temp_dir().join(format!("kiln-parent-{}", crate::util::uuid_v4().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let ready = dir.join("ready");
+        let mut holder = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "server::run::spawn_windows::tests::low_integrity_helper", "--ignored", "--nocapture"])
+            .env("KILN_LOW_READY", &ready).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let until = std::time::Instant::now();
+        while std::fs::metadata(&ready).map(|m| m.len()).unwrap_or(0) == 0 && until.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let parent = open_parent(holder.id()).unwrap();
+        let output = std::fs::File::create(dir.join("output")).unwrap();
+        let args = vec!["--exact".into(), "server::run::spawn_windows::tests::low_integrity_helper".into(), "--ignored".into()];
+        let result = spawn(&std::env::current_exe().unwrap(), &dir, &args, &[], &output, crate::server::run::WINDOWS_START_FLAGS, Some(&parent));
+        if let Ok(child) = &result {
+            // The unfixed code may have started one: end only that exact scratch helper, before asserting.
+            unsafe { windows_sys::Win32::System::Threading::TerminateProcess(child.handle(), 1); WaitForSingleObject(child.handle(), 5000); }
+        }
+        // Close stdin: the helper exits normally. Always reap our process before the assertions.
+        drop(holder.stdin.take());
+        holder.wait().unwrap();
+        let ready_bytes = std::fs::read(&ready).unwrap();
+        drop(output);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(ready_bytes, b"low");
+        assert!(matches!(&result, Err(e) if e.kind() == io::ErrorKind::PermissionDenied && e.to_string().contains("same user, session and integrity")),
+                "never silently drop an elevated server to Explorer's integrity: {:?}", result.as_ref().map(|c| c.id()));
+    }
+
+    #[test]
+    #[ignore]
+    fn low_integrity_helper() {
+        use std::io::{Read, Write};
+        use windows_sys::Win32::Security::{SetTokenInformation, TokenIntegrityLevel, TOKEN_ADJUST_DEFAULT, TOKEN_MANDATORY_LABEL};
+        let Some(ready) = std::env::var_os("KILN_LOW_READY") else { return };
+        let mut ready = std::fs::File::create(ready).unwrap();
+        unsafe {
+            let mut token = std::ptr::null_mut();
+            assert_ne!(windows_sys::Win32::System::Threading::OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_DEFAULT, &mut token), 0);
+            let token = OwnedHandle::from_raw_handle(token as _);
+            // SID S-1-16-4096: mandatory low integrity; changes only this isolated helper's token.
+            let mut sid = [0x0000_0101u32, 0x1000_0000, 0x1000];
+            let label = TOKEN_MANDATORY_LABEL { Label: windows_sys::Win32::Security::SID_AND_ATTRIBUTES { Sid: sid.as_mut_ptr().cast(), Attributes: 0x20 /* SE_GROUP_INTEGRITY */ } };
+            assert_ne!(SetTokenInformation(token.as_raw_handle() as HANDLE, TokenIntegrityLevel, (&label as *const TOKEN_MANDATORY_LABEL).cast(), std::mem::size_of_val(&label) as u32), 0);
+        }
+        ready.write_all(b"low").unwrap();
+        drop(ready);
+        let _ = std::io::stdin().read(&mut [0u8]);
+    }
+
+    #[test]
+    fn reparenting_keeps_argv_environment_cwd_capture_and_closes_remote_handles() {
+        let dir = std::env::temp_dir().join(format!("kiln spawn ü {}", crate::util::uuid_v4().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut holder = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "server::run::spawn_windows::tests::spawn_contract_holder", "--ignored", "--nocapture"])
+            .env("KILN_CONTRACT_HOLDER", "1").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        // Wait until the holder finished starting and is idle: PING opens many startup handles asynchronously,
+        // which is not a useful baseline for a leak check.
+        use std::io::BufRead;
+        let mut lines = std::io::BufReader::new(holder.stdout.take().unwrap());
+        loop {
+            let mut line = String::new();
+            assert!(lines.read_line(&mut line).unwrap() != 0, "holder exited before ready");
+            if line.contains("holder ready") { break; }
+        }
+        let parent = open_parent(holder.id()).unwrap();
+        let count = || {
+            let mut n = 0;
+            assert_ne!(unsafe { windows_sys::Win32::System::Threading::GetProcessHandleCount(parent.as_raw_handle() as HANDLE, &mut n) }, 0);
+            n
+        };
+        let before = count();
+        let capture = dir.join("capture");
+        let output = std::fs::File::create(&capture).unwrap();
+        let env = vec![("KILN_CONTRACT".into(), Some("1".into())), ("KILN_RUN_ID".into(), Some("review".into())),
+            ("KILN_DISABLE".into(), None), ("KILN_EXPECTED_CWD".into(), Some(dir.as_os_str().to_owned()))];
+        let args: Vec<String> = ["--exact", "server::run::spawn_windows::tests::spawn_contract_helper", "--ignored", "--nocapture",
+            "--skip", "two words", "--skip", r#"say "hi""#, "--skip", r"a b\\"].into_iter().map(str::to_string).collect();
+        let mut child = spawn(&std::env::current_exe().unwrap(), &dir, &args, &env, &output,
+            crate::server::run::WINDOWS_START_FLAGS, Some(&parent)).unwrap();
+        let after_success = count();
+        let failed = spawn(&dir.join("missing.exe"), &dir, &[], &env, &output, crate::server::run::WINDOWS_START_FLAGS, Some(&parent)).is_err();
+        let after_failure = count();
+        // It is still controllable through its process handle and pid, although no longer our child.
+        holder.kill().unwrap(); holder.wait().unwrap();
+        assert!(crate::proc::alive(child.id()));
+        let began = std::time::Instant::now();
+        let status = loop {
+            if let Some(st) = child.try_wait().unwrap() { break st; }
+            assert!(began.elapsed().as_secs() < 10);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        drop(output);
+        let text = std::fs::read_to_string(&capture).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(status.success(), "{text}");
+        assert!(text.contains("contract stdout") && text.contains("contract stderr"), "{text}");
+        assert!(failed);
+        assert_eq!((before, before), (after_success, after_failure), "remote handle copies must close on success and failure");
+    }
+
+    #[test]
+    #[ignore]
+    fn spawn_contract_holder() {
+        if std::env::var_os("KILN_CONTRACT_HOLDER").is_none() { return; }
+        use std::io::{Read, Write};
+        let mut input = std::io::stdin().lock();
+        println!("holder ready");
+        std::io::stdout().flush().unwrap();
+        let _ = input.read(&mut [0u8]);
+    }
+
+    #[test]
+    #[ignore]
+    fn spawn_contract_helper() {
+        if std::env::var_os("KILN_CONTRACT").is_none() { return; }
+        assert_eq!(std::env::var("KILN_RUN_ID").unwrap(), "review");
+        assert!(std::env::var_os("KILN_DISABLE").is_none());
+        assert_eq!(std::env::current_dir().unwrap(), std::path::PathBuf::from(std::env::var_os("KILN_EXPECTED_CWD").unwrap()));
+        let args: Vec<_> = std::env::args().collect();
+        for arg in ["two words", r#"say "hi""#, r"a b\\"] { assert!(args.iter().any(|a| a == arg), "{args:?}"); }
+        println!("contract stdout");
+        eprintln!("contract stderr");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
 
     fn line(program: &str, args: &[&str]) -> String {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -427,7 +615,7 @@ mod tests {
         assert!(set != 0 && prefers_system32() == Some(true));
         let args: Vec<String> = ["-n", "3", "127.0.0.1"].iter().map(|s| s.to_string()).collect();
         let out = || std::fs::File::create(dir.join(format!("kiln-spawn-helper-{}.txt", std::process::id()))).unwrap();
-        let std_child = std::process::Command::new(&ping).args(&args).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let mut std_child = std::process::Command::new(&ping).args(&args).stdout(std::process::Stdio::null()).spawn().unwrap();
         println!("std start: child prefers System32 {:?}", process_prefers_system32(std_child.as_raw_handle() as HANDLE));
         let hpid = holder.id();
         let parent = move || open_parent(hpid).ok();
@@ -435,14 +623,18 @@ mod tests {
             let mut notes = Vec::new();
             let none = || None;
             let finder: &dyn Fn() -> Option<OwnedHandle> = if with_parent { &parent } else { &none };
-            let c = crate::server::run::spawn_windowless_with(&ping, &dir, &args, out(), &mut notes, true, finder).unwrap();
+            let mut c = crate::server::run::spawn_windowless_with(&ping, &dir, &args, out(), &mut notes, true, finder).unwrap();
             let (kind, prefers) = match &c {
                 crate::server::run::WindowsChild::Own(s) => ("Own", process_prefers_system32(s.handle())),
                 crate::server::run::WindowsChild::Std(s) => ("Std", process_prefers_system32(s.as_raw_handle() as HANDLE)),
             };
             println!("{label} ({kind}): child prefers System32 {prefers:?}");
             println!("notes: {notes:?}");
+            while c.try_wait().unwrap().is_none() { std::thread::sleep(std::time::Duration::from_millis(10)); }
         }
+        std_child.wait().unwrap();
         let _ = holder.kill();
+        let _ = holder.wait();
+        let _ = std::fs::remove_file(dir.join(format!("kiln-spawn-helper-{}.txt", std::process::id())));
     }
 }
