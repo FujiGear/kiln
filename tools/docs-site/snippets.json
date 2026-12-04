@@ -92,11 +92,12 @@
       "2": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },
       "3": { "wrap": "method" },
       "4": { "wrap": "method" },
-      "5": { "wrap": "method" },
-      "6": { "wrap": "method", "stubs": ["WorldPosition home"] },
-      "7": { "wrap": "method", "stubs": ["WorldPosition here", "WorldPosition fragmentCenter"] },
-      "8": { "wrap": "method" },
-      "9": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] }
+      "5": { "wrap": "method", "stubs": ["IReadOnlyList<(string Name, ulong SteamId)> Online() => []"] },
+      "6": { "wrap": "method" },
+      "7": { "wrap": "method", "stubs": ["WorldPosition home"] },
+      "8": { "wrap": "method", "stubs": ["WorldPosition here", "WorldPosition fragmentCenter"] },
+      "9": { "wrap": "method" },
+      "10": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }

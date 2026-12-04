@@ -49,7 +49,7 @@ namespace DocSnippets.docs_services_map_3
     {
         public async Task Run()
         {
-#line 124 "docs/kiln/services/map.md"
+#line 126 "docs/kiln/services/map.md"
 // the game's waypoint menu on Shift+right-click; a plain right-click opens Kiln's menu (this mod's entries)
 var binding = MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
 if (!binding.Ok) Log.Warn($"the game's map menu stays on right-click: {binding.Reason}");
@@ -66,7 +66,7 @@ namespace DocSnippets.docs_services_map_4
     {
         public async Task Run()
         {
-#line 159 "docs/kiln/services/map.md"
+#line 161 "docs/kiln/services/map.md"
 // both halves in one mod (side "both")
 MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.remove")), r =>
 {
@@ -81,11 +81,42 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
 
 namespace DocSnippets.docs_services_map_5
 {
+    using static DocSnippets.docs_services_map_5.Stubs;
+    internal static class Stubs
+    {
+        public static IReadOnlyList<(string Name, ulong SteamId)> Online() => [];
+    }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 237 "docs/kiln/services/map.md"
+#line 239 "docs/kiln/services/map.md"
+// a server-only mod (side "server")
+MapActions.Handle("place-altar", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.place")),
+    r => MapActionResult.Done("A Flame Altar was placed"));
+var place = MapActions.Offer("place-altar", new MapOffer("Place a Flame Altar here")
+{
+    LabelKey = "map.placeAltar", Scope = MapScope.Ground,
+});
+// players' plain right-click stays the game's waypoint menu; Shift+right-click opens Kiln's menu where an entry applies
+var trigger = MapActions.SetMenuTrigger(MapTrigger.RightClickWith(KeyMods.Shift));
+
+// a submenu made for each click: one entry per player online
+MapActions.Handle("give-altar", MapPermission.Admin, r => MapActionResult.Done($"given to {r.Argument}"));
+var give = MapActions.Offer("give-altar", new MapOffer("Give a Flame Altar to") { Scope = MapScope.Ground });
+var who = MapActions.OfferProvider("give-altar", r => Online().Select(p => new MapOffer(p.Name) { Argument = p.SteamId.ToString() }).ToList());
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_6
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 309 "docs/kiln/services/map.md"
 var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
 [
     new MapMenuEntry("Teleport here")
@@ -105,9 +136,9 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
     }
 }
 
-namespace DocSnippets.docs_services_map_6
+namespace DocSnippets.docs_services_map_7
 {
-    using static DocSnippets.docs_services_map_6.Stubs;
+    using static DocSnippets.docs_services_map_7.Stubs;
     internal static class Stubs
     {
         public static WorldPosition home => default!;
@@ -116,7 +147,7 @@ namespace DocSnippets.docs_services_map_6
     {
         public async Task Run()
         {
-#line 283 "docs/kiln/services/map.md"
+#line 355 "docs/kiln/services/map.md"
 var opened = await Map.Open();
 if (opened.Ok)
 {
@@ -128,9 +159,9 @@ if (opened.Ok)
     }
 }
 
-namespace DocSnippets.docs_services_map_7
+namespace DocSnippets.docs_services_map_8
 {
-    using static DocSnippets.docs_services_map_7.Stubs;
+    using static DocSnippets.docs_services_map_8.Stubs;
     internal static class Stubs
     {
         public static WorldPosition here => default!;
@@ -140,7 +171,7 @@ namespace DocSnippets.docs_services_map_7
     {
         public async Task Run()
         {
-#line 317 "docs/kiln/services/map.md"
+#line 389 "docs/kiln/services/map.md"
 if (MapFog.CanRead && MapFog.Read(here, 256) is { } near)   // on the game's main thread
     Log.Info($"explored round you: {near.ExploredFraction():P0}");
 
@@ -152,13 +183,13 @@ if (!r.Ok) Hud.Toast($"map fragment: {r.Reason}", ToastKind.Warning);   // a ref
     }
 }
 
-namespace DocSnippets.docs_services_map_8
+namespace DocSnippets.docs_services_map_9
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 359 "docs/kiln/services/map.md"
+#line 431 "docs/kiln/services/map.md"
 if (!Map.CanSetZoomSteps) return;
 var steps = Map.SetZoomSteps(0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f);   // farther out and closer in than the game's
 // keep it while the mod wants them: steps.Dispose() (or the mod's unload) gives the game's own steps back
@@ -167,9 +198,9 @@ var steps = Map.SetZoomSteps(0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f);   // farther 
     }
 }
 
-namespace DocSnippets.docs_services_map_9
+namespace DocSnippets.docs_services_map_10
 {
-    using static DocSnippets.docs_services_map_9.Stubs;
+    using static DocSnippets.docs_services_map_10.Stubs;
     internal static class Stubs
     {
         public static MarkerIcon chestType => default!;
@@ -180,7 +211,7 @@ namespace DocSnippets.docs_services_map_9
     {
         public async Task Run()
         {
-#line 379 "docs/kiln/services/map.md"
+#line 451 "docs/kiln/services/map.md"
 if (!MapGameMarkers.RulesAvailable) return; // MapGameMarkers.RulesUnavailableReason says why (also guards the rows)
 var rules = MapGameMarkers.SetRules(
     MapGameMarkerRule.Hide(chestType),                              // types of the game's icon catalog (Markers.Icons)
