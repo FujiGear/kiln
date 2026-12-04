@@ -108,6 +108,26 @@ inline LoaderPick pick_loader(std::string_view preference, bool game_ok, bool bu
     return LoaderPick::None;
 }
 
+// The file next to the bundled loader that names what it was built from: the tag, then the commit
+// (tools/build-runtime.sh writes it). The first line is the loader version Kiln logs and puts in its state file.
+// The bundle ships kTagFile; kOldTagFile is the name before 0.2.0-dev.32.18, which some rented-server hosts' FTP
+// refuses (G-Portal: "*version.txt"), still read for older bundles and hand uploads.
+constexpr const wchar_t* kTagFile = L"enshwick.tag";
+constexpr const wchar_t* kOldTagFile = L"enshwick-version.txt";
+// The first line of the first tag file that can be read (kTagFile, then kOldTagFile), without its line end; "" when
+// neither can. read(name, &text) reads the file of that name next to the loader.
+template <class Read>
+inline std::string read_loader_tag(Read&& read) {
+    for (const wchar_t* name : {kTagFile, kOldTagFile}) {
+        std::string text;
+        if (!read(name, &text)) continue;
+        std::string line = text.substr(0, text.find('\n'));
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        return line;
+    }
+    return {};
+}
+
 // Why Kiln leaves Enshwick to its own stub. Empty: Kiln starts the loader.
 struct StepAsideFacts {
     bool stub_loaded = false;      // a powrprof.dll from the game folder with Enshwick's stub markers is loaded
