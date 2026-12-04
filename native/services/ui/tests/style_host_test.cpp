@@ -941,6 +941,33 @@ int main() {
     display_scale_change();
     images();
 
+    // Draw scopes close windows before Kiln.Ui restores a mod's leaked Look records. ImGui's End() may already pop
+    // the font belonging to a leaked Look inside that window; restoring the record must not pop Kiln's outer font.
+    kui::imerr::configure(*GImGui);
+    frame([] {
+        kui::style_push(KILN_UI_STYLE_KILN);  // Kiln's look around the mod callback
+        ImGui::Begin("Kiln look host");
+        const int fonts = GImGui->FontStack.Size;
+        ImFont* font = ImGui::GetFont();
+        const float font_size = ImGui::GetFontSize();
+        const size_t looks = kui::style_depth();
+        const uint64_t scope = kui::imerr::scope_begin(7);
+        ImGui::Begin("Mod leaked look window");
+        kui::style_push(KILN_UI_STYLE_GAME);  // the mod leaves both Looks and its window open
+        const uint32_t roles[16]{};
+        kui::style_push_custom(ImGui::GetStyle(), ImGui::GetFont(), 37.0f, roles);
+        kui::imerr::scope_end(scope);
+        CHECK(GImGui->FontStack.Size == fonts);  // End() recovered both mod fonts
+        kui::style_pop();  // UiDraw.RestoreLooks after UiModCalls.Invoke
+        kui::style_pop();
+        CHECK(kui::style_depth() == looks);
+        CHECK(GImGui->FontStack.Size == fonts);
+        CHECK(ImGui::GetFont() == font);
+        CHECK(near(ImGui::GetFontSize(), font_size));
+        ImGui::End();
+        kui::style_pop();
+    });
+
     ImGui::DestroyContext();
     std::printf("style_host_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

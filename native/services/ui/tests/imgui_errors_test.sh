@@ -30,4 +30,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function "${san[@]}" "${kcfg[@]}
     -I"$here/../../../third_party" -I"$imgui" "$here/imgui_errors_test.cpp" "${kobjs[@]}" "$out/kiln/imgui_hooks.o" \
     -o "$out/imgui_errors_test"
 "$out/imgui_errors_test"
+# The real looks (style.cpp) must also tolerate fonts already popped by window recovery before RestoreLooks.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread "${san[@]}" "${kcfg[@]}" -I"$here/stubs" \
+    -I"$here/../../../core/abi" -I"$imgui" -I"$here/../../../third_party" "$here/style_host_test.cpp" \
+    "${kobjs[@]}" "$out/kiln/imgui_hooks.o" -o "$out/style_host_test"
+"$out/style_host_test"
 echo "imgui_errors: all checks passed"

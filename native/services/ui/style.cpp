@@ -485,6 +485,7 @@ struct Pushed {
     bool font;
     ImFont* look_font;  // the pushed look's font (null: the overlay's default)
     look::Palette pal;
+    int font_floor;  // FontStack before this look: window recovery may have already popped its font
 };
 std::vector<Pushed> g_stack;
 
@@ -1183,7 +1184,7 @@ bool update_mod_fonts() {
 }
 
 void push_look(const ImGuiStyle& st, ImFont* font, const look::Palette& pal) {
-    Pushed p{ImGui::GetStyle(), false, font, pal};
+    Pushed p{ImGui::GetStyle(), false, font, pal, GImGui->FontStack.Size};
     ImGui::GetStyle() = st;
     ImFont* f = font ? font : ImGui::GetIO().FontDefault;
     if (!f && ImGui::GetIO().Fonts->Fonts.Size > 0) f = ImGui::GetIO().Fonts->Fonts[0];
@@ -1315,7 +1316,7 @@ uint32_t style_game_faces() {
 void style_push_custom(const ImGuiStyle& st, ImFont* font, float font_size_base, const uint32_t roles[16]) {
     look::Palette pal;
     for (int i = 0; i < 16; ++i) pal[i] = roles[i];
-    Pushed p{ImGui::GetStyle(), false, font, pal};
+    Pushed p{ImGui::GetStyle(), false, font, pal, GImGui->FontStack.Size};
     ImGui::GetStyle() = st;
     ImFont* f = font ? font : ImGui::GetIO().FontDefault;
     if (!f && ImGui::GetIO().Fonts->Fonts.Size > 0) f = ImGui::GetIO().Fonts->Fonts[0];
@@ -1342,7 +1343,10 @@ void style_pop() {
     Pushed p = g_stack.back();
     g_stack.pop_back();
     ImGui::GetStyle() = p.saved;  // first: the font popped back to takes the restored style's font scales
-    if (p.font) ImGui::PopFont();
+    if (p.font) {
+        if (GImGui->FontStack.Size > p.font_floor) ImGui::PopFont();
+        else ImGui::UpdateCurrentFontSize(0.0f);  // already recovered: refresh the restored style without popping Kiln's font
+    }
 }
 
 size_t style_depth() { return g_stack.size(); }
