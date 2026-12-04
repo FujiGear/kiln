@@ -149,6 +149,20 @@ enum: Start, Stop
 - `static Talk(QuestHolder h, string? npc = null) -> ConversationResult` — A player talks to the NPC near them (or, for a synthetic holder, the one named): a conversation, or the quests that...
 - `static View(QuestHolder h) -> ConversationView?` — What a holder is being shown; null when no conversation is open.
 
+## ExperienceWithheldEvent `upcoming` — The experience guard (`KnowledgeScope.WithholdExperience`) kept XP from a player: for which knowledge id, and how much when Kiln can tell.
+- `Amount { get; } -> uint` — The XP kept: a quest reward's amount as the game resolved it; for knowledge XP, the amount the game's balancing...
+- `AmountKnown { get; } -> bool` — True when `ExperienceWithheldEvent.Amount` and `ExperienceWithheldEvent.Source` are known: always for a quest...
+- `Category { get; } -> KnowledgeCategory` — What the game's data uses `ExperienceWithheldEvent.KnowledgeId` for (`KnowledgeObjectInfo.Category`)...
+- `DisplayName { get; } -> string` — A name to show for `ExperienceWithheldEvent.KnowledgeId`: the journal quest's name for a quest reward, else the...
+- `Entries { get; } -> int` — The XP entries the guard took out of the game's pending list (normally 1); 1 for a quest reward's amount.
+- `ExperienceId { get; } -> uint` — For knowledge XP: the experience value the id's player object pays (its experienceGainId, the...
+- `Kind { get; } -> WithheldExperienceKind` — Knowledge XP or a quest reward.
+- `KnowledgeId { get; } -> uint` — The guarded id the XP was for: the knowledge id that was set (`WithheldExperienceKind.Knowledge`), or the quest's...
+- `Player { get; } -> Player?` — The player; null when they left in the meantime.
+- `PlayerEntity { get; } -> EntityId` — The player's entity.
+- `Source { get; } -> ExperienceSource` — What the XP was for, as the game labels it (with `ExperienceWithheldEvent.Amount`); `ExperienceSource.None` when not...
+- `Step { get; } -> ulong` — The server-world step it happened in.
+
 ## FlameChange — The outcome of `WorldProgress.SetFlameLevel`.
 - `FlameChange(ulong Request, bool Ok, string Status, int Requested, int Before, int After, int Max, bool Clamped, bool Marked, bool Mirrored, int Steps, string Reason)`
 - `After { get; init; } -> int` — The stored level after the write (once the game's attribute formula ran).
@@ -334,7 +348,7 @@ enum: Npcs, Quests, Queries
 enum: Waiting, Running, Done, Cancelled, PlayerLeft, Failed
 
 ## KnowledgeCategory `0.2.41` — What the game's own data uses a knowledge id for (`KnowledgeObjectInfo.Category`, `Knowledge.ObjectsIn`).
-enum: Unknown, QuestStep, QuestReward, WorldQuestTwin, DialogueLine, DialogueOutcome, ShroudRoot, ElixirWell, Obelisk, Lore, JournalCollection, Spire, FlameShrine, Achievement, Item, Recipe
+enum: Unknown, QuestStep, QuestReward, WorldQuestTwin, DialogueLine, DialogueOutcome, ShroudRoot, ElixirWell, Obelisk, Lore, JournalCollection, Spire, FlameShrine, Achievement, Item, Recipe, Discovery `upcoming`
 
 ## KnowledgeCategoryReport `0.2.41` — The coverage of the categories (`Knowledge.Categories`).
 - `KnowledgeCategoryReport(KnowledgeCategoryState State, string Reason, int WorldObjects, int PlayerObjects, IReadOnlyDictionary<KnowledgeCategory, int> World, IReadOnlyDictionary<KnowledgeCategory, int> Player, IReadOnlyList<KnowledgeCategorySource> Sources, double Seconds)`
@@ -431,21 +445,3 @@ enum: Shared, Player, Personal
 
 ## KnowledgeObjectFlags — What GameKnowledgeResource says about an id.
 enum: None, World, Player, Twin, Analytics, Experience, SkillPoints
-
-## KnowledgeObjectInfo `0.2.41` — One static knowledge object of a list (`Knowledge.Objects`).
-- `KnowledgeObjectInfo(uint Id, KnowledgeObjectKind Kind, KnowledgeType Type, KnowledgeObjectFlags Flags, uint ExpectedFlags, uint ExperienceId, int SkillPoints, string? CatalogName)`
-- `CatalogName { get; init; } -> string?` — Kiln's catalog name when it has one: `quest:0x..` (a journal quest's "rewarded" knowledge)...
-- `Category { get; init; } -> KnowledgeCategory` — What the game's data uses the id for (flags, `Knowledge.Categories`): the categories of every source that names it.
-- `CategoryReason { get; init; } -> string` — Where `KnowledgeObjectInfo.Category` comes from (the first source that names the id...
-- `CategoryViaQuery { get; init; } -> KnowledgeCategory` — The part of `KnowledgeObjectInfo.Category` the id has only because a named query reads it (a quest step whose...
-- `DisplayName { get; } -> string` — A name to show: the journal quest's, step's or NPC's own text when the id is one of theirs, else made from the...
-- `DisplayNameSource { get; } -> DisplayNameSource` — Where `KnowledgeObjectInfo.DisplayName` came from.
-- `ExpectedFlags { get; init; } -> uint` — For a Flags object: the bits that exist.
-- `ExperienceId { get; init; } -> uint` — For a player object that pays XP: the game's experience value id; 0 for none.
-- `Flags { get; init; } -> KnowledgeObjectFlags` — What GameKnowledgeResource says about the id (world, player, twin, experience, skill points).
-- `Id { get; init; } -> uint` — The knowledge id.
-- `Is(KnowledgeCategory category) -> bool` — True when the id is in any of these categories; for `KnowledgeCategory.Unknown`: when it is in none.
-- `Kind { get; init; } -> KnowledgeObjectKind` — The list it is in.
-- `PaysExperience { get; } -> bool` — True when the player object pays XP when it is set.
-- `SkillPoints { get; init; } -> int` — For a player object that gives skill points: how many.
-- `Type { get; init; } -> KnowledgeType` — Its type in that list: Bool, Counter or Flags.
