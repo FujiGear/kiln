@@ -425,10 +425,12 @@ that fill one of the game's own UI images themselves and reuse it, as a map that
 
 ```csharp
 // each frame that draws the tile
-tile.LastUse = Render.GpuFrames.Next;
-// before refilling it with another part of the map
 var clock = Render.GpuFrames;
-if (clock.Available ? clock.IsFinished(tile.LastUse) : framesSinceLastUse > 3)  // no clock: a safe margin of your own
+tile.LastUse = clock.Available ? clock.Next : 0;  // 0: drawn without a clock, so only your own margin decides
+tile.FramesSinceDrawn = 0;
+// before refilling it with another part of the map
+clock = Render.GpuFrames;
+if (clock.Available && tile.LastUse != 0 ? clock.IsFinished(tile.LastUse) : tile.FramesSinceDrawn > 3)
     Refill(tile);
 ```
 
@@ -444,11 +446,16 @@ if (clock.Available ? clock.IsFinished(tile.LastUse) : framesSinceLastUse > 3)  
   buffer at the end of the frame with no check that Kiln found; expect a crash then (read from the game's code, not seen
   at run time). Keep uploads whole and few per frame (a few tiles, not hundreds at once). Kiln itself never calls the
   game's image upload: its own images go through its overlay's Vulkan code, so nothing of Kiln's can hit this.
-- `Available` false: the numbers are 0 and `Detail` says why: a server, the sigdb feature `render.gpu_frames` off on
-  this game build (all four supported client builds have it), the character preview's frame link not in (the clock
-  reaches the game's graphics device through the application that link sees; it adds no link of its own), no frame
-  drawn yet, or the device not as Kiln measured it (then the clock stays off for the session and the capability says
-  so). Check `Render.GpuFramesAvailable` (capability `render.gpu_frames`). Any thread; a few reads of game memory.
+- `Available` false: the numbers are 0 (so `Next` is no stamp then) and `Detail` says why: the sigdb feature
+  `render.gpu_frames` off on this game build (all four supported client builds have it), the character preview's frame
+  link not in (the clock reaches the game's graphics device through the application that link sees; it adds no link of
+  its own), no frame drawn yet, or the device not as Kiln measured it (then the clock stays off for the session and the
+  capability says so). A dedicated server has no graphics device: there the capability is `wrong-side`. Check
+  `Render.GpuFramesAvailable` (capability `render.gpu_frames`). Any thread, and it takes no lock: a few reads of game
+  memory.
+- The game numbers its frames from 1, and `Completed` only rises after the game waited for that frame's GPU fence, so
+  it never runs ahead of the GPU: a minimised window or a lost device only makes it stop rising (you keep the image
+  longer), never claim a frame early.
 - C: `kiln.render` v8 `gpu_frames(KilnRenderGpuFrames*)` (check `header.size >= offsetof(KilnRenderApi, gpu_frames) +
   sizeof(void*)`). A Greeneye Loader mod reaches it through `kiln_greeneye_bridge`
   ([engines/greeneye.md](engines/greeneye.md#reaching-kiln-from-a-greeneye-mod)).

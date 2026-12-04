@@ -161,4 +161,43 @@ public sealed unsafe class GpuFramesTests : IDisposable
         Assert.False(c.Available);
         Assert.Equal("kiln.render is not here", c.Detail);
     }
+
+    [Fact]
+    public void OnADedicatedServerTheRowIsWrongSide()
+    {
+        // a dedicated server has no kiln.render and no sigdb row of this client feature: Kiln.Ui says wrong-side, not missing
+        UiCaps.ServerForTests = true;
+        try
+        {
+            Use(new FakeUi.FakeUiTable.Backend());
+            UiCaps.Rows.Ensure();
+            var row = Capabilities.Get(Render.GpuFramesCapability);
+            Assert.Equal(CapabilityState.Unavailable, row.State);
+            Assert.Equal(CapabilityReason.WrongSide, row.Reason);
+            Assert.False(Render.GpuFramesAvailable);
+            var c = Render.GpuFrames;
+            Assert.False(c.Available);
+            Assert.Contains("game client", c.Detail);
+        }
+        finally
+        {
+            UiCaps.ServerForTests = null;
+        }
+    }
+
+    [Fact]
+    public void InTheGameClientTheRowIsNotWrongSide()
+    {
+        UiCaps.ServerForTests = false;
+        try
+        {
+            UiCaps.Rows.Ensure();
+            Assert.NotEqual(CapabilityReason.WrongSide, Capabilities.Get(Render.GpuFramesCapability).Reason);
+            Assert.True(Render.GpuFrames.Available);
+        }
+        finally
+        {
+            UiCaps.ServerForTests = null;
+        }
+    }
 }

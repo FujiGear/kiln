@@ -155,7 +155,12 @@ Got sample(const Layout& L, uintptr_t app, Read&& read, KilnRenderGpuFrames* out
     return Got::ok;
 }
 
-// render.gpu_frames as kiln.ui reports it when it is off although sigdb has it (the core reports the feature itself).
+// Why the clock is off in a dedicated server (the row's text there and the queries' detail).
+constexpr const char kServerText[] =
+    "a dedicated server has no graphics device: the GPU frame clock reads the game client's";
+
+// render.gpu_frames as kiln.ui reports it when it is off although sigdb has it (the core reports the feature itself),
+// and wrong-side in a server.
 struct Readiness {
     bool client = true;           // a client process (a server has no graphics device)
     bool feature = false;         // KilnApi.feature("render.gpu_frames"): resolved on this build and not held
@@ -173,12 +178,18 @@ struct CapRow {
     bool report = false;  // kiln.ui reports this row (false: it leaves the core's own row as it is)
 };
 
-// What kiln.ui reports for render.gpu_frames: nothing while the core's row says it all (a server: the feature is on no
-// server's sigdb, so the core's row is already unavailable; the feature off: the core's reason); unavailable when the
-// layout check, the frame link or a sample turned it off.
+// What kiln.ui reports for render.gpu_frames: wrong-side in a server (the feature is on no server's sigdb, so the core
+// has no row of it there: without this one it would read as unknown); nothing while the core's row says it all (the
+// feature off or held: the core's reason); unavailable when the layout check, the frame link or a sample turned it off.
 inline CapRow capability_row(const Readiness& r) {
     CapRow row;
-    if (!r.client || !r.feature) return row;
+    if (!r.client) {
+        row.report = true;
+        row.reason = KILN_CAP_REASON_WRONG_SIDE;
+        std::snprintf(row.text, sizeof row.text, "%s", kServerText);
+        return row;
+    }
+    if (!r.feature) return row;
     row.report = true;
     if (!r.layout) {
         row.reason = KILN_CAP_REASON_SYMBOL_MISSING;

@@ -14,11 +14,15 @@
 // A sample that finds the device not as measured (another vtable, frames in flight out of range, counters out of
 // order) turns the clock off for the session and lowers the row; a moment without a device (before the first frame,
 // while it is made or goes away) or a faulting read only answers available 0 for that call.
+// A query takes no lock: it loads one published snapshot (on or off, the layout, the reason) and reads from it. Only
+// ready() and the one switch-off publish, under g_mu; the switch-off also reports the row, once, from the thread whose
+// sample found the device not as measured.
 #include <windows.h>
 
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <mutex>
 
 #include "gpu_frames.h"
@@ -28,13 +32,31 @@
 namespace {
 constexpr char kRow[] = "render.gpu_frames";
 
-std::atomic<uintptr_t> g_app{0};   // the application RecordFrame last recorded a frame for
-std::atomic<bool> g_on{false};     // the layout checked and the frame link in: queries sample (g_layout is fixed then)
-kgpuframes::Layout g_layout;       // written by ready() before g_on, read-only afterwards
-std::mutex g_mu;                   // g_r, g_off and the texts behind it; never held across a report or a log
+// What queries read, published whole and never changed afterwards: whether they sample, the layout sigdb gave (fixed
+// while on), and why they answer available 0 when off.
+struct Published {
+    bool on = false;
+    kgpuframes::Layout layout;
+    char off[256] = "";
+};
+const Published kNotReady{false, {}, "the frame clock is not ready yet (kiln.ui has not started)"};
+
+std::atomic<uintptr_t> g_app{0};               // the application RecordFrame last recorded a frame for
+std::atomic<const Published*> g_pub{&kNotReady};  // what queries read now (acquire); a new one replaces it whole
+std::mutex g_mu;                               // g_r, g_published and the texts behind them; never held across a report or a log
+std::deque<Published> g_published;             // every snapshot published (kept: a query may still read an older one;
+                                               // ready once and a switch-off once, so a few in a process)
 kgpuframes::Readiness g_r;
-char g_off[256] = "the frame clock is not ready yet (kiln.ui has not started)";  // why queries answer available 0
 char g_layout_why[128] = "", g_link_why[160] = "", g_wrong_why[128] = "";
+
+// Under g_mu: a new snapshot, published with release (a query that loads it sees all of it).
+void publish_locked(bool on, const kgpuframes::Layout& layout, const char* off) {
+    Published& p = g_published.emplace_back();
+    p.on = on;
+    p.layout = layout;
+    kgpuframes::copy_text(p.off, sizeof p.off, off);
+    g_pub.store(&p, std::memory_order_release);
+}
 std::atomic<uint32_t> g_logged{0};  // one log line per kind of failed sample (bit per kgpuframes::Got)
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -116,8 +138,7 @@ void turn_off(kgpuframes::Got got) {
             first = true;
             g_r.layout_wrong = true;
             kgpuframes::copy_text(g_wrong_why, sizeof g_wrong_why, kgpuframes::text_of(got));
-            std::snprintf(g_off, sizeof g_off, "%s", g_wrong_why);
-            g_on.store(false, std::memory_order_release);
+            publish_locked(false, g_pub.load(std::memory_order_relaxed)->layout, g_wrong_why);
         }
     }
     if (!first) return;
@@ -136,12 +157,12 @@ void note_application(uintptr_t app) {
 
 KilnResult KILN_CALL query(KilnRenderGpuFrames* out) {
     if (!out || out->size < sizeof(KilnRenderGpuFrames)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_on.load(std::memory_order_acquire)) {
-        std::lock_guard lk(g_mu);
-        kgpuframes::unavailable(out, g_off);
+    const Published* now = g_pub.load(std::memory_order_acquire);  // no lock: a snapshot nobody changes
+    if (!now->on) {
+        kgpuframes::unavailable(out, now->off);
         return KILN_OK;
     }
-    const auto got = kgpuframes::sample(g_layout, g_app.load(std::memory_order_acquire), seh_read, out);
+    const auto got = kgpuframes::sample(now->layout, g_app.load(std::memory_order_acquire), seh_read, out);
     if (got == kgpuframes::Got::ok || got == kgpuframes::Got::no_application || got == kgpuframes::Got::no_device) return KILN_OK;
     if (kgpuframes::layout_wrong(got)) {
         turn_off(got);
@@ -170,7 +191,6 @@ void ready(const KilnApi* api, KilnOwner owner) {
     const bool link = checked && kui::preview_frame_link(link_why);
     {
         std::lock_guard lk(g_mu);
-        g_on.store(false, std::memory_order_release);  // g_layout changes only while queries do not sample
         g_r = {};
         g_r.client = client;
         g_r.feature = feature;
@@ -179,15 +199,13 @@ void ready(const KilnApi* api, KilnOwner owner) {
         kgpuframes::copy_text(g_layout_why, sizeof g_layout_why, layout_why);
         kgpuframes::copy_text(g_link_why, sizeof g_link_why, link_why);
         g_wrong_why[0] = 0;
-        if (!client) std::snprintf(g_off, sizeof g_off, "a server has no graphics device");
-        else if (!feature) std::snprintf(g_off, sizeof g_off, "render.gpu_frames is off on this game build (its capability row says why)");
-        else if (!checked) std::snprintf(g_off, sizeof g_off, "the frame clock's layout: %s", layout_why);
-        else if (!link) std::snprintf(g_off, sizeof g_off, "the character preview's frame link is not in: %s", link_why);
-        else g_off[0] = 0;
-        if (client && feature && checked && link) {
-            g_layout = layout;
-            g_on.store(true, std::memory_order_release);
-        }
+        char off[256] = "";
+        if (!client) std::snprintf(off, sizeof off, "%s", kgpuframes::kServerText);
+        else if (!feature) std::snprintf(off, sizeof off, "render.gpu_frames is off on this game build (its capability row says why)");
+        else if (!checked) std::snprintf(off, sizeof off, "the frame clock's layout: %s", layout_why);
+        else if (!link) std::snprintf(off, sizeof off, "the character preview's frame link is not in: %s", link_why);
+        const bool on = client && feature && checked && link;
+        publish_locked(on, on ? layout : kgpuframes::Layout{}, off);
     }
     if (client && feature && !(checked && link)) {
         char line[256];

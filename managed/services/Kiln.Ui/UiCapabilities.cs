@@ -33,6 +33,17 @@ internal static unsafe class UiCaps
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
 
+    /// <summary>Tests only: stands in for kiln.client's answer to "is this a dedicated server" (null: ask kiln.client).</summary>
+    internal static bool? ServerForTests;
+
+    /// <summary>This process is a dedicated server, as kiln.client says (false without kiln.client: a test kit, a tool).
+    /// Any thread.</summary>
+    internal static bool DedicatedServer => ServerForTests ?? (Client.Available && Client.IsDedicatedServer);
+
+    /// <summary>render.gpu_frames' reason in a dedicated server (its row and <see cref="Kiln.Render.GpuFrames"/>' Detail).</summary>
+    internal const string GpuFramesServerText =
+        "a dedicated server has no graphics device: the GPU frame clock reads the game client's";
+
     private static void Report()
     {
         if (UiNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
@@ -109,6 +120,11 @@ internal static unsafe class UiCaps
                 ServiceCaps.LowerOff(Ui.World.OutlineCapability, CapabilityReason.ServiceOlder,
                     "kiln.render has no outlines (v1: an older kiln-core)");
         }
+        // the GPU frame clock in a dedicated server: sigdb has render.gpu_frames on no server build, so the core has no
+        // row of it there (it would read as unknown); the row says wrong-side
+        if (DedicatedServer)
+            ServiceCaps.Report(Kiln.Render.GpuFramesCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide,
+                GpuFramesServerText);
         if (RenderNative.HasTextStyles)
             Capabilities.Report("ui.text_styles", CapabilityState.Available);
         else

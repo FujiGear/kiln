@@ -948,12 +948,12 @@
       ],
       "evidence": [
         "native/services/ui/gpu_frames_core.h:122-156",
-        "native/services/ui/gpu_frames.cpp:137-154",
+        "native/services/ui/gpu_frames.cpp:158-175",
         "native/services/ui/character_preview.cpp:668-669",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:96-104"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:107-127"
       ],
       "confidence": "checked",
-      "note": "the game's GPU frame clock (kiln.render v8, 0.2.0-dev.32.17): aligned reads of the graphics device's next/submitted/completed frame and frames in flight at sigdb's captured offsets, through the application the character preview's RecordFrame entry link sees (no link of its own; off without that link); never written, hooked or called. kiln-ui lowers it when the layout check, the link or a sample fails; Kiln.Ui without kiln.render v8"
+      "note": "the game's GPU frame clock (kiln.render v8, 0.2.0-dev.32.17): aligned reads of the graphics device's next/submitted/completed frame and frames in flight at sigdb's captured offsets, through the application the character preview's RecordFrame entry link sees (no link of its own; off without that link); never written, hooked or called. kiln-ui lowers it when the layout check, the link or a sample fails; Kiln.Ui without kiln.render v8, and reports it wrong-side in a dedicated server (no sigdb row there)"
     },
     "render.draw": {
       "kind": "service-row",

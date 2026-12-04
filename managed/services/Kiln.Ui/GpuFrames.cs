@@ -13,8 +13,9 @@ namespace Kiln;
 /// an image only when no draw with its old meaning is recorded in that frame or later, and upload whole images (the
 /// upload discards the old contents first).</summary>
 /// <param name="Available">The numbers are the game's own. False: they are 0 and <paramref name="Detail"/> says why (a
-/// server, this game build or Kiln's checks turned the clock off, or the game has not drawn a frame yet).</param>
-/// <param name="Next">The frame the game's renderer builds now: stamp each use of an image with it.</param>
+/// dedicated server, this game build or Kiln's checks turned the clock off, or the game has not drawn a frame yet).</param>
+/// <param name="Next">The frame the game's renderer builds now: stamp each use of an image with it (only while
+/// <paramref name="Available"/>: it is 0 otherwise). The game's first frame is 1.</param>
 /// <param name="Submitted">The last frame the game handed to the GPU.</param>
 /// <param name="Completed">Every frame up to and including this one has finished on the GPU.</param>
 /// <param name="FramesInFlight">How many frames the GPU may work on at once (2 on the game builds measured).</param>
@@ -34,7 +35,7 @@ public static partial class Render
     /// <summary>The game's GPU frame clock (<see cref="GpuFrames"/>): the sigdb feature that finds the game's frame counters on
     /// this build (all four supported client builds have it). Kiln lowers it when its checks of the counters fail, when the
     /// character preview's frame link (its way to the game's graphics device) is not in, or with a kiln.render older than
-    /// 0.2.0-dev.32.17. Unavailable on a server. Since 0.2.0-dev.32.17.</summary>
+    /// 0.2.0-dev.32.17. Unavailable with reason wrong-side in a dedicated server. Since 0.2.0-dev.32.17.</summary>
     public const string GpuFramesCapability = "render.gpu_frames";
 
     /// <summary><see cref="GpuFramesCapability"/> is available now. Since 0.2.0-dev.32.17.</summary>
@@ -42,8 +43,8 @@ public static partial class Render
     public static bool GpuFramesAvailable => Capabilities.Is(GpuFramesCapability);
 
     /// <summary>The game's GPU frame clock now (<see cref="GpuFrameClock"/>): Available with the game's numbers, or not
-    /// with the reason in Detail (never null). Cheap: a few reads of the game's memory and no lock with the game. Any
-    /// thread. Since 0.2.0-dev.32.17.</summary>
+    /// with the reason in Detail (never null). Cheap: a few reads of the game's memory, and no lock of Kiln's or the
+    /// game's. Any thread. Since 0.2.0-dev.32.17.</summary>
     [AnyThread]
     public static unsafe GpuFrameClock GpuFrames
     {
@@ -51,7 +52,8 @@ public static partial class Render
         {
             if (RenderNative.ReadGpuFrames() is not { } g)
                 return new GpuFrameClock(false, 0, 0, 0, 0,
-                    !RenderNative.Available ? "kiln.render is not here"
+                    UiCaps.DedicatedServer ? UiCaps.GpuFramesServerText
+                    : !RenderNative.Available ? "kiln.render is not here"
                     : !RenderNative.HasGpuFrames ? "kiln.render has no GPU frame clock (older than 0.2.0-dev.32.17)"
                     : "kiln.render's gpu_frames failed");
             var detail = RenderNative.Text(g.Detail, 128);

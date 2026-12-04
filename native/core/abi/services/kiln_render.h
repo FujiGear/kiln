@@ -469,10 +469,12 @@ typedef struct KilnRenderFacesStatus {
  *    Replace an image only when no draw with its old meaning is recorded in that frame or later (stamp every frame that
  *    draws it). That upload discards the image's old contents first: upload whole images. Kiln never calls it; see
  *    docs/kiln/render.md "GPU frame clock" for what it does when the game runs out of upload memory.
- *  - available 0: no numbers (all zero) and detail says why: a server, the sigdb feature render.gpu_frames off on this
- *    build, the character preview's frame link (the way Kiln finds the game's graphics device) not in, no frame recorded
- *    yet, or the device not as Kiln measured it (then the feature is lowered for the session). Any thread; cheap (a few
- *    reads of the game's memory, no lock with the game).
+ *  - available 0: no numbers (all zero) and detail says why: the sigdb feature render.gpu_frames off on this build,
+ *    the character preview's frame link (the way Kiln finds the game's graphics device) not in, no frame recorded yet,
+ *    or the device not as Kiln measured it (then the feature is lowered for the session). A dedicated server has no
+ *    kiln.render at all (the service lookup gives NULL; the row render.gpu_frames says wrong-side there). Any thread;
+ *    cheap and lock-free (a few reads of the game's memory, no lock of Kiln's or the game's). next is 0 while not
+ *    available: stamp only with an available clock (the game's first frame is 1, so completed 0 means none finished).
  */
 typedef struct KilnRenderGpuFrames {
     uint32_t size;             /* set to sizeof(KilnRenderGpuFrames) before calling */

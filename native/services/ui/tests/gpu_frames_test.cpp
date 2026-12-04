@@ -4,6 +4,7 @@
 // capability row, and the service (gpu_frames.cpp) over a fake KilnApi and kiln.caps. Linux host only: no game, GPU
 // or Wine (stubs/windows.h maps __try to try).
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -235,7 +236,10 @@ void counters_move_under_a_reader() {
 void rows() {
     kgpuframes::Readiness r;
     r.client = false;
-    CHECK(!kgpuframes::capability_row(r).report);  // a server: the core's row (the feature is on no server's sigdb)
+    // a server: the feature is on no server's sigdb, so the core has no row of it there; wrong-side, not missing
+    auto server = kgpuframes::capability_row(r);
+    CHECK(server.report && server.state == KILN_CAP_UNAVAILABLE && server.reason == KILN_CAP_REASON_WRONG_SIDE &&
+          std::strstr(server.text, "game client"));
     r.client = true;
     r.feature = false;
     CHECK(!kgpuframes::capability_row(r).report);  // off in sigdb or held: the core's row says why
@@ -343,11 +347,12 @@ void service() {
     // before on_ready
     auto r = query_now();
     CHECK(r.size == sizeof r && r.available == 0 && r.next == 0 && std::strstr(r.detail, "not ready"));
-    // a server: nothing reported (the core's row is already off), the query says why
+    // a server: wrong-side (the core has no row of a client-only feature there), the query says why
     host::reset();
     host::side = KILN_SIDE_SERVER;
     kui::gpu_frames::ready(&host::api, 77);
-    CHECK(host::reports.empty());
+    CHECK(host::reports.size() == 1 && host::reports[0].state == KILN_CAP_UNAVAILABLE &&
+          host::reports[0].reason == KILN_CAP_REASON_WRONG_SIDE);
     r = query_now();
     CHECK(r.available == 0 && std::strstr(r.detail, "server"));
     // the feature off or held: the core's row says why; no sample
@@ -423,6 +428,49 @@ void service() {
     CHECK(r.available == 0 && std::strstr(r.detail, "frames in flight"));  // stays off
     CHECK(host::reports.size() == 1 && host::logs.size() == 1);
 }
+
+// A query takes no lock, on or off: it answers while another thread holds the service's own lock (ready, a switch-off
+// or a row report holds it), so a mod may ask from any thread, also from inside the game's frame.
+bool answers_while_the_service_is_locked(KilnRenderGpuFrames* out) {
+    std::unique_lock lk(g_mu);
+    std::atomic<bool> done{false};
+    std::thread asker([&] {
+        kui::gpu_frames::query(out);
+        done.store(true);
+    });
+    for (int i = 0; i != 300 && !done.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const bool answered = done.load();
+    lk.unlock();
+    asker.join();
+    return answered;
+}
+
+void reads_take_no_lock() {
+    Fake f;
+    host::vtable = f.vt();
+    host::make();
+    // off (a server here): the reason, with no lock
+    host::reset();
+    host::side = KILN_SIDE_SERVER;
+    kui::gpu_frames::ready(&host::api, 77);
+    auto r = record();
+    CHECK(answers_while_the_service_is_locked(&r));
+    CHECK(r.available == 0 && std::strstr(r.detail, "server"));
+    // on: the numbers, with no lock
+    host::reset();
+    kui::gpu_frames::ready(&host::api, 77);
+    kui::gpu_frames::note_application(f.at());
+    r = record();
+    CHECK(answers_while_the_service_is_locked(&r));
+    CHECK(r.available == 1 && r.next == 43);
+    // switched off for the session by a sample: the reason, with no lock
+    f.put<uint32_t>(f.device, 0x440, 0);
+    r = query_now();
+    CHECK(r.available == 0 && std::strstr(r.detail, "frames in flight"));
+    r = record();
+    CHECK(answers_while_the_service_is_locked(&r));
+    CHECK(r.available == 0 && std::strstr(r.detail, "frames in flight"));
+}
 }  // namespace
 
 int main() {
@@ -432,6 +480,7 @@ int main() {
     counters_move_under_a_reader();
     rows();
     service();
+    reads_take_no_lock();
     std::printf("gpu_frames_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
