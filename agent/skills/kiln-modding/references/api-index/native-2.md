@@ -91,7 +91,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay_hammer.h `KilnGameplayHammerApi.status` @32 `0.2.44` — A copy of the counters.
 
 ## services/kiln_gameplay_protect.h — service `kiln.gameplay.protect`
-### KilnGameplayProtectApi — 88 bytes
+### KilnGameplayProtectApi — 104 bytes
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.zone_kinds` @8 `0.2.30` — Limits zone 'zone_id''s INTERACT, LOOT and TRANSFER denies to hosts of 'kinds' (KILN_GAMEPLAY_KIND_*; ALL...
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.object_add` @16 `0.2.30` — Protects one object, owned by 'owner'. *out_id never 0.
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.object_update` @24 `0.2.30` — Replaces a protection (same entity rules).
@@ -102,6 +102,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.status` @64 `0.2.30` — Any thread.
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.host_denies` @72 `0.2.45` — --- since 0.2.0-dev.32.17: check header.size --- Would 'action' (one KILN_GAMEPLAY_DENY_* bit) by 'player'...
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.denies_any` @80 `0.2.45` — The bits of 'actions' (KILN_GAMEPLAY_DENY_*) that some zone or some protected object denies now (to...
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.held_input` @88 `upcoming` — --- since 0.2.0-dev.32.18: check header.size --- The client actions judged from a held copy, 0..n-1...
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.held_decide` @96 `upcoming` — Judges one held action of held_input 'index': 'payload' = the action's struct as the client sent it...
 
 ## services/kiln_gate.h — service `kiln.gate`
 ### KilnGateApi — 200 bytes

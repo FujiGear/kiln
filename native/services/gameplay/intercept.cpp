@@ -5,6 +5,7 @@
 // from SimStep before any program runs) and resetting the buffers. Kiln's Pre runs before that SimStep, so every
 // event sent in the previous step is here, readable and still changeable. See docs/re/gameplay.md.
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 
 #include "internal.h"
@@ -457,8 +458,9 @@ void teleport_post() {
 // Enshrouded has no world drop; a player gets rid of a stack with the inventory's Destroy (InventoryTransferAction,
 // InventoryActionType::Destroy = 4) or the item menu's Trash (ItemAction, ItemActionType::Trash = 2). Both arrive as
 // versioned client input in PlayerInput; inventory_actions runs an action when its version differs from the one it
-// stored in ServerConsumedPlayerInput (docs/re/gameplay.md section 10). In Pre the new input is already there; marking
-// it consumed makes the game skip it.
+// stored in ServerConsumedPlayerInput (docs/re/gameplay.md section 10). A version pending in Pre is marked consumed to
+// refuse it, so the game skips it; since 0.2.0-dev.32.18 Kiln.Players' held copy of one is judged the same way
+// (discard_held, from protect.cpp held_decide), and kiln.playerstate applies the verdict.
 namespace {
 
 uint64_t g_discards = 0, g_discards_canceled = 0;
@@ -471,8 +473,8 @@ T rd(const uint8_t* p, int64_t off) {
     return v;
 }
 
-void discard_event(KilnEntity player, uint32_t op, const uint8_t* slot, uint8_t* consumed, int64_t consumed_off,
-                   uint32_t version) {
+// One discard: true when a subscriber canceled it (the caller marks it consumed or answers it).
+bool discard_event(KilnEntity player, uint32_t op, const uint8_t* slot) {
     KilnGameplayEvent ev;
     fill_base(&ev, KILN_GAMEPLAY_DISCARD, KILN_GAMEPLAY_F_CANCELABLE);
     ev.actor = player;
@@ -488,16 +490,42 @@ void discard_event(KilnEntity player, uint32_t op, const uint8_t* slot, uint8_t*
         ev.target = rd<uint32_t>(inv, ev.id2 * 12 + 8);
     }
     ++g_discards;
-    if (dispatch(&ev)) {
-        std::memcpy(consumed + consumed_off, &version, 4);  // as if inventory_actions had run it
-        ++g_discards_canceled;
-        ++S.canceled;
-        KG_I("discard by player %u canceled: item %08x x%u in slot %u:%u (%s)", player, ev.id, ev.amount, ev.extra,
-             ev.id2, op == KILN_GAMEPLAY_DISCARD_TRASH ? "trash" : "destroy");
+    if (!dispatch(&ev)) return false;
+    ++g_discards_canceled;
+    ++S.canceled;
+    KG_I("discard by player %u canceled: item %08x x%u in slot %u:%u (%s)", player, ev.id, ev.amount, ev.extra, ev.id2,
+         op == KILN_GAMEPLAY_DISCARD_TRASH ? "trash" : "destroy");
+    return true;
+}
+
+// The scan's part for one pending discard (as protect.cpp scan_one): skip what held_decide judged, else post it and
+// mark a cancel consumed, as if inventory_actions had run it.
+void discard_scan(KilnEntity e, uint32_t input, uint32_t op, const uint8_t* slot, uint8_t* sc, int64_t consumed, uint32_t v) {
+    bool cancel = false;
+    if (scan_skip_held(e, input, v, &cancel)) {
+        if (cancel) std::memcpy(sc + consumed, &v, 4);
+        return;
     }
+    cancel = discard_event(e, op, slot);
+    if (cancel) std::memcpy(sc + consumed, &v, 4);
+    judge_record(e, input, v, cancel, false);
 }
 
 }  // namespace
+
+bool discard_on() { return F.discard; }
+bool discard_wanted() { return F.discard && has_subscribers(KILN_GAMEPLAY_DISCARD); }
+
+ByteRange discard_reads(bool transfer) {
+    const int64_t type = transfer ? L.pi_tr_type : L.pi_item_type, slot = transfer ? L.pi_tr_slot : L.pi_item_slot;
+    return ByteRange{std::min(type, slot), std::max(type + 1, slot + 5)};  // the type byte; InventorySlotId {u32; u8}
+}
+
+bool discard_held(KilnEntity player, bool transfer, const uint8_t* pi) {
+    if (!discard_wanted()) return false;
+    if (transfer) return pi[L.pi_tr_type] == kTransferDestroy && discard_event(player, KILN_GAMEPLAY_DISCARD_DESTROY, pi + L.pi_tr_slot);
+    return pi[L.pi_item_type] == kItemTrash && discard_event(player, KILN_GAMEPLAY_DISCARD_TRASH, pi + L.pi_item_slot);
+}
 
 void discard_status(uint64_t* seen, uint64_t* canceled) {
     *seen = g_discards;
@@ -516,12 +544,12 @@ void discard_pre() {
         if (npi >= static_cast<uint32_t>(L.pi_tr_type + 1) && nsc >= static_cast<uint32_t>(L.scpi_tr + 4)) {
             const uint32_t v = rd<uint32_t>(pi, L.pi_tr_version);
             if (v != rd<uint32_t>(sc, L.scpi_tr) && pi[L.pi_tr_type] == kTransferDestroy)
-                discard_event(e, KILN_GAMEPLAY_DISCARD_DESTROY, pi + L.pi_tr_slot, sc, L.scpi_tr, v);
+                discard_scan(e, kHeldTransfer, KILN_GAMEPLAY_DISCARD_DESTROY, pi + L.pi_tr_slot, sc, L.scpi_tr, v);
         }
         if (npi >= static_cast<uint32_t>(L.pi_item_type + 1) && nsc >= static_cast<uint32_t>(L.scpi_item + 4)) {
             const uint32_t v = rd<uint32_t>(pi, L.pi_item_version);
             if (v != rd<uint32_t>(sc, L.scpi_item) && pi[L.pi_item_type] == kItemTrash)
-                discard_event(e, KILN_GAMEPLAY_DISCARD_TRASH, pi + L.pi_item_slot, sc, L.scpi_item, v);
+                discard_scan(e, kHeldItem, KILN_GAMEPLAY_DISCARD_TRASH, pi + L.pi_item_slot, sc, L.scpi_item, v);
         }
     }
 }

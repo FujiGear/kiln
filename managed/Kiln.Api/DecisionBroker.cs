@@ -1081,6 +1081,11 @@ internal static class ClientActionDecisions
         /// <summary>Null when kiln.playerstate can hold client actions selectively here (client_action_interest),
         /// else why not.</summary>
         string? WhyNotSelective();
+
+        /// <summary>Null when kiln.playerstate can hold the client action <paramref name="action"/> (the game's field
+        /// name) alone here: selectively, and the action is one it can hold on this build; else why not (since
+        /// 0.2.0-dev.32.18: Kiln.Gameplay's held client actions).</summary>
+        string? WhyNotHeld(string action) => WhyNotSelective();
     }
 
     private static readonly Dictionary<DecisionId, Held> Open = [];
@@ -1175,7 +1180,10 @@ internal static class ClientActionDecisions
 /// client_action_interest, its own owner), so a filter does not hold any other client action for a step, and asks each
 /// filter for the held actions of its name in the same Pre, after the generic <c>PlayerClientActionEvent</c>. The action
 /// is canceled when the generic event or any filter canceled it. Kiln.Blocks' station buttons (base protection, Jace's
-/// #14d).</summary>
+/// #14d); since 0.2.0-dev.32.18 Kiln.Gameplay's protection of item moves, container and Flame Altar actions and
+/// discards (ProtectHolds). A filter that throws is logged once and changes nothing in that step: read as off (its action
+/// is not held for it), and its verdict is the one it was given (the action goes on, as DecisionBroker does for a producer
+/// that throws), so one broken filter stops no other filter and none of Kiln.Players' events.</summary>
 internal static class ClientActionFilters
 {
     /// <summary>One filter.</summary>
@@ -1194,6 +1202,7 @@ internal static class ClientActionFilters
 
     private static readonly object Gate = new();
     private static IFilter[] _all = [];
+    private static readonly HashSet<IFilter> Faulted = new(ReferenceEqualityComparer.Instance);  // logged once each
 
     /// <summary>Every registered filter (on or off).</summary>
     public static IFilter[] All => Volatile.Read(ref _all);
@@ -1215,9 +1224,9 @@ internal static class ClientActionFilters
     {
         foreach (var f in All)
         {
-            if (!f.On || !string.Equals(f.Action, action, StringComparison.Ordinal)) continue;
+            if (!On(f, out var name) || !string.Equals(name, action, StringComparison.Ordinal)) continue;
             try { canceled = f.Decide(entity, version, payload, canceled); }
-            catch (Exception) { }
+            catch (Exception e) { Fault(f, "Decide", e); }
         }
         return canceled;
     }
@@ -1227,10 +1236,42 @@ internal static class ClientActionFilters
     {
         List<string>? names = null;
         foreach (var f in All)
-            if (f.On && !(names ??= []).Contains(f.Action)) names.Add(f.Action);
+            if (On(f, out var name) && !(names ??= []).Contains(name)) names.Add(name);
         return names is null ? [] : names;
     }
 
+    // A filter whose On (or Action) throws is off for this read.
+    private static bool On(IFilter f, out string action)
+    {
+        action = "";
+        try
+        {
+            if (!f.On) return false;
+            action = f.Action;
+            return true;
+        }
+        catch (Exception e)
+        {
+            Fault(f, "On", e);
+            return false;
+        }
+    }
+
+    private static void Fault(IFilter f, string where, Exception e)
+    {
+        lock (Gate)
+            if (!Faulted.Add(f)) return;
+        string action;
+        try { action = f.Action; }
+        catch (Exception) { action = "?"; }
+        Backend.Current.Log(0, LogLevel.Error,
+            $"kiln: client action filter {f.GetType().FullName} ({action}) threw in {where}; it changes nothing while it throws (logged once): {e}");
+    }
+
     /// <summary>Test hook.</summary>
-    internal static void ResetForTests() => Volatile.Write(ref _all, []);
+    internal static void ResetForTests()
+    {
+        Volatile.Write(ref _all, []);
+        lock (Gate) Faulted.Clear();
+    }
 }

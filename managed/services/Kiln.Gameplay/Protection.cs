@@ -304,12 +304,12 @@ public static unsafe partial class Gameplay
 
     /// <summary>Would <paramref name="action"/> (one flag) by <paramref name="player"/> on the host entity be refused, as
     /// kiln.gameplay refuses an interaction with it: a protected object first, then the zones at the host (kiln.gameplay.protect
-    /// host_denies, since 0.2.0-dev.32.17). False where the native side is older. Tick thread. Kiln.Blocks' station buttons.</summary>
+    /// host_denies, since 0.2.0-dev.32.17). False where the native side is older or absent. Tick thread. Kiln.Blocks' station buttons.</summary>
     internal static bool HostDenied(EntityId player, EntityId host, GameplayActions action, out uint objectId, out uint zoneId)
     {
         objectId = zoneId = 0;
         var t = ProtectNative.T;
-        if (!ProtectNative.Has(t, &t->HostDenies) || t->HostDenies == null) return false;
+        if (t == null || !ProtectNative.Has(t, &t->HostDenies) || t->HostDenies == null) return false;
         uint o = 0, z = 0;
         var denied = t->HostDenies(player.Value, host.Value, (uint)action, &o, &z) != 0;
         objectId = o;
@@ -318,11 +318,11 @@ public static unsafe partial class Gameplay
     }
 
     /// <summary>The flags of <paramref name="actions"/> some zone or protected object denies now (kiln.gameplay.protect
-    /// denies_any, since 0.2.0-dev.32.17; None where the native side is older). Tick thread.</summary>
+    /// denies_any, since 0.2.0-dev.32.17; None where the native side is older or absent). Tick thread.</summary>
     internal static GameplayActions ProtectionDenies(GameplayActions actions)
     {
         var t = ProtectNative.T;
-        if (!ProtectNative.Has(t, &t->DeniesAny) || t->DeniesAny == null) return GameplayActions.None;
+        if (t == null || !ProtectNative.Has(t, &t->DeniesAny) || t->DeniesAny == null) return GameplayActions.None;
         return (GameplayActions)t->DeniesAny((uint)actions);
     }
 
