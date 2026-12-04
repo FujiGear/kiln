@@ -96,8 +96,3 @@ public static partial class Build
         return new(options ?? BuildOptions.Default);
     }
 }
-
-internal static class BuildStartup
-{
-    static BuildStartup() => Build.Rows.Ensure();
-}

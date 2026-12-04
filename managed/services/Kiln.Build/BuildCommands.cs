@@ -327,7 +327,8 @@ public static class BuildCommands
     }
 }
 
-/// <summary>Started by Kiln at the first service tick (<c>ServiceTick.AutoStart</c>, since 0.2.0-dev.32.16): <c>/build</c>
+/// <summary>Started by Kiln at the first service tick (<c>ServiceTick.AutoStart</c>, since 0.2.0-dev.32.16): Kiln.Build's
+/// transaction and job rows (<c>build.transactions</c>, <c>build.jobs</c>) are there with no call made, and <c>/build</c>
 /// is in every Kiln world for hosts and admins (level Admin, node <c>kiln.command.build</c>), with no mod asking for it.
 /// Kiln's registration is never disposed, so a mod that also calls <see cref="BuildCommands.Register"/> shares the command
 /// and its unload leaves it. A mod that registered a command of its own named <c>build</c> before this tick keeps it;
@@ -339,6 +340,7 @@ internal static class BuildStartup
 
     static BuildStartup()
     {
+        Build.Rows.Ensure();
         try
         {
             Registration = BuildCommands.Register();

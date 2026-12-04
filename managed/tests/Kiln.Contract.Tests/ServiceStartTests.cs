@@ -154,8 +154,8 @@ public sealed class ServiceStartTests
     /// loads costs every start (a game's, a test kit harness's).</summary>
     internal static readonly Dictionary<string, string> LowersOnly = new(StringComparer.Ordinal)
     {
-        ["Kiln.Build"] = "build.* lowered when kiln.build is missing, at its first use; the first tick loads the assembly " +
-                         "for /build alone (BuildStartup, since 0.2.0-dev.32.16)",
+        ["Kiln.Build"] = "build.* lowered when kiln.build is missing, at its first use; the first tick starts only the " +
+                         "transaction and job rows and /build (BuildStartup, since 0.2.0-dev.32.16)",
         ["Kiln.Creatures"] = "creatures.* lowered when kiln.creatures is missing, at its first use; the first tick starts " +
                              "villagers.combat's row alone (VillagerCombatStartup, since 0.2.0-dev.32.3: Living Legends #52)",
         ["Kiln.Hooks"] = "kiln.hooks probed again after a registry reset",

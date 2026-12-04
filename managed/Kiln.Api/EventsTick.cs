@@ -60,7 +60,6 @@ internal static class ServiceTick
          ("Kiln.Pets", "Kiln.PetsStartup"),
          ("Kiln.Taming", "Kiln.TamingStartup"),  // dev.32 TAME
          ("Kiln.Terrain", "Kiln.TerrainStartup"),
-         ("Kiln.Build", "Kiln.BuildStartup"),  // 0.2.0-dev.32.16: managed transaction/job rows
          ("Kiln.ClientOptions", "Kiln.ClientOptionsStartup"),
          ("Kiln.CreatureControl", "Kiln.CreatureControlStartup"),  // 19d-creature-control (not in the reserved set)
          ("Kiln.SlotUi", "Kiln.SlotUiStartup"),
@@ -91,8 +90,8 @@ internal static class ServiceTick
          ("Kiln.Map", "Kiln.MapStartup"),
          // 0.2.0-dev.32.3 (Living Legends #52): villagers.combat from the start, kept in step (its other rows wait for a use)
          ("Kiln.Creatures", "Kiln.VillagerCombatStartup"),
-         // 0.2.0-dev.32.16 (owner 12-03): /build in every Kiln world for hosts and admins, without a mod asking for it
-         // (Kiln.Build's rows still start at its first use)
+         // 0.2.0-dev.32.16: Kiln.Build's transaction and job rows from the start (Shaper K2), and /build in every Kiln world
+         // for hosts and admins without a mod asking for it (owner 12-03); its other rows still start at its first use
          ("Kiln.Build", "Kiln.BuildStartup")];
 
     /// <summary>Of <see cref="AutoStart"/>, the services the host starts right before the mods load (their OnLoad runs
