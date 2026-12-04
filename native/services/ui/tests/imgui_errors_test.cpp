@@ -40,7 +40,7 @@ namespace imerr = kui::imerr;
 #include "imgui_internal.h"
 #endif
 
-static int g_fail = 0, g_checks = 0;
+[[maybe_unused]] static int g_fail = 0, g_checks = 0;  // the control (IMERR_BASE) counts nothing
 #define CHECK(cond)                                                     \
     do {                                                                \
         ++g_checks;                                                     \
