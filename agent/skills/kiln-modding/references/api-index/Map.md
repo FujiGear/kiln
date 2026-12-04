@@ -30,6 +30,7 @@
 - `Hosted { get; init; } -> bool` — The game is hosted by the player who asked: client and server are this process.
 - `Marker { get; init; } -> MapMarkerRef?` — The Kiln marker that was under the cursor, or null.
 - `Mod { get; init; } -> string` — The mod the action is of (the one that registered it, and whose entry asked).
+- `OfferCheck { get; init; } -> bool` `upcoming` — Kiln asks whether to offer the action to this player (`MapActions.Offer`), not to run it: there is no click yet, so...
 - `Player { get; init; } -> EntityId` — The player who asked: the sender's own player entity on the server world (from its connection, never from the message).
 - `PlayerName { get; init; } -> string` — The player's name.
 - `Position { get; init; } -> WorldPosition` — The clicked world position (height 0 unless `MapActionRequest.Height` is known).
@@ -50,7 +51,12 @@
 - `static Handle(string id, MapPermission permission, Func<MapActionRequest, Task<MapActionResult>> handler) -> IDisposable` — Like `MapActions.Handle` for a handler that waits (a teleport): its task's result is the answer (the 10-second limit...
 - `const MaxActionsPerMod = 64 -> int` — The most actions one mod declares.
 - `const MaxArgumentBytes = 512 -> int` — The most UTF-8 bytes of `MapMenuEntry.Argument`.
+- `static MenuTrigger { get; } -> MapTrigger?` `upcoming` — The trigger this server sends for Kiln's map menu (`MapActions.SetMenuTrigger`), or null: none is held.
+- `static Offer(string id, MapOffer offer) -> IDisposable` `upcoming` — Offers the calling mod's map action `id` as an entry in the map menus of its players.
+- `static OfferProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> children) -> IDisposable` `upcoming` — Adds a submenu to the calling mod's offer `id`, made on the server each time a player opens a menu where the offer...
+- `static RefreshOffers(EntityId? player = null) -> void` `upcoming` — Checks every offer's permission again and sends what changed, for `player` or, with null, for every player.
 - `static Run(string id, MapClick click, string? argument = null) -> Task<MapActionResult>` — Runs the calling mod's map action `id` on the server with `click`'s context.
+- `static SetMenuTrigger(MapTrigger trigger) -> IDisposable` `upcoming` — Sets what opens Kiln's map menu in this server's players' games, where no mod in that game moved the game's own map...
 
 ## MapActionStatus `0.2.33` — How a map action ended.
 enum: Ok, Refused, Failed
@@ -233,6 +239,7 @@ enum: Kiln
 - `const MaxEntries = 128 -> int` — The most entries one menu shows.
 - `const MaxEntriesPerMod = 32 -> int` — The most entries one mod shows in one menu.
 - `const MaxRegistrationsPerMod = 64 -> int` — The most registrations one mod may hold.
+- `static ServerTrigger { get; } -> MapTrigger?` `upcoming` — What the server this game is in set to open Kiln's map menu (`MapActions.SetMenuTrigger`), or null: it set none (or...
 
 ## MapMenuEntry `0.2.33` — One entry of Kiln's map menu.
 - `MapMenuEntry(string Label, Action<MapClick>? OnSelect = null)`
@@ -255,6 +262,16 @@ enum: Kiln
 
 ## MapMenuTab `0.2.39` — A tab of the game's in-game menu (the tabbed screen the map is one tab of).
 enum: None, Map, Journal, Crafting, Inventory, Character, Skills, Social, Other
+
+## MapOffer `upcoming` — An entry a server offers in its players' map menus (`MapActions.Offer`).
+- `MapOffer(string Label)`
+- `Argument { get; init; } -> string?` — The text the map action gets as `MapActionRequest.Argument` when this entry is chosen.
+- `Children { get; init; } -> IReadOnlyList<MapOffer>?` — A submenu: choosing the offer opens these instead of running the action.
+- `Group { get; init; } -> string?` — The heading it is shown under (default: the offering mod's name).
+- `Label { get; init; } -> string` — The text shown.
+- `LabelKey { get; init; } -> string?` — A key of the offering mod's locale files (`ModContext.Locale`).
+- `Order { get; init; } -> int` — Its place among the entries of its heading, or of its submenu for a child: smaller first, then the order the offers...
+- `Scope { get; init; } -> MapScope` — Where it applies (default anywhere).
 
 ## MapOperation `0.2.39` — A map control operation.
 enum: Close, Open, SwitchTab, CenterOn
@@ -321,7 +338,7 @@ enum: None, Standalone, MenuTab
 - `ZoomStep { get; init; } -> int?` — The map's zoom step: 0 is its widest view, `MapState.ZoomStepCount` - 1 its closest (Kiln orders the game's steps by...
 - `ZoomStepCount { get; init; } -> int?` — How many zoom steps the map has (the game's zoom buttons step through them), or null as for `MapState.ZoomStep`.
 
-## MapTrigger `0.2.33` — When the game's own map menu opens: the right mouse button with exactly these modifiers, or never.
+## MapTrigger `0.2.33` — When the game's own map menu opens (`MapGameMenu.Rebind`), or Kiln's in a server's players' games (`MapActions.SetMenuTrigger`, since 0.2.0-dev.32.17): the right...
 - `IsNever { get; } -> bool` — The game's map menu never opens from the mouse.
 - `Matches(MapButton button, KeyMods mods) -> bool` — A press of `button` with `mods` is this trigger.
 - `Mods { get; } -> KeyMods?` — The modifiers held with the right button, or null for `MapTrigger.Never`.
