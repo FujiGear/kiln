@@ -299,7 +299,7 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 - `Detail { get; init; } -> string` — Why the clock is not available, in words; empty when it is.
 - `FramesInFlight { get; init; } -> int` — How many frames the GPU may work on at once (2 on the game builds measured).
 - `IsFinished(long frame) -> bool` — The GPU finished every command of `frame` (a `GpuFrameClock.Next` you stamped an image with): true once...
-- `Next { get; init; } -> long` — The frame the game's renderer builds now: stamp each use of an image with it.
+- `Next { get; init; } -> long` — The frame the game's renderer builds now: stamp each use of an image with it (only while `Available`: it is 0...
 - `Submitted { get; init; } -> long` — The last frame the game handed to the GPU.
 
 ## Hud — Text on the game's screen and short pop-up messages (Forge: GUI overlays, toasts).
