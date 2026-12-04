@@ -30,6 +30,7 @@
 #include "placeholders.h"
 #include "png.h"
 #include "raster.h"
+#include "faces.h"
 #include "render_texture.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_chrome.h"
@@ -108,6 +109,17 @@ KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderTextureStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace rtex
+// kiln.render's world faces are the overlay's Vulkan glue (faces.cpp, 0.2.0-dev.32.16): none draw here, and the table's
+// members are stand-ins
+namespace faces {
+KilnResult KILN_CALL create(KilnOwner, const KilnRenderFaceBatch*, const KilnRenderFace*, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL set(KilnHandle, const KilnRenderFace*, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL options(KilnHandle, const KilnRenderFaceBatch*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL info(KilnHandle, KilnRenderFaceInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderFacesStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace faces
 // kiln.ui.widgets' input facts are input.cpp's in the game; here a scene chooses them (keyboard by default)
 KilnUiWidgetsInput g_harness_input = wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
 KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
