@@ -318,7 +318,9 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
   posted (the `BuildEditingEvent` was, as for any refused edit).
 - **It fails closed.** A prop whose inventory cannot be read is kept too, as `PropRemoveRefusal.ItemsUnreadable`: the
   capability `kiln.items` is off, or the game has not set the inventory up yet (a prop placed this tick; try again on a
-  later tick). A prop with no inventory, or an empty one, is removed as usual.
+  later tick). A prop with no inventory, or an empty one, is removed as usual; with `kiln.items` off, "no inventory" is
+  the template's game data (`kiln.gamedata`, as the journal decides it), so a rock or a tree still goes, and only when
+  game data cannot say either is it kept.
 - **No race.** The check reads the inventory on the tick right before the game destroys the prop, after the
   `BuildEditingEvent` handlers, so nothing can fill it in between. A mod that reads `Items.Read(e).UsedSlots` first and
   removes later cannot promise that once other code runs in between, and has no way in at all inside a paste.

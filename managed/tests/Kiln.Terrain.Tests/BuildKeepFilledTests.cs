@@ -27,7 +27,7 @@ public sealed class BuildKeepFilledTests
         return kiln;
     }
 
-    // actors 96101-96199: Build's history lives for the process, so no other test of this suite may use them
+    // actors 96101-96199: Build's history lives for the process, so no other test of this suite may use them (96101-96110 used)
     private static BuildOptions Keep(uint actor) => new() { Actor = new EntityId(actor), KeepFilledContainers = true };
 
     // a chest that has been in the world a while: its inventory is set up
@@ -107,6 +107,30 @@ public sealed class BuildKeepFilledTests
 
         items.Unreadable = false;
         Assert.True(kiln.Run(() => Build.RemoveProp(chest, Keep(96104))));   // readable and empty: it goes
+    }
+
+    // The journal's own rule for "has an inventory" (JournalItems.Snapshot, prop-journal review): with items unreadable, a
+    // prop whose template has no inventory by game data (kiln.gamedata) holds nothing, so it is removed, never
+    // ItemsUnreadable; when game data cannot say either, it is kept. Fails on the code before this rule: there every prop
+    // was ItemsUnreadable while items could not be read.
+    [Fact]
+    public void With_items_unreadable_a_prop_without_an_inventory_by_game_data_is_removed()
+    {
+        using var kiln = Start(out var items, out var template);
+        var chest = Chest(kiln, items, template);
+        var rock = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        items.Unreadable = true;
+
+        var r = kiln.Run(() => Build.TryRemoveProp(rock, Keep(96109)));
+        Assert.True(r.Ok, r.Reason);
+        Assert.Null(kiln.Run(() => Build.Prop(rock)));
+        Assert.Equal(PropRemoveRefusal.ItemsUnreadable, kiln.Run(() => Build.TryRemoveProp(chest, Keep(96109))).Refusal);
+        Assert.NotNull(kiln.Run(() => Build.Prop(chest)));
+
+        var stone = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        items.TemplatesKnown = false;                                        // kiln.gamedata off: no one can say
+        Assert.Equal(PropRemoveRefusal.ItemsUnreadable, kiln.Run(() => Build.TryRemoveProp(stone, Keep(96110))).Refusal);
+        Assert.NotNull(kiln.Run(() => Build.Prop(stone)));
     }
 
     [Fact]
