@@ -5,7 +5,7 @@
 ; category (found by name in the game's item registry, never compiled in) }.
 ; The hit is the game's own ApplyDamage from the player, so the game's own drop path runs on its HitEvent
 ; (mining_node_events: the node's drops, the player's skills, into the backpack or onto the ground as the game decides;
-; a felled tree falls). Blunt/wood/stone/metal/explosion 100000 (Kiln's number: one hit empties any node), no hit
+; a felled tree falls). Blunt/wood/stone/metal/explosion 100000 (Kiln's chosen large hit; game damage rules apply), no hit
 ; reaction, no push-back, attack category unconnected (Other), as Kiln Auto Loot's smash hit (MIT, written from scratch).
 ; Its GUID is fixed: Harvesting.Program. Assemble (no game files needed):
 ;   python3 tools/impact/impact.py asm harvest_hit.kimp -o harvest_hit.bin

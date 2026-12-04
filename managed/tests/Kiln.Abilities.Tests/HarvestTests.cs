@@ -183,6 +183,60 @@ public sealed class HarvestTests : IDisposable
         Assert.Equal(HarvestStatus.Unavailable, Harvesting.TargetOf(Aloe).Status);
     }
 
+    [Theory]
+    [InlineData("b_harvest_small")]
+    [InlineData("c_harvest")]
+    [InlineData("d_driedUp")]
+    public void Every_node_growth_stage_is_resolved_again_on_each_hit(string stage)
+    {
+        _w.Names[AloeStage] = "Scatter_Loot_Steppes_Above_Aloe_01_" + stage;
+        Assert.Equal(HarvestStatus.Ok, Harvesting.Hit(Aloe, Player).Status);
+        Assert.Equal((AloeStage, Player), Assert.Single(_w.Hits));
+        _w.Nodes.Remove(AloeStage);  // that same id is now a seedling, not the previous node
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.Hit(Aloe, Player).Status);
+        Assert.Single(_w.Hits);
+    }
+
+    [Fact]
+    public void An_entity_id_reused_for_a_character_or_a_building_keeps_no_old_node_answer()
+    {
+        Assert.True(Harvesting.TargetOf(Tree).Ok);
+        _w.Names.Remove(Tree);
+        Assert.Equal(HarvestStatus.NotLoaded, Harvesting.Hit(Tree, Player).Status);
+        _w.Names[Tree] = "Player";
+        _w.Actors.Add(Tree);  // even if a node component also remains
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.Hit(Tree, Player).Status);
+        _w.Actors.Remove(Tree); _w.Nodes.Remove(Tree); _w.Names[Tree] = "Player_Building";
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.Hit(Tree, Player).Status);
+        Assert.Empty(_w.Hits);
+    }
+
+    [Fact]
+    public void Stale_crop_stages_and_actor_stages_never_send_a_hit()
+    {
+        _w.Stages[Aloe] = Gone;
+        Assert.Equal(HarvestStatus.NotLoaded, Harvesting.Hit(Aloe, Player).Status);
+        _w.Stages[Aloe] = Wolf;
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.Hit(Aloe, Player).Status);
+        _w.Stages[Aloe] = Crate;
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.Hit(Aloe, Player).Status);
+        Assert.Empty(_w.Hits);
+    }
+
+    [Fact]
+    public void Refusals_always_have_a_display_name_and_off_thread_still_throws_when_unavailable()
+    {
+        foreach (var e in new[] { EntityId.None, Gone, Crate, Wolf })
+            Assert.False(string.IsNullOrWhiteSpace(Harvesting.TargetOf(e).DisplayName));
+        _w.Off = "pending";
+        Assert.False(string.IsNullOrWhiteSpace(Harvesting.Hit(Tree, Player).DisplayName));
+        Backend.Current = new TickBackend(false);
+        Assert.Throws<InvalidOperationException>(() => Harvesting.Hit(Tree, Player));
+        Assert.Throws<InvalidOperationException>(() => Harvesting.TargetOf(Tree));
+        _w.Joined = true;
+        Assert.Throws<InvalidOperationException>(() => Harvesting.TargetOf(Tree));
+    }
+
     // ---- the hit ----
 
     [Fact]

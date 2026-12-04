@@ -115,7 +115,7 @@ internal sealed class KilnHarvestWorld : IHarvestWorld
     public HarvestEntity? Describe(EntityId entity) =>
         Spawn.Inspect(entity) is { } i ? new HarvestEntity(i.Template, i.TemplateName, i.DisplayName, i.DisplayNameSource) : null;
 
-    public bool IsActor(EntityId entity) => World.Has(entity, "Actor");
+    public bool IsActor(EntityId entity) => World.Has(entity, "Actor") || World.ReadTemplateBytes(entity, "Actor") is not null;
 
     public bool? Node(EntityId entity, out HarvestResource resource)
     {
@@ -123,6 +123,8 @@ internal sealed class KilnHarvestWorld : IHarvestWorld
         if (HarvestCaps.NodeField() is not { } f) return null;
         var bytes = World.ReadTemplateBytes(entity, HarvestCaps.NodeComponent) ?? World.ReadBytes(entity, HarvestCaps.NodeComponent);
         if (bytes is null) return false;
+        if (f.Offset < 0 || f.Type.Resolved.Size is not (1 or 2 or 4) || f.Offset > bytes.Length - f.Type.Resolved.Size)
+            return null;  // a node with unreadable data is not permission to send a destructive hit
         resource = HarvestCaps.ResourceOf(bytes, f);
         return true;
     }
@@ -297,7 +299,7 @@ internal static class HarvestCaps
             }
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or NotSupportedException or OverflowException
-                                      or InvalidCastException or FormatException)
+                                      or InvalidCastException or FormatException or KeyNotFoundException or InvalidOperationException)
         {
             _skillSearched = true;
             ModLog.Warn($"kiln.abilities: {Harvesting.Capability}: the item registry's weapon categories were not read: {e.Message}");

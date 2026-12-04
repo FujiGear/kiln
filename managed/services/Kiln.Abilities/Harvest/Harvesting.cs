@@ -83,7 +83,7 @@ public sealed record HarvestResult : IKilnResult
 
     /// <summary>The name players see for the target (or for <see cref="Entity"/> when there is no target), never null or
     /// empty: the game's name where Kiln has one, else one made from the template name.</summary>
-    public string DisplayName { get; init; } = DisplayNames.FromDebugName(null);
+    public string DisplayName { get; init; } = DisplayNames.Unnamed;
 
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
     public DisplayNameSource DisplayNameSource { get; init; } = DisplayNameSource.Derived;
@@ -109,14 +109,15 @@ public sealed record HarvestResult : IKilnResult
 /// what a hit would land on and whether it can be harvested now. Which stage counts as ripe is your mod's choice: a
 /// crop's early stages may be harvestable too and give less.</para>
 /// <para>The hit is the game's own damage from the player (Kiln's small Impact program calls the game's ApplyDamage
-/// with a hit strong enough to finish any node at once, as a weapon's or a skill's hit would; no hit reaction, no
+/// with a large single-target hit intended to finish a node at once (the game's damage rules still apply); no hit reaction, no
 /// push-back, the game's "Skill" weapon category, which Kiln's gem triggers skip).
 /// Crops and stages gathered by hand (with E, such as a seedling stage) are not hit-harvested: use
 /// <c>Gameplay.Inject.Loot</c> for those (<see cref="HarvestStatus.NotHarvestable"/> says so). Creatures are never hit
 /// (<see cref="Combat"/> is for those).</para>
 /// <para>Server only (a dedicated server, or a game that hosts its world), tick thread. Capability
 /// <see cref="Capability"/>; a call while it is off answers <see cref="HarvestStatus.Unavailable"/> with the reason,
-/// never throws. Guide: docs/kiln/services/abilities.md "Harvesting".</para>
+/// rather than throwing for that state. Both methods throw <see cref="InvalidOperationException"/> off the tick
+/// thread, including while unavailable or on a joined client. Guide: docs/kiln/services/abilities.md "Harvesting".</para>
 /// </remarks>
 /// <example>
 /// <code>

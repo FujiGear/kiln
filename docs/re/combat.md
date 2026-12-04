@@ -459,5 +459,16 @@ data, **refl** = the game's type reflection.
   `keen::WeaponCategoryType` `Skill`; `3832918e-…` on this build, no damageMod), found by name at run time, so the
   HitEvent carries the Skill id and Kiln's gem triggers (their `$skip` mask is `[Skill, Gem]`) do not fire. The attack
   category is left unconnected: `0x10` = Other (`0x180abd`). **static** **data**
+- **Review checks (32.17).** Native-table fakes exercise the production adapter, not only `IHarvestWorld`: distinct
+  entity/template component stores (Actors excluded from both), moved reflected offsets and renumbered resource enum
+  values, registry category lookup and disappearance, registration of the exact embedded program, spawn components
+  (root, parent and permission-check id = player), and the target/category config overrides reaching `RunProgram`.
+  Program tests pin all 25 `applyDamage` arguments, its five 100000 damage channels, and its only three natives:
+  getRoot, getTransform and applyDamage. There is no collision query, radius or neighbouring-target loop; explosion
+  is one damage channel, not an area-spawning native. This proves the wiring/content, not the game's outcome.
 - **Not seen live (32.17).** Kiln's own copy of the hit did not run in a lab; `DynamicUpgrade.entityId` naming the stage
-  is read from the reflection and the upgrade program, not observed in a running world.
+  is read from the reflection and the upgrade program, not observed in a running world. The 100000 values are chosen
+  hit strengths, not proof that every node under every game damage modifier is emptied. Player skills/drop amounts,
+  base protection/ownership equivalence, and despawn/id-reuse between queueing and execution are unverified. Resolution
+  keeps no per-id cache, but a stale DynamicUpgrade id reused for another eligible node has no generation in that
+  field to establish its original identity.

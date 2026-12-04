@@ -389,7 +389,9 @@ Since 0.2.0-dev.32.16, `NativeCall` resolves the `keen::ImpactVariable` stride a
 the game makes its own drops: the node's yield, the player's skill bonuses, regrowth where the game regrows, into the
 player's backpack or onto the ground as the game decides (a felled tree falls). Kiln adds no loot. Pass a wild node or a
 planted crop: Kiln hits the crop's current growth stage itself, so a mod never needs the game's entity names. Server
-only (a dedicated server, or a game that hosts its world), tick thread.
+only (a dedicated server, or a game that hosts its world), tick thread. **Both methods throw
+`InvalidOperationException` off the tick thread**, even when the capability is pending/off or the caller is a joined
+client. Post to the tick thread with `Scheduler.Post`, as for `World`'s entity reads.
 
 ```csharp
 var r = Harvesting.Hit(crop, player);           // HarvestResult
@@ -404,7 +406,7 @@ if (t.Ok && t.Planted) Log.Info($"{t.DisplayName} is ready to hit ({t.Resource})
 | `NotHarvestable` | Nothing to hit: not a resource node, a creature, a crop whose current stage is not a node yet, or one gathered by hand with E (use `Gameplay.Inject.Loot` for those) |
 | `NotLoaded` | The entity, or the crop's current growth stage, is not in the server world |
 | `WrongSide` | A game joined to a server: the server harvests |
-| `Unavailable` | Capability `abilities.harvest` is off or pending; `Reason` says why. Never a throw |
+| `Unavailable` | Capability `abilities.harvest` is off or pending; `Reason` says why. Returned on the tick thread rather than throwing for that state |
 | `NotAPlayer` | The entity to credit is not a player in the game |
 
 `HarvestResult` also gives `Target` (the entity hit), `Planted` (the target is a planted crop's stage), `Resource`
@@ -422,11 +424,25 @@ an earlier node stage gives fewer drops.
 `managed/services/Kiln.Abilities/Harvest/programs/harvest_hit.kimp` (GUID `6b696c6e-6861-7276-8000-000000000001`,
 embedded in Kiln.Abilities, registered in each world's ImpactRegistry on first use) runs through `RunProgram` at the
 node with `Root` = the player and calls the game's `applyDamage` from the player at the node: blunt, wood, stone, metal
-and explosion 100000 (one hit empties any node, so it gives everything the node has left), no hit reaction, no
-push-back, attack category left unconnected (Other) and the game's `Skill` weapon category. Kiln finds that category
+and explosion 100000 (a large hit intended to empty the node; the game's damage rules still decide the outcome), no
+hit reaction, no push-back, attack category left unconnected (Other) and the game's `Skill` weapon category. Explosion
+is a damage channel, not an area attack: the program calls `applyDamage` once with the resolved target, with no
+collision search, radius or neighbouring-target loop. Kiln finds that category
 in the game's item registry by its type name at run time (no GUID compiled in); Kiln's gem triggers skip a `Skill`
 hit, so a harvest never fires them. The game's `mining_node_events` turns the resulting `HitEvent` into drops,
-as for a player's swing. Evidence: [docs/re/combat.md](../../re/combat.md) "Resource nodes and harvest hits".
+as for a player's swing. `RunProgram` also sets the impact hierarchy's permission-check entity to the player. Kiln
+adds no separate ownership/base-protection bypass or check; unlike Auto Loot's surrounding selection loop, this API
+does not exclude save zones or player-placed props. The calling mod chooses which nodes to harvest. Whether every
+protected-base case matches a player's swing has **not been verified in game**. `Ok` means the hit was queued, not
+that it was accepted or that drops appeared.
+Evidence: [docs/re/combat.md](../../re/combat.md) "Resource nodes and harvest hits".
+
+Entity ids are read afresh on each call, never cached as node classifications or growth stages. They identify what is
+loaded **now**, not an earlier occupant of the same id; keep an `EntityRef` and check `IsAlive` before using a stored
+id. `TargetOf` is not a reservation. A missing stage is `NotLoaded`, and a stage that is an Actor or not a node is
+refused. A stale stage id reused for another eligible node cannot be distinguished by the bare `DynamicUpgrade.entityId`
+alone; neither it nor the hit's target config carries a generation stamp. Despawn/reuse between queueing the impact
+and its next-step execution remains unverified.
 
 **Why not `Combat.Damage`.** A node has no `Health` component until its first real hit (its template has only
 `Destructible`; the game adds `Health` when the first hit lands), so `Combat.Damage` finds no health and returns

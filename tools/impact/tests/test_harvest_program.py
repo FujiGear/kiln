@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent.parent / "kfc"))
 
-from impact import asm, catalog, disasm, lint, program as P  # noqa: E402
+from impact import asm, catalog, disasm, lint, program as P, values  # noqa: E402
 
 PROGRAMS = HERE.parents[2] / "managed" / "services" / "Kiln.Abilities" / "Harvest" / "programs"
 HARVEST_CS = PROGRAMS.parent / "Harvesting.cs"
@@ -67,8 +67,25 @@ class HarvestProgram(unittest.TestCase):
         self.assertEqual(["$Root::entityId", "$Target::value", "$Target::position"], args[1:4])
         self.assertEqual(["$Pushback::value", "$HitReaction::value", "$Harvest::damageSetup"], args[12:15])
         self.assertEqual("$WeaponCategory::value", args[16])
+        # In particular: no attack/stamina/noise modifiers, alternate target, material, block/crit overrides, or
+        # collision/area query. Explosion is a damage channel here, not an explosion-spawning native.
+        self.assertEqual(["_"] * 6, args[6:12])
+        self.assertEqual("_", args[15])
+        self.assertEqual(["_"] * 8, args[17:25])
+        self.assertEqual(["getRoot", "getTransform", "applyDamage"], re.findall(r"ecall\s+(\w+)\(", text))
         self.assertIn("getRoot($Root::entityId)", text)
         self.assertIn("dself", text)
+
+    def test_damage_bytes_have_the_same_large_single_target_channels_as_smash(self):
+        p = build()
+        v = p.variables[p.var_index("Harvest::damageSetup")]
+        t = CAT.type_by_name["impact.DamageSetup"]["qualified"]
+        text = values.format_value(CAT.records, t, p.data, v.offset)
+        fields = {"physicalBluntDamage", "woodDamage", "stoneDamage", "metalDamage", "explosionDamage"}
+        for field in fields:
+            self.assertRegex(text, rf"\b{field}: 100000(?:\.0)?\b")
+        # The codec lists nonzero struct fields only: every other damage channel must be zero.
+        self.assertEqual(fields, set(re.findall(r"(\w+):", text)))
 
     def test_no_hit_reaction_and_no_push_back(self):
         src = (PROGRAMS / "harvest_hit.kimp").read_text()
