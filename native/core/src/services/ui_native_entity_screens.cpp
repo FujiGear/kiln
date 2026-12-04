@@ -470,6 +470,7 @@ bool client_view(uint32_t target, uint32_t local, uint32_t* why) {
 void merge(uintptr_t play) {
     uint64_t head = 0;
     uint32_t head_target = 0, head_kind = 0;
+    uint64_t head_switch = 0;  // an unasked navigation switch must not hide a source disappearing in this update
     bool head_opens = false;  // a v2 head with the server's yes, not asked yet: the client view is checked
     {
         std::lock_guard lk(g->mu);
@@ -478,6 +479,7 @@ void merge(uintptr_t play) {
         head = h.id;
         head_target = h.target;
         head_kind = h.kind;
+        head_switch = h.asked ? 0 : h.nav;
         head_opens = v2(h.kind) && h.server == 2 && !h.asked;
     }
     ClientNow c{};
@@ -491,6 +493,7 @@ void merge(uintptr_t play) {
     if (!game_read(play + l.hud, &hud) || !game_read(play + l.target, &target) ||
         !game_read(play + l.workshop, &workshop))
         return;
+    if (head_switch && !entity_nav_source_ready(play, head_switch)) return;  // let the game's later target maintenance run first
     Seen2 seen;
     if (v2(head_kind) && !read_seen2(play, head_target, entity, &seen)) return;
     uint32_t view = KILN_UI_ENTITY_SCREEN_WHY_NONE;

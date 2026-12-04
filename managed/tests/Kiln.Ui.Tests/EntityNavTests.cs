@@ -456,6 +456,31 @@ public sealed class EntityNavTests : IDisposable
     }
 
     [Fact]
+    public async Task BackDuringQueuedSwitchKeepsTheNativeEndEvenWhenTheModEndsMeanwhile()
+    {
+        var mod = Mod("back-race", 89);
+        try
+        {
+            var session = await OpenAsync(mod);
+            var ends = 0;
+            session.Ended += _ => ends++;
+            var switching = session.SwitchTo(Npc2, EntityScreenKind.NpcCrafting, Ct);
+            FakeEntityNav.EndRc = UiEntityScreens.NotFound;  // native closed already, its UI-tick event still pending
+            session.End();
+            FakeEntityNav.Done(UiEntityScreens.NotOpened, 7, "the navigation session's screen closed");
+            FakeEntityNav.Event(UiEntityNav.Ended, 500, 1, 0, 1, "the screen closed");
+            FakeEntityNav.Event(UiEntityNav.Ended, 500, 1, 0, 1, "the screen closed");
+            UiKeyDispatch.Drain();
+            var result = await switching;
+            Assert.Equal((false, EntityScreenRefusal.Replaced), (result.Opened, result.Refusal));
+            Assert.Contains("closed", result.Reason);
+            Assert.Equal((1, EntityScreenNavEnd.Closed, false), (ends, session.EndReason, session.IsOpen));
+            Assert.Equal(0, UiEntityNav.Count);
+        }
+        finally { mod.Retire(); }
+    }
+
+    [Fact]
     public async Task NewEntriesAndTheGamesLanguage()
     {
         var mod = Mod("entries", 99);
@@ -506,11 +531,13 @@ public sealed class EntityNavTests : IDisposable
             Assert.Single(FakeEntityNav.Ends);
             FakeEntityNav.Event(UiEntityNav.Ended, 500, 1, 0, 4, "the mod ended the session");
             Assert.Equal((1, EntityScreenNavEnd.ByMod), (ended, session.EndReason));
-            // an end kiln-core no longer knows: ended here
+            // native ended first: its pending event, not the mod's end, supplies the reason
             var gone = await OpenAsync(mod);
             FakeEntityNav.EndRc = UiEntityScreens.NotFound;
             gone.End();
-            Assert.Equal(EntityScreenNavEnd.ByMod, gone.EndReason);
+            Assert.Equal(EntityScreenNavEnd.None, gone.EndReason);
+            FakeEntityNav.Event(UiEntityNav.Ended, 500, 1, 0, 1, "the screen closed");
+            Assert.Equal(EntityScreenNavEnd.Closed, gone.EndReason);
             FakeEntityNav.EndRc = 0;
             // unload: kiln-core's session ends, no event runs for the unloading mod
             var last = await OpenAsync(mod);

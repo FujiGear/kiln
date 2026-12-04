@@ -261,6 +261,11 @@ void setup() {
     estest::open.insert(kNavRow);
     estest::world[kSurvivor2] = 0x4da88f74;  // another survivor with its own workshop
     Env& e = env();
+    e.client_world = []() -> uintptr_t { return 1; };
+    e.component = [](uintptr_t w, uint32_t, uint32_t target) -> uintptr_t {
+        const auto it = estest::world.find(target);
+        return w && it != estest::world.end() && it->second ? addr(&it->second) : 0;
+    };
     if (!hook_raw_before) hook_raw_before = e.hook_raw;
     if (!qualified_before) qualified_before = e.qualified;
     e.qualified = &qualified;
@@ -428,6 +433,8 @@ void nav_unavailable() {
          true},
         {"the open path unavailable", [] { estest::open.erase(estest::kRow); }, "screens about an entity are", false,
          false},
+        {"no component reader", [] { env().component = nullptr; }, "crafting component lookup", true, true},
+        {"no client world reader", [] { env().client_world = nullptr; }, "crafting component lookup", true, true},
         {"the push unresolved", [] { fake::symbols.erase("ui/EntityNavPush"); }, "push did not resolve", true, true},
         {"the provider unresolved", [] { fake::symbols.erase("ui/EntityNavTabs"); }, "push did not resolve", true, true},
         {"a value unresolved",
@@ -987,6 +994,50 @@ void nav_close_during_switch() {
               "entity nav close during a switch: the game closed the screen (its NPC gone) before the switch was asked: "
               "CLOSED, the switch NOT_OPENED, the game never asked (hud=%u, setter calls +%zu)",
               play_mem[estest::kHudAt], estest::setter_calls.size() - q.setters);
+    }
+    // The source NPC disappears before the very update that would ask the switch: target maintenance is AFTER the
+    // merge point, so the stale HUD/target alone must not let the switch hide the game's close.
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:npc-gone-same-update");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}, {600, STATION}});
+        estest::world.erase(500);
+        for (int i = 0; i < 12; ++i) step();
+        CHECK(dropped(q) && play_mem[estest::kHudAt] == kInGame && get32(play_mem, estest::kTargetAt) == 0,
+              "entity nav close during a switch: NPC vanishes in the dispatch update: CLOSED once, both switches "
+              "NOT_OPENED/REPLACED, no native open (setter calls +%zu)", estest::setter_calls.size() - q.setters);
+    }
+    // A component disappearing is not itself a close: if the entity is still there and the game keeps its screen,
+    // wait rather than inventing CLOSED; the accepted switch retains its existing bounded refusal.
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:source-component-gone");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}});
+        estest::world[500] = 0;
+        for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_FRAMES + 2; ++i) step();
+        CHECK(estest::setter_calls.size() == q.setters && count_of(KILN_UI_ENTITY_NAV_ENDED) == 0 &&
+                  estest::ended(q.reqs[0], KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_UPDATE),
+              "entity nav source probe: missing component alone does not invent a close or dispatch a switch");
+    }
+    // An explicit mod end releases the bar, not its accepted screen requests (32.16 compatibility).
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:end-queued");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}});
+        CHECK(T()->nav_end(o, q.session) == KILN_OK, "entity nav mod end: queued switch, end accepted");
+        for (int i = 0; i < 12; ++i) step();
+        CHECK(ended_with(KILN_UI_ENTITY_NAV_END_BY_MOD) && estest::ended(q.reqs[0], KILN_UI_ENTITY_SCREEN_OPENED) &&
+                  estest::setter_calls.size() == q.setters + 1 && status_now().open == 0 && game_bar(),
+              "entity nav mod end: queued switch still opens with the game's bar, one BY_MOD, no stale session");
     }
     // another interaction: the game's own screen event (handled before the merge point) put the player's station up
     {

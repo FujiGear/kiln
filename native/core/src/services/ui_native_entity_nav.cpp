@@ -439,6 +439,8 @@ bool ensure(std::string* why) {
     std::string base;
     if (!entity_screens_ensure(&base))
         return *why = "the game's screens about an entity are not available: " + base, false;
+    if (!env().client_world || !env().component)
+        return *why = "the client world's crafting component lookup is not available", refuse(*why, true);
     Layout l;
     if (!sig_symbol("ui/EntityNavTabs", &l.tabs) || !sig_symbol("ui/EntityNavPush", &l.push))
         return *why = "the game's navigation bar provider or its list's push did not resolve", refuse(*why, true);
@@ -650,6 +652,32 @@ KilnResult KILN_CALL entity_nav_end(KilnOwner owner, uint64_t session) {
 }
 
 uint64_t entity_nav_update(uintptr_t play, bool before) { return entnav::update(play, before); }
+
+bool entity_nav_source_ready(uintptr_t play, uint64_t session) {
+    using namespace entnav;
+    uint32_t target = 0;
+    {
+        std::lock_guard lk(g->mu);
+        if (!g->has || g->s.id != session || !g->s.shown) return true;
+        target = g->s.target;
+    }
+    ClientNow c{};
+    uint32_t entity = 0;
+    if (!env().client || !env().client(&c) || !c.local_player ||
+        !game_read(play + g_layout.entity, &entity) || entity != c.local_player)
+        return false;
+    // The same per-entity component the game's later hydration reads. Its absence is not proof of a close (a live
+    // entity can lose the component), so leave this update to the game. If the entity vanished, target maintenance
+    // clears it and the next merge observes CLOSED before dispatch. No game pointer or session reference escapes.
+    constexpr uint32_t hash = [] {
+        uint32_t h = 0x811c9dc5u;
+        for (char c : std::string_view("keen::ecs::ClientCraftingInteraction"))
+            h = (h ^ static_cast<uint8_t>(c)) * 0x1000193u;
+        return h;
+    }();
+    const uintptr_t world = env().client_world ? env().client_world() : 0;
+    return world && env().component && env().component(world, hash, target);
+}
 
 // The open path queues a switch of the owner's `session` (its lock held: this lock is taken after it, never before), so
 // a close the game's update sees on another thread meanwhile ends the session either before this (the switch is refused)

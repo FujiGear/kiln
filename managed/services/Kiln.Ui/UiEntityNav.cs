@@ -508,9 +508,12 @@ internal static unsafe class UiEntityNav
     internal static void EndNative(EntityScreenSession session)
     {
         var t = UiEntityScreens.T3;
-        if (t == null || session.NativeId == 0 || t->NavEnd(session.Owner, session.NativeId) != UiEntityScreens.Ok)
+        var rc = t != null && session.NativeId != 0 ? t->NavEnd(session.Owner, session.NativeId) : UiEntityScreens.ErrUnavailable;
+        // NOT_FOUND means native ended first: keep the registration for its pending ENDED, including its true reason.
+        if (rc == UiEntityScreens.NotFound) return;
+        if (rc != UiEntityScreens.Ok)
         {
-            // kiln-core has no such session (ended meanwhile: its ENDED is coming or came), or no table: ended here
+            // No usable table (or another failure): there is no native event to wait for.
             lock (Lock) Sessions.Remove(session.Key);
             session.Finished(EntityScreenNavEnd.ByMod, "the mod ended the session", raise: false);
         }

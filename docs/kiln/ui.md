@@ -2786,7 +2786,11 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
   game's next update. If the screen closes before then (the player's back or Escape, death, a teleport, another
   interaction, the game closing it), the session ends `Closed`. Each of its switches still waiting finishes not opened
   (`Replaced`), and the game is never asked for it. A `SwitchTo` called on another thread as the screen closes throws
-  `InvalidOperationException` (the session has ended). With nothing closed, waiting switches open in turn.
+  `InvalidOperationException` (the session has ended). With nothing closed, waiting switches open in turn. If the
+  source NPC disappears in the dispatch update, Kiln leaves that update to the game to clear its target, then observes
+  the close before asking any switch.
+  An explicit `End` or `Dispose` releases the bar but does not cancel accepted screen requests (as in 32.16): cancel
+  each switch's token too when those requests should not open.
 - **Events.** `Shown` (once), `SelectionChanged` and `Ended` come on the game's main thread after a UI frame, outside the
   game's update and drawing, run as the mod that opened the session; an exception in a handler is logged and does not
   end the session.
