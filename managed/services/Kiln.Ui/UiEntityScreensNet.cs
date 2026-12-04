@@ -4,6 +4,11 @@
 // those screens, so it runs the game's own interaction checks for the asking player first (kiln-core's
 // kiln.ui.entitycheck) and the client opens only on its yes. Not required: a server without it (vanilla, an older Kiln)
 // leaves these kinds SERVER_MISSING, never a client-only open.
+// The channel kiln:ui.entitycheck v1 (0.2.0-dev.32.17, EMBER #14d follow-ups): the same messages for every kind
+// (kiln.ui.entityscreens v4: also an NPC's and a station's crafting screen and the altar's pages). A client asks there when
+// the server has it, else kiln:ui.entityscreens for the v2 kinds only (a Kiln server of 0.2.0-dev.32.3 to 32.16); a
+// server answers on the channel it was asked on. A crafting kind no server can check (no such channel, or the server's
+// check is off on its build: SERVER_MISSING) opens on the client's own checks, as before (the result says so).
 // Messages (integers little-endian):
 //   1 client -> server  ask:     u64 id (the client's request), u32 target, u32 kind
 //   2 server -> client  answer:  u64 id, u32 why (KILN_UI_ENTITY_SCREEN_WHY_*, 0 = yes), str reason
@@ -34,16 +39,19 @@ internal static unsafe class UiEntityScreensNet
 {
     internal const string ChannelName = "kiln:ui.entityscreens";
     internal const string ChannelVersion = "1";
+    internal const string CheckChannelName = "kiln:ui.entitycheck";  // since 0.2.0-dev.32.17: every kind
+    internal const string CheckChannelVersion = "1";
     internal const string CheckService = "kiln.ui.entitycheck";
     internal const uint CheckVersion = 1;
     internal const int ReasonBytes = 191;  // a reason fits kiln-core's 192-byte field with its NUL
     internal const uint WhyNone = 0, WhyServerMissing = 16, WhyNotConfirmed = 17;
     internal const uint StorageChest = 3, FlameAltar = 5;
+    internal const uint NpcCrafting = 1, StationCrafting = 2, AltarItemPickup = 10;  // 0.2.0-dev.32.17: kinds 1..10
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct CheckStatus
     {
-        public uint Size, Available, Pending, Reserved;
+        public uint Size, Available, Pending, Screens;  // Screens since 0.2.0-dev.32.17 (was reserved, 0)
         public fixed byte Reason[UiEntityScreens.ReasonBytes];
     }
 
@@ -73,10 +81,11 @@ internal static unsafe class UiEntityScreensNet
     }
 
     private static readonly object Gate = new();
-    private static NetChannel? _channel;
+    private static NetChannel? _channel, _checkChannel;
     private static bool _started, _linked;
-    // server side (and a host's own asks): a check's key -> who gets its answer (null peer: this host's own client)
-    private static readonly Dictionary<long, (NetPeer? Peer, ulong Id)> Waiting = new();
+    // server side (and a host's own asks): a check's key -> who gets its answer (null peer: this host's own client) and
+    // on which channel (Wide: kiln:ui.entitycheck)
+    private static readonly Dictionary<long, (NetPeer? Peer, ulong Id, bool Wide)> Waiting = new();
     private static long _next;
 
     // ---- seams (tests): the session, the server link and the sends ----
@@ -86,6 +95,12 @@ internal static unsafe class UiEntityScreensNet
         Network.Server is { State: NetPeerState.Ready } s && s.HasChannel(ChannelName);
     internal static Func<EntityScreenAsk, bool> SendToServer = static m => _channel?.SendToServer(m) == true;
     internal static Func<NetPeer, EntityScreenAnswer, bool> SendToClient = static (p, m) => _channel?.SendTo(p, m) == true;
+    // kiln:ui.entitycheck (0.2.0-dev.32.17)
+    internal static Func<bool> ServerHasCheckChannel = static () =>
+        Network.Server is { State: NetPeerState.Ready } s && s.HasChannel(CheckChannelName);
+    internal static Func<EntityScreenAsk, bool> SendCheckToServer = static m => _checkChannel?.SendToServer(m) == true;
+    internal static Func<NetPeer, EntityScreenAnswer, bool> SendCheckToClient = static (p, m) =>
+        _checkChannel?.SendTo(p, m) == true;
 
     /// <summary>Both sides at Kiln.Ui's start, before any hello (a hello lists the channels): the channel, and on a client
     /// kiln-core's link to the server.</summary>
@@ -106,6 +121,13 @@ internal static unsafe class UiEntityScreensNet
                     .Register<EntityScreenAsk>(EntityScreenAsk.MessageId, EntityScreenAsk.Encode,
                         static (ref NetReader r) => EntityScreenAsk.Decode(ref r),
                         static (m, ctx) => OnServerAsk(ctx.Sender, ctx.Player, m), NetDirection.ToServer)
+                    .Register<EntityScreenAnswer>(EntityScreenAnswer.MessageId, EntityScreenAnswer.Encode,
+                        static (ref NetReader r) => EntityScreenAnswer.Decode(ref r),
+                        static (m, _) => OnAnswer(m), NetDirection.ToClient);
+                _checkChannel = Network.Channel(CheckChannelName, CheckChannelVersion, required: false)
+                    .Register<EntityScreenAsk>(EntityScreenAsk.MessageId, EntityScreenAsk.Encode,
+                        static (ref NetReader r) => EntityScreenAsk.Decode(ref r),
+                        static (m, ctx) => OnServerCheckAsk(ctx.Sender, ctx.Player, m), NetDirection.ToServer)
                     .Register<EntityScreenAnswer>(EntityScreenAnswer.MessageId, EntityScreenAnswer.Encode,
                         static (ref NetReader r) => EntityScreenAnswer.Decode(ref r),
                         static (m, _) => OnAnswer(m), NetDirection.ToClient);
@@ -159,17 +181,20 @@ internal static unsafe class UiEntityScreensNet
         }
     }
 
-    /// <summary>The question: a host checks in process with its own server world; a joined client sends it when the server
-    /// has the channel (a server without it: no server to ask).</summary>
+    /// <summary>The question: a host checks in process with its own server world; a joined client sends it on
+    /// kiln:ui.entitycheck when the server has it (every kind), else on kiln:ui.entityscreens for a chest, factory or altar
+    /// (a server with neither, or only the older channel for another kind: no server to ask).</summary>
     internal static bool Ask(ulong id, uint target, uint screen)
     {
         if (IsHosting())
         {
             var player = LocalPlayer();
-            Check(null, player, id, target, screen);
+            Check(null, player, id, target, screen, wide: true);
             return true;  // answered by the check (or at once with its refusal)
         }
-        return ServerHasChannel() && SendToServer(new EntityScreenAsk(id, target, screen));
+        var m = new EntityScreenAsk(id, target, screen);
+        if (ServerHasCheckChannel()) return SendCheckToServer(m);
+        return screen >= StorageChest && screen <= FlameAltar && ServerHasChannel() && SendToServer(m);
     }
 
     /// <summary>The server's answer: handed to kiln-core, which opens on a yes.</summary>
@@ -189,30 +214,41 @@ internal static unsafe class UiEntityScreensNet
 
     // ---- server (and a host's own questions) ----
 
-    internal static void OnServerAsk(NetPeer peer, EntityId player, EntityScreenAsk m) => Check(peer, player, m.Id, m.Target, m.Screen);
+    /// <summary>A question on kiln:ui.entityscreens (a chest, factory or altar; clients of 0.2.0-dev.32.3 to 32.16 too).</summary>
+    internal static void OnServerAsk(NetPeer peer, EntityId player, EntityScreenAsk m) =>
+        Check(peer, player, m.Id, m.Target, m.Screen, wide: false);
+
+    /// <summary>A question on kiln:ui.entitycheck (every kind; 0.2.0-dev.32.17).</summary>
+    internal static void OnServerCheckAsk(NetPeer peer, EntityId player, EntityScreenAsk m) =>
+        Check(peer, player, m.Id, m.Target, m.Screen, wide: true);
 
     /// <summary>Runs kiln-core's check for <paramref name="player"/> and answers <paramref name="peer"/> (null: this host's
-    /// own client, in process) on the server tick; a check that cannot start answers at once.</summary>
-    internal static void Check(NetPeer? peer, EntityId player, ulong id, uint target, uint screen)
+    /// own client, in process) on the server tick, on the channel it asked on (<paramref name="wide"/>:
+    /// kiln:ui.entitycheck); a check that cannot start answers at once. A crafting kind this server cannot check (its
+    /// check off on its build) is SERVER_MISSING: the client opens it on its own checks, as before 0.2.0-dev.32.17.</summary>
+    internal static void Check(NetPeer? peer, EntityId player, ulong id, uint target, uint screen, bool wide = false)
     {
         void Reply(uint why, string reason)
         {
             if (peer is null) Answer(id, why, reason);
+            else if (wide) SendCheckToClient(peer, new EntityScreenAnswer(id, why, Clip(reason)));
             else SendToClient(peer, new EntityScreenAnswer(id, why, Clip(reason)));
         }
-        if (player.IsNone || target == 0 || screen < StorageChest || screen > FlameAltar)
+        var known = wide ? screen >= NpcCrafting && screen <= AltarItemPickup : screen >= StorageChest && screen <= FlameAltar;
+        if (player.IsNone || target == 0 || !known)
         {
             Reply(WhyNotConfirmed, "the server could not tell the player or the entity");
             return;
         }
+        var crafting = screen is NpcCrafting or StationCrafting;
         var t = Checks;
         if (t == null)
         {
-            Reply(WhyNotConfirmed, "this server's Kiln has no kiln.ui.entitycheck");
+            Reply(crafting ? WhyServerMissing : WhyNotConfirmed, "this server's Kiln has no kiln.ui.entitycheck");
             return;
         }
         var key = Interlocked.Increment(ref _next);
-        lock (Gate) Waiting[key] = (peer, id);
+        lock (Gate) Waiting[key] = (peer, id, wide);
         ulong cid = 0;
         int rc;
         try
@@ -226,7 +262,7 @@ internal static unsafe class UiEntityScreensNet
         }
         if (rc == UiEntityScreens.Ok) return;
         lock (Gate) Waiting.Remove(key);
-        Reply(WhyNotConfirmed, rc switch
+        Reply(crafting && rc == UiEntityScreens.ErrUnavailable ? WhyServerMissing : WhyNotConfirmed, rc switch
         {
             UiEntityScreens.BufferTooSmall =>
                 "the server is checking another entity screen for this player, or too many now: try again",
@@ -261,12 +297,13 @@ internal static unsafe class UiEntityScreensNet
 
     internal static void Decided(long key, uint why, string reason)
     {
-        (NetPeer? Peer, ulong Id) w;
+        (NetPeer? Peer, ulong Id, bool Wide) w;
         lock (Gate)
         {
             if (!Waiting.Remove(key, out w)) return;  // the asker left
         }
         if (w.Peer is null) Answer(w.Id, why, reason);
+        else if (w.Wide) SendCheckToClient(w.Peer, new EntityScreenAnswer(w.Id, why, Clip(reason)));
         else SendToClient(w.Peer, new EntityScreenAnswer(w.Id, why, Clip(reason)));
     }
 
@@ -294,6 +331,9 @@ internal static unsafe class UiEntityScreensNet
         ServerHasChannel = static () => Network.Server is { State: NetPeerState.Ready } s && s.HasChannel(ChannelName);
         SendToServer = static m => _channel?.SendToServer(m) == true;
         SendToClient = static (p, m) => _channel?.SendTo(p, m) == true;
+        ServerHasCheckChannel = static () => Network.Server is { State: NetPeerState.Ready } s && s.HasChannel(CheckChannelName);
+        SendCheckToServer = static m => _checkChannel?.SendToServer(m) == true;
+        SendCheckToClient = static (p, m) => _checkChannel?.SendTo(p, m) == true;
         Answer = static (id, why, reason) =>
         {
             var t = UiEntityScreens.T2;

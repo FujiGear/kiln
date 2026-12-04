@@ -1,1 +1,8 @@
 #nullable enable
+Kiln.EntityScreenKind.AltarDeactivate = 8 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.AltarItemPickup = 10 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.AltarReskill = 9 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.AltarUpgrade = 6 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.FlameUpgrade = 7 -> Kiln.EntityScreenKind
+Kiln.EntityScreenOpenResult.ServerConfirmed.get -> bool
+Kiln.EntityScreenRefusal.Protected = 19 -> Kiln.EntityScreenRefusal

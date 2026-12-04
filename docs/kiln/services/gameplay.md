@@ -114,6 +114,11 @@ var zone = Gameplay.Protect(new ProtectionZone
   `Loot` and `Transfer` denies cover, so a zone can make a base's doors private and leave its chests open. The other
   denies ignore it. `GameplayActions.Transfer` and `.Altar` are zone denies too (below); `GameplayActions.All` keeps its
   value (0x7F) and so does not include them.
+- `GameplayActions.Station` (since 0.2.0-dev.32.17, 0x200): a production station's buttons (select or resume, use-all,
+  stop, fill from chests, water) inside the zone, refused at the station's position (`Kinds` limits it like `Interact`:
+  a station is `InteractionKinds.Station`). Kiln.Blocks enforces it, see [stations.md](stations.md#base-protection-of-a-stations-buttons-since-020-dev3217).
+  Nothing denies it unless a zone or object names it, so the game's own behaviour is the default; `GameplayActions.All`
+  does not include it.
 
 ### Overlapping zones: `ZoneOverlap` (since 0.2.0-dev.32.16)
 
@@ -203,7 +208,9 @@ var lockHandle = Gameplay.ProtectObject(new ProtectedObject
   into it where the game picks the slot), `Break` (picking the prop up: `BuildEvent.Outcome = DeniedByObject`; needs
   the building hooks as a zone's Break does), `Altar` (its Flame Altar actions), and `Craft` (crafts at a station;
   `Interact` denied on a station refuses crafts at it too, since a craft takes from the base's storage without any
-  transfer action).
+  transfer action), and since 0.2.0-dev.32.17 `Station` (a production station's buttons: select or resume, use-all,
+  stop, fill from chests, water; Kiln.Blocks refuses them, see
+  [stations.md](stations.md#base-protection-of-a-stations-buttons-since-020-dev3217)).
 - A chest's slots are numbered 0-based over its inventory pages, 8 per page in the order of its InventorySetup links
   (as `ContainerTransferEvent.FromSlot` reports them).
 - `Active` is false once the entity is gone (destroyed, or its id now holds another template; checked every 25 steps)
@@ -260,6 +267,16 @@ not deny the action to the player (its allowed players, the host among them for 
 zone's edge is denied. Plain zones deny wherever they reach. It reads the same published zone snapshot as the hooks, so
 it may be called on the tick thread or from a game worker thread inside the step. kiln.rules' tool radius uses it so a
 larger hit never reaches into a zone.
+
+Since 0.2.0-dev.32.17 (`kiln.gameplay.protect` v1 grows, check `header.size`): `KILN_GAMEPLAY_DENY_STATION` (0x200;
+`KILN_GAMEPLAY_DENY_ALL3` 0x3FF is every action), and two functions at the table's end:
+- `host_denies(player, host, action, out_object, out_zone)`: whether a protected object (the host, or the object it is
+  part of) and then the zones at the host's position (limited by the host's kind, as `Kinds`) deny one action to the
+  player; the refusing object's or zone's id comes back. Tick thread (false off it). kiln.ui.entitycheck asks it with
+  `KILN_GAMEPLAY_DENY_INTERACT` before a Kiln entity screen opens ([ui.md](../ui.md#the-altars-pages-crafting-screens-checked-by-the-server-and-kilns-protection-since-020-dev3217));
+  Kiln.Blocks with `KILN_GAMEPLAY_DENY_STATION` for a station's button.
+- `denies_any(actions)`: the bits of `actions` that some zone or protected object denies now (to anyone), for a producer
+  that must hold an input to be able to refuse it. Tick thread (0 off it).
 
 ## Cost
 
