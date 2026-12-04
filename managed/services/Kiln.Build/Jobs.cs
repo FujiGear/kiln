@@ -143,7 +143,7 @@ public sealed class BuildJob
                 Set(BuildJobState.Waiting, "waiting for the transaction's water edit");
                 return 0;
             }
-            if (_rollbackRequested && _rollback is null) _rollback = new(_transaction.Entry);
+            if (_rollbackRequested && _rollback is null) _rollback = Rollback();
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
             var used = 0;
@@ -216,6 +216,9 @@ public sealed class BuildJob
         _loadingSince = null;
         return count0;
     }
+    // A container a rollback puts back may take until the job's LoadTimeout (the caller's) to set up its inventory, the same
+    // wait as its tiles get (since 0.2.0-dev.32.18).
+    private JournalReversal Rollback() => new(_transaction.Entry) { ItemsTimeout = _transaction.Options.LoadTimeout };
     private bool TileWaitExpired()
     {
         var now = DateTime.UtcNow;
@@ -232,7 +235,7 @@ public sealed class BuildJob
         _rollbackRequested = true;
         // Joined water calls append their successful slices when their async scope ends. Constructing the reversal
         // earlier would capture a zero water-patch count and silently omit those writes from rollback.
-        if (!_transaction.PendingWater) _rollback = new(_transaction.Entry);
+        if (!_transaction.PendingWater) _rollback = Rollback();
         _loadingSince = null;
         Set(BuildJobState.RollingBack, reason);
     }

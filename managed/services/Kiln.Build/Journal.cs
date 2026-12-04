@@ -382,9 +382,13 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
                 states.PutBack(p.Entity, id);
-                // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs)
+                // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs). What it
+                // holds is not known until its restore ends (StepItems): until then the inverse leaves it alone.
                 if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
+                {
+                    Inverse.PlacedItems[id] = null;
                     _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, DateTime.UtcNow + ItemsTimeout)));
+                }
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
             states.After();
@@ -635,6 +639,7 @@ public static partial class Build
             var reversal = new JournalReversal(e, redo) { ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20) };
             var waitStart = DateTime.UtcNow;
             DateTime? tilesSince = null;
+            var recorded = false;
             var waterSteps = 0;
             var left = _jobSettings.CellsPerTick;
             while (!reversal.Done)
@@ -646,6 +651,11 @@ public static partial class Build
                 {
                     if (reversal.WaitingForItems)
                     {
+                        // Everything but the gives is done: history records the reversal now (the inverse leaves each
+                        // container whose items are not known yet alone), so that nothing (the calling mod unloading
+                        // while the gives run, which drops this method's continuation) leaves the entry to be reversed,
+                        // and its props and items put back, a second time. Since 0.2.0-dev.32.18.
+                        if (!recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); recorded = true; }
                         // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
                         // for the gives); this bound only stops a give whose answer never comes.
                         if (DateTime.UtcNow - waitStart >= limit * 2)
@@ -677,7 +687,7 @@ public static partial class Build
                 // Bound water reversal work too, including histories joined to ordinary voxel transactions.
                 else if (++waterSteps >= 128 && !reversal.Done) { waterSteps = 0; await WaterTick(run); }
             }
-            Journal.Reversed(e, reversal.Inverse, redo, revision);
+            if (!recorded) Journal.Reversed(e, reversal.Inverse, redo, revision);
             var result = reversal.Result;
             var kind = redo ? BuildEditKind.Redo : BuildEditKind.Undo;
             // The props this reversal put back (their new ids) and the ones it removed (by the id each had then: one an

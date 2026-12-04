@@ -2,8 +2,8 @@
 // The items service as Build's history uses it (IJournalItems; since 0.2.0-dev.32.18), for the journal tests: a prop of a
 // container template has one 8-slot inventory (its own entity), empty until the test puts items in. A prop put back is set
 // up after ReadyAfter reads, as the game sets up a new prop's inventory a frame or so later. Gives run at the next tick,
-// as kiln.items runs them in its program and answers then. What Kiln.Items does in the game is lab evidence
-// (out/prop-journal).
+// as kiln.items runs them in its program and answers then. What Kiln.Items does in the game is checked in a running game,
+// not here.
 using Kiln;
 
 namespace TerrainTests;
@@ -31,9 +31,26 @@ internal sealed class FakeJournalItems : IJournalItems
     public bool Unreadable;
     /// <summary>Gives of this item are refused with this reason.</summary>
     public (ItemId Item, string Why)? Refuse;
+    /// <summary>False: game data cannot say which templates have an inventory (kiln.gamedata off).</summary>
+    public bool TemplatesKnown = true;
+    /// <summary>Answers complete as kiln.items completes them: continuations run asynchronously (with no synchronization
+    /// context, on the thread pool).</summary>
+    public bool AnswerAsync;
+    /// <summary>NextTick waits for the harness's next step (kiln.build's own service tick), as in the game.</summary>
+    public bool RealTicks;
+    /// <summary>Calls made off the tick thread, where kiln.items refuses to read or give.</summary>
+    public int OffTick;
+    /// <summary>Runs at each tick after the gives due then: what a player does in between.</summary>
+    public Action? AfterTick;
     public int Ticks;
+    private readonly object _lock = new();
     private readonly List<Action> _due = new();
     private uint _nextItem = 700000;
+
+    private void Called()
+    {
+        if (!Game.IsTickThread) Interlocked.Increment(ref OffTick);
+    }
 
     public Inv Of(EntityId container)
     {
@@ -56,7 +73,13 @@ internal sealed class FakeJournalItems : IJournalItems
 
     public InventoryContents? Read(EntityId entity)
     {
+        Called();
         if (Unreadable) throw new KilnUnavailableException("kiln.items", "switched off by the test");
+        lock (_lock) return ReadLocked(entity);
+    }
+
+    private InventoryContents? ReadLocked(EntityId entity)
+    {
         if (Build.Prop(entity) is not { } prop) return null;  // gone: its inventory with it
         if (!Inventories.TryGetValue(entity, out var inv))
         {
@@ -75,15 +98,26 @@ internal sealed class FakeJournalItems : IJournalItems
         return new InventoryContents(entity, ready, 0, 8, 8, [(entity, InventoryCategory.Generic)], slots);
     }
 
+    public bool? HoldsItems(Guid template) => TemplatesKnown ? ContainerTemplates.Contains(template) : null;
+
     public JournalGear? Gear(InventorySlot slot) => Gears.TryGetValue(slot.ItemEntity, out var g) ? g : null;
 
     public int? Fuel(EntityId itemEntity) => Fuels.TryGetValue(itemEntity, out var f) ? f : null;
 
     public Task<JournalGive> Give(EntityId container, JournalStack stack, SlotId slot)
     {
-        Gives.Add((container, stack, slot));
-        var done = new TaskCompletionSource<JournalGive>();
-        _due.Add(() => done.SetResult(Apply(container, stack, slot)));
+        Called();
+        var done = new TaskCompletionSource<JournalGive>(AnswerAsync ? TaskCreationOptions.RunContinuationsAsynchronously : TaskCreationOptions.None);
+        lock (_lock)
+        {
+            Gives.Add((container, stack, slot));
+            _due.Add(() =>
+            {
+                JournalGive r;
+                lock (_lock) r = Apply(container, stack, slot);
+                done.SetResult(r);
+            });
+        }
         return done.Task;
     }
 
@@ -101,16 +135,25 @@ internal sealed class FakeJournalItems : IJournalItems
 
     public Task<string?> SetFuel(EntityId itemEntity, int units)
     {
-        Fuels[itemEntity] = units;
-        return Task.FromResult<string?>(null);
+        Called();
+        lock (_lock) Fuels[itemEntity] = units;
+        if (!AnswerAsync) return Task.FromResult<string?>(null);
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock) _due.Add(() => done.SetResult(null));
+        return done.Task;
     }
 
     public Task NextTick()
     {
-        Ticks++;
-        var due = _due.ToList();
-        _due.Clear();
+        List<Action> due;
+        lock (_lock)
+        {
+            Ticks++;
+            due = _due.ToList();
+            _due.Clear();
+        }
         foreach (var a in due) a();
-        return Task.CompletedTask;
+        AfterTick?.Invoke();
+        return RealTicks ? Build.NextServiceTick() : Task.CompletedTask;
     }
 }
