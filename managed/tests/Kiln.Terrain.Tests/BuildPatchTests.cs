@@ -520,7 +520,7 @@ public sealed class BuildPatchTests : IDisposable
             {
                 var before = FakeBuildTable.PatchBlocks;
                 kiln.Step();
-                perTick.Add(FakeBuildTable.PatchBlocks - before);
+                perTick.Add((int)(FakeBuildTable.PatchBlocks - before));
             }
             Assert.Equal([1, 1, 1], perTick);  // one block a tick, its own pace, not the shared 8
             Assert.All(cells, c => Assert.Equal(Voxel.Of(8), FakeBuildTable.Get(c)));
