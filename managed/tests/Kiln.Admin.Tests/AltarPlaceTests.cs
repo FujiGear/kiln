@@ -330,6 +330,7 @@ public sealed class AltarPlaceTests : AdminTest
         game.Throw = new KilnUnavailableException("build.placement", "the game's no-build query does not resolve on this game build");
         bridge.Execute(J.O("""{"op":"bases_place_altar","x":500,"z":500,"y":1}"""), x => r = x);
         Assert.Contains("does not resolve", r!["error"]!.GetValue<string>());
+        game.Throw = null;
         bridge.Execute(J.O($$$"""{"op":"bases_remove_altar","altar":"{{{Guid.NewGuid()}}}"}"""), x => r = x);
         Assert.Contains("no base has", r!["error"]!.GetValue<string>());
     }
