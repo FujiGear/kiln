@@ -31,19 +31,19 @@ public sealed unsafe class WaterWritesTests
     }
 
     [Theory]
-    [InlineData(0, 0u, WaterWriteStatus.Ok)]
-    [InlineData(0, 1u, WaterWriteStatus.Outside)]
-    [InlineData(0, 2u, WaterWriteStatus.NotLoaded)]
-    [InlineData(0, 3u, WaterWriteStatus.OutOfMemory)]
-    [InlineData(0, 4u, WaterWriteStatus.NotReady)]
-    [InlineData(0, 5u, WaterWriteStatus.Budget)]
-    [InlineData(0, 6u, WaterWriteStatus.Fault)]
-    [InlineData(0, 99u, WaterWriteStatus.Fault)]   // a status this Kiln does not know: never Ok
-    [InlineData(1, 0u, WaterWriteStatus.BadArgs)]  // KILN_ERR_INVALID_ARGUMENT
-    [InlineData(3, 0u, WaterWriteStatus.Off)]      // KILN_ERR_UNAVAILABLE
-    [InlineData(4, 0u, WaterWriteStatus.WrongThread)]
-    [InlineData(7, 0u, WaterWriteStatus.Fault)]    // any other code
-    public void Every_native_answer_is_one_status(int rc, uint status, object want) =>  // object: the enum is internal
+    [InlineData(0, 0u, (int)WaterWriteStatus.Ok)]
+    [InlineData(0, 1u, (int)WaterWriteStatus.Outside)]
+    [InlineData(0, 2u, (int)WaterWriteStatus.NotLoaded)]
+    [InlineData(0, 3u, (int)WaterWriteStatus.OutOfMemory)]
+    [InlineData(0, 4u, (int)WaterWriteStatus.NotReady)]
+    [InlineData(0, 5u, (int)WaterWriteStatus.Budget)]
+    [InlineData(0, 6u, (int)WaterWriteStatus.Fault)]
+    [InlineData(0, 99u, (int)WaterWriteStatus.Fault)]   // a status this Kiln does not know: never Ok
+    [InlineData(1, 0u, (int)WaterWriteStatus.BadArgs)]  // KILN_ERR_INVALID_ARGUMENT
+    [InlineData(3, 0u, (int)WaterWriteStatus.Off)]      // KILN_ERR_UNAVAILABLE
+    [InlineData(4, 0u, (int)WaterWriteStatus.WrongThread)]
+    [InlineData(7, 0u, (int)WaterWriteStatus.Fault)]    // any other code
+    public void Every_native_answer_is_one_status(int rc, uint status, int want) =>  // int: the enum is internal
         Assert.Equal((WaterWriteStatus)want, WaterWrites.Map(rc, status));
 
     [Fact]
