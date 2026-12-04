@@ -5581,7 +5581,7 @@
       "version": "0.2.0-dev.32.18",
       "status": "next",
       "title": "Protection, player events and ground search fixes",
-      "summary": "Kiln's base protection on servers now also applies to item moves, discards, container actions and Flame Altar actions. Mods keep getting player events on a game version Kiln does not know yet, the launcher no longer lists player view distances as off on a dedicated server, and the ground search for mods and Kiln Admin keeps looking until its timeout.",
+      "summary": "Kiln's base protection on servers now also applies to item moves, discards, container actions and Flame Altar actions. Mods keep getting player events on a game version Kiln does not know yet, the launcher no longer lists player view distances as off on a dedicated server and installs Kiln over FTP on rented servers such as G-Portal, and the ground search for mods and Kiln Admin keeps looking until its timeout.",
       "patch": true,
       "features": [
         {
@@ -5602,6 +5602,19 @@
           "text": "The launcher's Servers overview no longer lists player view distances (the compass, nameplate and near-player distances a mod can set) as a feature that is off on a dedicated server: your own game draws them, so they are listed under client features. The distances a server sets still reach players who run Kiln.",
           "area": "launcher",
           "kind": "fix"
+        },
+        {
+          "title": "FTP installs on hosts like G-Portal",
+          "text": "The launcher installs Kiln on rented servers over FTP also on hosts that refuse temporary file names or limit connections, such as G-Portal. A file the host refuses is named in the error, with the hint that the server pack can be uploaded by hand instead.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Advanced Terrain Edit's logs in support reports",
+          "text": "A support report now includes Advanced Terrain Edit's own log files (never its settings or your saved blueprints). As with other mods' files, you can leave them out.",
+          "area": "launcher",
+          "kind": "improved"
         },
         {
           "title": "Ground search waits for its timeout",
