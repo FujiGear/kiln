@@ -63,7 +63,7 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
     public const int EverySteps = 125;
     /// <summary>A pick-up reported this long after the entity left the level still ends its lock.</summary>
     public const long PickUpMs = 10_000;
-    public static readonly string[] DenyNames = ["interact", "loot", "transfer", "break", "altar", "craft"];
+    public static readonly string[] DenyNames = ["interact", "loot", "transfer", "break", "altar", "craft", "station"];
     public static readonly string[] DefaultDeny = ["interact", "loot", "transfer", "break"];
 
     private readonly List<ObjectRecord> _records = [];

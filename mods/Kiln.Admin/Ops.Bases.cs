@@ -35,7 +35,8 @@ internal sealed record BaseProtect(bool On, bool Build, string[] Kinds, bool Tra
     /// <summary>The zone's denies: building (build, break, terraform) when <see cref="Build"/>; interact and loot of the
     /// private kinds; moves into and out of private containers when <see cref="Transfer"/>; Flame Altar actions when
     /// <see cref="Altar"/>; crafts when stations or containers are private (a craft takes from the base's storage without
-    /// any move, spec 3.5 "Base stock").</summary>
+    /// any move, spec 3.5 "Base stock"); a station's buttons (select, stop, use-all, fill from chests, water) when stations
+    /// are private (since 0.2.0-dev.32.17: a stranger who cannot open the station cannot press them another way).</summary>
     public (GameplayActions Deny, InteractionKinds Kinds) Zone()
     {
         var kinds = InteractionKinds.None;
@@ -46,6 +47,7 @@ internal sealed record BaseProtect(bool On, bool Build, string[] Kinds, bool Tra
         if (Transfer && kinds.HasFlag(InteractionKinds.Container)) deny |= GameplayActions.Transfer;
         if (Altar) deny |= GameplayActions.Altar;
         if ((kinds & (InteractionKinds.Station | InteractionKinds.Container)) != 0) deny |= GameplayActions.Craft;
+        if ((kinds & InteractionKinds.Station) != 0) deny |= GameplayActions.Station;
         return (deny, kinds);
     }
 }

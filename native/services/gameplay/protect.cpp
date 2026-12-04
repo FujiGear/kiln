@@ -502,6 +502,33 @@ uint32_t KILN_CALL t_object_active(uint32_t id) {
 
 uint32_t KILN_CALL t_kind_of(KilnEntity e) { return kind_of(e); }
 
+// since 0.2.0-dev.32.17: an interaction's refusal as apply_zone (intercept.cpp) decides it, asked before the action
+bool KILN_CALL t_host_denies(KilnEntity player, KilnEntity host, uint32_t action, uint32_t* out_object, uint32_t* out_zone) {
+    if (out_object) *out_object = 0;
+    if (out_zone) *out_zone = 0;
+    if (!tick_ok() || !host || !action || (action & (action - 1))) return false;
+    if (const uint32_t o = object_check_host(player, host, action)) {
+        if (out_object) *out_object = o;
+        return true;
+    }
+    KilnVec3 p{};
+    if (!zones_any(action) || !entity_position(host, &p)) return false;
+    const uint32_t kind = kind_of(host);
+    const uint32_t z = zone_check(player, p.x, p.y, p.z, action, kind ? kind : KILN_GAMEPLAY_KIND_ALL);
+    if (out_zone) *out_zone = z;
+    return z != 0;
+}
+
+uint32_t KILN_CALL t_denies_any(uint32_t actions) {
+    uint32_t out = 0;
+    if (!tick_ok()) return 0;
+    for (uint32_t a = actions & KILN_GAMEPLAY_DENY_ALL3; a; a &= a - 1) {
+        const uint32_t bit = a & (0u - a);
+        if (zones_any(bit) || objects_any(bit)) out |= bit;
+    }
+    return out;
+}
+
 KilnResult KILN_CALL t_status(KilnGameplayProtectStatus* out) {
     if (!out || out->size < offsetof(KilnGameplayProtectStatus, reason)) return KILN_ERR_INVALID_ARGUMENT;
     KilnGameplayProtectStatus s{};
@@ -532,6 +559,7 @@ KilnResult KILN_CALL t_status(KilnGameplayProtectStatus* out) {
 const KilnGameplayProtectApi kTable = {
     {sizeof(KilnGameplayProtectApi), KILN_GAMEPLAY_PROTECT_VERSION},
     &t_zone_kinds, &t_object_add, &t_object_update, &t_object_remove, &t_object_denies, &t_object_active, &t_kind_of, &t_status,
+    &t_host_denies, &t_denies_any,
 };
 
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }

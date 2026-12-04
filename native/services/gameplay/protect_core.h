@@ -17,7 +17,8 @@ namespace kg::protect {
 
 constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
 constexpr uint32_t kObjectDenies = KILN_GAMEPLAY_DENY_INTERACT | KILN_GAMEPLAY_DENY_LOOT | KILN_GAMEPLAY_DENY_TRANSFER |
-                                   KILN_GAMEPLAY_DENY_BREAK | KILN_GAMEPLAY_DENY_ALTAR | KILN_GAMEPLAY_DENY_CRAFT;
+                                   KILN_GAMEPLAY_DENY_BREAK | KILN_GAMEPLAY_DENY_ALTAR | KILN_GAMEPLAY_DENY_CRAFT |
+                                   KILN_GAMEPLAY_DENY_STATION;  // STATION since 0.2.0-dev.32.17 (Kiln.Blocks refuses it)
 constexpr uint8_t kComfortBed = 1;  // ComfortCategory.Bed (reflection)
 constexpr uint8_t kInventoryIsPlayer = 1u << 0, kInventoryIsNpc = 1u << 1;  // InventoryFlags bits
 

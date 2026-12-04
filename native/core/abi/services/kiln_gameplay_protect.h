@@ -16,7 +16,9 @@
  *    included; with slots, only moves that touch those slots of it, and a move into it where the game picks the slot),
  *    a Destroy of its stacks, sorting it, switching its area deposit, its upgrade, and the game's area deposit into it
  *    (kiln.items' quick-stack hook, while anything denies Transfer); DENY_ALTAR: Flame Altar actions on it; DENY_BREAK: picking the prop up (the building core's PickUpProp,
- *    which needs the build hooks as a zone's BREAK does). Moves between a player's own inventories are never refused.
+ *    which needs the build hooks as a zone's BREAK does); DENY_STATION (since 0.2.0-dev.32.17): the station's buttons
+ *    (select / resume, use-all, stop, fill from chests, water), refused by the managed Kiln.Blocks (host_denies). Moves
+ *    between a player's own inventories are never refused.
  *  - A protected entity that is destroyed, or whose id comes back with another template, makes the object inactive
  *    (checked every 25 steps); the server world stopping makes every object inactive. An interaction with a
  *    sub-entity of a protected entity (a bed's lie point) counts as one with the entity. Inactive objects deny nothing and stay until
@@ -42,7 +44,7 @@ enum {
 typedef struct KilnGameplayObject {
     uint32_t size;                     /* sizeof(KilnGameplayObject) */
     KilnEntity entity;                 /* not a player (1..1023 are refused) */
-    uint32_t deny;                     /* KILN_GAMEPLAY_DENY_INTERACT | LOOT | TRANSFER | BREAK | ALTAR | CRAFT */
+    uint32_t deny;                     /* KILN_GAMEPLAY_DENY_INTERACT | LOOT | TRANSFER | BREAK | ALTAR | CRAFT | STATION */
     uint32_t flags;                    /* KILN_GAMEPLAY_OBJECT_* */
     const uint64_t* allowed_steam_ids; /* the owners (copied) */
     uint32_t allowed_count;
@@ -93,12 +95,25 @@ typedef struct KilnGameplayProtectApi {
     uint32_t(KILN_CALL* kind_of)(KilnEntity entity);
     /* Any thread. */
     KilnResult(KILN_CALL* status)(KilnGameplayProtectStatus* out);
+
+    /* --- since 0.2.0-dev.32.17: check header.size --- */
+    /* Would `action` (one KILN_GAMEPLAY_DENY_* bit) by `player` on the host entity `host` be refused, the way kiln.gameplay
+     * refuses an interaction with it: a protected object first (the host, or the entity it is part of: a bed's lie
+     * point), then the zones at the host's position (limited to the host's kind where a zone's zone_kinds says so). True
+     * with *out_object (the protection's id) or *out_zone (the zone's id) set, the other 0. A host with no position is
+     * checked against objects only. Uses the player list of the last Pre. Tick thread (false off it). kiln.ui.entitycheck
+     * asks it with INTERACT before a Kiln entity screen opens; Kiln.Blocks with STATION for a station button. */
+    bool(KILN_CALL* host_denies)(KilnEntity player, KilnEntity host, uint32_t action, uint32_t* out_object,
+                                 uint32_t* out_zone);
+    /* The bits of `actions` (KILN_GAMEPLAY_DENY_*) that some zone or some protected object denies now (to anyone): a
+     * producer that must hold an input to refuse it asks whether anything could refuse it. Tick thread (0 off it). */
+    uint32_t(KILN_CALL* denies_any)(uint32_t actions);
 } KilnGameplayProtectApi;
 
 #ifdef __cplusplus
 static_assert(sizeof(KilnGameplayObject) == 56, "KilnGameplayObject layout");
 static_assert(sizeof(KilnGameplayProtectStatus) == 336, "KilnGameplayProtectStatus layout");
-static_assert(sizeof(KilnGameplayProtectApi) == 8 + 8 * sizeof(void*), "KilnGameplayProtectApi layout");
+static_assert(sizeof(KilnGameplayProtectApi) == 8 + 10 * sizeof(void*), "KilnGameplayProtectApi layout");
 }
 #endif
 #endif

@@ -123,6 +123,28 @@ void test_objects() {
     CHECK(copy_in(&in, &o) == CopyBad);
     in.size = 8;
     CHECK(copy_in(&in, &o) == CopyBad);
+
+    // since 0.2.0-dev.32.17: a station's buttons (DENY_STATION) are an object action; ALL3 bounds every action
+    KilnGameplayObject st{};
+    st.size = sizeof st;
+    st.entity = 4003;
+    st.deny = KILN_GAMEPLAY_DENY_STATION;
+    Object so;
+    CHECK(copy_in(&st, &so) == CopyOk && so.deny == KILN_GAMEPLAY_DENY_STATION);
+    st.deny = KILN_GAMEPLAY_DENY_STATION | KILN_GAMEPLAY_DENY_CRAFT;
+    CHECK(copy_in(&st, &so) == CopyOk);
+    st.deny = 0x400;  // no such action
+    CHECK(copy_in(&st, &so) == CopyBad);
+    static_assert((KILN_GAMEPLAY_DENY_ALL3 & ~KILN_GAMEPLAY_DENY_ALL2) == KILN_GAMEPLAY_DENY_STATION);
+    ObjectSet ss;
+    ss.objects.push_back(obj(9, 4003, KILN_GAMEPLAY_DENY_STATION, {111}));
+    for (auto& x : ss.objects) {
+        x.allowed_mask = mask_for(x, players);
+        ss.deny_union |= x.deny;
+    }
+    CHECK(ss.check(2, 4003, KILN_GAMEPLAY_DENY_STATION) == 9);  // a stranger presses a button
+    CHECK(ss.check(1, 4003, KILN_GAMEPLAY_DENY_STATION) == 0);  // the owner
+    CHECK(ss.check(2, 4003, KILN_GAMEPLAY_DENY_CRAFT) == 0);    // STATION alone does not refuse crafts
 }
 
 // PlayerInput / ServerConsumedPlayerInput as the server lays them out on 26430253 (the captured sigdb values).

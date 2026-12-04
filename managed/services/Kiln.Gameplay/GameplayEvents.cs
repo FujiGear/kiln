@@ -33,6 +33,12 @@ public enum GameplayActions : uint
     /// <summary>Flame Altar actions on altars inside: abandon, reclaim, remove water, set as spawn
     /// (<see cref="AltarActionEvent"/>). Since mod API 0.2.30.</summary>
     Altar = 0x100,
+    /// <summary>A production station's buttons at stations inside: select or resume a recipe, use all ingredient
+    /// options, stop, fill from chests, pour water. Refused on the server by Kiln.Blocks
+    /// (<c>StationPlayerActionEvent</c>, which arrives canceled with the zone or the object that refused it). The game
+    /// itself checks only "fill from chests" (the user group's access to inventories, inside a base). Since
+    /// 0.2.0-dev.32.17.</summary>
+    Station = 0x200,
 }
 
 /// <summary>A stack of items (item id as the game's <c>ItemId</c>, see Kiln.Items).</summary>

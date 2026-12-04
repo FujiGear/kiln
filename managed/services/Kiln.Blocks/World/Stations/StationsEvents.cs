@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The station events: what changed (kiln.stations' watch: state, placed, removed, the bases), a finished cycle
 // (Kiln.Gameplay's ItemCraftedEvent, once per cycle since 0.2.0-dev.29.14), a player's own station buttons (Kiln.Players'
-// PlayerClientActionEvent of playerCraftingAction, typed), and the change event of Kiln's own actions.
+// held playerCraftingAction, typed; through Kiln's protection since 0.2.0-dev.32.17: StationGuard.cs), and the change
+// event of Kiln's own actions.
 using System.Buffers.Binary;
 
 namespace Kiln;
@@ -228,9 +229,18 @@ public enum StationPlayerAction : byte
 /// <summary>
 /// A player pressed a station button (fill, select, stop, use-all, water) or crafted at a bench (<see cref="Action"/>
 /// <see cref="StationPlayerAction.Craft"/>: then <see cref="Station"/> is a workbench, not a production station): the game's
-/// <c>playerCraftingAction</c> as Kiln.Players' <see cref="PlayerClientActionEvent"/> holds it, typed. Posted on the tick
-/// thread in Pre, before the game runs it (while <see cref="CanCancel"/>): cancel it and the game never runs it (the
-/// client is not told). One verdict with the generic event of the same input. Since 0.2.0-dev.29.14.
+/// <c>playerCraftingAction</c> as Kiln.Players holds it, typed. Posted on the tick thread in Pre, before the game runs it
+/// (while <see cref="CanCancel"/>): cancel it and the game never runs it (the client is not told). One verdict with the
+/// generic <see cref="PlayerClientActionEvent"/> of the same input: an action that event canceled is not posted here.
+/// Since 0.2.0-dev.29.14.
+/// <para>Base protection (since 0.2.0-dev.32.17): a protected object or a zone that denies
+/// <see cref="GameplayActions.Station"/> refuses the buttons (not <see cref="StationPlayerAction.Craft"/>, which
+/// <see cref="GameplayActions.Craft"/> refuses through <c>CraftEvent</c>): the event then arrives canceled with
+/// <see cref="DeniedByObject"/> or <see cref="DeniedByZone"/> set, objects asked first, then zones, then handlers. A
+/// handler that subscribed with <c>receiveCanceled</c> may un-cancel it (allow), or cancel any button itself (deny). The
+/// game itself checks only <see cref="StationPlayerAction.Fill"/> (the user group's access to inventories, inside a
+/// base). Kiln holds only this action of the game's client actions while a handler listens or something denies
+/// <see cref="GameplayActions.Station"/> (one step, about 17 ms with a client joined).</para>
 /// </summary>
 [ServerOnly]
 public sealed class StationPlayerActionEvent : CancelableEvent, IEntityEvent
@@ -266,6 +276,18 @@ public sealed class StationPlayerActionEvent : CancelableEvent, IEntityEvent
     public bool UseAllOptions { get; }
     /// <summary>True: the game has not run it and a cancel stops it.</summary>
     public bool CanCancel { get; }
+    /// <summary>The id of the protection zone that refused it (<see cref="GameplayActions.Station"/>; 0 = none). Since
+    /// 0.2.0-dev.32.17.</summary>
+    public uint DeniedByZone { get; internal set; }
+    /// <summary>That zone's name ("" when none, or a zone another assembly's code registered natively). Since
+    /// 0.2.0-dev.32.17.</summary>
+    public string ZoneName => DeniedByZone == 0 ? "" : Gameplay.ZoneName(DeniedByZone);
+    /// <summary>The id of the protected object that refused it (<see cref="ObjectProtectionHandle.Id"/>; 0 = none).
+    /// Since 0.2.0-dev.32.17.</summary>
+    public uint DeniedByObject { get; internal set; }
+    /// <summary>That protection's name (<see cref="ProtectedObject.Name"/>; "" when none or unknown). Since
+    /// 0.2.0-dev.32.17.</summary>
+    public string ObjectName => DeniedByObject == 0 ? "" : Gameplay.ObjectName(DeniedByObject);
     /// <summary>True when <paramref name="entity"/> is the player or the station.</summary>
     public bool Involves(EntityId entity) => entity == Player || entity == Station;
     /// <summary>The event in one line, for a log.</summary>
@@ -306,7 +328,7 @@ internal static partial class StationsCore
     private static IDisposable? _tick;
     private static bool _watching;
     private static ulong _seq;
-    private static EventSubscription? _crafted, _actions;
+    private static EventSubscription? _crafted;
     private static List<(BaseId Id, HashSet<Guid> Altars)>? _bases;          // the bases at the last BASES event (or the watch's start)
     private static readonly Dictionary<uint, (EntityId Player, StationPlayerAction Action, ulong Step)> Pressed = new();  // station -> a player's last stop / select
 
@@ -323,6 +345,7 @@ internal static partial class StationsCore
                      typeof(StationCraftedEvent), typeof(StationPlayerActionEvent) })
             EventProducers.Register(t, Stations.EventsCapability, WhyEventsOff);
         StartPump();
+        StationGuard.Start();  // the buttons (StationPlayerActionEvent) are followed by the guard, with or without protection
     }
 
     internal static string? WhyEventsOff() => Backend.Status() switch
@@ -343,8 +366,6 @@ internal static partial class StationsCore
         _seq = 0;
         _crafted?.Dispose();
         _crafted = null;
-        _actions?.Dispose();
-        _actions = null;
         ResetOutputs();
         _bases = null;
         lock (Gate) Pressed.Clear();
@@ -372,11 +393,10 @@ internal static partial class StationsCore
             PollEvents();
         }
         Follow(ref _crafted, Events.HasSubscribers<StationCraftedEvent>(), () => Events.On<ItemCraftedEvent>(OnCrafted, EventPriority.Monitor));
-        Follow(ref _actions, Events.HasSubscribers<StationPlayerActionEvent>(), () => Events.On<PlayerClientActionEvent>(OnClientAction));
         PumpOutputs(ServiceTick.Step);
     }
 
-    private static void Follow(ref EventSubscription? sub, bool want, Func<EventSubscription> make)
+    internal static void Follow(ref EventSubscription? sub, bool want, Func<EventSubscription> make)
     {
         if (want && sub is null)
         {
@@ -546,11 +566,13 @@ internal static partial class StationsCore
             BinaryPrimitives.ReadUInt32LittleEndian(p[4..]), BinaryPrimitives.ReadUInt16LittleEndian(p[0x0c..]), choices, p[0x38] != 0, canCancel);
     }
 
+    // Where Kiln.Players cannot hold this action alone (StationGuard's fallback): from the generic event, as before 32.17.
     internal static void OnClientAction(PlayerClientActionEvent e)
     {
         if (!string.Equals(e.Name, CraftingActionName, StringComparison.Ordinal)) return;
         var ev = Decode(e.Player.Entity, e.Payload, e.CanCancel);
         if (ev is null) return;
+        if (e.CanCancel) StationGuard.Protect(ev);
         Events.Post(ev);
         if (ev.Canceled && e.CanCancel) e.Cancel();
         else Press(ev.Station, ev.Player, ev.Action);
