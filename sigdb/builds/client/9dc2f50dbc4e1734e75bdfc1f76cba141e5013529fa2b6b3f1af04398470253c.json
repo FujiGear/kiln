@@ -18,9 +18,9 @@
     }
   },
   "declared": {
-    "symbols": 1839,
-    "constants": 1917,
-    "features": 410
+    "symbols": 1874,
+    "constants": 1964,
+    "features": 418
   },
   "features": {
     "abilities.attributes": true,
@@ -66,6 +66,8 @@
     "chat.ui.offline": true,
     "chat.ui.padkeyboard": true,
     "chat.ui.rich": true,
+    "client.actionbar_input": true,
+    "client.build_cursor_query": true,
     "client.crosshair_trace": true,
     "client.cursor_verdict": true,
     "client.game_input_sites": true,
@@ -136,6 +138,7 @@
     "gamedata.buff_lookup": true,
     "gamedata.template_clones": true,
     "gameplay.altar_actions": true,
+    "gameplay.blueprint_material": true,
     "gameplay.build": true,
     "gameplay.container_ops": true,
     "gameplay.craft": true,
@@ -275,6 +278,7 @@
     "routines.keep_home": true,
     "rules.active_altar_placement": true,
     "rules.active_altar_removal": true,
+    "rules.base_count": true,
     "rules.camera_check": true,
     "rules.consume": true,
     "rules.consume_buff": true,
@@ -294,6 +298,7 @@
     "rules.glide_view": true,
     "rules.healthbar_guard": true,
     "rules.map_reveal": true,
+    "rules.mine_any": true,
     "rules.no_glider": true,
     "rules.noclip": true,
     "rules.player_compass": true,
@@ -302,6 +307,7 @@
     "rules.player_near_extra": true,
     "rules.shroud": true,
     "rules.storage": true,
+    "rules.tool_radius": true,
     "rules.zone": true,
     "saves.load": true,
     "saves.reasons": true,
@@ -408,6 +414,7 @@
     "ui.values.hud": true,
     "ui.values.slot": true,
     "ui.values.tooltip_lines": true,
+    "ui.world_faces.depth": true,
     "ui.world_outline": true,
     "ui.world_outline.mesh": true,
     "upscale.swap": true,
@@ -432,7 +439,8 @@
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
-    "world.write": true
+    "world.write": true,
+    "worldtables.preview_layout": true
   },
   "symbols": {
     "AddLogListener": "0x88c290",
@@ -571,10 +579,16 @@
     "chatui/TextInputProcess": "0xd425c0",
     "chatui/TextInputState": "0xb0ee00",
     "chatui/UiStylesRegister": "0x857349",
+    "client/ActionbarFill": "0x249440",
+    "client/ActionbarSelectionRead": "0x3b4158",
     "client/CrosshairObserved": "0x297d88",
     "client/CrosshairTrace": "0x28ed30",
     "client/CrosshairTraceResult": "0x28f53b",
     "client/CrosshairTraceRows": "0x28f3d6",
+    "client/CursorQuery": "0x292a60",
+    "client/CursorQueryHit": "0x29316b",
+    "client/CursorQueryMaterial": "0x297dfc",
+    "client/CursorQueryObserved": "0x297da6",
     "client/InputDigital": "0x2499a0",
     "client/InputMessage": "0x3ad230",
     "client/InputMessageCopy": "0x3ad2c0",
@@ -730,6 +744,7 @@
     "gameplay/JobProgramId": "0x9c9ea0",
     "gameplay/PickUpProp": "0x496310",
     "gameplay/PlaceBlueprint": "0x493fd0",
+    "gameplay/PlaceBlueprintMaterial": "0x494335",
     "gameplay/PlaceProp": "0x493770",
     "gameplay/PlacePropBody": "0x493784",
     "gameplay/PlacePropDone": "0x493a76",
@@ -1102,6 +1117,11 @@
     "rules/AltarRemovalLayout": "0x291343",
     "rules/AmmoConsumed": "0x22770d",
     "rules/ApplyMaterials": "0x49b9a0",
+    "rules/BaseCount": "0x33d3d0",
+    "rules/BaseCountReserved": "0x476170",
+    "rules/BaseCountReset": "0x33d5f0",
+    "rules/BaseLimitCursor": "0x29d668",
+    "rules/BaseLimitFn": "0xeb6670",
     "rules/BuffConsumed": "0x26541b",
     "rules/CostConsumed": "0x2262fd",
     "rules/CurrentEntityId": "0x9c6120",
@@ -1586,15 +1606,19 @@
     "ui/screen_rows.FlameAltar.values.before": "0xbcfb84",
     "upscale/client.CmdChunkAlloc": "0xfe8b40",
     "upscale/client.CmdExecute": "0x1045900",
+    "upscale/client.DeclareUse": "0x4edd0",
+    "upscale/client.DlssChunkAdvance": "0x11c39b",
     "upscale/client.DlssCommandWrite": "0x11c378",
     "upscale/client.DlssExecuteTextures": "0x104737d",
     "upscale/client.DlssFlushCall": "0x11c32f",
+    "upscale/client.DlssFlushMask": "0x11c2d9",
     "upscale/client.DlssResolveCall": "0x11c348",
     "upscale/client.FlushBarriers": "0x49940",
     "upscale/client.Fsr3Create": "0x823e0",
     "upscale/client.Fsr3CreateCall": "0x107567",
     "upscale/client.Fsr3Dispatch": "0x83710",
     "upscale/client.Fsr3DispatchCall": "0x11c766",
+    "upscale/client.FsrDepthUseCall": "0x11c519",
     "upscale/client.PassRecord": "0x11c020",
     "upscale/client.ResolveHandle": "0x1056d40",
     "vfx/CreateInstance": "0x19a190",
@@ -1634,7 +1658,11 @@
     "world/RunInitPrograms": "0x9b3910",
     "world/SceneCellUnload": "0x99bb80",
     "world/SliceTaskFn": "0x9f56b0",
-    "world/StepPrograms": "0x9b4830"
+    "world/StepPrograms": "0x9b4830",
+    "worldtables/PreviewAllocCall": "0x88cc60",
+    "worldtables/PreviewResize": "0x5a6d0",
+    "worldtables/PreviewRotate": "0x59b85",
+    "worldtables/PreviewSizeCheck": "0x523bc"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -1831,6 +1859,8 @@
     "chatui/widget.buffer": "0x150",
     "chatui/widget.node": "0x8",
     "client.local_player.entity": "0x4",
+    "client/cpi.actionbar_selection": "0x5ac",
+    "client/cpi.actionbar_selection_value": "0x5ad",
     "client/cpi.create": "0x1f4",
     "client/cpi.cursor": "0x2f8",
     "client/cpi.cursor_flags": "0x368",
@@ -1842,6 +1872,11 @@
     "client/cpi.unlock_version": "0x180",
     "client/crosshair.distance": "0x58",
     "client/crosshair.hit": "0xb00",
+    "client/cursorq.material_at": "0x3b4",
+    "client/cursorq.normal": "0x18",
+    "client/cursorq.result": "0x390",
+    "client/cursorq.valid": "0x28",
+    "client/cursorq.valid_at": "0x3b8",
     "client/input.entity": "0x65c",
     "client/input.play": "0x3df8",
     "client/input.slot": "0x658",
@@ -2065,6 +2100,7 @@
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
     "gamedata/tmpl.array": "0x280",
+    "gameplay/blueprint.material_id": "0x458",
     "gameplay/buffer.stride": "0x18",
     "gameplay/buffer.used": "0x10",
     "gameplay/craft.ctx_frame": "0x90",
@@ -2738,6 +2774,11 @@
     "rules/altar.removal_result": "0xe8",
     "rules/altar.removal_zones": "0x198",
     "rules/altar.zones": "0x198",
+    "rules/basecount.abandoned": "0x28",
+    "rules/basecount.count": "0x1c",
+    "rules/basecount.highest": "0x20",
+    "rules/basecount.level": "0x14",
+    "rules/basecount.slots": "0x10",
     "rules/client.cam.distance": "0x14a4",
     "rules/client.cam.obj": "0x5c8",
     "rules/client.cam.offset": "0x148c",
@@ -2797,6 +2838,12 @@
     "rules/rot.ctx": "0x1670",
     "rules/rot.move_z": "0x194",
     "rules/rot.player_input": "0x10",
+    "rules/terraform.arg_damage": "0x3",
+    "rules/terraform.arg_range": "0x5",
+    "rules/terraform.arg_range_flatten": "0x7",
+    "rules/terraform.arg_root": "0x0",
+    "rules/terraform.arg_transform": "0x1",
+    "rules/terraform.arg_type": "0x2",
     "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
@@ -3417,7 +3464,11 @@
     "ui/xp.textObj": "0x20",
     "ui/xp.textShown": "0x5d",
     "ui/xp.textSize": "0x9c",
+    "upscale/client.chunk.count": "0x18",
+    "upscale/client.chunk.end": "0x10",
+    "upscale/client.chunk.write": "0x8",
     "upscale/client.cmd.last": "0x30",
+    "upscale/client.cmd.type_at": "0x2",
     "upscale/client.create.output": "0xc",
     "upscale/client.create.render": "0x4",
     "upscale/client.ctx.writer": "0x10",
@@ -3433,7 +3484,15 @@
     "upscale/client.desc.reset": "0x138",
     "upscale/client.desc.sharpness": "0x140",
     "upscale/client.desc.upscale": "0x120",
+    "upscale/client.flush.mask_hi": "0x7",
+    "upscale/client.flush.mask_lo": "0xffffffff",
+    "upscale/client.fsr.input_kind": "0x7",
+    "upscale/client.fsr.input_use": "0x8490",
     "upscale/client.handle.table": "0x178",
+    "upscale/client.in.depth": "0x20",
+    "upscale/client.in.far": "0x90",
+    "upscale/client.in.near": "0x94",
+    "upscale/client.in.render": "0x70",
     "upscale/client.tex.format": "0x21",
     "upscale/client.tex.height": "0x14",
     "upscale/client.tex.image": "0x30",
@@ -3553,7 +3612,23 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
-    "world/world.may_finalize": "0xe19558"
+    "world/world.may_finalize": "0xe19558",
+    "worldtables/alloc.alloc": "0x8",
+    "worldtables/alloc.free": "0x10",
+    "worldtables/alloc.tag": "0x1",
+    "worldtables/preview.allocator": "0x40",
+    "worldtables/preview.bits": "0x848",
+    "worldtables/preview.bits_allocator": "0x858",
+    "worldtables/preview.bits_capacity": "0x850",
+    "worldtables/preview.bits_inline": "0x860",
+    "worldtables/preview.bits_inline_cap": "0x400",
+    "worldtables/preview.capacity": "0x30",
+    "worldtables/preview.count": "0x28",
+    "worldtables/preview.data": "0x20",
+    "worldtables/preview.inline": "0x48",
+    "worldtables/preview.inline_bytes": "0x800",
+    "worldtables/preview.inline_cap": "0x400",
+    "worldtables/rotate.allocator": "0x40"
   },
   "services": {
     "core": {
@@ -4319,6 +4394,46 @@
         "chat.ui.log": "static",
         "chat.ui.lognames": "static",
         "chat.ui.rich": "static"
+      }
+    },
+    "client-actionbar": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@client/ActionbarFill.clears": "static",
+        "@client/InputSample.actionbar": "static",
+        "client/ActionbarFill": "static",
+        "client/ActionbarSelectionRead": "static"
+      },
+      "constants": {
+        "client/cpi.actionbar_selection": "static",
+        "client/cpi.actionbar_selection_value": "static"
+      },
+      "features": {
+        "client.actionbar_input": "static"
+      }
+    },
+    "client-build-cursor": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@client/CursorTransform.hit": "static",
+        "client/CursorQuery": "static",
+        "client/CursorQueryHit": "static",
+        "client/CursorQueryMaterial": "static",
+        "client/CursorQueryObserved": "static"
+      },
+      "constants": {
+        "client/cursorq.material_at": "static",
+        "client/cursorq.normal": "static",
+        "client/cursorq.result": "static",
+        "client/cursorq.valid": "static",
+        "client/cursorq.valid_at": "static"
+      },
+      "features": {
+        "client.build_cursor_query": "static"
       }
     },
     "client-crosshair": {
@@ -5988,6 +6103,21 @@
         "gameplay.terraform": "static"
       }
     },
+    "gameplay-hammer": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@gameplay/PlaceBlueprint.op": "static",
+        "gameplay/PlaceBlueprintMaterial": "static"
+      },
+      "constants": {
+        "gameplay/blueprint.material_id": "static"
+      },
+      "features": {
+        "gameplay.blueprint_material": "static"
+      }
+    },
     "gameplay-protect": {
       "level": "static",
       "date": "2026-12-01",
@@ -7484,6 +7614,12 @@
         "rules/rot.ctx": "static",
         "rules/rot.move_z": "static",
         "rules/rot.player_input": "static",
+        "rules/terraform.arg_damage": "static",
+        "rules/terraform.arg_range": "static",
+        "rules/terraform.arg_range_flatten": "static",
+        "rules/terraform.arg_root": "static",
+        "rules/terraform.arg_transform": "static",
+        "rules/terraform.arg_type": "static",
         "rules/velocity.y": "static",
         "rules/xform.rotation": "static"
       },
@@ -7509,6 +7645,7 @@
         "rules.glide_view": "static",
         "rules.healthbar_guard": "static",
         "rules.map_reveal": "static",
+        "rules.mine_any": "static",
         "rules.no_glider": "static",
         "rules.noclip": "static",
         "rules.player_compass": "static",
@@ -7517,7 +7654,33 @@
         "rules.player_near_extra": "static",
         "rules.shroud": "static",
         "rules.storage": "static",
+        "rules.tool_radius": "static",
         "rules.zone": "static"
+      }
+    },
+    "rules-base-count": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@rules/BaseCountReserved.body": "static",
+        "@rules/BaseLimit.place": "static",
+        "@rules/BaseLimit.reclaim": "static",
+        "rules/BaseCount": "static",
+        "rules/BaseCountReserved": "static",
+        "rules/BaseCountReset": "static",
+        "rules/BaseLimitCursor": "static",
+        "rules/BaseLimitFn": "static"
+      },
+      "constants": {
+        "rules/basecount.abandoned": "static",
+        "rules/basecount.count": "static",
+        "rules/basecount.highest": "static",
+        "rules/basecount.level": "static",
+        "rules/basecount.slots": "static"
+      },
+      "features": {
+        "rules.base_count": "static"
       }
     },
     "saves": {
@@ -7656,6 +7819,42 @@
         "settings.resend": "static",
         "settings.world": "static",
         "settings.world_save": "static"
+      }
+    },
+    "shape-preview": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@worldtables/PreviewAllocSlot": "static",
+        "@worldtables/PreviewRelease": "static",
+        "@worldtables/PreviewResizeAlloc": "static",
+        "@worldtables/PreviewStorage": "static",
+        "worldtables/PreviewAllocCall": "static",
+        "worldtables/PreviewResize": "static",
+        "worldtables/PreviewRotate": "static",
+        "worldtables/PreviewSizeCheck": "static"
+      },
+      "constants": {
+        "worldtables/alloc.alloc": "static",
+        "worldtables/alloc.free": "static",
+        "worldtables/alloc.tag": "static",
+        "worldtables/preview.allocator": "static",
+        "worldtables/preview.bits": "static",
+        "worldtables/preview.bits_allocator": "static",
+        "worldtables/preview.bits_capacity": "static",
+        "worldtables/preview.bits_inline": "static",
+        "worldtables/preview.bits_inline_cap": "static",
+        "worldtables/preview.capacity": "static",
+        "worldtables/preview.count": "static",
+        "worldtables/preview.data": "static",
+        "worldtables/preview.inline": "static",
+        "worldtables/preview.inline_bytes": "static",
+        "worldtables/preview.inline_cap": "static",
+        "worldtables/rotate.allocator": "static"
+      },
+      "features": {
+        "worldtables.preview_layout": "static"
       }
     },
     "shroudlink": {
@@ -9105,6 +9304,38 @@
         "world.keep_area.cells": "static",
         "world.keep_area.creatures": "static",
         "world.keep_area.relevance": "static"
+      }
+    },
+    "world-faces": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@upscale/client.cmd.header": "static",
+        "@upscale/client.in.handles": "static",
+        "@upscale/client.in.planes": "static",
+        "@upscale/client.in.sizes": "static",
+        "upscale/client.DeclareUse": "static",
+        "upscale/client.DlssChunkAdvance": "static",
+        "upscale/client.DlssFlushMask": "static",
+        "upscale/client.FsrDepthUseCall": "static"
+      },
+      "constants": {
+        "upscale/client.chunk.count": "static",
+        "upscale/client.chunk.end": "static",
+        "upscale/client.chunk.write": "static",
+        "upscale/client.cmd.type_at": "static",
+        "upscale/client.flush.mask_hi": "static",
+        "upscale/client.flush.mask_lo": "static",
+        "upscale/client.fsr.input_kind": "static",
+        "upscale/client.fsr.input_use": "static",
+        "upscale/client.in.depth": "static",
+        "upscale/client.in.far": "static",
+        "upscale/client.in.near": "static",
+        "upscale/client.in.render": "static"
+      },
+      "features": {
+        "ui.world_faces.depth": "static"
       }
     }
   }

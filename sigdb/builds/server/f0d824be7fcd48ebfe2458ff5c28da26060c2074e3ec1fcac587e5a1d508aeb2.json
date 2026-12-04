@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1075,
-    "constants": 1119,
-    "features": 261
+    "symbols": 1085,
+    "constants": 1131,
+    "features": 265
   },
   "features": {
     "abilities.attributes": true,
@@ -120,6 +120,7 @@
     "gamedata.buff_lookup": true,
     "gamedata.template_clones": true,
     "gameplay.altar_actions": true,
+    "gameplay.blueprint_material": true,
     "gameplay.build": true,
     "gameplay.container_ops": true,
     "gameplay.craft": true,
@@ -227,6 +228,7 @@
     "routines.keep_home": true,
     "rules.active_altar_placement": false,
     "rules.active_altar_removal": false,
+    "rules.base_count": true,
     "rules.consume": true,
     "rules.consume_buff": true,
     "rules.costs": true,
@@ -242,10 +244,12 @@
     "rules.glide_steer": true,
     "rules.glide_stick": true,
     "rules.glide_view": true,
+    "rules.mine_any": true,
     "rules.no_glider": true,
     "rules.noclip": true,
     "rules.shroud": true,
     "rules.storage": true,
+    "rules.tool_radius": true,
     "rules.zone": true,
     "saves.load": true,
     "saves.reasons": true,
@@ -495,6 +499,7 @@
     "gameplay/JobProgramId": "0x65f5f0",
     "gameplay/PickUpProp": "0x227f50",
     "gameplay/PlaceBlueprint": "0x225c10",
+    "gameplay/PlaceBlueprintMaterial": "0x225f75",
     "gameplay/PlaceProp": "0x2253d0",
     "gameplay/PlacePropBody": "0x2253eb",
     "gameplay/PlacePropDone": "0x2256c2",
@@ -776,6 +781,11 @@
     "rules/AltarPlacementFinal": "0x9fd9f",
     "rules/AmmoConsumed": "0x42665",
     "rules/ApplyMaterials": "0x22d480",
+    "rules/BaseCount": "0xf9110",
+    "rules/BaseCountReserved": "0x208df0",
+    "rules/BaseCountReset": "0xf9330",
+    "rules/BaseLimitCursor": "0x9e98b",
+    "rules/BaseLimitFn": "0x93dea0",
     "rules/BuffConsumed": "0x76189",
     "rules/CostConsumed": "0x41255",
     "rules/CurrentEntityId": "0x65b870",
@@ -1263,6 +1273,7 @@
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
     "gamedata/tmpl.array": "0x280",
+    "gameplay/blueprint.material_id": "0x454",
     "gameplay/buffer.stride": "0x18",
     "gameplay/buffer.used": "0x10",
     "gameplay/craft.ctx_frame": "0x90",
@@ -1727,6 +1738,11 @@
     "routines/state.count": "0x12",
     "routines/time.now": "0x48",
     "rules/altar.outer_locals": "0x140",
+    "rules/basecount.abandoned": "0x28",
+    "rules/basecount.count": "0x1c",
+    "rules/basecount.highest": "0x20",
+    "rules/basecount.level": "0x14",
+    "rules/basecount.slots": "0x10",
     "rules/collider.enabled": "0x5",
     "rules/collider.results_set": "0x50",
     "rules/cursor.actor": "0xf8",
@@ -1770,6 +1786,12 @@
     "rules/rot.ctx": "0x1670",
     "rules/rot.move_z": "0x194",
     "rules/rot.player_input": "0x10",
+    "rules/terraform.arg_damage": "0x3",
+    "rules/terraform.arg_range": "0x5",
+    "rules/terraform.arg_range_flatten": "0x7",
+    "rules/terraform.arg_root": "0x0",
+    "rules/terraform.arg_transform": "0x1",
+    "rules/terraform.arg_type": "0x2",
     "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
@@ -3500,6 +3522,21 @@
         "gameplay.terraform": "lab"
       }
     },
+    "gameplay-hammer": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@gameplay/PlaceBlueprint.op": "static",
+        "gameplay/PlaceBlueprintMaterial": "static"
+      },
+      "constants": {
+        "gameplay/blueprint.material_id": "static"
+      },
+      "features": {
+        "gameplay.blueprint_material": "static"
+      }
+    },
     "gameplay-protect": {
       "level": "static",
       "date": "2026-11-29",
@@ -4647,6 +4684,12 @@
         "rules/rot.ctx": "lab",
         "rules/rot.move_z": "lab",
         "rules/rot.player_input": "lab",
+        "rules/terraform.arg_damage": "static",
+        "rules/terraform.arg_range": "static",
+        "rules/terraform.arg_range_flatten": "static",
+        "rules/terraform.arg_root": "static",
+        "rules/terraform.arg_transform": "static",
+        "rules/terraform.arg_type": "static",
         "rules/velocity.y": "static",
         "rules/xform.rotation": "lab"
       },
@@ -4668,10 +4711,12 @@
         "rules.glide_steer": "lab",
         "rules.glide_stick": "lab",
         "rules.glide_view": "lab",
+        "rules.mine_any": "static",
         "rules.no_glider": "static",
         "rules.noclip": "lab",
         "rules.shroud": "lab",
         "rules.storage": "lab",
+        "rules.tool_radius": "static",
         "rules.zone": "lab"
       },
       "unresolved": {
@@ -4694,6 +4739,31 @@
         "rules/altar.removal_result": "not captured: no pattern that captures it matched",
         "rules/altar.removal_zones": "not captured: no pattern that captures it matched",
         "rules/altar.zones": "not captured: no pattern that captures it matched"
+      }
+    },
+    "rules-base-count": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@rules/BaseCountReserved.body": "static",
+        "@rules/BaseLimit.place": "static",
+        "@rules/BaseLimit.reclaim": "static",
+        "rules/BaseCount": "static",
+        "rules/BaseCountReserved": "static",
+        "rules/BaseCountReset": "static",
+        "rules/BaseLimitCursor": "static",
+        "rules/BaseLimitFn": "static"
+      },
+      "constants": {
+        "rules/basecount.abandoned": "static",
+        "rules/basecount.count": "static",
+        "rules/basecount.highest": "static",
+        "rules/basecount.level": "static",
+        "rules/basecount.slots": "static"
+      },
+      "features": {
+        "rules.base_count": "static"
       }
     },
     "saves": {
