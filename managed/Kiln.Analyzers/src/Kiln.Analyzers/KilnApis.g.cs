@@ -126,6 +126,7 @@ internal static partial class KilnApis
         "M:Kiln.Boss.KilledBy(Kiln.Player)", // Boss.KilledBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Boss.get_Killed", // Boss.Killed.get: via ProgressFact.Holds(EntityId)
         "M:Kiln.Build.Add(Kiln.BuildShape,System.Byte,Kiln.BuildOptions)", // Build.Add(BuildShape, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
+        "M:Kiln.Build.ApplyPatches(Kiln.BuildPatchSet,System.Int32,Kiln.BuildOptions)", // Build.ApplyPatches(BuildPatchSet, int, BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.BeginTransaction(Kiln.BuildOptions)", // Build.BeginTransaction(BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.BlockAt(Kiln.WorldPosition)", // Build.BlockAt(WorldPosition): Services.RequireTickThread
         "M:Kiln.Build.BoxAround(Kiln.WorldPosition,System.Double,System.Double,System.Double)", // Build.BoxAround(WorldPosition, double, double, double): via Build.BoxBetween(WorldPosition, WorldPosition)
@@ -158,16 +159,20 @@ internal static partial class KilnApis
         "M:Kiln.Build.Read(Kiln.CellBox)", // Build.Read(CellBox): via Build.TryRead(CellBox, out Voxel[])
         "M:Kiln.Build.ReadAsync(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.ReadAsync(CellBox, TimeSpan?): via Build.Load(CellBox, TimeSpan?)
         "M:Kiln.Build.ReadCell(Kiln.CellPos)", // Build.ReadCell(CellPos): via Build.Read(CellBox)
+        "M:Kiln.Build.ReadInto(Kiln.CellBox,System.Span{Kiln.Voxel})", // Build.ReadInto(CellBox, Span<Voxel>): via Build.Require(string)
         "M:Kiln.Build.Redo(System.String,System.Nullable{System.TimeSpan})", // Build.Redo(string?, TimeSpan?): via Build.Ensure(string)
         "M:Kiln.Build.Release(Kiln.CellBox)", // Build.Release(CellBox): via Build.Require(string)
         "M:Kiln.Build.RemoveProp(Kiln.EntityId,Kiln.BuildOptions)", // Build.RemoveProp(EntityId, BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.Replace(Kiln.BuildShape,System.Byte,System.Byte,Kiln.BuildOptions)", // Build.Replace(BuildShape, byte, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.ShapeBox(Kiln.ShapeOp,Kiln.BuildShape,System.Double)", // Build.ShapeBox(ShapeOp, BuildShape, double): via Build.Require(string)
         "M:Kiln.Build.Smooth(Kiln.BuildShape,System.Single,System.Int32,Kiln.BuildOptions)", // Build.Smooth(BuildShape, float, int, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
+        "M:Kiln.Build.Snapshot(Kiln.CellBox)", // Build.Snapshot(CellBox): via Build.G.get
         "M:Kiln.Build.StartJob(Kiln.CellBox,System.Func{Kiln.CellPos,Kiln.Voxel,Kiln.Voxel},Kiln.BuildOptions)", // Build.StartJob(CellBox, Func<CellPos, Voxel, Voxel>, BuildOptions?): via Build.Ensure(string)
+        "M:Kiln.Build.StartPatchJob(Kiln.BuildPatchSet,Kiln.BuildOptions)", // Build.StartPatchJob(BuildPatchSet, BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.Surface(Kiln.CellBox,Kiln.BuildSurfaceMask,System.Int32)", // Build.Surface(CellBox, BuildSurfaceMask, int): Services.RequireTickThread
         "M:Kiln.Build.SurfaceAsync(Kiln.CellBox,Kiln.BuildSurfaceMask,System.Int32,System.Nullable{System.TimeSpan})", // Build.SurfaceAsync(CellBox, BuildSurfaceMask, int, TimeSpan?): Services.RequireTickThread
         "M:Kiln.Build.TryRead(Kiln.CellBox,Kiln.Voxel[]@)", // Build.TryRead(CellBox, out Voxel[]): via Build.Require(string)
+        "M:Kiln.Build.TryRemoveProp(Kiln.EntityId,Kiln.BuildOptions)", // Build.TryRemoveProp(EntityId, BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.Undo(System.String,System.Nullable{System.TimeSpan})", // Build.Undo(string?, TimeSpan?): via Build.Ensure(string)
         "M:Kiln.Build.UndoEntry(System.Int64,System.Nullable{System.TimeSpan})", // Build.UndoEntry(long, TimeSpan?): via Build.Ensure(string)
         "M:Kiln.Build.Write(Kiln.CellBox,System.ReadOnlySpan{Kiln.Voxel},Kiln.BuildOptions,System.ReadOnlySpan{System.Boolean})", // Build.Write(CellBox, ReadOnlySpan<Voxel>, BuildOptions?, ReadOnlySpan<bool>): via Build.Ensure(string)
@@ -178,6 +183,7 @@ internal static partial class KilnApis
         "M:Kiln.Build.get_Grid", // Build.Grid.get: via Build.Require(string)
         "M:Kiln.Build.get_Structures", // Build.Structures.get: via BuildStructures.Require(string)
         "M:Kiln.BuildJob.Cancel", // BuildJob.Cancel(): Services.RequireTickThread
+        "M:Kiln.BuildJob.Hold", // BuildJob.Hold(): Services.RequireTickThread
         "M:Kiln.BuildTransaction.Commit", // BuildTransaction.Commit(): Services.RequireTickThread
         "M:Kiln.BuildTransaction.Dispose", // BuildTransaction.Dispose(): via BuildTransaction.Commit()
         "M:Kiln.Camera.End(Kiln.CameraLease)", // Camera.End(CameraLease): via Camera.RequireLeaseThread(CameraLease, string)
@@ -1088,6 +1094,7 @@ internal static partial class KilnApis
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
         "P:Kiln.Build.JobsAvailable=build.jobs,kiln.build", // [CapabilityGuard("build.jobs")]; via Kiln.Build.Available
+        "P:Kiln.Build.PatchesAvailable=build.patches,build.read,build.write", // [CapabilityGuard("build.patches")]; [CapabilityGuard("build.read")]; [CapabilityGuard("build.write")]
         "P:Kiln.Build.PlacementAvailable=build.placement", // Is("build.placement")
         "P:Kiln.Build.PropScaleAvailable=build.prop_scale,kiln.build", // [CapabilityGuard("build.prop_scale")]; via Kiln.Build.Available
         "P:Kiln.Build.StructuresAvailable=build.structures", // [CapabilityGuard("build.structures")]
