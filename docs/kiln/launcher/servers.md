@@ -439,7 +439,10 @@ edited connection asks for it again.
 
 **What the launcher writes there.** Inside `kiln/` and `mods/` only, plus the game folder's `dinput8.dll` while Kiln is
 installed (`rented::transport::may_write`). It deletes only what it renamed to a `.kiln-up-`, `.kiln-old-` or `.kiln-rm-`
-name first, and a mod's `.disabled` switch (`may_delete`): nothing live is ever deleted by its own name. Engine mods
+name first, and a mod's `.disabled` switch (`may_delete`): nothing live is ever deleted by its own name. The one
+exception (0.2.0-dev.32.18): putting back a change on a host that refuses the `.kiln-rm-` name, what that same change
+uploaded under its own name inside `kiln/` or `mods/` (the journal's `Stored` step: nothing was there before it) is
+deleted under that name (`may_delete_stored`); never in the game folder itself. Engine mods
 whose server folder is elsewhere (EMF's `emf/mods`, Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
 refused with the reason; place those by hand.
 
@@ -473,10 +476,20 @@ refused with the reason; place those by hand.
    A host that refuses a temporary name (the STOR of a `.kiln-up-` copy, or the RNTO into place, answered 550/553;
    0.2.0-dev.32.18, a G-Portal server) gets that unit, and every one after it, uploaded under its own name in the swap
    instead, journaled too (`Stored`: put back by moving it to a `.kiln-rm-` name and deleting that; the game folder's
-   `dinput8.dll` is parked in `kiln/`). The server's `<data>/servers/rented/<id>/host.json` (`rented::quirks`)
-   remembers it: its later changes upload every unit that way from the start, and a Kiln plan's notes say to stop the
-   server first. A connection changed to another host, port or protocol forgets it (as it forgets the pinned key);
-   removing the server forgets it too.
+   `dinput8.dll` is parked in `kiln/`). A host that refuses the `.kiln-rm-` name too gets the same fallback when the
+   change is put back: inside `kiln/` and `mods/` the unit is deleted under its own name; the game folder's
+   `dinput8.dll` is never deleted or parked beside itself: when the change moved an old copy aside, that copy is
+   written back over it (downloaded, then uploaded whole under its own name), and a new one with no old copy stays
+   ("Every step was put back except dinput8.dll: …"; the error's detail lists it as `kept`). A refused RNTO into place
+   comes out of the journal at once (the host answered: nothing moved), so a file that appeared there meanwhile ("550
+   exists") ends the change, put back, and is left alone. The server's `<data>/servers/rented/<id>/host.json`
+   (`rented::quirks`) remembers a host that refuses temporary names once a file whose temporary name it refused went
+   up under its own name (a file refused under both names, or a race like the one above, teaches nothing): its later
+   changes upload every unit that way from the start, and a Kiln plan's notes say to stop the server first. It is
+   learned again after a launcher update (`learnedBy`: what another launcher version learned is not used), so the first
+   change after an update offers temporary names again; a host that still refuses them costs one refused upload, which
+   falls back at once. A connection changed to another host, port or protocol forgets it (as it forgets the pinned
+   key); removing the server forgets it too.
 4. The mirror is pulled again. The plan's notes say to restart the server from the host's panel; native and engine
    mods, and Kiln, need the server stopped there first (the plan's "The server is stopped in my host's panel").
 
@@ -502,15 +515,25 @@ connection's TLS session (vsftpd's `require_ssl_reuse`, FileZilla Server's sessi
 server has it, else `LIST -a`/`LIST` in the Unix or DOS form, and the dot names the mod logic reads asked for by name
 on servers that hide them. An upload or download that breaks off goes on where the host's copy stopped (REST/APPE,
 SFTP offsets) after a reconnect (a host that refuses to go on with a staged copy gets it again whole); a transfer or
-listing is tried up to 6 times with pauses of 2, 5, 10, 20 and 40 s, anything else 3 times with 1 and 3 s (6 once the
-host limited the session); FTP's 421, 425, 426, 450 and 451 answers count as "try again". A data connection that fails
+listing is tried up to 6 times with pauses of 2, 5, 10, 20 and 40 s once a data connection of the session went through
+(SFTP: always), anything else 3 times with 1 and 3 s (6 once the host then limited the session, and every operation 6
+times from the start of a session whose server the host limited last time); FTP's 421, 425, 426, 450 and 451 answers
+count as "try again". A host whose very first data connection never opens (passive ports blocked: a setup problem, not
+a limit to wait out) gets the 3 ordinary tries, so a status read or a connection test shows its error in about 50 s
+instead of about 3 minutes. A data connection that fails
 (a time-out, or 421/425/426: G-Portal's one passive port stopped answering after a few hundred quick files) makes the
 FTP client leave a gap between data connections from then on: 500 ms, doubled at each further failure, at most 4 s;
-`host.json` keeps it and the server's next session starts at half of it. FTP's stream mode cannot carry two files on
+`host.json` keeps it and the server's next session starts at half of it (a session none of whose data connections went
+through teaches no gap: what was kept only halves). FTP's stream mode cannot carry two files on
 one data connection (FileZilla opens one per file too); FileZilla gets through such hosts by trying a failed file
 again after a pause and moving failed files to its "Failed transfers" list. A login is never tried again by a retry, whatever the answer (hosts lock accounts after failed tries):
 a refused one asks for the password; over SFTP the server's methods are asked first, so the password is sent once
 (as a password, or as the answer to a prompt). The speed limit caps both directions.
+
+**The page's errors** say what was being done (0.2.0-dev.32.18): "Could not reach the server" only when the
+connection itself failed (`network`, `timeout`); otherwise "The server's files could not be read" (a status read),
+"The change could not be planned" (a plan, a drop's first step), "The change was not written" (a write, whatever the
+cause), and "The key was not saved" (Trust: it only saves the record on this PC). The message under it is the backend's.
 
 **No process control.** Start, Stop and Restart are refused for a rented server (`run::refuse_rented`); its status is
 `unknown`. The page links the host's panel when the player gave it, and names Kilnwarden when it is installed there,
@@ -536,7 +559,8 @@ Tests: `crates/kiln-manage/src/rented/tests.rs` and the modules' own (a fake hos
 journal, leftovers), `tests/rented.rs` (the whole flow on a folder host, Kiln from a bundle), `tests/rented_live.rs`
 against local SFTP (password, key), FTPS explicit and implicit and FTP servers (`tools/rented-test/run.sh`: Debian's
 openssh-server and vsftpd in a container on 127.0.0.1, removed after), `tests/rented_ftp.rs` (a small FTP server in
-the test on 127.0.0.1: one passive port, a name filter, a data-connection limit; no Docker), `launcher/unit/rented.test.ts`,
+the test on 127.0.0.1: one passive port, a name filter, refused data connections and a passive port that stops
+answering, each counted rather than timed; no Docker), `launcher/unit/rented.test.ts`,
 `launcher/tests/rented-server.spec.ts`.
 
 ## Admin sessions
