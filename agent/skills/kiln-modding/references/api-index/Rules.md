@@ -158,7 +158,7 @@ enum: Off, Unlimited, BuildingArea
 - `static Default { get; } -> GlideBoostRule` — The default boost: every value at its default.
 - `Lift { get; init; } -> double` — Upward acceleration while boosting, m/s2 (default 0: the boost goes where the glider points; a "jetpack" might use...
 - `MaxSpeed { get; init; } -> double` — The boost accelerates up to this speed, m/s (default 35).
-- `MaxStrength { get; init; } -> double?` `upcoming` — The highest glider boost strength a player may pick in creative mode, 1 to 50; null (the default) = 50.
+- `MaxStrength { get; init; } -> double?` `0.2.45` — The highest glider boost strength a player may pick in creative mode, 1 to 50; null (the default) = 50.
 - `const SpeedLimit = 120 -> double` — The fastest any rule may make a boosted glider, m/s.
 - `Thrust { get; init; } -> double` — Acceleration along the glider's heading (it turns toward where the player looks) while sprint is held, m/s2.
 
@@ -269,7 +269,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `Rules { get; } -> ZoneRules` — The rules of `PlayerRuleZoneChangedEvent.To` that apply to this player (`ZoneRules.None` when exempt or none).
 - `To { get; } -> RuleZoneInfo?` — The zone now; null: none.
 
-## ProtectedTeleport `upcoming` — A streaming-aware teleport with scoped landing protection (since 0.2.0-dev.32.17).
+## ProtectedTeleport `0.2.45` — A streaming-aware teleport with scoped landing protection (since 0.2.0-dev.32.17).
 - `static Available { get; } -> bool` — True when protected teleports work here (the capability row is on).
 - `const Capability = "rules.protected_teleport" -> string` — The capability row: on when kiln.rules' landing read, the NoGlider and FallSpeed hooks, Kiln.Combat's falls, the...
 - `static readonly ConfirmTimeout -> TimeSpan` — How long the server's hooks and the player's game have to confirm the protection before anything moves (10 s).
@@ -280,7 +280,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `static Of(EntityId player) -> ProtectedTrip?` — The player's trip that has not ended, or null.
 - `static To(EntityId player, WorldPosition target, ProtectedTeleportOptions? options = null) -> ProtectedTrip` — Starts a protected teleport of `player` to `target` (metres).
 
-## ProtectedTeleportOptions `upcoming` — Options for `ProtectedTeleport.To`.
+## ProtectedTeleportOptions `0.2.45` — Options for `ProtectedTeleport.To`.
 - `Checkpoint { get; init; } -> bool` — Set a replication checkpoint, as the game's fast travel does (`TeleportOptions.Checkpoint`).
 - `static readonly Default -> ProtectedTeleportOptions` — The defaults: the ground search on, a replication checkpoint, 2 s of settling, 30 s to land, and back to the start...
 - `FindGround { get; init; } -> bool` — The game's ground search at the destination (`TeleportOptions.FindGround`).
@@ -289,13 +289,13 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `Timeout { get; init; } -> TimeSpan` — How long the destination may take to load and the player to land, from the move, `ProtectedTeleport.MinTimeout` to...
 - `YawDegrees { get; init; } -> double?` — Face this heading (degrees about +Y) on arrival; null keeps the current orientation.
 
-## ProtectedTeleportOutcome `upcoming` — How a protected teleport ended.
+## ProtectedTeleportOutcome `0.2.45` — How a protected teleport ended.
 enum: Landed, Recovered, Refused, NotMoved, TimedOut, Died, PlayerLeft, Interrupted, Canceled, WorldStopped
 
-## ProtectedTeleportRecovery `upcoming` — What a protected teleport does when the destination does not load in time.
+## ProtectedTeleportRecovery `0.2.45` — What a protected teleport does when the destination does not load in time.
 enum: ReturnToStart, None
 
-## ProtectedTeleportResult `upcoming` — The end of a protected teleport (`ProtectedTrip.Completion`).
+## ProtectedTeleportResult `0.2.45` — The end of a protected teleport (`ProtectedTrip.Completion`).
 - `ProtectedTeleportResult(ProtectedTeleportOutcome Outcome, EntityId Player, WorldPosition Position, WorldPosition Target, string Reason, TimeSpan Elapsed, bool ClientConfirmed)`
 - `ClientConfirmed { get; init; } -> bool` — The player's own game confirmed the protection and the ground (false for a character with no game, such as a lab's).
 - `DisplayName { get; } -> string` — A name for logs and UI: the outcome, the player and where.
@@ -307,7 +307,7 @@ enum: ReturnToStart, None
 - `Reason { get; init; } -> string` — Why it did not land; "" when `ProtectedTeleportResult.Ok`.
 - `Target { get; init; } -> WorldPosition` — The position asked for.
 
-## ProtectedTrip `upcoming` — One protected teleport (`ProtectedTeleport.To`): its phase, and its result when it ends.
+## ProtectedTrip `0.2.45` — One protected teleport (`ProtectedTeleport.To`): its phase, and its result when it ends.
 - `Cancel() -> bool` — Ends the trip now: the protection goes at once, the player stays where they are, and the result is...
 - `Completion { get; } -> Task<ProtectedTeleportResult>` — Completes once, on the tick thread, when the trip ends.
 - `DisplayName { get; } -> string` — A name for logs and UI: the trip, the player, the target and the phase.
@@ -319,7 +319,7 @@ enum: ReturnToStart, None
 - `Start { get; } -> WorldPosition` — Where the player was when it started (where `ProtectedTeleportRecovery.ReturnToStart` brings them).
 - `Target { get; } -> WorldPosition` — The position asked for.
 
-## ProtectedTripPhase `upcoming` — Where a protected teleport is.
+## ProtectedTripPhase `0.2.45` — Where a protected teleport is.
 enum: Protecting, Moving, Streaming, Landing, Settling, Ended
 
 ## RuleExemptions `0.2.44` — Who a rule does not apply to.

@@ -390,7 +390,7 @@ enum: None, KnowledgeWritten, RegistryConfirmed, ToolGiven, EntityCreated, HomeM
 
 ## SurvivorToolGivenEvent `0.2.17` — A survivor's summon tool went into a player's inventory (`Survivors.RecruitWorld`).
 
-## WithheldExperienceKind `upcoming` — What kind of XP the experience guard kept from a player (`ExperienceWithheldEvent.Kind`).
+## WithheldExperienceKind `0.2.45` — What kind of XP the experience guard kept from a player (`ExperienceWithheldEvent.Kind`).
 enum: Knowledge, QuestReward
 
 ## WorldDifficulty — The world's difficulty: the server's preset and the game settings in effect (kiln.settings).

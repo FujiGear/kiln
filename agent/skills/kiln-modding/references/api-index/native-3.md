@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.44): part 3 of 4
+# Native ABI rows (mod API 0.2.45): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -101,9 +101,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.ray_voxels_by` @56 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
 - kiln_queries.h `KilnQueriesApi.entities_by` @64 `0.2.33`
 - kiln_queries.h `KilnQueriesApi.water` @72 `0.2.42` — since 0.2.0-dev.32.14.
-- kiln_queries.h `KilnQueriesApi.water_add` @80 `upcoming` — since 0.2.0-dev.32.17.
-- kiln_queries.h `KilnQueriesApi.water_remove` @88 `upcoming`
-- kiln_queries.h `KilnQueriesApi.water_clear_box` @96 `upcoming`
+- kiln_queries.h `KilnQueriesApi.water_add` @80 `0.2.45` — since 0.2.0-dev.32.17.
+- kiln_queries.h `KilnQueriesApi.water_remove` @88 `0.2.45`
+- kiln_queries.h `KilnQueriesApi.water_clear_box` @96 `0.2.45`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -189,7 +189,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.faces_release` @280 `0.2.44`
 - kiln_render.h `KilnRenderApi.faces_clear` @288 `0.2.44`
 - kiln_render.h `KilnRenderApi.faces_status` @296 `0.2.44`
-- kiln_render.h `KilnRenderApi.gpu_frames` @304 `upcoming` — v8 (since 0.2.0-dev.32.17; check header.size >= offsetof(KilnRenderApi, gpu_frames) + sizeof(void*)) ----...
+- kiln_render.h `KilnRenderApi.gpu_frames` @304 `0.2.45` — v8 (since 0.2.0-dev.32.17; check header.size >= offsetof(KilnRenderApi, gpu_frames) + sizeof(void*)) ----...
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -255,7 +255,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_rules.h `KilnRulesApi.creative` @56 `0.2.0`
 - kiln_rules.h `KilnRulesApi.noclip` @64 `0.2.2` — since 0.2.0-dev.27 (check header.size): what the NoClip hook did for 'entity' (a player or one of the...
 - kiln_rules.h `KilnRulesApi.set_by` @72 `0.2.33` — since 0.2.0-dev.32 (check header.size): 'set' with the caller's owner (the Gate, lane G8): each rule it...
-- kiln_rules.h `KilnRulesApi.landing` @80 `upcoming` — since 0.2.0-dev.32.17 (check header.size): collision readiness, the teleport count and the protection in...
+- kiln_rules.h `KilnRulesApi.landing` @80 `0.2.45` — since 0.2.0-dev.32.17 (check header.size): collision readiness, the teleport count and the protection in...
 
 ## services/kiln_saves.h — service `kiln.saves`
 ### KilnSavesApi — 72 bytes

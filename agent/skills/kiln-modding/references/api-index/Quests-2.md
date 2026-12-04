@@ -126,7 +126,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `QueueLimit { get; init; } -> int` — The knowledge operations a step may hold in all (the game's queue less a margin: 2016 of 2048).
 - `Reason { get; init; } -> string` — Why a part is off; empty when all is on.
 - `RunningCatchUps { get; init; } -> int` — Catch-ups that are not final.
-- `WithheldEvents { get; init; } -> bool` `upcoming` — The experience guard reports what it withholds: each time it keeps XP from a player, `ExperienceWithheldEvent` says...
+- `WithheldEvents { get; init; } -> bool` `0.2.45` — The experience guard reports what it withholds: each time it keeps XP from a player, `ExperienceWithheldEvent` says...
 - `WorldObjects { get; init; } -> int` — The world objects of the loaded world.
 
 ## KnowledgeState — One id in one map, read at `KnowledgeState.Step`.

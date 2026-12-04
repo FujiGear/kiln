@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.44): part 2 of 4
+# Native ABI rows (mod API 0.2.45): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -100,8 +100,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.object_active` @48 `0.2.30` — 1: the protection is active; 0: inactive (its entity is gone) or no such id.
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.kind_of` @56 `0.2.30` — KILN_GAMEPLAY_KIND_* of an entity (NONE for a player or an entity with no offer that fits no kind).
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.status` @64 `0.2.30` — Any thread.
-- kiln_gameplay_protect.h `KilnGameplayProtectApi.host_denies` @72 `upcoming` — --- since 0.2.0-dev.32.17: check header.size --- Would 'action' (one KILN_GAMEPLAY_DENY_* bit) by 'player'...
-- kiln_gameplay_protect.h `KilnGameplayProtectApi.denies_any` @80 `upcoming` — The bits of 'actions' (KILN_GAMEPLAY_DENY_*) that some zone or some protected object denies now (to...
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.host_denies` @72 `0.2.45` — --- since 0.2.0-dev.32.17: check header.size --- Would 'action' (one KILN_GAMEPLAY_DENY_* bit) by 'player'...
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.denies_any` @80 `0.2.45` — The bits of 'actions' (KILN_GAMEPLAY_DENY_*) that some zone or some protected object denies now (to...
 
 ## services/kiln_gate.h — service `kiln.gate`
 ### KilnGateApi — 200 bytes

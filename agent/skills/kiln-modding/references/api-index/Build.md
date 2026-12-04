@@ -97,8 +97,8 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static BreakBox(CellBox box, BlockBreakOptions? options = null) -> BlockBreakResult` `0.2.15` — Breaks selected cells in an exact box of at most 4096 loaded cells.
 - `static CellOf(WorldPosition p) -> CellPos` — The cell that contains a world position.
 - `static CenterOf(CellPos c) -> WorldPosition` — World position of a cell's centre.
-- `static CheckPlacement(string item, WorldPosition position, Quaternion rotation) -> PlacementCheck` `upcoming` — Places nothing: checks `item` at `position` turned by `rotation` the way the game's build cursor checks it, with the...
-- `static CheckPlacementZones(WorldPosition noBuildMin, WorldPosition noBuildMax, WorldPosition boundsMin, WorldPosition boundsMax) -> PlacementZones` `upcoming` — The game's own placement-zone checks for a box, the two its build cursor runs before it places an item: the world's...
+- `static CheckPlacement(string item, WorldPosition position, Quaternion rotation) -> PlacementCheck` `0.2.45` — Places nothing: checks `item` at `position` turned by `rotation` the way the game's build cursor checks it, with the...
+- `static CheckPlacementZones(WorldPosition noBuildMin, WorldPosition noBuildMax, WorldPosition boundsMin, WorldPosition boundsMax) -> PlacementZones` `0.2.45` — The game's own placement-zone checks for a box, the two its build cursor runs before it places an item: the world's...
 - `static ConfigureHistory(BuildHistoryDepth depth, string? owner = null) -> void` `0.2.44` — Sets one owner's combined retention bounds, evicting oldest entries immediately.
 - `static ConfigureJobs(BuildJobSettings settings) -> void` `0.2.44` — Changes the server-wide slice budget and tick-rate pause threshold.
 - `static CornerOf(CellPos c) -> WorldPosition` — World position of a cell's low corner.
@@ -119,8 +119,8 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static MaterialOf(uint itemId) -> byte` — The voxel material a building-material item places ("Stone Block" ...), 0 when none.
 - `static Paint(BuildShape shape, byte material, BuildOptions? options = null) -> Task<BuildResult>` — Gives every non-air cell inside `material`, keeping its fill.
 - `static PlacedOnce { get; } -> IReadOnlyList<PlaceOnceRecord>` — The calling mod's PlaceOnce records in this world.
-- `static PlacementAvailable { get; } -> bool` `upcoming` — True when `Build.CheckPlacementZones` and `Build.CheckPlacement` work here (`Build.PlacementCapability`).
-- `const PlacementCapability = "build.placement" -> string` `upcoming` — The capability of `Build.CheckPlacementZones` and `Build.CheckPlacement`: the game's no-build query and...
+- `static PlacementAvailable { get; } -> bool` `0.2.45` — True when `Build.CheckPlacementZones` and `Build.CheckPlacement` work here (`Build.PlacementCapability`).
+- `const PlacementCapability = "build.placement" -> string` `0.2.45` — The capability of `Build.CheckPlacementZones` and `Build.CheckPlacement`: the game's no-build query and...
 - `static PlaceOnce(string key, Schematic schematic, WorldPosition at, PasteOptions? options = null) -> Task<PlaceOnceResult>` — Pastes `schematic` at `at` unless the calling mod already placed `key` in this world.
 - `static PlaceOnce(string key, Func<Task<bool>> edit) -> Task<PlaceOnceResult>` — Runs `edit` (any Kiln.Build edits; return true when it worked) unless the calling mod already placed `key` in this...
 - `static PlaceProp(Guid template, WorldPosition position, Quaternion? rotation = null, uint itemId = 0, BuildOptions? options = null) -> EntityId` — Places a prop by the GUID of its template; see `Build.PlaceProp`.
@@ -129,7 +129,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Prop(EntityId entity) -> PlacedProp?` — The prop's template, transform and UsedItem; null when it does not exist.
 - `static Props(CellBox box, PropFilter filter = PropFilter.Placed) -> IReadOnlyList<PlacedProp>` — Props inside a cell box (positions within its world-space bounds).
 - `static Props(WorldPosition min, WorldPosition max, PropFilter filter = PropFilter.Placed) -> IReadOnlyList<PlacedProp>` — Props whose position lies in the box between `min` and `max`, nearest to its centre first.
-- `static PropScaleAvailable { get; } -> bool` `upcoming` — Whether props can be placed at a scale (`BuildOptions.Scale`; capability `build.prop_scale`): kiln.build checked its...
+- `static PropScaleAvailable { get; } -> bool` `0.2.45` — Whether props can be placed at a scale (`BuildOptions.Scale`; capability `build.prop_scale`): kiln.build checked its...
 - `static RaiseStructureEvent(string name, PlaceStructureOptions? options = null) -> Task<IReadOnlyList<StructureResult>>` `0.2.44` — Raises the structure event `name` (ignoring case): places every data-pack structure whose rule says...
 - `static Read(CellBox box) -> Voxel[]` — Reads the cells of a box (x fastest).
 - `static ReadAsync(CellBox box, TimeSpan? timeout = null) -> Task<Voxel[]>` — Loads the tiles, then reads.
@@ -186,7 +186,7 @@ enum: Air, Terrain, Building
 - `Origin { get; } -> string` — The mod that asked for it.
 
 ## BuildEditKind — What a Kiln edit is.
-enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`, Water `upcoming`, State `upcoming`
+enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`, Water `0.2.45`, State `0.2.45`
 
 ## BuildException — An edit Kiln could not run at all (service unavailable, bad box, engine fault).
 - `BuildException(string message, int code = 0)`
@@ -248,7 +248,7 @@ enum: Waiting, Running, Paused, RollingBack, Completed
 - `Journal { get; init; } -> bool` — Record the edit in the session journal so `Build.Undo` can revert it.
 - `Label { get; init; } -> string?` — Shown in the journal and events ("paste outpost", "/build dig").
 - `LoadTimeout { get; init; } -> TimeSpan` — How long an async edit waits for the voxel tiles to stream in.
-- `Scale { get; init; } -> float?` `upcoming` — Props only (`Build.PlaceProp`): the prop's absolute scale, one uniform factor, the value `PlacedProp.Scale` reads...
+- `Scale { get; init; } -> float?` `0.2.45` — Props only (`Build.PlaceProp`): the prop's absolute scale, one uniform factor, the value `PlacedProp.Scale` reads...
 - `Transaction { get; init; } -> BuildTransaction?` `0.2.44` — Explicit journal group; null keeps one entry per call.
 
 ## BuildRefusal — Why an edit changed nothing.
@@ -452,7 +452,7 @@ enum: Replace, Merge
 - `Template { get; init; } -> Guid` — The GUID of the prop's template.
 - `TemplateName { get; init; } -> string` — The name of the prop's template.
 
-## PlacementCheck `upcoming` — An item placed at a spot, checked the way the game's build cursor checks it before it places the item: the boxes it tests and what the game's zone checks found...
+## PlacementCheck `0.2.45` — An item placed at a spot, checked the way the game's build cursor checks it before it places the item: the boxes it tests and what the game's zone checks found...
 - `BoundsMax { get; init; } -> WorldPosition` — The placement box's high corner.
 - `BoundsMin { get; init; } -> WorldPosition` — The placement box's low corner: the item's `equipment.placementAABBmin/max` turned by the rotation, at the position...
 - `BuildZoneRequired { get; init; } -> bool` — The item's `equipment.buildZoneRequired`: the game places it only inside a player base's build zone (not checked...
@@ -469,7 +469,7 @@ enum: Replace, Merge
 - `WaterAllowed { get; init; } -> bool` — The item's `equipment.cursorConfig.allowWaterPlacement`: the game places it in water.
 - `Zones { get; init; } -> PlacementZones` — Everything the game's zone checks found.
 
-## PlacementZones `upcoming` — What the game's placement-zone checks found for a box (`Build.CheckPlacementZones`).
+## PlacementZones `0.2.45` — What the game's placement-zone checks found for a box (`Build.CheckPlacementZones`).
 enum: None, NoBuild, NoBuildStrict, OutsidePlayableArea
 
 ## PlaceOnceRecord — A PlaceOnce record (one per key, per mod, per world).
@@ -588,8 +588,8 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 - `PropsRemoved { get; init; } -> int` — Props removed by this reversal.
 - `PropsRestored { get; init; } -> int` — Props restored by this reversal.
 - `Reason { get; init; } -> string` `0.2.44` — Why `UndoResult.Complete` is false, in words (cells left alone, a prop that changed since, a prop put back without...
-- `WaterMissing { get; init; } -> double` `upcoming` — Recorded full-cell volume that could not be restored after flow, drainage or a refusal.
-- `WaterRestored { get; init; } -> double` `upcoming` — Full-cell volume restored (added or removed) by this reversal.
+- `WaterMissing { get; init; } -> double` `0.2.45` — Recorded full-cell volume that could not be restored after flow, drainage or a refusal.
+- `WaterRestored { get; init; } -> double` `0.2.45` — Full-cell volume restored (added or removed) by this reversal.
 
 ## Voxel — One voxel cell as the game stores it (a 0.5 m cube on svn 1285601): `Voxel.Material` and `Voxel.Fill` 0..255 (255 = solid; values between place the surface inside the...
 - `Voxel()`
@@ -614,7 +614,7 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 - `SizeZ { get; } -> double` — The grid's extent along z in metres: `VoxelGrid.CellsZ` times `VoxelGrid.CellSize`.
 - `TileCells { get; init; } -> int` — The size of a streaming tile in cells along x (the game streams 128 m tiles around players and bases).
 
-## Water `upcoming` — Simulated water, not voxel materials.
+## Water `0.2.45` — Simulated water, not voxel materials.
 - `static Available { get; } -> bool` — Whether the Build water API and its voxel/water readers and native writes are present.
 - `static BehaviourOf(byte material) -> WaterBehaviour` — Reads the current WaterWorldResource and its reflected enum by name; Unknown if unavailable or unfamiliar.
 - `static Clear(CellBox box, WaterOptions? options = null) -> Task<WaterResult>` — Clears water inside the box with the game's altar operation, sliced by column.
@@ -624,10 +624,10 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 - `static Pour(WorldPosition at, double cells, double radius = 0.5, WaterOptions? options = null) -> Task<WaterResult>` — Calls the game's Add with a full-cell volume and radius in metres.
 - `const UnitsPerCell = 256 -> int` — Internal water units in one full voxel cell.
 
-## WaterBehaviour `upcoming` — How a voxel material treats simulated water.
+## WaterBehaviour `0.2.45` — How a voxel material treats simulated water.
 enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
 
-## WaterColumn `upcoming` — A sampled water column; array entries cover consecutive cells from Box.Y, quantized to 1/256 cell.
+## WaterColumn `0.2.45` — A sampled water column; array entries cover consecutive cells from Box.Y, quantized to 1/256 cell.
 - `WaterColumn(bool Ok, string Reason, CellBox Box, IReadOnlyList<ushort> Units)`
 - `Box { get; init; } -> CellBox` — One XZ column and its half-open height range.
 - `Cells { get; } -> double` — Sampled full-cell volume.
@@ -636,7 +636,7 @@ enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
 - `Reason { get; init; } -> string` — Plain refusal reason; empty on success, never null.
 - `Units { get; init; } -> IReadOnlyList<ushort>` — Read-only sampled units, 0 to UnitsPerCell per cell; empty on refusal.
 
-## WaterOptions `upcoming` — Settings for a simulated-water edit.
+## WaterOptions `0.2.45` — Settings for a simulated-water edit.
 - `Actor { get; init; } -> EntityId` — Player for protection checks and history ownership; none means the calling mod.
 - `BasePermission { get; init; } -> Func<PlayerBase, bool>?` — Optional additional check on every touched base (including with InBases).
 - `ColumnsPerStep { get; init; } -> int` — Maximum columns processed before yielding to the next update (1 or more, no upper limit).
@@ -647,7 +647,7 @@ enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
 - `LoadTimeout { get; init; } -> TimeSpan` — Maximum wait for each missing chunk or refused water read.
 - `Transaction { get; init; } -> BuildTransaction?` — Optional explicit journal group, with the same actor/caller.
 
-## WaterResult `upcoming` — Outcome of a water edit; counts include successful work before a partial refusal.
+## WaterResult `0.2.45` — Outcome of a water edit; counts include successful work before a partial refusal.
 - `WaterResult(bool Ok, string Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId)`
 - `CellsAdded { get; init; } -> double` — Full-cell volume added.
 - `CellsRemoved { get; init; } -> double` — Full-cell volume removed.

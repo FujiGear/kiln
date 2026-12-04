@@ -117,7 +117,7 @@ enum: Right, Left, Bottom
 enum: Left, Right, Top, Bottom
 
 ## EntityScreenKind `0.2.35` — A game screen about an entity that `Ui.OpenEntityScreen` opens for the local player: the screen the game opens itself when the player talks to that NPC or uses that...
-enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, FlameAltar `0.2.36`, AltarUpgrade `upcoming`, FlameUpgrade `upcoming`, AltarDeactivate `upcoming`, AltarReskill `upcoming`, AltarItemPickup `upcoming`
+enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, FlameAltar `0.2.36`, AltarUpgrade `0.2.45`, FlameUpgrade `0.2.45`, AltarDeactivate `0.2.45`, AltarReskill `0.2.45`, AltarItemPickup `0.2.45`
 
 ## EntityScreenNavEnd `0.2.44` — Why a navigation session ended (`EntityScreenSession.EndReason`).
 enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
@@ -135,11 +135,11 @@ enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
 - `Reason { get; } -> string?` — Why it did not open, in words; null when `EntityScreenOpenResult.Ok`.
 - `Refusal { get; init; } -> EntityScreenRefusal` — Why the game did not show it; `EntityScreenRefusal.None` when it did.
 - `Screen { get; init; } -> EntityScreenKind` — The screen asked for.
-- `ServerConfirmed { get; } -> bool` `upcoming` — True when the server checked this open and said yes before the game showed it: always for an opened chest, factory...
+- `ServerConfirmed { get; } -> bool` `0.2.45` — True when the server checked this open and said yes before the game showed it: always for an opened chest, factory...
 - `Target { get; init; } -> EntityId` — The entity it was about.
 
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
-enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`, Protected `upcoming`
+enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`, Protected `0.2.45`
 
 ## EntityScreenSession `0.2.44` — A mod's navigation session over an NPC's or a station's crafting screen (`Ui.OpenEntityScreenSession`): the mod's `EntityScreenSession.Entries` in the screen's top...
 - `DisplayName { get; } -> string` — The session in words, for a log; never null.
@@ -292,7 +292,7 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 - `SelectedWeapon { get; init; } -> UiItemView?` — The selected weapon; null when none is selected.
 - `Session { get; init; } -> ulong` — The client session of the capture.
 
-## GpuFrameClock `upcoming` — The game's GPU frame clock (`Render.GpuFrames`): the frame counters on the game's own graphics device, read as they are.
+## GpuFrameClock `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the frame counters on the game's own graphics device, read as they are.
 - `GpuFrameClock()`
 - `GpuFrameClock(bool Available, long Next, long Submitted, long Completed, int FramesInFlight, string Detail)`
 - `Available { get; init; } -> bool` — The numbers are the game's own.
@@ -516,9 +516,9 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `const FacesCapability = "ui.world_faces" -> string` `0.2.44` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
 - `static FaceStats { get; } -> WorldFaceStats?` `0.2.44` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
 - `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
-- `static GpuFrames { get; } -> GpuFrameClock` `upcoming` — The game's GPU frame clock now (`GpuFrameClock`): Available with the game's numbers, or not with the reason in...
-- `static GpuFramesAvailable { get; } -> bool` `upcoming` — `Render.GpuFramesCapability` is available now.
-- `const GpuFramesCapability = "render.gpu_frames" -> string` `upcoming` — The game's GPU frame clock (`Render.GpuFrames`): the sigdb feature that finds the game's frame counters on this...
+- `static GpuFrames { get; } -> GpuFrameClock` `0.2.45` — The game's GPU frame clock now (`GpuFrameClock`): Available with the game's numbers, or not with the reason in...
+- `static GpuFramesAvailable { get; } -> bool` `0.2.45` — `Render.GpuFramesCapability` is available now.
+- `const GpuFramesCapability = "render.gpu_frames" -> string` `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the sigdb feature that finds the game's frame counters on this...
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
 - `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.

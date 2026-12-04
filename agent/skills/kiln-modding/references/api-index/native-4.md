@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.44): part 4 of 4
+# Native ABI rows (mod API 0.2.45): part 4 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -142,8 +142,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiApi.window_state` @1088 `0.2.23` — Additive size-guarded tail (0.2.0-dev.31.16, GitHub issue 149; check header.size >= offsetof(KilnUiApi...
 - kiln_ui.h `KilnUiApi.claim_back` @1096 `0.2.35` — Additive size-guarded tail (0.2.0-dev.32.2, the Kiln shell's Back stack; check header.size >=...
 - kiln_ui.h `KilnUiApi.chat_lines` @1104 `0.2.39` — Additive size-guarded tail (GitHub issue 44 phase 2; check header.size >= offsetof(KilnUiApi, chat_lines)...
-- kiln_ui.h `KilnUiApi.draw_scope_begin` @1112 `upcoming` — Additive size-guarded tail (0.2.0-dev.32.17; check header.size >= offsetof(KilnUiApi, draw_scope_end) +...
-- kiln_ui.h `KilnUiApi.draw_scope_end` @1120 `upcoming`
+- kiln_ui.h `KilnUiApi.draw_scope_begin` @1112 `0.2.45` — Additive size-guarded tail (0.2.0-dev.32.17; check header.size >= offsetof(KilnUiApi, draw_scope_end) +...
+- kiln_ui.h `KilnUiApi.draw_scope_end` @1120 `0.2.45`
 ### KilnUiTickApi — 32 bytes
 - kiln_ui.h `KilnUiTickApi.subscribe` @8
 - kiln_ui.h `KilnUiTickApi.unsubscribe` @16

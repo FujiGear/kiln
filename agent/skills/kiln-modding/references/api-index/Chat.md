@@ -16,7 +16,7 @@
 - `static Players() -> ArgumentType` — Like `Arg.Player`, plus `@a` (every player in game) and filtered selectors (`@a[distance=..30]`, `@r[limit=2]`).
 - `static Position() -> ArgumentType` — Three coordinates "x y z" in metres; `~` or `~5` is relative to the player running the command.
 - `static String() -> ArgumentType` — One word, or "a quoted text".
-- `static Suggest(Func<string, CommandSource, IEnumerable<string>> suggest) -> ArgumentType` `upcoming` — One word, as `Arg.Word`, with suggestions that `suggest` makes while the player types: a fresh list at each...
+- `static Suggest(Func<string, CommandSource, IEnumerable<string>> suggest) -> ArgumentType` `0.2.45` — One word, as `Arg.Word`, with suggestions that `suggest` makes while the player types: a fresh list at each...
 - `static TimeOfDay() -> ArgumentType` — A time of day: "7", "7.5", "07:30", "7pm", "noon", "midnight", "dawn", "dusk".
 - `static Word() -> ArgumentType` — One word (no spaces).
 

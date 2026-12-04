@@ -149,7 +149,7 @@ enum: Start, Stop
 - `static Talk(QuestHolder h, string? npc = null) -> ConversationResult` — A player talks to the NPC near them (or, for a synthetic holder, the one named): a conversation, or the quests that...
 - `static View(QuestHolder h) -> ConversationView?` — What a holder is being shown; null when no conversation is open.
 
-## ExperienceWithheldEvent `upcoming` — The experience guard (`KnowledgeScope.WithholdExperience`) kept XP from a player: for which knowledge id, and how much when Kiln can tell.
+## ExperienceWithheldEvent `0.2.45` — The experience guard (`KnowledgeScope.WithholdExperience`) kept XP from a player: for which knowledge id, and how much when Kiln can tell.
 - `Amount { get; } -> uint` — The XP kept: a quest reward's amount as the game resolved it; for knowledge XP, the amount the game's balancing...
 - `AmountKnown { get; } -> bool` — True when `ExperienceWithheldEvent.Amount` and `ExperienceWithheldEvent.Source` are known: for a quest reward whose...
 - `Category { get; } -> KnowledgeCategory` — What the game's data uses `ExperienceWithheldEvent.KnowledgeId` for (`KnowledgeObjectInfo.Category`)...
@@ -348,7 +348,7 @@ enum: Npcs, Quests, Queries
 enum: Waiting, Running, Done, Cancelled, PlayerLeft, Failed
 
 ## KnowledgeCategory `0.2.41` — What the game's own data uses a knowledge id for (`KnowledgeObjectInfo.Category`, `Knowledge.ObjectsIn`).
-enum: Unknown, QuestStep, QuestReward, WorldQuestTwin, DialogueLine, DialogueOutcome, ShroudRoot, ElixirWell, Obelisk, Lore, JournalCollection, Spire, FlameShrine, Achievement, Item, Recipe, Discovery `upcoming`
+enum: Unknown, QuestStep, QuestReward, WorldQuestTwin, DialogueLine, DialogueOutcome, ShroudRoot, ElixirWell, Obelisk, Lore, JournalCollection, Spire, FlameShrine, Achievement, Item, Recipe, Discovery `0.2.45`
 
 ## KnowledgeCategoryReport `0.2.41` — The coverage of the categories (`Knowledge.Categories`).
 - `KnowledgeCategoryReport(KnowledgeCategoryState State, string Reason, int WorldObjects, int PlayerObjects, IReadOnlyDictionary<KnowledgeCategory, int> World, IReadOnlyDictionary<KnowledgeCategory, int> Player, IReadOnlyList<KnowledgeCategorySource> Sources, double Seconds)`
