@@ -69,6 +69,7 @@ public static partial class Build
                 ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than the block API");
         else if (BuildNative.Zones(T) == null)
             ServiceCaps.LowerOff(PlacementCapability, CapabilityReason.ServiceOlder, "kiln.build is older than the placement checks (0.2.0-dev.32.17)");
+        else ServiceCaps.TakeBackOff(PlacementCapability);  // decided again from the table of now (a test kit's grows)
     }
 
     private static KilnUnavailableException Unavailable()

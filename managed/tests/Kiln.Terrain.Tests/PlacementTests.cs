@@ -72,6 +72,40 @@ public sealed class PlacementTests
     }
 
     [Fact]
+    public void ATableThatGrowsBetweenHarnessesHasThePlacementChecksAgain()
+    {
+        // the kit's registry binding outlives a harness: what kiln.build lowered for an older table must not outlive it
+        foreach (var older in new Action<bool>[] { _ => FakeBuildTable.BlockRows(false), FakeBuildTable.BlockRows })
+        {
+            older(true);  // 136 bytes (older than the block API), then 184 (the block API, no zone_query)
+            try
+            {
+                using var kit = new KilnHarness(); kit.Step(2);
+                kit.Capabilities.Override(Build.PlacementCapability, true, "switched on by the test: the table alone must refuse");
+                kit.Run(() =>
+                {
+                    Assert.False(Build.PlacementAvailable);
+                    Assert.Throws<KilnUnavailableException>(() => Build.CheckPlacementZones(default, default, default, default));
+                });
+            }
+            finally { FakeBuildTable.BlockRows(false); }
+        }
+        FakeBuildTable.ZoneRows(true);
+        try
+        {
+            using var kit = new KilnHarness(); kit.Step(2);
+            kit.Capabilities.Override(Build.PlacementCapability, true, "the fake table has zone_query");
+            kit.Run(() =>
+            {
+                Assert.True(Build.PlacementAvailable);
+                Assert.Equal(PlacementZones.None, Build.CheckPlacementZones(default, default, default, default));
+                Assert.Equal(1, FakeBuildTable.ZoneCalls);
+            });
+        }
+        finally { FakeBuildTable.ZoneRows(false); }
+    }
+
+    [Fact]
     public void TheFeatureOffOnThisBuildIsUnavailable()
     {
         FakeBuildTable.ZoneRows(true);
