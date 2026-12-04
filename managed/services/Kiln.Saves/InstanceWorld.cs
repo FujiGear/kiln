@@ -91,6 +91,12 @@ internal interface IInstanceWorld
     /// inventory is not initialized yet (<paramref name="initialized"/> false).</summary>
     IReadOnlyList<InstanceItem> ReadHolder(EntityId holder, out bool initialized);
 
+    /// <summary>Whether the holder entity still has its inventory. False once the entity is gone: a player's entity at its
+    /// leave's teardown, while kiln.players' list may still show the player in game (the list is a step old, and a hosted
+    /// world paused at its pause menu does not step between the leave save and the shutdown save).</summary>
+    /// <exception cref="KilnUnavailableException">The reads cannot answer right now.</exception>
+    bool HasInventory(EntityId holder);
+
     /// <summary>Counted: the item is followed until every handle is disposed or it is gone.</summary>
     IDisposable Follow(ItemInstanceRef item);
 

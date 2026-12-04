@@ -119,8 +119,10 @@ internal sealed class SavedRecord
 
 /// <summary>A player's inventory as one state the client may bring back as its character file: the join of the current
 /// visit, or a save after it. Item entity -> flat slot; null for a save that could not read the inventory (blind: a record
-/// with such a state is never attached by its slot). Session memory: entity ids belong to this visit.</summary>
-internal sealed record InventoryState(uint Id, EntityId Entity, Dictionary<uint, int>? SlotOf);
+/// with such a state is never attached by its slot). <paramref name="Known"/>: in a blind state, the items with data the
+/// save did read in this inventory (item entity -> flat slot), so that state's file holds them; the rest of its list is not
+/// known. Session memory: entity ids belong to this visit.</summary>
+internal sealed record InventoryState(uint Id, EntityId Entity, Dictionary<uint, int>? SlotOf, Dictionary<uint, int>? Known = null);
 
 /// <summary>Who a holder is across sessions: a world holder's template and position, or a player's character.</summary>
 internal readonly record struct HolderKey(HolderKind Kind, Guid Template, WorldPosition Position, bool Mobile, CharacterKey Character)
@@ -661,6 +663,7 @@ internal sealed partial class InstanceStore
         try
         {
             identity = HolderOf(w, to.Holder);
+            if (LeftByTeardown(w, live, to, identity)) return;
         }
         catch (KilnUnavailableException)
         {
@@ -669,6 +672,32 @@ internal sealed partial class InstanceStore
         var same = to.Holder == live.Place.Holder;
         live.Place = to;
         live.Holder = Kept(live.Holder, same, identity);
+    }
+
+    /// <summary>A player's item read in a holder without identity while the player's entity has no inventory any more: the
+    /// leave's teardown, not a move. The player entity goes first (its item entities live on until the next step), and an
+    /// item in a bag the player wore then reads as in the bag's own inventory (a player's log, 2026-12-04: the shutdown save
+    /// after a quit found an item "in entity 8452: the holder has no persistent identity", 8452 being in the player's worn
+    /// links). It keeps its place with the player, as an item placed nowhere does.</summary>
+    /// <exception cref="KilnUnavailableException">The reads cannot tell now.</exception>
+    private static bool LeftByTeardown(IInstanceWorld w, LiveItem live, InstancePlace to, in HolderIdentity identity) =>
+        live.Holder.Kind == HolderKind.Player && identity.Kind == HolderKind.None && !live.Place.Holder.IsNone &&
+        to.Holder != live.Place.Holder && !w.HasInventory(live.Place.Holder);
+
+    /// <summary><see cref="LeftByTeardown"/> for the last place of an item that went: the tracker's last read, which saw the
+    /// item in the worn bag (kiln.items reports the move before Kiln.Saves keeps the place). False when the reads cannot
+    /// tell.</summary>
+    private bool LeftByTeardownAt(LiveItem live, InstancePlace last)
+    {
+        if (_world is not { } w || live.Holder.Kind != HolderKind.Player || last.Holder == live.Place.Holder) return false;
+        try
+        {
+            return LeftByTeardown(w, live, last, HolderOf(w, last.Holder));
+        }
+        catch (KilnUnavailableException)
+        {
+            return false;
+        }
     }
 
     /// <summary>A holder identity read again. While the item stays in the same holder entity (ids are never used twice in a
@@ -689,7 +718,9 @@ internal sealed partial class InstanceStore
         if (LiveOf(item) is not { } live) return;
         _live.Remove(item.Entity.Id.Value);
         Unfollow(live);
-        if (!last.Holder.IsNone) live.Place = last;  // an unplaced last read keeps the last placed location
+        // An unplaced last read keeps the last placed location; so does a last read in a worn bag's own inventory after the
+        // player's entity went (the teardown, as in OnMoved), so the record keeps the states of the player's inventory.
+        if (!last.Holder.IsNone && !LeftByTeardownAt(live, last)) live.Place = last;
         if (live.Holder.Kind == HolderKind.Player)
         {
             if (live.Holder.Character.IsNone || live.Holder.Character.IsAccountOnly)
@@ -990,20 +1021,22 @@ internal sealed partial class InstanceStore
         while (e.States.Count > PlayerStatesKept) e.States.RemoveAt(0);
     }
 
-    /// <summary>A save read a player's inventory (or could not: <paramref name="items"/> null): one more state the client
-    /// may bring back.</summary>
-    private static void AddState(HolderEntry e, uint id, EntityId entity, IReadOnlyList<InstanceItem>? items)
+    /// <summary>A save read a player's inventory (or could not: <paramref name="items"/> null, with the items it did read
+    /// there in <paramref name="known"/>): one more state the client may bring back.</summary>
+    private static void AddState(HolderEntry e, uint id, EntityId entity, IReadOnlyList<InstanceItem>? items, Dictionary<uint, int>? known = null)
     {
         // the second staging of a save replaces the first; a blind second staging keeps a first that read
         if (items is null && e.States.Any(st => st.Id == id && st.SlotOf is not null)) return;
         e.States.RemoveAll(st => st.Id == id);
-        e.States.Add(new InventoryState(id, entity, items?.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot)));
+        e.States.Add(new InventoryState(id, entity, items?.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot), items is null ? known : null));
         Trim(e);
     }
 
     /// <summary>What a record of this item in this holder is written with: its newest observation in this holder (slot and
     /// seen from one read; none when no save read it here), and for a player its slot at every other state of the visit
-    /// the client may bring back.</summary>
+    /// the client may bring back: -1 not there, <see cref="InstanceMatcher.NotReadSlot"/> not known (a save that read
+    /// neither the inventory nor the item there; a Kiln before 0.2.0-dev.32.18 wrote <see cref="InstanceMatcher.LegacyNotReadSlot"/>).
+    /// A state whose list was not read but which read the item there gives its slot, with no witness.</summary>
     private static (uint Seen, int Slot, List<(uint Seen, int Slot)> Alt) Observe(LiveItem live, HolderEntry e)
     {
         var seen = ReferenceEquals(live.SeenEntry, e) ? live.Seen : 0;
@@ -1012,7 +1045,9 @@ internal sealed partial class InstanceStore
         if (e.Key.Kind == HolderKind.Player)
             foreach (var st in e.States)
                 if (st.Entity == live.Place.Holder && st.Id != seen)
-                    alt.Add((st.Id, st.SlotOf is null ? -2 : st.SlotOf.TryGetValue(live.Ref.Entity.Id.Value, out var at) ? at : -1));
+                    alt.Add((st.Id, st.SlotOf is null
+                        ? st.Known is { } known && known.TryGetValue(live.Ref.Entity.Id.Value, out var read) ? read : InstanceMatcher.NotReadSlot
+                        : st.SlotOf.TryGetValue(live.Ref.Entity.Id.Value, out var at) ? at : -1));
         return (seen, slot, alt);
     }
 
@@ -1152,7 +1187,9 @@ internal sealed partial class InstanceStore
     {
         h.Matched = true;
         var recs = h.Records.ToArray();
-        var input = recs.Select(r => new MatchRecord(r.Slot, r.Fields.Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alt.Count > 0 ? r.Alt : null)).ToArray();
+        // A player's record set aside before 0.2.0-dev.32.18 only for a state that was not read is checked once more.
+        var input = recs.Select(r => new MatchRecord(r.Slot, r.Fields.Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alt.Count > 0 ? r.Alt : null,
+            Retry: r.Aside && h.Key.Kind == HolderKind.Player && r.Reason == InstanceMatcher.LegacyUnreadReason)).ToArray();
         var now = items.Select(i => new MatchItem(i.Place.FlatSlot, i.Fields, LiveOf(i.Ref) is not null)).ToArray();
         uint? trusted = h.Key.Kind == HolderKind.World && _loadedMatch is DataMatch.Exact or DataMatch.Staged ? _loadedGeneration : null;
         // Rule 1 also needs the holder's items as the loader made them in this session (nothing swapped or brought in
@@ -1175,12 +1212,16 @@ internal sealed partial class InstanceStore
         // Only the newest loaded data can vouch for all the states the client may bring.
         var slotMatch = asMade && (h.Key.Kind == HolderKind.World || _playerGenerationTrusted);
         var outcomes = InstanceMatcher.Match(input, h.Witness, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World);
-        int attached = 0, aside = 0, parked = 0;
+        int attached = 0, aside = 0, parked = 0, retried = 0;
         foreach (var o in outcomes)
         {
             var r = recs[o.Record];
             switch (o.Kind)
             {
+                case MatchKind.AlreadyAside when input[o.Record].Retry:
+                    r.Reason = o.Reason;  // checked once: it stays aside as before, unannounced
+                    retried++;
+                    break;
                 case MatchKind.AttachExact:
                 case MatchKind.AttachMoved:
                     h.Records.Remove(r);
@@ -1221,6 +1262,7 @@ internal sealed partial class InstanceStore
         var player = h.Key.Kind == HolderKind.Player;
         SavesRuntime.Log(aside > 0 ? LogLevel.Warn : player && recs.Length > 0 ? LogLevel.Info : LogLevel.Debug,
             $"Kiln.Saves: instance data of {h.Describe} (entity {h.Bound}): {attached} attached, {parked} waiting, {aside} set aside" +
+            $"{(retried > 0 ? $", {retried} set aside earlier still aside after a check" : "")}" +
             $"{(trusted is not null ? $" (generation {trusted} is the world file's own)" : "")}" +
             $"{(asMade ? player ? $"; as loaded: {order}" : "" : $"; not as loaded: {order}")}");
         return asMade;
@@ -1493,17 +1535,21 @@ internal sealed partial class InstanceStore
                     OnGone(live.Ref, live.Place, w!.Step);
                     continue;
                 }
-                // "exists, placed nowhere" (its holder's teardown): it keeps its last placed location and its old observation
+                // "exists, placed nowhere" (its holder's teardown): it keeps its last placed location and its old observation;
+                // so does a player's item that the teardown left in a worn bag's own inventory
                 if (now is { } n && !n.Place.Holder.IsNone)
                 {
                     try
                     {
                         var identity = HolderOf(w!, n.Place.Holder);
-                        var same = n.Place.Holder == live.Place.Holder;
-                        live.Place = n.Place;
-                        live.Fields = n.Fields;
-                        live.Holder = Kept(live.Holder, same, identity);
-                        live.Fresh = true;
+                        if (!LeftByTeardown(w!, live, n.Place, identity))
+                        {
+                            var same = n.Place.Holder == live.Place.Holder;
+                            live.Place = n.Place;
+                            live.Fields = n.Fields;
+                            live.Holder = Kept(live.Holder, same, identity);
+                            live.Fresh = true;
+                        }
                     }
                     catch (KilnUnavailableException)
                     {
@@ -1542,6 +1588,7 @@ internal sealed partial class InstanceStore
                 : EntryForWrite(holder, key, identity.Name, identity.Visit);
             uint obs = 0;
             var blind = !reads;  // the reads could not answer: this save may have sent a file Kiln could not read
+            Dictionary<uint, int>? known = null;
             if (reads && items.Any(i => i.Fresh))
             {
                 try
@@ -1566,13 +1613,15 @@ internal sealed partial class InstanceStore
                 {
                     obs = 0;
                     blind = true;
+                    // the list could not be read, but these items were read in this inventory now: that file holds them
+                    known = items.Where(i => i.Fresh && i.Place.Holder == holder).ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot);
                 }
             }
             // A player whose inventory could not be read: this save may send a file Kiln never saw. (Not when the entity
             // is gone: nothing is sent to a client whose player entity was destroyed.)
             if (key.Kind == HolderKind.Player && obs == 0 && blind)
             {
-                AddState(entry, gen, holder, null);
+                AddState(entry, gen, holder, null, known);
                 playersRead.Add(group);
             }
             foreach (var live in items.OrderBy(i => i.Place.FlatSlot))
@@ -1614,7 +1663,15 @@ internal sealed partial class InstanceStore
                         // not initialized yet: the file this save sends is the one the client joined with; the join read
                         // drops this blind state, as nothing can move before the inventory is there
                         list = w.ReadHolder(entity, out var initialized);
-                        if (!initialized) list = null;
+                        if (!initialized)
+                        {
+                            // No inventory at all: the entity is gone (its leave's teardown) while kiln.players' list, a
+                            // step old, still shows the player. Nothing is sent to that client, so this save is no state it
+                            // may come back as. A world hosted offline, paused at its menu, runs the leave save and the
+                            // shutdown save in one step (a player's log, 2026-12-04: both at step 149740).
+                            if (!w.HasInventory(entity)) continue;
+                            list = null;
+                        }
                     }
                     catch (KilnUnavailableException)
                     {
