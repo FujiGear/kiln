@@ -19,6 +19,7 @@ internal static unsafe class RulesCaps
         "rules.player_compass", "rules.player_nameplate", "rules.player_near", "rules.player_near_extra",
         "rules.no_glider", "rules.fall_speed",  // since 0.2.0-dev.32.12
         "rules.active_altar_placement", "rules.active_altar_removal",
+        "rules.tool_radius", "rules.mine_any",  // since 0.2.0-dev.32.16
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
@@ -34,6 +35,10 @@ internal static unsafe class RulesCaps
         var hooks = RulesNative.Hooks;
         ReportAltarHook(hooks, RulesNative.HookActiveAltarPlacement, "rules.active_altar_placement");
         ReportAltarHook(hooks, RulesNative.HookActiveAltarRemoval, "rules.active_altar_removal");
+        if (RulesNative.T != null)
+            foreach (var id in ToolTuningOff(hooks))
+                ServiceCaps.LowerOff(id, CapabilityReason.Faulted,
+                    "kiln.rules did not install the hook: this build's impact layout or kiln.types' names did not read as expected (the status detail says which)");
         ServiceCaps.Report("rules.view_ranges", ViewRangesAvailable(hooks) ? CapabilityState.Available : CapabilityState.Unavailable,
             ViewRangesAvailable(hooks) ? CapabilityReason.None : RulesNative.T == null ? CapabilityReason.ServiceOlder : CapabilityReason.SymbolMissing,
             ViewRangesDetail(hooks));
@@ -44,6 +49,16 @@ internal static unsafe class RulesCaps
         if (RulesNative.T != null && (hooks & bit) == 0)
             ServiceCaps.LowerOff(id, CapabilityReason.Faulted,
                 "the native rules hook or its item layout is unavailable");
+    }
+
+    /// <summary>The tool tuning rows whose hook is not installed (since 0.2.0-dev.32.16): sigdb may resolve them while the
+    /// install refuses (another impact layout, a kiln.types name missing, rules.dig off for mine-any).</summary>
+    internal static string[] ToolTuningOff(uint hooks)
+    {
+        var off = new List<string>(2);
+        if ((hooks & RulesNative.HookToolRadius) == 0) off.Add(Rules.ToolRadiusCapability);
+        if ((hooks & RulesNative.HookMineAny) == 0) off.Add(Rules.MineAnyMaterialCapability);
+        return off.ToArray();
     }
 
     internal static bool ViewRangesAvailable(uint hooks) =>

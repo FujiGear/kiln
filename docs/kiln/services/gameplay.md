@@ -248,7 +248,11 @@ Since 0.2.0-dev.31.33 (mod API 0.2.30): event kinds `KILN_GAMEPLAY_TRANSFER` (14
 
 C table (v1): `subscribe(owner, kinds_mask, fn, user)` (callback per event with a verdict; kind 0 = per-step interest
 poll), `unsubscribe`, `zone_add/update/remove`, `zone_denies`, `inject`, `watch`, `status`, `recipe`,
-`workshop_recipes`. See the header for each event's fields.
+`workshop_recipes`. See the header for each event's fields. Since 0.2.0-dev.32.16 the table ends with
+`zone_denies_sphere(player, center, radius, action, out_zone)` (check `header.size`): whether any zone denying `action`
+to the player overlaps a sphere (touching counts; a radius that is not a finite positive number answers true with no
+zone). It reads the same published zone snapshot as the hooks, so it may be called on the tick thread or from a game
+worker thread inside the step. kiln.rules' tool radius uses it so a larger hit never reaches into a zone.
 
 ## Cost
 

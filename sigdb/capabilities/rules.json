@@ -556,12 +556,12 @@
         {
           "symbol": "rules/TerrainDamage",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1497"
+          "at": "native/services/rules/rules.cpp:1559"
         },
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "observe",
-          "at": "native/services/rules/rules.cpp:1498"
+          "at": "native/services/rules/rules.cpp:1560"
         }
       ],
       "writes": [
@@ -577,18 +577,18 @@
             "gameplay/impact.arg_stride"
           ],
           "literals": [
-            "native/services/rules/rules.cpp:923 damage result {u8 error; u32; float damage at +8}"
+            "native/services/rules/tool_tuning.h:281 damage result {u8 error; u32; float damage at +8}"
           ],
-          "at": "native/services/rules/rules.cpp:928"
+          "at": "native/services/rules/rules.cpp:978"
         }
       ],
       "api": [
         "PlayerRules.DigDamage"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp:884-895",
-        "native/services/rules/rules.cpp:904-933",
-        "native/services/rules/rules.cpp:1494-1499"
+        "native/services/rules/rules.cpp:917-946",
+        "native/services/rules/rules.cpp:960-982",
+        "native/services/rules/rules.cpp:1556-1563"
       ],
       "note": "The TerraformImpact detour only records the player on a thread_local (observe); it is installed before kiln.gameplay's own steering hook on the same function."
     },
@@ -1134,6 +1134,69 @@
         "native/services/rules/creative.cpp:103-166",
         "native/services/rules/creative.cpp:351-356"
       ]
+    },
+    "rules.mine_any": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "features": [
+          "rules.dig"
+        ],
+        "capabilities": [
+          "kiln.rules",
+          "kiln.types"
+        ],
+        "enums": [
+          "keen::HardnessCategory.Soft",
+          "keen::HardnessCategory.SlightlyHard",
+          "keen::HardnessCategory.ModeratelyHard",
+          "keen::HardnessCategory.Hard",
+          "keen::HardnessCategory.VeryHard",
+          "keen::HardnessCategory.Unbreakable"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/TerrainDamage",
+          "mode": "steer",
+          "at": "native/services/rules/rules.cpp:970"
+        }
+      ],
+      "writes": [
+        {
+          "what": "for a player whose rule set has MINE_ANY, a terrain damage result that dealt nothing is replaced by the game's own answer for the hardest softer category that deals damage (asked through the same function); nothing softer deals damage = the game's answer",
+          "via": [
+            "rules/TerrainDamage"
+          ],
+          "enums": [
+            "keen::HardnessCategory.Soft",
+            "keen::HardnessCategory.VeryHard",
+            "keen::HardnessCategory.Unbreakable"
+          ],
+          "literals": [
+            "native/services/rules/tool_tuning.h:281 damage result {u8 error; u32; float damage at +8}"
+          ],
+          "at": "native/services/rules/tuning.cpp:359-372"
+        }
+      ],
+      "api": [
+        "PlayerRules.MineAnyMaterial",
+        "Rules.MineAnyMaterialAvailable"
+      ],
+      "evidence": [
+        "native/services/rules/rules.cpp:960-982",
+        "native/services/rules/tuning.cpp:235-242",
+        "native/services/rules/tuning.cpp:312-320",
+        "native/services/rules/tuning.cpp:359-372",
+        "native/services/rules/tool_tuning.h:297-308"
+      ],
+      "note": "Since 0.2.0-dev.32.16. Inside rules.dig's TerrainDamage detour (no hook of its own): the result written is always one the game computed. The hardness order comes from keen::HardnessCategory's value names through kiln.types; a value this build does not name is left alone."
     },
     "rules.no_glider": {
       "kind": "sigdb-feature",
@@ -1723,6 +1786,106 @@
         "native/services/rules/rules.cpp:1598-1607"
       ],
       "note": "The same InventoryPay detour also serves free crafting (rules.craft, in items.json) and kiln.stations' craft sources. Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/InventoryPay."
+    },
+    "rules.tool_radius": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules",
+          "kiln.types"
+        ],
+        "enums": [
+          "keen::TerraformingType.Remove",
+          "keen::TerraformingType.Flatten",
+          "keen::TerraformingType.FlattenHorizontal",
+          "keen::TerraformingType.OvergrowthAdd",
+          "keen::TerraformingType.OvergrowthRemove",
+          "keen::TerraformingType.DecayAdd",
+          "keen::TerraformingType.DecayRemove"
+        ],
+        "layouts": [
+          "keen::TerraformingType@size",
+          "keen::ds::impact::DamageTerraformingSetup@size",
+          "keen::ds::impact::DamageTerraformingSetup.softDamage",
+          "keen::ds::impact::DamageTerraformingSetup.slightlyHardDamage",
+          "keen::ds::impact::DamageTerraformingSetup.moderatelyHardDamage",
+          "keen::ds::impact::DamageTerraformingSetup.hardDamage",
+          "keen::ds::impact::DamageTerraformingSetup.veryHardDamage",
+          "keen::WorldTransform@size",
+          "keen::WorldTransform.position"
+        ],
+        "literals": [
+          "native/services/rules/tool_tuning.h:45-49 impact type ids: FNV-1a-32 of the impact type names ecs.EntityId, TerraformingType, impact.DamageTerraformingSetup, float32, WorldTransform (tools/impact/data/types.json)",
+          "native/services/rules/tuning.cpp:334-336 the impact context mirror (abilities/engine.h NativeCtx.data, ImpactVariable.offset and size) checked against arg_base/arg_offset/arg_stride",
+          "native/services/rules/tuning.cpp:56-69 BuildZoneSystem's base list record (72 bytes: box, id, entity, shape at 0x44) as cursor.cpp reads it, checked against build/zone.stride, tools/area.count and tools/area.shape before the link goes in; Kiln's bound of 4096 bases"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gameplay/TerraformImpact",
+          "mode": "steer",
+          "at": "native/services/rules/tuning.cpp:346"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a copy of the Terraforming native's instance data, for the acting player's rule set only: the radius (and the rake's flatten radius) times the factor, the dig's five DamageTerraformingSetup damages times the factor cubed; the continuation runs with a copy of the context pointing at the copy (the program's own data is never written); only when the larger sphere reaches no base the hit's point is outside of (BuildZoneSystem's base list) and no Kiln zone that denies the player terraforming (kiln.gameplay zone_denies_sphere, when kiln.gameplay is loaded): otherwise, or when that cannot be read, the game's own call",
+          "via": [
+            "gameplay/TerraformImpact"
+          ],
+          "constants": [
+            "gameplay/impact.arg_base",
+            "gameplay/impact.arg_offset",
+            "gameplay/impact.arg_stride",
+            "rules/terraform.arg_root",
+            "rules/terraform.arg_type",
+            "rules/terraform.arg_damage",
+            "rules/terraform.arg_range",
+            "rules/terraform.arg_range_flatten",
+            "rules/terraform.arg_transform",
+            "tools/area.access_zones",
+            "tools/area.bases",
+            "tools/area.count",
+            "tools/area.shape",
+            "build/zone.stride"
+          ],
+          "layouts": [
+            "keen::ds::impact::DamageTerraformingSetup@size",
+            "keen::ds::impact::DamageTerraformingSetup.softDamage",
+            "keen::ds::impact::DamageTerraformingSetup.veryHardDamage"
+          ],
+          "enums": [
+            "keen::TerraformingType.Remove",
+            "keen::TerraformingType.Flatten",
+            "keen::TerraformingType.FlattenHorizontal"
+          ],
+          "at": "native/services/rules/tool_tuning.h:171-226"
+        }
+      ],
+      "api": [
+        "PlayerRules.DigRadius",
+        "PlayerRules.RakeRadius",
+        "PlayerRules.OvergrowthRadius",
+        "PlayerRules.DecayRadius",
+        "Rules.ToolRadiusAvailable"
+      ],
+      "evidence": [
+        "native/services/rules/tuning.cpp:191-233",
+        "native/services/rules/tuning.cpp:244-281",
+        "native/services/rules/tuning.cpp:321-354",
+        "native/services/rules/tool_tuning.h:112-275",
+        "native/services/rules/tuning.cpp:146-189",
+        "native/services/rules/tuning.cpp:283-302",
+        "native/services/rules/tool_tuning.h:228-275"
+      ],
+      "note": "Since 0.2.0-dev.32.16. A link of its own (owner kiln.rules.tuning) on gameplay/TerraformImpact, ordered before kiln.tools, kiln.gameplay and kiln.rules: a Kiln tool family's marker stroke (type 0xff) is no TerraformingType value and passes untouched; gameplay's zone check and rules.dig see the scaled call. Every argument is checked by impact type id and size before it is read or scaled; a call whose radius shares a variable with another argument, or whose values are not finite, runs as the game's. Factors are held 0.25..4 natively (tool_tuning.h:87-90); the 1..4 player range is Shaper's choice, not Kiln's. Reach check (review, work-49): a scaled hit never reaches where an unscaled hit at the same point could not; a base or Kiln zone in the way, or anything unreadable, runs the hit at factor 1 (counted in ToolsSkipped, the reason logged once). Off where the base list's names do not resolve (client 26430625, as tools.build_area)."
     },
     "rules.view_ranges": {
       "kind": "managed-row",

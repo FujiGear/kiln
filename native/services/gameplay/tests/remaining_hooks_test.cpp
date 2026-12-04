@@ -276,6 +276,35 @@ int main(int argc,char** argv) {
         uint64_t empty=0; zone.allowed_steam_ids=&empty; uint32_t id=0;
         CHECK(kg::zone_add(77,&zone,&id)==(late ? KILN_ERR_UNAVAILABLE : KILN_OK));
         CHECK(kg::zone_count()==(late ? 0 : 1));
+        if(mode.find("sphere")!=std::string::npos) {
+            // since 0.2.0-dev.32.16: zone_denies_sphere (kiln.rules' tool radius asks whether a scaled hit reaches a zone)
+            CHECK(kg::kTable.header.size>=offsetof(KilnGameplayApi,zone_denies_sphere)+sizeof(void*) && kg::kTable.zone_denies_sphere);
+            const auto reach=[](KilnEntity p,KilnVec3 c,double r,uint32_t action) {
+                uint32_t z=1234; const bool d=kg::kTable.zone_denies_sphere(p,c,r,action,&z); return d ? (z ? z : ~0u) : 0u; };
+            const uint32_t T=KILN_GAMEPLAY_DENY_TERRAFORM;
+            CHECK(reach(5,{13,0,0},4,T)==id);        // the sphere reaches 9 m from the zone's center: inside its 10 m
+            CHECK(reach(5,{13,0,0},3,T)==id);        // touching counts (fail closed)
+            CHECK(reach(5,{13,0,0},2.9,T)==0);
+            CHECK(reach(5,{0,0,0},0.5,T)==id);       // inside
+            CHECK(reach(5,{13,0,0},4,KILN_GAMEPLAY_DENY_BUILD)==0);  // the zone denies terraforming only
+            CHECK(reach(0,{13,0,0},4,T)==0);         // zones restrict players only
+            CHECK(reach(5,{13,0,0},-1,T)==~0u);      // a radius that is not a positive number cannot decide: denied, no zone
+            CHECK(reach(5,{13,0,0},std::nan(""),T)==~0u);
+            KilnGameplayZone box=zone; box.shape=KILN_GAMEPLAY_ZONE_BOX; box.min={100,0,100}; box.max={110,10,110}; uint32_t bid=0;
+            CHECK(kg::zone_add(77,&box,&bid)==KILN_OK);
+            CHECK(reach(5,{95,5,105},5,T)==bid);     // touches the box's face
+            CHECK(reach(5,{95,5,105},4.9,T)==0);
+            CHECK(reach(5,{96,13,105},4.9,T)==0);    // its top edge is 5 m away
+            CHECK(reach(5,{96,13,105},5,T)==bid);
+            KilnGameplayZone cyl=zone; cyl.shape=KILN_GAMEPLAY_ZONE_CYLINDER; cyl.center={200,0,200}; cyl.radius=5; cyl.min={0,0,0}; cyl.max={0,10,0}; uint32_t cid=0;
+            CHECK(kg::zone_add(77,&cyl,&cid)==KILN_OK);
+            CHECK(reach(5,{200,15,200},5,T)==cid);   // above its top
+            CHECK(reach(5,{200,15.1,200},5,T)==0);
+            CHECK(reach(5,{208,5,200},3,T)==cid);    // beside it
+            CHECK(reach(5,{208,5,200},2.9,T)==0);
+            CHECK(reach(5,{208,13,200},2.9,T)==0);   // the rim's edge is 4.24 m away
+            CHECK(reach(5,{208,13,200},4.3,T)==cid);
+        }
     } else if(mode.find("replace")!=std::string::npos) {
         uint8_t guid[16]={1},to[16]={2}; CHECK(kg::hooks_spawn_replace(77,guid,to,1)==KILN_OK);
     } else if(mode.find("filter")!=std::string::npos) CHECK(kg::entity_filter(KILN_GAMEPLAY_ENTITY_ALL)==KILN_OK);

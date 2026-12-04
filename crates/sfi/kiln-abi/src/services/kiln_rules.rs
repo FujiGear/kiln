@@ -39,6 +39,7 @@ pub const KILN_RULES_HOOK_FLY: i32 = 1;
 pub const KILN_RULES_HOOK_GLIDE: i32 = 64;
 pub const KILN_RULES_HOOK_GLIDE_STEER: i32 = 8192;
 pub const KILN_RULES_HOOK_MAP: i32 = 128;
+pub const KILN_RULES_HOOK_MINE_ANY: i32 = 134217728;
 pub const KILN_RULES_HOOK_NOCLIP: i32 = 16384;
 pub const KILN_RULES_HOOK_NO_GLIDER: i32 = 4194304;
 pub const KILN_RULES_HOOK_PAYMENT: i32 = 32768;
@@ -47,6 +48,7 @@ pub const KILN_RULES_HOOK_PLAYER_NAMEPLATE: i32 = 524288;
 pub const KILN_RULES_HOOK_PLAYER_NEAR: i32 = 1048576;
 pub const KILN_RULES_HOOK_PLAYER_NEAR_EXTRA: i32 = 2097152;
 pub const KILN_RULES_HOOK_SHROUD: i32 = 32;
+pub const KILN_RULES_HOOK_TOOL_RADIUS: i32 = 67108864;
 pub const KILN_RULES_HOOK_ZONE: i32 = 16;
 pub const KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL: i32 = 2097152;
 pub const KILN_RULES_IGNORE_BASE_PERMISSIONS: i32 = 32;
@@ -62,6 +64,7 @@ pub const KILN_RULES_KEEP_CONSUMABLES: i32 = 1024;
 pub const KILN_RULES_MAP_DEFAULT: i32 = 0;
 pub const KILN_RULES_MAP_RADIUS: i32 = 1;
 pub const KILN_RULES_MAP_WHOLE: i32 = 2;
+pub const KILN_RULES_MINE_ANY: i32 = 4194304;
 pub const KILN_RULES_NOCLIP: i32 = 16384;
 pub const KILN_RULES_NO_GLIDER: i32 = 1048576;
 pub const KILN_RULES_PLAYER_V1_SIZE: u32 = 24;
@@ -91,6 +94,10 @@ pub struct KilnRulesPlayer {
     pub player_near_distance: f32,
     pub fall_speed: f32,
     pub active_altar_placement: u32,
+    pub dig_radius: f32,
+    pub rake_radius: f32,
+    pub overgrowth_radius: f32,
+    pub decay_radius: f32,
 }
 
 #[repr(C)]
@@ -128,6 +135,9 @@ pub struct KilnRulesStatus {
     pub shroud_held: u64,
     pub glide_changed: u64,
     pub glide_steered: u64,
+    pub tools_scaled: u64,
+    pub tools_skipped: u64,
+    pub mine_any: u64,
 }
 
 #[repr(C)]

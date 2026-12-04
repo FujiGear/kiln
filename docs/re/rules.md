@@ -277,6 +277,47 @@ thread. Kiln notes the impact's player argument (arg 0, read as kiln.gameplay do
 `TerraformImpact`, and multiplies a non-zero damage by the player's `DigDamage`. Zero damage and unbreakable materials
 (no table entry) stay. Explosions pass no player and are never scaled.
 
+### 4.1 Tool radius and "mine any" (since 0.2.0-dev.32.16) **[data] [dis]**
+- **The hit's arguments.** `TerraformImpact` is the impact native `terraforming` (node `Terraforming`, 9 arguments;
+  `tools/impact/data/natives.json`, the vanilla programs' bindings): 0 `root` (`ecs.EntityId`, the acting entity: the
+  argument kiln.gameplay and `rules.dig` read), 1 `transform` (`WorldTransform`), 2 `type` (`TerraformingType`, 1 byte),
+  3 `damage` (`impact.DamageTerraformingSetup`, 20 bytes), 4 `material`, 5 `range`, 6 `rangeAdd`, 7 `rangeFlatten`, 8
+  `specialAbilityGain`. The native reads its argument handles in this order from the handle array (`[rdx + 4 x i]`),
+  each through the program's variable table (`gameplay/impact.arg_base`, `arg_offset`, `arg_stride`, the same
+  constants kiln.gameplay checks). The places 0, 2, 3, 5 and 7 are sigdb constants (`rules/terraform.arg_root`,
+  `arg_type`, `arg_damage`, `arg_range`, `arg_range_flatten`), static on every pinned build. A variable's impact type is
+  FNV-1a-32 of its impact name (`tools/impact/data/types.json`: `ecs.EntityId` `0x737c8f86`, `TerraformingType`
+  `0x4835c9e9`, `impact.DamageTerraformingSetup` `0xc4b5300b`, `float32` `0xe89f7410`); kiln.rules checks each type
+  and size before it reads.
+- **The kinds.** `keen::TerraformingType` (reflection, by name through kiln.types): Remove 0 (the pickaxe's dig), Add 1,
+  Flatten 2 and FlattenHorizontal 3 (the rake; with `rangeFlatten` bound, the flatten edit takes that radius), OvergrowthAdd
+  4, OvergrowthRemove 5, DecayAdd 6, DecayRemove 7. `keen::ds::impact::DamageTerraformingSetup`: `softDamage`,
+  `slightlyHardDamage`, `moderatelyHardDamage`, `hardDamage`, `veryHardDamage` (sint32 each, at 0..16), the table
+  `rules/TerrainDamage` indexes with the material's `keen::HardnessCategory` (Soft 0 to VeryHard 4; Unbreakable 5 has no
+  entry and answers no damage).
+- **Kiln's change** (`native/services/rules/tuning.cpp`, `tool_tuning.h`): a link on `TerraformImpact` (owner
+  `kiln.rules.tuning`, before kiln.tools, kiln.gameplay and kiln.rules) copies the instance data and the context, scales
+  the radius of the kind's factor in the copy (both radii for the rake; for Remove also the five damages by the factor
+  cubed, saturating, a positive damage kept at least 1) and runs the game's code with the copy. The program's own data
+  is never written. A Kiln tool family's stroke (kind 0xff, not a TerraformingType value) passes untouched. Mine any:
+  inside `rules.dig`'s `TerrainDamage` detour, a result with no damage for a player with `MINE_ANY` is asked again with
+  each softer breakable category (by name), hardest first; the first that deals damage is the answer.
+- **Reach check** (review of K10; coordinator decision: protection stays intact). The game's base rule for a player's
+  terraforming is decided at the hit's point (building.md 1.3 "Bases": permission bits, and inside a zone an undo record),
+  and kiln.gameplay's zones at the same point (`zone_check(player, x, y, z)`). A scaled hit runs only when the larger
+  sphere's fixed-point bounds (widened outward) meet no base box (`BuildZoneSystem` at `iter_ctx + tools/area.access_zones`,
+  its list at `tools/area.bases`, records of `build/zone.stride`, lower bound inclusive, upper exclusive) that does not
+  hold the hit's point (arg 1 `transform`, `WorldTransform.position`), and kiln.gameplay's `zone_denies_sphere` finds no
+  zone denying the player terraforming within it. Unreadable or untestable (no point, the list changing while read, a
+  base shape other than 0, a fault): factor 1. **[dec]** for the point rule; the check itself is host-tested only.
+- **Reference (untrusted, read only):** ATE 1.5.3's pickaxe radius (a mid hook in the same native that scales the
+  radius and the damage by the cube of the factor) and "All Mats Mineable" (a substituted small positive damage for a
+  non-positive table entry) (`dev32/out/ate-rea/ATE-1.5.3-TECHNICAL.md`, P14, P08, P15). Kiln's way is its own: an entry
+  link and a copy, not a patch of the body; the game's own answer for a softer category, not a made-up damage.
+- **Not seen in a game yet:** how far a 4x dig reaches in practice, whether the dig's volume coupling feels like the
+  game's (the voxel kernels' per-voxel use of the damage was not followed), and what a joined client shows before the
+  server's edit arrives. **[hyp]**
+
 ## 5. The Shroud timer **[dis] [dec] [cap]**
 - **Storage:** `keen::ecs::FogResistance` (hash `0x5f4ef514`, 32 B, an attribute component `{u32 group; u16 values
   offset (8); u8 flags (bit 0 valid); u8 count (6); s32 values[6]}`): current `0x6951df16` (whole seconds), max
@@ -649,7 +690,8 @@ client's two guards (docs/re/client.md):
 | `rules/GlideSteer` (offset 83, scoped to `rules/GlideSteerInput`; `rules/glider.pitch_speed` again, 2 votes; `rules/glider.roll_speed` 0x4d8) | `0x818f1` | `0x26f7f1` | `rules.glide_steer` |
 | `@rules/GlideSteer.ctx` (scoped to `rules/GlideSteer` + 2048; `rules/rot.ctx` 0x1670; the call's target captured as `rules/GlideSteerEntityId`, which must be `rules/CurrentEntityId`) | `0x82001` | `0x26ff01` | `rules.glide_steer` |
 | `rules/ApplyMaterials` | `0x22d480` | `0x495f20` | `rules.costs` (+ `items/tx.operator`, `world/programs.*`) |
-| `rules/TerrainDamage` | `0x22c970` | `0x495410` | `rules.dig` (+ `gameplay/TerraformImpact` and its argument constants) |
+| `rules/TerrainDamage` | `0x22c970` | `0x495410` | `rules.dig` (+ `gameplay/TerraformImpact` and its argument constants); `rules.mine_any` (since 0.2.0-dev.32.16; needs `rules.dig`) |
+| `gameplay/TerraformImpact` (`rules/terraform.arg_root` 0, `arg_transform` 1, `arg_type` 2, `arg_damage` 3, `arg_range` 5, `arg_range_flatten` 7, static; the reach check's `tools/area.access_zones`, `tools/area.bases`, `tools/area.count`, `tools/area.shape`, `build/zone.stride`; 4.1) | `0x18e0b0` | `0x3ecd30` | `rules.tool_radius` (since 0.2.0-dev.32.16) |
 | `@rules/FlightMover.locomotion` (`rules/flight.locomotion` 0x10, scoped to `rules/FlightMover` + 512) and `@rules/FlightMover.rows` (`rules/flight.spring_rows` 4, scoped + 640; the row is Locomotion + 4 + 16 x (InSneakMode + 2 x Strafing)) | `0x1d0b54`, `0x1d0b8f` | `0x4312b4`, `0x4312ef` | `rules.flight` (8.1) |
 | `rules/ResolveActorCollider` (`rules/resolve.collider` 0xc0, `rules/collider.enabled` 5; the frame bytes literal; the switch-off branch's target captured as `rules/ResolveActorColliderOff`) | `0x95890` | `0x283ba0` | `rules.noclip` (needs `rules.flight` at run time) |
 | `@rules/ResolveActorCollider.off` (scoped to `rules/ResolveActorColliderOff`, exactly its 59 bytes; `rules/collider.results_set` 0x50, 2 votes) | `0x97b19` | `0x285e29` | `rules.noclip` |

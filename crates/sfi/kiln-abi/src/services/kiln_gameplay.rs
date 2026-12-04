@@ -243,4 +243,5 @@ pub struct KilnGameplayApi {
     pub component_change: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, *const core::ffi::c_void, u32, u32) -> KilnResult>,
     pub request_build: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub request_hooks: Option<unsafe extern "C" fn(KilnOwner, u32) -> KilnResult>,
+    pub zone_denies_sphere: Option<unsafe extern "C" fn(KilnEntity, KilnVec3, f64, u32, *mut u32) -> bool>,
 }

@@ -130,8 +130,8 @@ public class ViewRangesTests
     {
         var e = Combine(new PlayerRules { PlayerCompassDistance = 500, PlayerNameplateDistance = 120, PlayerNearDistance = 80 });
         var n = RulesNative.Of(e.Native);
-        Assert.Equal(76, Marshal.SizeOf<RulesNative.Player>());
-        Assert.Equal(76u, n.Size);
+        Assert.Equal(92, Marshal.SizeOf<RulesNative.Player>());
+        Assert.Equal(92u, n.Size);  // 0.2.0-dev.32.16 appended the tool radii
         Assert.Equal(56, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerCompassDistance)));
         Assert.Equal(60, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerNameplateDistance)));
         Assert.Equal(64, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerNearDistance)));

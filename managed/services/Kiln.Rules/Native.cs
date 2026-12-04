@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Mirror of native/core/abi/services/kiln_rules.h (kiln.rules v1, the 76-byte player struct). Blittable only; the native side static_asserts the sizes.
+// Mirror of native/core/abi/services/kiln_rules.h (kiln.rules v1, the 92-byte player struct). Blittable only; the native side static_asserts the sizes.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -20,6 +20,7 @@ internal static unsafe class RulesNative
     public const uint NoGlider = 0x100000;  // since 0.2.0-dev.32.12. kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
 
     public const uint IgnoreActiveAltarRemoval = 0x200000; // kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
+    public const uint MineAny = 0x400000;  // since 0.2.0-dev.32.16. kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -30,6 +31,7 @@ internal static unsafe class RulesNative
     public const uint HookNoGlider = 0x400000, HookFallSpeed = 0x800000;  // since 0.2.0-dev.32.12. kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
 
     public const uint HookActiveAltarPlacement = 0x1000000, HookActiveAltarRemoval = 0x2000000; // kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
+    public const uint HookToolRadius = 0x4000000, HookMineAny = 0x8000000;  // since 0.2.0-dev.32.16. kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
 
     // map_reveal modes
     public const uint MapDefault = 0, MapRadius = 1, MapWhole = 2;
@@ -73,6 +75,10 @@ internal static unsafe class RulesNative
         public float PlayerNearDistance;
         public float FallSpeed;  // since 0.2.0-dev.32.12; x the game's fall, 1 = the game's
         public uint ActiveAltarPlacement;
+        public float DigRadius;  // since 0.2.0-dev.32.16; x the game's radius per kind of terraforming edit, 1 = the game's
+        public float RakeRadius;
+        public float OvergrowthRadius;
+        public float DecayRadius;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -93,6 +99,9 @@ internal static unsafe class RulesNative
         public ulong ShroudHeld;
         public ulong GlideChanged;
         public ulong GlideSteered;  // since 0.2.0-dev.24 (was reserved, 0)
+        public ulong ToolsScaled;  // since 0.2.0-dev.32.16
+        public ulong ToolsSkipped;
+        public ulong MineAny;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -177,6 +186,7 @@ internal static unsafe class RulesNative
         GlideLift = p.GlideLift, GlideCoast = p.GlideCoast, GlideClimb = p.GlideClimb, GlideSteerLimit = p.GlideSteerLimit,
         PlayerCompassDistance = p.PlayerCompassDistance ?? 0, PlayerNameplateDistance = p.PlayerNameplateDistance ?? 0,
         PlayerNearDistance = p.PlayerNearDistance ?? 0, FallSpeed = p.FallSpeed, ActiveAltarPlacement = (uint)p.ActiveAltarPlacement,
+        DigRadius = p.DigRadius, RakeRadius = p.RakeRadius, OvergrowthRadius = p.OvergrowthRadius, DecayRadius = p.DecayRadius,
     };
 
     public static string Text(byte* p, int max)
@@ -192,7 +202,8 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     float ShroudFloor = 0f, float GlideSink = 1f, float GlideThrust = 0f, float GlideMaxSpeed = 0f, float GlideLift = 0f,
     float GlideCoast = 0f, float GlideClimb = 0f, float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0,
     float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null,
-    float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None)
+    float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None,
+    float DigRadius = 1f, float RakeRadius = 1f, float OvergrowthRadius = 1f, float DecayRadius = 1f)
 {
     public static readonly RulesNativePart Default = new(0, 1f, 1f, 1f);
     public bool IsDefault => this == Default;
@@ -242,5 +253,6 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     public override string ToString() =>
         $"flags 0x{Flags:x}, build cost x{BuildCost}, refund x{BuildRefund}, dig x{DigDamage}, Shroud floor {ShroudFloor}, " +
         $"glide sink x{GlideSink}, thrust {GlideThrust}, max speed {GlideMaxSpeed}, lift {GlideLift}, coast {GlideCoast}, climb {GlideClimb}, " +
-        $"steer limit {GlideSteerLimit}, fall speed x{FallSpeed}";
+        $"steer limit {GlideSteerLimit}, fall speed x{FallSpeed}, dig radius x{DigRadius}, rake radius x{RakeRadius}, " +
+        $"overgrowth radius x{OvergrowthRadius}, decay radius x{DecayRadius}";
 }
