@@ -408,6 +408,10 @@
           "members": 1
         },
         {
+          "name": "build.placement",
+          "members": 2
+        },
+        {
           "name": "build.structures",
           "members": 4
         },
