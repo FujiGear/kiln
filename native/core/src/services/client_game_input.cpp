@@ -17,6 +17,7 @@ namespace {
 
 constexpr int64_t kInf = INT64_MAX, kNegInf = INT64_MIN;
 constexpr uint32_t kKnownActions = (1u << KILN_GAME_ACTION_COUNT) - 1;
+constexpr uint32_t kKnownHolds = KILN_GAME_HOLD_ACTIONBAR;
 constexpr int kDispatchSpins = 4096;  // tries to take the list before a dispatch skips its subscribers
 
 int64_t steady_ns() {
@@ -31,6 +32,10 @@ const char* const kUnbound =
     "local input writer's observation point, the input message's copy and the action bits) for it";
 const char* const kInstallFailed = "hooking the game input sites failed (kiln.log says why)";
 const char* const kInstallThrew = "hooking the game input sites failed at the first use: it threw";
+const char* const kActionbarUnbound =
+    "no verified action-bar selection on this game build: sigdb has no client.actionbar_input (the selection input the "
+    "game's input sample fills and its action-bar update reads) for it";
+const char* const kActionbarUnchecked = "the action-bar selection was not checked against this build's reflection";
 
 // ---- the sample store: a sequence lock over atomic words, so readers on any thread never see a torn sample ----
 constexpr size_t kWords = sizeof(KilnGameInputSample) / 8;
@@ -77,7 +82,7 @@ void clear_store() {
 std::atomic<uint32_t> g_gate{KILN_GAME_INPUT_GATE_UNKNOWN};
 
 // ---- subscriptions ----
-enum class Kind : uint8_t { Handler, Repeat };
+enum class Kind : uint8_t { Handler, Repeat, Hold };
 struct Slot {
     KilnHandle handle = 0;
     KilnOwner owner = 0;
@@ -87,6 +92,8 @@ struct Slot {
     void* user = nullptr;
     uint32_t action = 0;
     uint32_t interval_ms = 0;
+    uint32_t holds = 0;    // a hold: KILN_GAME_HOLD_* ...
+    uint32_t releases = 0; // ... and the actions it releases
     RepeatState repeat;
     bool dead = false;  // ended from inside a callback: skipped, then dropped at the dispatch's end
 };
@@ -135,9 +142,11 @@ std::atomic<Installer> g_installer{nullptr};
 std::atomic<bool> g_install_failed{false};
 int64_t g_last_attempt_ns = 0;
 std::atomic<const char*> g_why{kUnbound};
+std::atomic<const char*> g_actionbar_why{kActionbarUnbound};  // nullptr: the action-bar hold's sigdb part is ready
 std::atomic<uint64_t> g_generation{1};
 
-std::atomic<uint64_t> g_samples{0}, g_writes{0}, g_cleared{0}, g_skipped{0}, g_faults{0}, g_sub_faults{0}, g_installs{0};
+std::atomic<uint64_t> g_samples{0}, g_writes{0}, g_cleared{0}, g_skipped{0}, g_faults{0}, g_sub_faults{0}, g_installs{0},
+    g_actionbar{0};
 
 void changed() { g_generation.fetch_add(1, std::memory_order_acq_rel); }
 
@@ -178,11 +187,15 @@ Ready install_once() {
 
 uint64_t bit(uint8_t n) { return n < 64 ? uint64_t{1} << n : 0; }
 
-// The checks subscribe and repeat share; installs the hooks at the first use.
-KilnResult admit(const Env& env, KilnOwner owner) {
+// The checks subscribe, repeat and hold share (precheck), then the hooks at the first use (admit).
+KilnResult precheck(const Env& env, KilnOwner owner) {
     if (owner == 0) return KILN_ERR_INVALID_ARGUMENT;
     if (env.owner_alive && !env.owner_alive(owner)) return KILN_ERR_REVOKED;
     if (!env.client_side || !env.hooks) return KILN_ERR_UNAVAILABLE;
+    return KILN_OK;
+}
+KilnResult admit(const Env& env, KilnOwner owner) {
+    if (const KilnResult rc = precheck(env, owner); rc != KILN_OK) return rc;
     if (!g_bound.load(std::memory_order_acquire) && install_once() != Ready::Bound) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
@@ -202,13 +215,20 @@ KilnResult add(const Slot& proto, KilnHandle* out) {
     return add_locked(proto, out);
 }
 
-// Ask every live slot, in order, for this sample; returns the press and release answers.
-void dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game& g) {
+// Ask every live slot, in order, for this sample: the press and release answers in base; then the holds' releases win
+// over every press (whatever order they came in). Returns what the holds keep (KILN_GAME_HOLD_*).
+uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game& g) {
     t_dispatching = true;
+    uint32_t holds = 0, releases = 0;
     const uint32_t n = g_count;  // one added from inside a callback is asked from the next sample on
     for (uint32_t i = 0; i < n; ++i) {
         Slot& s = g_slots[i];
         if (s.dead) continue;
+        if (s.kind == Kind::Hold) {
+            holds |= s.holds;
+            releases |= s.releases;
+            continue;
+        }
         if (s.kind == Kind::Handler) {
             KilnGameInputSample io = base;
             if (!g.call(s.fn, &io, s.user)) {
@@ -244,7 +264,27 @@ void dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game& g) 
                 break;
         }
     }
+    base.release |= releases;
+    base.press &= ~releases;
     t_dispatching = false;
+    return holds;
+}
+
+// KILN_GAME_HOLD_ACTIONBAR: the game's own "no selection input" (its fill's first store) over whatever the sample put in
+// the record's actionbarSelection; written only when there is something to hold.
+void hold_actionbar(uintptr_t at, const Game& g) {
+    uint16_t selection = 0;
+    if (!g.read(&selection, at, sizeof selection)) {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (!selection) return;
+    const uint16_t none = 0;
+    if (!g.write(at, &none, sizeof none)) {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    g_actionbar.fetch_add(1, std::memory_order_relaxed);
 }
 
 }  // namespace
@@ -479,9 +519,10 @@ void observe(const Observation& o, const Game& g) {
     }
     g_repeats_reset = false;
     const uint64_t now_ms = static_cast<uint64_t>(now_ns() / 1'000'000);
-    dispatch_locked(s, now_ms, g);
+    const uint32_t holds = dispatch_locked(s, now_ms, g);
     compact_locked();
     lock.unlock();
+    if ((holds & KILN_GAME_HOLD_ACTIONBAR) && l.actionbar) hold_actionbar(o.record + l.actionbar, g);
     const uint64_t written = apply(l, digital, s.press, s.release);
     if (written == digital) return;
     if (!g.write(o.record + l.digital, &written, sizeof written)) {
@@ -591,6 +632,26 @@ KilnResult repeat(const Env& env, KilnOwner owner, uint32_t action, uint32_t int
     return add(s, out);
 }
 
+KilnResult hold(const Env& env, KilnOwner owner, const KilnGameInputHold* hold, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!hold || !out || hold->size < sizeof(KilnGameInputHold)) return KILN_ERR_INVALID_ARGUMENT;
+    const KilnGameInputHold h = *hold;
+    if ((h.flags & ~kKnownHolds) || (h.release & ~kKnownActions) || h.reserved || (!h.flags && !h.release))
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (const KilnResult rc = precheck(env, owner); rc != KILN_OK) return rc;
+    const bool actionbar = (h.flags & KILN_GAME_HOLD_ACTIONBAR) != 0;
+    // a build without the action-bar part refuses before anything is hooked; the first use's check may refuse after
+    if (actionbar && g_actionbar_why.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    if (const KilnResult rc = admit(env, owner); rc != KILN_OK) return rc;
+    if (actionbar && !actionbar_usable(nullptr)) return KILN_ERR_UNAVAILABLE;
+    Slot s;
+    s.owner = owner;
+    s.kind = Kind::Hold;
+    s.holds = h.flags;
+    s.releases = h.release;
+    return add(s, out);
+}
+
 KilnResult unsubscribe(KilnHandle handle) {
     if (!handle) return KILN_ERR_NOT_FOUND;
     if (t_dispatching) {  // from inside a callback: the list is this thread's; mark it, the dispatch drops it
@@ -645,6 +706,47 @@ bool usable(const char** why, bool* installed) {
     return false;
 }
 
+uint32_t actionbar_layout(int64_t selection, int64_t value, uint64_t reflected, uint32_t size, uint32_t record,
+                          const char** why) {
+    const char* bad = nullptr;
+    if (selection <= 0 || selection > 0xffff)
+        bad = "sigdb client.actionbar_input's action-bar selection offset is missing or outside its type";
+    else if (value != selection + 1)
+        bad = "sigdb client.actionbar_input's two captures disagree: the selection's value byte is not the byte after it";
+    else if (!reflected)
+        bad = "this build's reflection has no keen::ecs::ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection";
+    else if (reflected != static_cast<uint64_t>(selection))
+        bad = "sigdb client.actionbar_input's capture is not this build's reflected clientOnlyPlayerInput.actionbarSelection";
+    else if (size != 2)
+        bad = "this build's keen::ecs::SelectionInput (actionbarSelection) is not 2 bytes";
+    else if (!record || static_cast<uint64_t>(selection) + 2 > record)
+        bad = "the action-bar selection lies outside this build's keen::ecs::ClientPlayerInput";
+    if (bad) {
+        if (why) *why = bad;
+        return 0;
+    }
+    return static_cast<uint32_t>(selection);
+}
+
+bool actionbar_usable(const char** why) {
+    bool installed = false;
+    if (!usable(why, &installed)) return false;
+    const char* r = g_actionbar_why.load(std::memory_order_acquire);
+    if (!r && installed && !g_layout.actionbar) r = kActionbarUnchecked;  // bound without it, and nobody said why
+    if (r && why) *why = r;
+    return !r;
+}
+
+void actionbar_unbound(const char* why) {
+    g_actionbar_why.store(why, std::memory_order_release);
+    changed();
+}
+
+void actionbar_refused(const char* why) {
+    g_actionbar_why.store(why ? why : kActionbarUnchecked, std::memory_order_release);
+    changed();
+}
+
 bool install_failed() { return g_install_failed.load(std::memory_order_acquire); }
 uint64_t generation() { return g_generation.load(std::memory_order_acquire); }
 
@@ -652,7 +754,7 @@ Stats stats() {
     return {g_samples.load(std::memory_order_relaxed),  g_writes.load(std::memory_order_relaxed),
             g_cleared.load(std::memory_order_relaxed),  g_skipped.load(std::memory_order_relaxed),
             g_faults.load(std::memory_order_relaxed),   g_sub_faults.load(std::memory_order_relaxed),
-            g_installs.load(std::memory_order_relaxed)};
+            g_installs.load(std::memory_order_relaxed), g_actionbar.load(std::memory_order_relaxed)};
 }
 
 void set_clock_for_tests(int64_t (*ns)()) { g_clock.store(ns ? ns : &steady_ns, std::memory_order_relaxed); }
@@ -680,7 +782,8 @@ void reset_for_tests() {
     g_install_failed.store(false, std::memory_order_release);
     g_last_attempt_ns = 0;
     g_why.store(kUnbound, std::memory_order_release);
-    g_samples = g_writes = g_cleared = g_skipped = g_faults = g_sub_faults = g_installs = 0;
+    g_actionbar_why.store(kActionbarUnbound, std::memory_order_release);
+    g_samples = g_writes = g_cleared = g_skipped = g_faults = g_sub_faults = g_installs = g_actionbar = 0;
     changed();
     clear_store();
 }

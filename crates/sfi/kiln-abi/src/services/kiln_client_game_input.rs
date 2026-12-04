@@ -5,7 +5,7 @@ use crate::*;
 pub type KilnGameInputFn = Option<unsafe extern "C" fn(*mut KilnGameInputSample, *mut core::ffi::c_void)>;
 pub type KilnGameInputCondFn = Option<unsafe extern "C" fn(*const KilnGameInputSample, *mut core::ffi::c_void) -> bool>;
 pub const KILN_CLIENT_GAME_INPUT_SERVICE: &[u8] = b"kiln.client.game_input\0";
-pub const KILN_CLIENT_GAME_INPUT_VERSION: u32 = 1;
+pub const KILN_CLIENT_GAME_INPUT_VERSION: u32 = 2;
 pub const KILN_GAME_ACTION_BLOCK: i32 = 2;
 pub const KILN_GAME_ACTION_COUNT: i32 = 6;
 pub const KILN_GAME_ACTION_DODGE: i32 = 3;
@@ -17,6 +17,7 @@ pub const KILN_GAME_HELD_BOW: i32 = 1;
 pub const KILN_GAME_HELD_MELEE: i32 = 0;
 pub const KILN_GAME_HELD_NONE: i32 = -1;
 pub const KILN_GAME_HELD_TOOL: i32 = 2;
+pub const KILN_GAME_HOLD_ACTIONBAR: i32 = 1;
 pub const KILN_GAME_INPUT_BOW_DRAWN: i32 = 1;
 pub const KILN_GAME_INPUT_FRESH_NS: u64 = 250000000;
 pub const KILN_GAME_INPUT_GATE_GAME_MENU: i32 = 2;
@@ -52,10 +53,20 @@ pub struct KilnGameInputSample {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnGameInputHold {
+    pub size: u32,
+    pub flags: u32,
+    pub release: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnClientGameInputApi {
     pub header: KilnServiceHeader,
     pub last: Option<unsafe extern "C" fn(*mut KilnGameInputSample, *mut u32) -> KilnResult>,
     pub subscribe: Option<unsafe extern "C" fn(KilnOwner, KilnGameInputFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub repeat: Option<unsafe extern "C" fn(KilnOwner, u32, u32, KilnGameInputCondFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unsubscribe: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub hold: Option<unsafe extern "C" fn(KilnOwner, *const KilnGameInputHold, *mut KilnHandle) -> KilnResult>,
 }

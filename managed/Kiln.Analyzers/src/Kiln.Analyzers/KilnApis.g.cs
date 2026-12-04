@@ -1145,6 +1145,8 @@ internal static partial class KilnApis
         "P:Kiln.Time.Available=kiln.time", // T != null: Services.Get("kiln.time")
         "P:Kiln.Time.CanSetSpeed=kiln.time", // via Kiln.Time.HasScale
         "P:Kiln.Time.WeatherChoiceAvailable=kiln.time,time.weather_choose", // T3 != null: Services.Get("kiln.time"); Is("time.weather_choose")
+        "P:Kiln.ToolInput.Available=ui.tool_input", // [CapabilityGuard("ui.tool_input")]
+        "P:Kiln.ToolInput.HotbarAvailable=client.actionbar_hold,ui.tool_input", // [CapabilityGuard("client.actionbar_hold")]; via Kiln.ToolInput.Available
         "P:Kiln.ToolMaterials.Available=tools.material_snapshot", // Is("tools.material_snapshot")
         "P:Kiln.Ui.AmmoList.Available=ui.ammo.list", // Is("ui.ammo.list")
         "P:Kiln.Ui.AmmoList.PicksAvailable=ui.ammo.pick", // Is("ui.ammo.pick")

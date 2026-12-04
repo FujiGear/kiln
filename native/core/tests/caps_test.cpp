@@ -833,6 +833,69 @@ void core_rows(const std::filesystem::path& dir) {
         kiln::test_image.side = side;
         reset();
     }
+    // client.actionbar_hold (v2): client.game_input, and sigdb client.actionbar_input readied by the service, checked
+    // against the reflection at the first use; it follows the same producer generation, and only it turns off
+    {
+        namespace gi = kiln::game_input;
+        const uint32_t side = kiln::test_image.side;
+        kiln::test_image.side = KILN_SIDE_CLIENT;
+        gi::reset_for_tests();
+        caps::core_rows(true, true, "");
+        const char* why = nullptr;
+        gi::usable(&why, nullptr);
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_SYMBOL_MISSING) && get("client.actionbar_hold").text == why &&
+                  get("client.actionbar_hold").source == "core",
+              "action bar: no game input on this build: game input's reason (%s)", get("client.actionbar_hold").text.c_str());
+        gi::set_installer(+[](gi::Layout* l, const char**) { l->actionbar = 0x5ac; return gi::Install::Bound; });
+        CHECK(is("client.game_input", A, 0) && is("client.actionbar_hold", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.actionbar_hold").text.find("client.actionbar_input") != std::string::npos,
+              "action bar: game input ready, no sigdb client.actionbar_input: only the hold is off (%s)",
+              get("client.actionbar_hold").text.c_str());
+        gi::actionbar_unbound(nullptr);
+        CHECK(is("client.actionbar_hold", A, 0) &&
+                  get("client.actionbar_hold").text.find("at the first use") != std::string::npos,
+              "action bar: its sigdb part ready: available, checked at the first use (%s)",
+              get("client.actionbar_hold").text.c_str());
+        KilnGameInputSample sample{};
+        sample.size = sizeof sample;
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.actionbar_hold", A, 0) &&
+                  get("client.actionbar_hold").text.find("checked and held") != std::string::npos,
+              "action bar: installed with its offset: the row follows (%s)", get("client.actionbar_hold").text.c_str());
+        gi::reset_for_tests();
+        gi::actionbar_unbound(nullptr);
+        gi::set_installer(+[](gi::Layout* l, const char**) {
+            l->actionbar = 0;
+            gi::actionbar_refused("the capture is not the reflection (a test)");
+            return gi::Install::Bound;
+        });
+        caps::core_rows(true, true, "");
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.game_input", A, 0) && is("client.actionbar_hold", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.actionbar_hold").text == "the capture is not the reflection (a test)",
+              "action bar: the first use's check refuses: only the hold is off, with its reason (%s)",
+              get("client.actionbar_hold").text.c_str());
+        gi::reset_for_tests();
+        gi::actionbar_unbound(nullptr);
+        gi::set_installer(+[](gi::Layout*, const char** w) { *w = "the test install failed"; return gi::Install::Failed; });
+        caps::core_rows(true, true, "");
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_FAULTED) &&
+                  get("client.actionbar_hold").text == "the test install failed",
+              "action bar: a failed game input install: faulted (%s)", get("client.actionbar_hold").text.c_str());
+        kiln_service_fakegameinput.available = false;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_SERVICE_MISSING), "action bar: kiln.client.game_input missing");
+        kiln_service_fakegameinput.available = true;
+        caps::core_rows(false, false, "test idle");
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_POLICY), "action bar: safe idle says policy");
+        kiln::test_image.side = KILN_SIDE_SERVER;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_WRONG_SIDE), "action bar: a dedicated server says wrong side");
+        gi::reset_for_tests();
+        kiln::test_image.side = side;
+        reset();
+    }
     // kiln.client.skill_input: the client only, its service running, this build's path proven (ready, hooked at the first
     // request) or in; a failed first install is faulted; the producer's reason is the row's text while unproven
     {

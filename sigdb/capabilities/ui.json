@@ -1585,7 +1585,7 @@
       ],
       "evidence": [
         "native/services/ui/render_texture.cpp:296",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:187"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:197"
       ],
       "confidence": "checked",
       "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
@@ -1603,6 +1603,38 @@
       ],
       "confidence": "guess",
       "note": "Kiln's text styles (Kiln data)"
+    },
+    "ui.tool_input": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui",
+          "kiln.ui.input",
+          "ui.screens"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the keys, mouse buttons and wheel notches a mod's tool input session names are held from the game through kiln.ui.input (see kiln.ui.input); its Hotbar and HoldActions are client.actionbar_hold's and client.game_input's holds (see those rows)",
+          "at": "managed/services/Kiln.Ui/ToolInput.cs:296-299"
+        }
+      ],
+      "api": [
+        "Kiln.ToolInput.Begin",
+        "Kiln.ToolInput.Available",
+        "Kiln.ToolInput.HotbarAvailable"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Ui/ToolInput.cs:462-471",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:133-137"
+      ],
+      "confidence": "checked",
+      "note": "Kiln.ToolInput's sessions (since 0.2.0-dev.32.16): owning key and button listeners, a non-owning wheel listener, the game's screens to end a session; no game memory of its own"
     },
     "ui.windows": {
       "kind": "service-row",
@@ -1643,7 +1675,7 @@
         "kiln_render.h image_quad"
       ],
       "evidence": [
-        "managed/services/Kiln.Ui/UiCapabilities.cs:190",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:200",
         "native/services/ui/render.cpp:350"
       ],
       "confidence": "checked",
@@ -1707,7 +1739,7 @@
       },
       "evidence": [
         "native/services/ui/outline.cpp:650",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:143"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:153"
       ],
       "confidence": "guess",
       "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"

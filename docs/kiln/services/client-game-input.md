@@ -17,12 +17,12 @@ without a mod that uses it.
 
 | Layer | Where |
 |---|---|
-| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v1, in-core) |
+| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v2, in-core; v2's `hold` since 0.2.0-dev.32.16) |
 | Native | `native/core/src/services/client_game_input.cpp` (rules), `client_game_input_service.cpp` (hooks, gates, table), `client_input.cpp` / `client.cpp` (the shared observation link) |
 | Managed | `managed/services/Kiln.Client/GameInput.cs`: `GameInput`, `GameAction`, `GameInputSample`, `GameInputHandler` |
-| sigdb | `sigdb/symbols/client.d/client-input.json` (`client.input_observation`), `client-game-input.json` (`client.game_input_sites`) |
+| sigdb | `sigdb/symbols/client.d/client-input.json` (`client.input_observation`), `client-game-input.json` (`client.game_input_sites`), `client-actionbar.json` (`client.actionbar_input`, since 0.2.0-dev.32.16) |
 | Game side | [docs/re/game-input.md](../../re/game-input.md) |
-| Tests | `native/core/tests/test-client-game-input.sh` (asan, tsan), `test-caps.sh`; `tools/sigport/tests/test_client_game_input.py`; `managed/tests/Kiln.Api.Tests/GameInputTests.cs` |
+| Tests | `native/core/tests/test-client-game-input.sh` (asan, tsan), `test-caps.sh`; `tools/sigport/tests/test_client_game_input.py`, `test_client_actionbar_input.py`; `managed/tests/Kiln.Api.Tests/GameInputTests.cs` |
 
 ## C#
 
@@ -116,10 +116,33 @@ the same way. Nothing is synced: a mod's hold-to-repeat setting is each player's
   observation of the local input writer (shared with building input) and the guard in the input message. A failed or
   refused install is in the row's text.
 
+## Holds (since 0.2.0-dev.32.16)
+
+A hold keeps something from the game at every open sample, without a call per sample, until its handle is ended or its
+owner is revoked. It is the game side of [`ToolInput`](../ui.md#tool-input-sessions-toolinput-since-020-dev3216) (Kiln.Ui), which C# mods use; the
+table member is `hold` (below). What a hold can keep:
+
+- **Released actions.** The actions it names are released after every subscriber and repeat, so a hold wins over a press
+  (`PrimaryAttack` and `SecondaryAttack`: no swing, no bow draw, whatever the player bound them to).
+- **The action bar's selection** (`KILN_GAME_HOLD_ACTIONBAR`). The game's input sample zeroes the local player's
+  `ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection` and fills it from its mapped actions: previous and next slot
+  (the mouse wheel by default) as a relative step, a slot key as an absolute slot. After the input message the client
+  frame's action-bar update reads exactly that field and sends the slot change. Kiln writes the game's own zero there at
+  the sample (the existing observation point, no new hook), so the selected slot does not change from the wheel, the slot
+  keys or a pad. The offset comes from sigdb `client.actionbar_input` (captured twice, from the sample's call of its fill
+  and from the update's read; 0x5a4 on client 26430625, 0x5ac on 27054636 and later) and is checked against the build's
+  reflection at the first use. Without it, or when the check fails, only this hold is refused (row
+  `client.actionbar_hold`); game input itself stays on.
+
+Holds count toward the 64 subscriptions. On a closed gate (a game menu, Kiln's UI, no focus) nothing is held. **Not checked
+in a real game yet** (read-only sigdb tests on the four clients and host tests cover it).
+
 ## C (native plugins)
 
-`kiln.client.game_input` v1 (`kiln_client_game_input.h`): `last(sample, reason)`, `subscribe(owner, fn, user, out)`,
-`repeat(owner, action, interval_ms, cond, user, out)`, `unsubscribe(handle)`. A subscriber edits `sample->press` and
+`kiln.client.game_input` v2 (`kiln_client_game_input.h`): `last(sample, reason)`, `subscribe(owner, fn, user, out)`,
+`repeat(owner, action, interval_ms, cond, user, out)`, `unsubscribe(handle)`, and since 0.2.0-dev.32.16 (v2)
+`hold(owner, hold, out)` with a `KilnGameInputHold` {size, flags (`KILN_GAME_HOLD_ACTIONBAR`), release (action bits),
+reserved 0}; `unsubscribe` ends it. A v1 table (an older Kiln) is 40 bytes: check `header.size >= 48` before `hold`. A subscriber edits `sample->press` and
 `sample->release` (a bit left in both is released); a repeat's `cond` NULL means "while the action is held"; a native
 repeat starts again in a new world instead of ending (Kiln.Client ends its own). The sample also has the game's raw
 `digital` word, the step, the gate and the held item id.
@@ -131,3 +154,5 @@ repeat starts again in a new world instead of ending (Kiln.Client ends its own).
 | `client.input_observation` | sigdb feature: the local input writer's observation point and the `ClientPlayerInput` layout on this build |
 | `client.game_input_sites` | sigdb feature: the held item at that point, the input message's copy, the world clock, the action bits and the `NetworkRangedWeapon` fields |
 | `client.game_input` | a game client with kiln.client.game_input and both features: "ready ... hooked at the first use", then "hooked". Unavailable: `wrong-side`, `policy` (safe idle), `service-missing`, `symbol-missing` (the reason names what is missing), `faulted` (the first use's install failed) |
+| `client.actionbar_input` | sigdb feature (since 0.2.0-dev.32.16): the action bar's selection input in `ClientPlayerInput`, captured from the input sample's fill and the action-bar update's read (both must agree) |
+| `client.actionbar_hold` | `client.game_input` and `client.actionbar_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.32.16): "proven ... checked at the first use", then "checked and held". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only the action-bar hold is refused then |

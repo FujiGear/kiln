@@ -1571,6 +1571,52 @@ listener holds and which the game reads as up. `RawSticks` and `RawTriggers` are
 game reads. `PadInput.Available` is false where Kiln does not read controllers (no XInput loaded yet, a dedicated server,
 an older Kiln). A pad the game reads through DirectInput (some controllers without Steam Input) is not seen.
 
+### Tool input sessions (`ToolInput`, since 0.2.0-dev.32.16)
+A tool that takes over input while it is in use (a building wand, a terrain brush, a measuring tape) opens a session.
+While it is active, Kiln holds back from the game exactly what the options name and hands it to the mod; everything else
+(movement, the camera, jump, the glider, any key not named) goes on to the game. Kiln adds no key of its own: the mod picks
+every one.
+```csharp
+if (!ToolInput.Available) return;
+var session = ToolInput.Begin(new ToolInputOptions
+{
+    Keys = [0x52, 0x09, 0x0D, 0x2E, 0x51],               // R, Tab, Enter, Delete, Q: with any modifiers
+    Chords = [new KeyChord(0x5A, KeyMods.Ctrl)],          // Ctrl+Z only (Z alone stays the game's)
+    Wheel = true,                                         // the wheel's notches: OnWheel
+    Hotbar = ToolInput.HotbarAvailable,                   // the hotbar keeps its slot, whatever the binding
+    Pointer = true,                                       // left and right buttons over the game's view: OnKey
+    HoldActions = [GameAction.PrimaryAttack, GameAction.SecondaryAttack],  // no swing, no bow draw
+    OnKey = p => OnWandKey(p),                            // press, repeats, release (p.Owned), p.Position for buttons
+    OnWheel = w => Resize(w.Delta * (w.Mods.HasFlag(KeyMods.Shift) ? 10 : 1)),
+    OnEnd = why => PutAway(why),                          // Closed, GameMenu, Death, World (not at an unload)
+});
+if (!session.Ok) Warn(session.Reason);
+// ... session.Dispose() when the tool is put away
+```
+- **What it takes.** `Keys`: keyboard keys (and the middle and side buttons, 0x04 to 0x06) by `KeyPress.Code`, with any
+  modifiers. `Chords`: a key only with exactly those modifiers. `Pointer`: the left and right buttons over the game's view
+  (not over a Kiln window). A taken press, its repeats and its release go to `OnKey` and never to the game (an owning
+  listener, `KeyListenFlags.Own` above); `IsDown(code)` says whether one is held. `Wheel`: the notches go to `OnWheel`
+  with the modifiers held. While Kiln's menu, a Kiln screen or a Kiln text field has the input, the session takes nothing.
+- **What it holds whatever the binding.** `Hotbar`: the game's action bar keeps its slot, from the wheel, the slot keys
+  or a pad (kiln.client.game_input's hold, [client-game-input.md](services/client-game-input.md#holds-since-020-dev3216)).
+  The wheel only reaches the game through window input Kiln edits first, so `Wheel` alone already stops wheel cycling;
+  `Hotbar` also covers every other binding. `HoldActions`: those game actions stay released at every input sample, so a
+  held tool never swings or draws the bow even when the game sees a button some other way.
+- **When it ends.** Once, with `Ended` and `OnEnd`: `Closed` (`Dispose`), `GameMenu` (the pause menu, the inventory, the
+  map, a chest, crafting, a dialog, the chat), `Death` (the local player dies), `World` (the world ends or changes),
+  `Unloaded` (the mod unloads; no `OnEnd` then). A press the session owned when it ended reaches nobody, not the game
+  either, so nothing is left held. One session at a time in the game: `Begin` while another is active is not `Ok`, and
+  its `Reason` names the other.
+- **Where.** `ToolInput.Available`: a game client with kiln.ui.input and the game's screens (row `ui.tool_input`).
+  `ToolInput.HotbarAvailable`: also row `client.actionbar_hold` (sigdb `client.actionbar_input` on this game build).
+  `HoldActions` needs `client.game_input`. A session that asks for a piece that is off does not begin, and its `Reason`
+  names the row; the other options still work on their own.
+- **Threads.** `Begin` and `Dispose` from any thread. `OnKey` and `OnWheel` run on the game's window thread before the
+  game would have seen the input, `OnEnd` on the thread that ended the session; all as the mod. Keep them short.
+- **Not checked in a real game yet.** Host tests cover the routing, the ends and the hold; the hotbar's field is checked on
+  the four supported clients by a read-only sigdb test.
+
 ### XHL-Core (Kiln): from reflection to public members (0.2.0-dev.29.19)
 XHL-Core (Kiln) 0.1.0 reads a few Kiln internals by name. They stay as they are (Kiln.Ui.Tests' XhlKilnCoreReflectionTests
 pins each name and shape), so the published 0.1.0 keeps working; on 0.2.0-dev.29.19 and later the public members below do

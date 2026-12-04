@@ -110,6 +110,7 @@ internal static unsafe class UiCaps
                 RenderNative.Available ? CapabilityReason.ServiceOlder : CapabilityReason.ServiceMissing,
                 RenderNative.Available ? "kiln.render has no text_styled (older than 0.2.0-dev.32.2)" : "kiln.render is not here");
         ReportThroughWalls();
+        ReportToolInput();
         ReportMeshSilhouettes();
         ReportCharacterPreview();
         ReportRenderTextures();
@@ -131,6 +132,15 @@ internal static unsafe class UiCaps
         if (!Capabilities.Is("render.camera"))
             return (false, CapabilityReason.ServiceOlder, $"the camera is not known: {Capabilities.Why("render.camera")}");
         return (true, CapabilityReason.None, "");
+    }
+
+    /// <summary>ui.tool_input (Kiln.ToolInput, 0.2.0-dev.32.16): kiln.ui.input (presses a session owns), the game's screens
+    /// (a menu ends a session) and a game client. Hotbar and HoldActions need kiln-core's client.actionbar_hold and
+    /// client.game_input as well; ToolInput.Begin names those rows itself.</summary>
+    private static void ReportToolInput()
+    {
+        var (ok, reason, why) = ToolInput.State();
+        Capabilities.Report(ToolInput.Capability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
     private static void ReportThroughWalls()

@@ -34,10 +34,67 @@ Kiln.EntityScreenSessionResult.Ok.get -> bool
 Kiln.EntityScreenSessionResult.Open.get -> Kiln.EntityScreenOpenResult!
 Kiln.EntityScreenSessionResult.Reason.get -> string?
 Kiln.EntityScreenSessionResult.Session.get -> Kiln.EntityScreenSession?
+Kiln.ToolInput
+Kiln.ToolInputEnd
+Kiln.ToolInputEnd.Closed = 1 -> Kiln.ToolInputEnd
+Kiln.ToolInputEnd.Death = 3 -> Kiln.ToolInputEnd
+Kiln.ToolInputEnd.GameMenu = 2 -> Kiln.ToolInputEnd
+Kiln.ToolInputEnd.None = 0 -> Kiln.ToolInputEnd
+Kiln.ToolInputEnd.Unloaded = 5 -> Kiln.ToolInputEnd
+Kiln.ToolInputEnd.World = 4 -> Kiln.ToolInputEnd
+Kiln.ToolInputOptions
+Kiln.ToolInputOptions.Chords.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.KeyChord>!
+Kiln.ToolInputOptions.Chords.init -> void
+Kiln.ToolInputOptions.DisplayName.get -> string?
+Kiln.ToolInputOptions.DisplayName.init -> void
+Kiln.ToolInputOptions.HoldActions.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.GameAction>!
+Kiln.ToolInputOptions.HoldActions.init -> void
+Kiln.ToolInputOptions.Hotbar.get -> bool
+Kiln.ToolInputOptions.Hotbar.init -> void
+Kiln.ToolInputOptions.Keys.get -> System.Collections.Generic.IReadOnlyCollection<uint>!
+Kiln.ToolInputOptions.Keys.init -> void
+Kiln.ToolInputOptions.OnEnd.get -> System.Action<Kiln.ToolInputEnd>?
+Kiln.ToolInputOptions.OnEnd.init -> void
+Kiln.ToolInputOptions.OnKey.get -> System.Action<Kiln.KeyPress>?
+Kiln.ToolInputOptions.OnKey.init -> void
+Kiln.ToolInputOptions.OnWheel.get -> System.Action<Kiln.ToolInputWheel>?
+Kiln.ToolInputOptions.OnWheel.init -> void
+Kiln.ToolInputOptions.Pointer.get -> bool
+Kiln.ToolInputOptions.Pointer.init -> void
+Kiln.ToolInputOptions.ToolInputOptions() -> void
+Kiln.ToolInputOptions.Wheel.get -> bool
+Kiln.ToolInputOptions.Wheel.init -> void
+Kiln.ToolInputSession
+Kiln.ToolInputSession.Active.get -> bool
+Kiln.ToolInputSession.DisplayName.get -> string!
+Kiln.ToolInputSession.Dispose() -> void
+Kiln.ToolInputSession.Ended.get -> Kiln.ToolInputEnd
+Kiln.ToolInputSession.IsDown(uint code) -> bool
+Kiln.ToolInputSession.Ok.get -> bool
+Kiln.ToolInputSession.Reason.get -> string?
+Kiln.ToolInputWheel
+Kiln.ToolInputWheel.Deconstruct(out int Delta, out bool Horizontal, out Kiln.KeyMods Mods) -> void
+Kiln.ToolInputWheel.Delta.get -> int
+Kiln.ToolInputWheel.Delta.init -> void
+Kiln.ToolInputWheel.Equals(Kiln.ToolInputWheel other) -> bool
+Kiln.ToolInputWheel.Horizontal.get -> bool
+Kiln.ToolInputWheel.Horizontal.init -> void
+Kiln.ToolInputWheel.Mods.get -> Kiln.KeyMods
+Kiln.ToolInputWheel.Mods.init -> void
+Kiln.ToolInputWheel.ToolInputWheel() -> void
+Kiln.ToolInputWheel.ToolInputWheel(int Delta, bool Horizontal, Kiln.KeyMods Mods) -> void
 const Kiln.Ui.EntityScreenNavCapability = "ui.entity_screens.nav" -> string!
 override Kiln.EntityScreenNavEntry.ToString() -> string!
 override Kiln.EntityScreenSession.ToString() -> string!
 override Kiln.EntityScreenSessionResult.ToString() -> string!
+override Kiln.ToolInputWheel.GetHashCode() -> int
+static Kiln.ToolInput.Available.get -> bool
+static Kiln.ToolInput.Begin(Kiln.ToolInputOptions! options) -> Kiln.ToolInputSession!
+static Kiln.ToolInput.HotbarAvailable.get -> bool
+static Kiln.ToolInputWheel.operator !=(Kiln.ToolInputWheel left, Kiln.ToolInputWheel right) -> bool
+static Kiln.ToolInputWheel.operator ==(Kiln.ToolInputWheel left, Kiln.ToolInputWheel right) -> bool
 static Kiln.Ui.EntityScreenNavAvailable.get -> bool
 static Kiln.Ui.EntityScreenNavUnavailableReason.get -> string!
 static Kiln.Ui.OpenEntityScreenSession(Kiln.EntityId target, Kiln.EntityScreenKind screen, System.Collections.Generic.IReadOnlyList<Kiln.EntityScreenNavEntry!>! entries, int selected = 0, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.EntityScreenSessionResult!>!
+~override Kiln.ToolInputWheel.Equals(object obj) -> bool
+~override Kiln.ToolInputWheel.ToString() -> string
