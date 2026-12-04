@@ -184,6 +184,7 @@ KnowledgeNpc? CrafterOf(uint recipe) =>
 | `DialogueLineEvent {PlayerEntity, Player, Npc, LineId, Action Start\|Stop, IsFarewell (0), IsMissingRequirement (1), Step}` | the game's `ServerSelectDialogOptionEvent` (a line picked / stopped) | not cancelable |
 | `DialogueKnowledgeEvent {PlayerEntity, Npc, LineId, Operations, RequirementFailed, TooFar, CheckError, Distance, ChecksOn, DefaultApplies}` | a line's knowledge is held: while someone subscribes (that is the opt-in; Kiln holds every line's knowledge for up to 8 steps, normally 1) or with `checkDialogue` | Cancel / `Deny()` drops it; `Allow()` runs it even if a check failed; default: runs unless `checkDialogue` and a check failed |
 | `KnowledgeRequestEvent {PlayerEntity, Player, Id, Name, Type, Value, Held, Step}` | a client sent `TriggerKnowledgeAction` | only with `vetoClientKnowledge` (`Held`): `Allow()` applies it, Deny / Cancel / default drop it. Without the veto it already went through (report only) |
+| `ExperienceWithheldEvent {PlayerEntity, Player, Kind Knowledge\|QuestReward, KnowledgeId, DisplayName, Category, ExperienceId, Amount, Source, AmountKnown, Entries, Step}` | since 0.2.0-dev.32.17: the experience guard kept XP from a player (`WithholdExperience`): one per knowledge id whose XP it cut, one per quest reward amount ([held XP per id](#what-the-guard-held-since-020-dev3217)) | not cancelable (already happened) |
 
 ## C
 ```c
@@ -428,6 +429,8 @@ var g = Knowledge.For(joiner).TryWithholdExperience(sharedIds);
 if (g.Outcome == KnowledgeGuardOutcome.NotReady && await Knowledge.WhenGuardReady() is { GuardReady: true })
     g = Knowledge.For(joiner).TryWithholdExperience(sharedIds);   // the wait ends on the tick thread
 Events.On<PlayerExperienceGainedEvent>(e => { if (e.Withheld) Log.Info($"quest 0x{e.QuestEntryId:x8}: {e.Amount} XP withheld"); });
+// since 0.2.0-dev.32.17: what the guard kept, per id, for knowledge XP too (ShareStatus.WithheldEvents)
+Events.On<ExperienceWithheldEvent>(e => Log.Info(e.ToString()));   // "... knowledge 0x1a2b3c4d (<name>), 75 (Exploration)"
 
 // every static object, with its type and a name to show
 foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
@@ -436,7 +439,7 @@ foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
 
 | Member | Threads | Notes |
 |---|---|---|
-| `Knowledge.ShareStatus` | any | `KnowledgeShareStatus`: `GrantWithoutExperience`, `Objects`, `CatchUps`, `ExperienceGuard` (which parts work), `WorldObjects`, `PlayerObjects`, `RunningCatchUps`, `QueueLimit` (2016 of the game's 2048), `GuardedIds`, counters, `Reason`; `QuestRewardGuard` (the guard covers quest rewards), `QuestExperienceWithheld` (the XP it kept from them); `GuardReady` (since 0.2.0-dev.32.14: the guard takes ids now, false while it waits for the journal; see quest rewards below); null without kiln.knowledge 0.2.0-dev.32.13 |
+| `Knowledge.ShareStatus` | any | `KnowledgeShareStatus`: `GrantWithoutExperience`, `Objects`, `CatchUps`, `ExperienceGuard` (which parts work), `WorldObjects`, `PlayerObjects`, `RunningCatchUps`, `QueueLimit` (2016 of the game's 2048), `GuardedIds`, counters, `Reason`; `QuestRewardGuard` (the guard covers quest rewards), `QuestExperienceWithheld` (the XP it kept from them); `GuardReady` (since 0.2.0-dev.32.14: the guard takes ids now, false while it waits for the journal; see quest rewards below); `WithheldEvents` (since 0.2.0-dev.32.17: `ExperienceWithheldEvent` comes, [below](#what-the-guard-held-since-020-dev3217)); null without kiln.knowledge 0.2.0-dev.32.13 |
 | `scope.GrantWith(id, value, KnowledgeGrantOptions)` | any | `Grant(id, value)` with options. `SuppressExperience`: the XP entries the grant queued are taken out of the step's pending XP list right after the game's apply, before the game pays them (XP the player earns in the same step for anything else stays). `KilnUnavailableException` (`quests.grant_no_xp`) when that does not work here. `KnowledgeResult.ExperienceQueued` / `ExperienceDropped` say what happened (also filled for every other grant: `ExperienceQueued`) |
 | `Knowledge.Objects(World\|Player)` | tick | `KnowledgeObjectInfo {Id, Kind, Type, Flags, ExpectedFlags, ExperienceId, SkillPoints, CatalogName, DisplayName, DisplayNameSource, PaysExperience}`: every static object of that map in the game's order (empty before a world loads). `DisplayName`: the journal quest's, step's or NPC's text when the id is one of theirs, else from the catalog name or the id (derived). `Category`, `CategoryViaQuery`, `CategoryReason`: what it is for ([below](#what-each-object-is-for-since-020-dev3213)) |
 | `Knowledge.CatchUp(player, values, options?)` | any | raises the player to at least these values (`KnowledgeValue(Id, Value)`: Bool 1, a Counter's count, a Flags mask), 1 .. 65,536 ids. Returns a `KnowledgeCatchUp` (`Id`, `Player`, `Progress` any time, `Completion` on the tick thread, `Cancel()`) |
@@ -495,9 +498,45 @@ rewards pay.
   `PlayerExperienceGainedEvent` ([progression.md](progression.md)): observe only, after the game paid it.
 - No knowledge id on `PlayerExperienceGainedEvent`: the game's XP event carries only the player, the amount and the
   source, and the knowledge path pays from a list of `{player, experienceGainId}` entries. Quest rewards get their
-  `QuestEntryId` because Kiln sees the quest when it is paid (above).
+  `QuestEntryId` because Kiln sees the quest when it is paid (above). What the guard keeps does carry its id, for
+  knowledge XP too: `ExperienceWithheldEvent` (since 0.2.0-dev.32.17, [below](#what-the-guard-held-since-020-dev3217)).
 - The game's objects carry no meaning of their own (no kind, no shipped names): what an id is for comes from the data
   that names it, [below](#what-each-object-is-for-since-020-dev3213).
+
+### What the guard held (since 0.2.0-dev.32.17)
+
+`ExperienceWithheldEvent` says what the experience guard kept from a player, for every kind of XP it withholds: one event
+for each knowledge id whose XP it took out of the game's pending list (`Kind = WithheldExperienceKind.Knowledge`:
+exploring, lore, quest steps, any guarded id that pays XP when set, whoever set it) and one for each amount of a guarded
+quest's reward (`WithheldExperienceKind.QuestReward`). Nothing was paid or shown to the player. Posted on the tick thread
+in the step after, only while someone subscribes. `PlayerExperienceGainedEvent` is unchanged: withheld quest reward
+amounts still come there too (`Withheld = true`), so existing subscribers see the same as before. To pay a held amount
+after all, `Progression.AddExperience`.
+
+```csharp
+using Kiln;
+
+if (Knowledge.ShareStatus is { WithheldEvents: true })      // kiln.knowledge 0.2.0-dev.32.17 or later
+    Events.On<ExperienceWithheldEvent>(e => Log.Info(
+        $"{e.Player?.Name}: {e.Kind} 0x{e.KnowledgeId:x8} {e.DisplayName} ({e.Category}), " +
+        (e.AmountKnown ? $"{e.Amount} XP ({e.Source})" : "amount unknown")));
+```
+
+| Member | Notes |
+|---|---|
+| `PlayerEntity`, `Player` | the player (`Player` null when they left in the meantime) |
+| `Kind` | `WithheldExperienceKind.Knowledge` (1) or `QuestReward` (2) |
+| `KnowledgeId` | the guarded id: the knowledge id that was set, or the quest's entry id (`JournalQuest.EntryId`) |
+| `DisplayName` | never null or empty: the journal quest's name for a quest reward, else the catalog name, else one made from the id |
+| `Category` | the id's `KnowledgeObjectInfo.Category` ([below](#what-each-object-is-for-since-020-dev3213), e.g. `Discovery`); `Unknown` while `Knowledge.Categories` is not read |
+| `ExperienceId` | knowledge XP: the experience value the id's player object pays (`KnowledgeObjectInfo.ExperienceId`); 0 for a quest reward or when the object did not read |
+| `Amount`, `Source`, `AmountKnown` | a quest reward: the amount and source the game resolved. Knowledge XP: what the game's balancing table gives `ExperienceId` (its `experienceValues`, read through the game data's view `balancingTable` once per registry generation, on the first event that needs it); when that does not read, `AmountKnown` is false, `Amount` 0 and `Source` `None`. Kiln never guesses an amount |
+| `Entries` | the XP entries cut for the id in that apply (normally 1; 1 for a quest reward amount); `Amount` is one entry's |
+| `Step` | the server-world step it happened in |
+
+Against a kiln.knowledge before 0.2.0-dev.32.17 (`WithheldEvents` false) no event comes; quest rewards are still
+reported through `PlayerExperienceGainedEvent`. A step keeps up to 4096 withholdings for the events (far more than play
+makes: one per id set); more are counted in the log, not posted.
 
 ### What each object is for (since 0.2.0-dev.32.13)
 
@@ -537,6 +576,7 @@ var unknown = Knowledge.ObjectsIn(KnowledgeObjectKind.Player, KnowledgeCategory.
 | `JournalCollection` | the journal's collections (item sets): each entry's completion, its hints (their requirements lie deeper than a view reads, so Kiln reads them from the same resource through kiln.types' reflection, `ReflectedResources`, and checks their number against the view's), a set's unlock and completion, a set's reward |
 | `Achievement` | `gameKnowledge`'s achievements |
 | `Item`, `Recipe` | the object whose id is an item's (`itemInfo.itemId`) or a recipe's (`recipeRegistry`): the game makes one per item and per recipe |
+| `Discovery` | since 0.2.0-dev.32.17: the world progress index's map discoveries: each Bool a placement of the world scene's global chunk sets when a player comes near (trigger context `Invalid` or `Range`), when the placement's template is a named map location (`ecs::Location` with a `KnowledgeTriggerRange`, the `template` view). Source "map discoveries" |
 
 An id no source names is `Unknown`, and `CategoryReason` says so and which sources were read; a categorized id's reason
 names the first source (`quest 0x8755c335 step 1 visible`, `dialogue NPC_Workshop_Alchemist01 dialogOptions[3] sets
@@ -580,6 +620,20 @@ Unknown player objects on 26430253, 537 pay XP when set, 198 are read by named q
 (some are both) and 695 are neither; no game data Kiln reads here says what they are for, so they stay Unknown (27054986:
 1374, 537, 198, 698).
 
+**Discovery** (since 0.2.0-dev.32.17; an offline decode of the same reads over servers 27054986 and 27094742 and client
+27093864, identical on all three; not yet a lab run of `quests-test`): the global chunk has 692 placements with knowledge
+triggers, every template reads, 641 of them are map locations and set 718 ids, all player objects (568 by context
+`Invalid`, 168 by `Range`; all Bool), 560 of which pay XP. 528 of the 718 were `Unknown` (464 of them pay XP); the others
+already had a category and now have `Discovery` too (`FlameShrine` 68, `QuestStep` 74, `JournalCollection` 35, `Spire`
+17, as the flags add up). So `Unknown` falls to 846 player objects, 73 of them paying XP. Those 73 are not map
+discoveries by any data Kiln reads: 3 mini-story area hints (a map marker with a trigger range but no `ecs::Location`), 2
+lore texts, 3 silver loot chests, 3 quest-model lore skeletons, 1 equipment pickup and 1 NPC soul statue (each set by its
+own placement, not a map location), 7 read only by map-label unlock requirements, 4 read only by named marker queries,
+and 49 whose id is in no resource of the server's data but the knowledge resource itself (a byte search of every
+resource). The XP source does
+not tell them apart either (463 of the 464 newly categorized pay Exploration XP, one Quest XP; of the 73, 38 pay
+Exploration, 34 Quest and 1 a value of source None), so they stay `Unknown`. 26430253 was not decoded.
+
 **Native.** Table members appended at +264 .. +312 (`share_status`, `object_count`, `object_at`, `catchup_start`,
 `catchup_status`, `catchup_cancel`, `experience_guard`; check `header.size`), request flag `KILN_KNOW_REQ_NO_EXPERIENCE`,
 `KilnKnowledgeResult.experience` / `experience_dropped`: `kiln_knowledge.h` "shared progression". The pending XP list is
@@ -592,7 +646,11 @@ site) and a mid hook at `quests/QuestRewardPaid` (right after its rewarded-mark 
 length, `rsi` its start; entries `quests/qreward.stride` bytes, the source in the first byte, the amount at
 `quests/qreward.amount`), installed at load; `KilnKnowledgeShareStatus.quest_guard` / `quest_experience_withheld` (224 B;
 `guard_ready` since 0.2.0-dev.32.14, 232 B); kiln.progression gets each reward through its internal table
-(`quest_reward`) and posts `KILN_PROG_EVENT_EXPERIENCE_WITHHELD`. The object lists are the static maps' key arrays
+(`quest_reward`) and posts `KILN_PROG_EVENT_EXPERIENCE_WITHHELD`. Since 0.2.0-dev.32.17 every withholding (each
+knowledge id's cut entries, each quest reward amount) is noted in the hook under a leaf lock and posted to this service's
+event ring in the next Post as `KILN_KNOW_EVENT_XP_WITHHELD` (flags `KILN_KNOW_WITHHELD_KNOWLEDGE` /
+`KILN_KNOW_WITHHELD_QUEST_REWARD`; `extra` = the id's experience value id, `old_value` / `new_value` = a reward's amount
+and source), and `KilnKnowledgeShareStatus.withheld_events` is 1 (from the reserved bytes: still 232 B). The object lists are the static maps' key arrays
 (`quests/static_map.keys`, from `StaticWorldFind` / `StaticPlayerFind`). Symbols:
 `sigdb/symbols/server.d/dev32-knowledge-share.json`; also named there for mods that read the game directly:
 `players/UpdatePlayerLevelStats`, `world/GetComponentByHash`, `world/GetComponentByHashWrite`.
@@ -602,4 +660,6 @@ length, `rsi` its start; entries `quests/qreward.stride` bytes, the source in th
 `quests.quest_rewards` (sigdb feature, `sigdb/symbols/server.d/dev32-kf-quest-xp.json`) and `quests.quest_reward_guard`
 (kiln.knowledge's row: the guard covers quest rewards); `players.xp_gained` for the event. Tests: `native/services/quests/tests/share_test.sh` (the catch-up book, the step
 budget, waits and turns), `KnowledgeShareTests` (Kiln.Quests.Tests: the layouts, the handle), `KnowledgeGuardTests`
-(the guard's refusals, `GuardReady`, `WhenGuardReady`), `share_runtime_test.cpp` `guard_refusals`.
+(the guard's refusals, `GuardReady`, `WhenGuardReady`), `share_runtime_test.cpp` `guard_refusals` and `withheld_events`
+(since 0.2.0-dev.32.17, with `KnowledgeShareTests`' `ExperienceWithheldEvent` cases); `Discovery`: `WorldViewsTests`,
+`WorldProgressTests`, `KnowledgeCategoryTests`.
