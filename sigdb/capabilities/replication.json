@@ -27,9 +27,9 @@
             "keen::ItemId@size"
           ],
           "literals": [
-            "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
-            "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
-            "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
+            "native/services/repl/layout.h:152 kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h:153 kIndexOffsets 0x280 (u16 per component index)",
+            "native/services/repl/layout.h:151 kStateHeader 8 (component data at state + 8 + offset)"
           ],
           "at": "native/services/repl/remap.cpp:46"
         }
@@ -65,12 +65,12 @@
         {
           "symbol": "net/SessionAlloc",
           "mode": "steer",
-          "at": "native/services/repl/messages.cpp:347"
+          "at": "native/services/repl/messages.cpp:349"
         },
         {
           "symbol": "net/SessionCommit",
           "mode": "steer",
-          "at": "native/services/repl/messages.cpp:348"
+          "at": "native/services/repl/messages.cpp:350"
         }
       ],
       "writes": [
@@ -82,10 +82,10 @@
             "@net.abort_call"
           ],
           "literals": [
-            "native/services/repl/messages.cpp:429 dispatch read-result stack offsets -0x68/-0x60",
-            "native/services/repl/messages.cpp:399 AllocRes.size written before SessionCommit"
+            "native/services/repl/messages.cpp:431 dispatch read-result stack offsets -0x68/-0x60",
+            "native/services/repl/messages.cpp:401 AllocRes.size written before SessionCommit"
           ],
-          "at": "native/services/repl/messages.cpp:384-406"
+          "at": "native/services/repl/messages.cpp:386-408"
         }
       ],
       "api": [
@@ -112,9 +112,9 @@
           "kiln.net"
         ],
         "literals": [
-          "native/services/repl/layout.h:100 kCtxStateMap 0x858",
+          "native/services/repl/layout.h:101 kCtxStateMap 0x858",
           "native/services/repl/layout.h:136 engine map kMapBits 0x08 kMapCap 0x10 kMapKeys 0x28 kMapValues 0x40 kMapCount 0x54",
-          "native/services/repl/layout.h:140 engine map hash 0x45d9f3b",
+          "native/services/repl/layout.h:145 engine map hash 0x45d9f3b",
           "native/services/repl/track.cpp:15 PerPlayerState byte +0 = acked"
         ]
       },
@@ -134,7 +134,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Replication/ReplicationCapabilities.cs:86-88",
-        "native/services/repl/track.cpp:1-22"
+        "native/services/repl/track.cpp:1-23"
       ],
       "confidence": "guess",
       "note": "tracking itself is observe (stats.cpp's SendCallback hook, ClientStore on clients) with literal reads of the context state map; the only game write is kiln.net's frame send, whose AllocRes literals are kiln.net's; the managed send site was not traced line by line"

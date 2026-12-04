@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "area": "npcspeech",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/npcspeech.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "native/core/abi/services/kiln_npcspeech.h:21": "#define KILN_NPCSPEECH_SERVICE",
+    "native/services/npcspeech/npcspeech.cpp:1-12": "// SPDX-License-Identifier",
+    "native/services/npcspeech/npcspeech.cpp:8-10": "// bubble widget (BubbleDraw",
+    "native/services/npcspeech/npcspeech.cpp:84-85": "g_bubble_ok = g_api->",
+    "native/services/npcspeech/npcspeech.cpp:92": "g_voice_ok = g_bubble_ok",
+    "native/services/npcspeech/npcspeech.cpp:158": "if (!g_h_draw.install",
+    "native/services/npcspeech/npcspeech.cpp:158-159": "if (!g_h_draw.install",
+    "native/services/npcspeech/npcspeech.cpp:159": "!g_h_bubble.install(",
+    "native/services/npcspeech/npcspeech.cpp:464": "!g_h_build.install(g_api",
+    "native/services/npcspeech/npcspeech.cpp:491": "if (!g_h_update.install",
+    "native/services/npcspeech/npcspeech.cpp:506": "if (!install_say() || !"
+  }
+}

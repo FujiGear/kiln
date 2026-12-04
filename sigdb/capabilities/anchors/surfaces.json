@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "area": "surfaces",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/surfaces.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "native/services/surfaces/cook/surface.cpp:583-604": "const std::vector<kvb::LayoutExpect>&",
+    "native/services/surfaces/cook/surface.cpp:586": "{\"keen::BuildingMaterialBlendingResource",
+    "native/services/surfaces/cook/tables.cpp:74": "put32(at + 0x10, r.category",
+    "native/services/surfaces/cook/tables.cpp:90": "constexpr size_t kRdbName",
+    "native/services/surfaces/cook/tables.cpp:90-93": "constexpr size_t kRdbName",
+    "native/services/surfaces/cook/tables.cpp:93": "constexpr size_t kTexContent",
+    "native/services/surfaces/cook/tables.cpp:263": "constexpr size_t kRuleLists",
+    "native/services/surfaces/cook/tables.cpp:292": "t.material_count = rd32",
+    "native/services/surfaces/cook/tables.cpp:389": "constexpr uint32_t kLayerEmInt",
+    "native/services/surfaces/cook/tables.cpp:389-391": "constexpr uint32_t kLayerEmInt",
+    "native/services/surfaces/surfaces.cpp:188-320": "void KILN_CALL write_tables",
+    "native/services/surfaces/surfaces.cpp:214": "if (wt->material_at(",
+    "native/services/surfaces/surfaces.cpp:380-402": "void KILN_CALL on_ready"
+  }
+}

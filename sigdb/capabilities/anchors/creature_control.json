@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "area": "creature_control",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/creature_control.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56": "internal static class Caps",
+    "native/core/abi/services/kiln_creature_control.h:1-12": "/* SPDX-License-Identifier",
+    "native/core/abi/services/kiln_pets.h:1-12": "/* SPDX-License-Identifier",
+    "native/core/abi/services/kiln_pets.h:32": "#define KILN_PETS_SERVICE",
+    "native/services/creature_control/control.cpp:300-330": "logf(guard.broker_ok",
+    "native/services/creature_control/control.cpp:305": "sl.size = g_layout.steering_size",
+    "native/services/creature_control/pets_safety.cpp:1": "// SPDX-License-Identifier",
+    "native/services/creature_control/types_guard.h:30-60": "// guard-table-begin"
+  }
+}

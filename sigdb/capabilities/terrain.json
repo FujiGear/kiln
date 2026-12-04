@@ -56,9 +56,9 @@
           "assets.resources"
         ],
         "literals": [
-          "managed/services/Kiln.Terrain/Biomes.cs:42 509feadb-4c60-425f-9c7c-deeefd9b6920 (the biome map resource GUID)",
-          "managed/services/Kiln.Terrain/Biomes.cs:43 0x6287e034 (keen::BiomeMapResource type hash)",
-          "managed/services/Kiln.Terrain/Biomes.cs:132 the BiomeMapResource byte shape BiomeMap.Parse reads"
+          "managed/services/Kiln.Terrain/Biomes.cs:43 509feadb-4c60-425f-9c7c-deeefd9b6920 (the biome map resource GUID)",
+          "managed/services/Kiln.Terrain/Biomes.cs:44 0x6287e034 (keen::BiomeMapResource type hash)",
+          "managed/services/Kiln.Terrain/Biomes.cs:145 the BiomeMapResource byte shape BiomeMap.Parse reads"
         ]
       },
       "api": [
@@ -67,8 +67,8 @@
         "Biomes.Extent"
       ],
       "evidence": [
-        "managed/services/Kiln.Terrain/Biomes.cs:40-51",
-        "managed/services/Kiln.Terrain/Biomes.cs:72-97",
+        "managed/services/Kiln.Terrain/Biomes.cs:41-58",
+        "managed/services/Kiln.Terrain/Biomes.cs:85-110",
         "managed/services/Kiln.Assets/Assets.cs:368-381"
       ],
       "confidence": "checked",

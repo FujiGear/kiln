@@ -49,8 +49,8 @@
           "native/services/spawn/game.cpp:155 entity map hash (0x45d9f3b mix, game function 0x650c50)",
           "native/services/spawn/game.cpp:76 defaults when sigdb lacks the optional constants: record.parent 0x14, template.family 0x20, template.components 0x28, storage.kind 8",
           "native/services/spawn/game.cpp:309 template name length at template.name + 8",
-          "native/services/spawn/spawn.cpp:597 game log line 'Switching state from LoadEcsScene to Run' = world running",
-          "native/services/spawn/spawn.cpp:155 without that line: running after 5900 / 2200 world steps"
+          "native/services/spawn/spawn.cpp:640 game log line 'Switching state from LoadEcsScene to Run' = world running",
+          "native/services/spawn/spawn.cpp:180 without that line: running after 5900 / 2200 world steps"
         ]
       },
       "hooks": [
@@ -75,12 +75,12 @@
           "literals": [
             "native/services/spawn/game.h:23 keen::ecs::CurrentTransform written as 56 bytes: int64 32.32 fixed-point position, float quaternion, float scale",
             "native/services/spawn/game.h:29 createEntity spawn component record 0x18 bytes {u32 hash, pad, data ptr, u64 size}",
-            "native/services/spawn/spawn.cpp:378 SpawnTime value int64 (8 bytes)",
-            "native/services/spawn/spawn.cpp:379 OverrideLevel value u32 (4 bytes)",
-            "native/services/spawn/spawn.cpp:380 DoNotSave value 1 byte",
+            "native/services/spawn/spawn.cpp:410 SpawnTime value int64 (8 bytes)",
+            "native/services/spawn/spawn.cpp:411 OverrideLevel value u32 (4 bytes)",
+            "native/services/spawn/spawn.cpp:412 DoNotSave value 1 byte",
             "native/services/spawn/catalog_data.inc:3 shipped template catalog (GUID per name) used before the engine's list is read"
           ],
-          "at": "native/services/spawn/spawn.cpp:340-400"
+          "at": "native/services/spawn/spawn.cpp:372-442"
         },
         {
           "what": "spawns a loose item pickup (Spawn.Item) with the build's pickup component filled from reflection (itemId, pickupAmount, level)",
@@ -101,9 +101,9 @@
             "keen::ecs::PickupItem.rarity"
           ],
           "literals": [
-            "native/services/spawn/spawn.cpp:47 generic pickup template GUID a56d2777-daf1-4164-90d4-b7b12749c723 (when the catalog lacks it)"
+            "native/services/spawn/spawn.cpp:50 generic pickup template GUID a56d2777-daf1-4164-90d4-b7b12749c723 (when the catalog lacks it)"
           ],
-          "at": "native/services/spawn/spawn.cpp:830-858"
+          "at": "native/services/spawn/spawn.cpp:880-908"
         },
         {
           "what": "destroys an entity (Spawn.Destroy, CleanupTracked, Gate worldState destroy) through the game's DestroyEntity",
@@ -115,7 +115,7 @@
           ],
           "literals": [
             "native/services/spawn/game.cpp:126 DestroyEntity(storage, id, mode 1, skip_culled 0)",
-            "native/services/spawn/spawn.cpp:863 ids 1..1023 refused as reserved"
+            "native/services/spawn/spawn.cpp:913 ids 1..1023 refused as reserved"
           ],
           "at": "native/services/spawn/game.cpp:123-130"
         }
@@ -135,10 +135,10 @@
       ],
       "evidence": [
         "native/services/spawn/game.cpp:359-397",
-        "native/services/spawn/spawn.cpp:340-400",
-        "native/services/spawn/spawn.cpp:830-875",
+        "native/services/spawn/spawn.cpp:372-442",
+        "native/services/spawn/spawn.cpp:880-926",
         "native/services/spawn/pickup.h:95-108",
-        "native/services/spawn/spawn.cpp:1021-1062"
+        "native/services/spawn/spawn.cpp:1072-1114"
       ],
       "confidence": "checked",
       "note": "The pickup component comes from reflection only (pickup.h): keen::ecs::PickupItem lost itemId on 27054986 and the engine refuses it as a spawn component there; DynamicRuntimePickupItem { PickupItemData data } is taken first. Kiln's own components' sizes are compiled in (no reflection check). The SimStep hook exists only with an old core without server_world. kiln.types is only needed for item pickups."
@@ -162,7 +162,7 @@
           "via": [
             "SpawnWrapper"
           ],
-          "at": "native/services/spawn/spawn.cpp:382-388"
+          "at": "native/services/spawn/spawn.cpp:414-420"
         }
       ],
       "api": [
@@ -172,8 +172,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Spawn/SpawnCapabilities.cs:48-49",
-        "native/services/spawn/spawn.cpp:1327",
-        "native/services/spawn/spawn.cpp:347-353"
+        "native/services/spawn/spawn.cpp:1521",
+        "native/services/spawn/spawn.cpp:379-385"
       ],
       "confidence": "checked",
       "note": "The row itself is static (kiln.spawn's t_capabilities says it takes components); the component layouts are the mod's, nothing in Kiln checks them against reflection."
@@ -191,8 +191,8 @@
           "kiln.spawn"
         ],
         "literals": [
-          "native/services/spawn/spawn.cpp:597 game log line 'Switching state from LoadEcsScene to Run' = world running",
-          "native/services/spawn/spawn.cpp:155 without that line: running after 5900 / 2200 world steps"
+          "native/services/spawn/spawn.cpp:640 game log line 'Switching state from LoadEcsScene to Run' = world running",
+          "native/services/spawn/spawn.cpp:180 without that line: running after 5900 / 2200 world steps"
         ]
       },
       "api": [
@@ -201,8 +201,8 @@
       "evidence": [
         "managed/services/Kiln.Spawn/SpawnCapabilities.cs:50",
         "managed/services/Kiln.Spawn/Spawn.cs:893",
-        "native/services/spawn/spawn.cpp:149-157",
-        "native/services/spawn/spawn.cpp:596-601"
+        "native/services/spawn/spawn.cpp:174-182",
+        "native/services/spawn/spawn.cpp:639-644"
       ],
       "confidence": "checked",
       "note": "A session row: the server world runs; it gates when kiln.spawn's writes may run, not which."

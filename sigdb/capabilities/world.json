@@ -79,7 +79,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:898"
+          "at": "native/services/world/programs.cpp:938"
         },
         {
           "symbol": "types/ProgramRunner",
@@ -104,9 +104,9 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
-            "native/services/world/teleport.cpp:25 Teleport size 80"
+            "native/services/world/teleport.cpp:26 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:485",
+          "at": "native/services/world/world.cpp:506",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -118,7 +118,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:444-490"
+        "native/services/world/world.cpp:464-513"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -178,7 +178,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
           ],
-          "at": "native/services/world/programs.cpp:809-818"
+          "at": "native/services/world/programs.cpp:849-858"
         }
       ],
       "api": [
@@ -186,7 +186,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:863-871",
-        "native/services/world/world.cpp:452",
+        "native/services/world/world.cpp:473",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -386,9 +386,9 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:539",
-        "native/services/world/writes.cpp:565-570",
-        "native/services/world/writes.cpp:448-460",
-        "native/services/world/writes.cpp:854"
+        "native/services/world/writes.cpp:564-569",
+        "native/services/world/writes.cpp:447-459",
+        "native/services/world/writes.cpp:855"
       ],
       "confidence": "checked",
       "note": "Reads the registry's saved and replicated bit sets for a component index; only reported back as KILN_WORLD_WROTE_SAVED/REPLICATED flags on a tracked write's result, never used to choose a write."
@@ -406,7 +406,7 @@
           "world.teleport"
         ],
         "literals": [
-          "native/services/world/teleport.cpp:139 actor state bit 7 = dead"
+          "native/services/world/teleport.cpp:140 actor state bit 7 = dead"
         ]
       },
       "writes": [
@@ -419,15 +419,15 @@
             "world/actor.state"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:139 actor state bit 7 = dead"
+            "native/services/world/teleport.cpp:140 actor state bit 7 = dead"
           ],
-          "at": "native/services/world/teleport.cpp:135-142"
+          "at": "native/services/world/teleport.cpp:136-143"
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:75",
-        "native/services/world/world.cpp:192",
-        "native/services/world/teleport.cpp:135-142"
+        "native/services/world/world.cpp:76",
+        "native/services/world/world.cpp:194",
+        "native/services/world/teleport.cpp:136-143"
       ],
       "confidence": "checked",
       "note": "A read that picks a write path: it gates world.teleport's write. The dead bit is compiled in."
@@ -552,9 +552,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:507",
-        "native/services/world/world.cpp:127",
-        "native/services/world/world.cpp:190",
-        "native/services/queries/queries.cpp:302"
+        "native/services/world/world.cpp:129",
+        "native/services/world/world.cpp:192",
+        "native/services/queries/queries.cpp:303"
       ],
       "confidence": "checked",
       "note": "Walks the storage's entity map and the components registry for a component hash; read only."
@@ -657,8 +657,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:439",
-        "native/services/world/world.cpp:71",
-        "native/services/world/world.cpp:125-127"
+        "native/services/world/world.cpp:72",
+        "native/services/world/world.cpp:127-129"
       ],
       "confidence": "checked",
       "note": "Reads the components/templates registries and the entity map to name components; read only."
@@ -673,8 +673,8 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:462",
-        "native/services/world/world.cpp:73",
-        "native/services/world/programs.cpp:855-866"
+        "native/services/world/world.cpp:74",
+        "native/services/world/programs.cpp:895-906"
       ],
       "confidence": "checked",
       "note": "Reads the event type map of a world to list its event types; read only."
@@ -689,8 +689,8 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:453",
-        "native/services/world/world.cpp:72",
-        "native/services/world/world.cpp:152-160"
+        "native/services/world/world.cpp:73",
+        "native/services/world/world.cpp:154-162"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -743,7 +743,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:898"
+          "at": "native/services/world/programs.cpp:938"
         }
       ],
       "writes": [
@@ -761,9 +761,9 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:742 world+0 finalized byte (table closed)"
+            "native/services/world/programs.cpp:776 world+0 finalized byte (table closed)"
           ],
-          "at": "native/services/world/programs.cpp:809-818"
+          "at": "native/services/world/programs.cpp:849-858"
         }
       ],
       "api": [
@@ -771,10 +771,10 @@
         "EcsPrograms"
       ],
       "evidence": [
-        "native/services/world/world.cpp:77-80",
-        "native/services/world/world.cpp:141-148",
-        "native/services/world/programs.cpp:735-818",
-        "native/services/world/programs.cpp:898",
+        "native/services/world/world.cpp:78-81",
+        "native/services/world/world.cpp:143-150",
+        "native/services/world/programs.cpp:769-858",
+        "native/services/world/programs.cpp:938",
         "native/services/world/world_internal.h:46-63"
       ],
       "confidence": "checked",
@@ -809,17 +809,17 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:742 world+0 finalized byte"
+            "native/services/world/programs.cpp:776 world+0 finalized byte"
           ],
-          "at": "native/services/world/programs.cpp:771-781"
+          "at": "native/services/world/programs.cpp:805-815"
         }
       ],
       "api": [
         "EcsPrograms.ClientWorldCapability"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1607-1611",
-        "native/services/world/programs.cpp:771-781",
+        "native/services/world/programs.cpp:1664-1668",
+        "native/services/world/programs.cpp:805-815",
         "managed/Kiln.Api/EcsPrograms.cs:63"
       ],
       "confidence": "checked"
@@ -852,11 +852,11 @@
             "world/record.remove_size"
           ],
           "literals": [
-            "native/services/world/programs.cpp:1240 command kind 3 = add component",
-            "native/services/world/programs.cpp:1253 command kind 4 = remove component",
-            "native/services/world/programs.cpp:1224 kind 0x11 fatal, record size 16..0x8000"
+            "native/services/world/programs.cpp:1297 command kind 3 = add component",
+            "native/services/world/programs.cpp:1310 command kind 4 = remove component",
+            "native/services/world/programs.cpp:1281 kind 0x11 fatal, record size 16..0x8000"
           ],
-          "at": "native/services/world/programs.cpp:1236-1258"
+          "at": "native/services/world/programs.cpp:1293-1315"
         }
       ],
       "api": [
@@ -865,10 +865,10 @@
         "KilnWorldApi.queue_remove"
       ],
       "evidence": [
-        "native/services/world/world.cpp:82",
-        "native/services/world/world.cpp:119-124",
-        "native/services/world/programs.cpp:1222-1258",
-        "native/services/world/seh.cpp:107-109"
+        "native/services/world/world.cpp:83",
+        "native/services/world/world.cpp:121-126",
+        "native/services/world/programs.cpp:1279-1315",
+        "native/services/world/seh.cpp:117-119"
       ],
       "confidence": "checked",
       "note": "Record bytes Kiln fills at captured offsets; the command kind numbers are compiled in."
@@ -890,9 +890,9 @@
         "KilnWorldApi.read_other"
       ],
       "evidence": [
-        "native/services/world/world.cpp:84",
-        "native/services/world/world.cpp:121",
-        "native/services/world/writes.cpp:92-106"
+        "native/services/world/world.cpp:85",
+        "native/services/world/world.cpp:123",
+        "native/services/world/writes.cpp:93-107"
       ],
       "confidence": "checked",
       "note": "The game's ReadOther returns a slice of another entity's component from a program's job; read only. The tracked writes also call it, but their write is WriteOther (world.tracked_writes)."
@@ -936,7 +936,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:136-139",
+        "native/services/world/world.cpp:138-141",
         "native/services/world/wraps.cpp:819-831",
         "native/services/world/wraps.cpp:184-189",
         "native/services/world/wraps.cpp:917-940"
@@ -1008,12 +1008,12 @@
             "world/record.data"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:20 keen::ecs::Teleport hash 0x23384d40",
-            "native/services/world/teleport.cpp:25 Teleport size 80",
-            "native/services/world/teleport.cpp:390 checkpoint record kind 0x10, size 0x10, entity at +0xC",
-            "native/services/world/teleport.cpp:130 CurrentTransform at least 52 bytes"
+            "native/services/world/teleport.cpp:21 keen::ecs::Teleport hash 0x23384d40",
+            "native/services/world/teleport.cpp:26 Teleport size 80",
+            "native/services/world/teleport.cpp:397 checkpoint record kind 0x10, size 0x10, entity at +0xC",
+            "native/services/world/teleport.cpp:131 CurrentTransform at least 52 bytes"
           ],
-          "at": "native/services/world/teleport.cpp:376-392",
+          "at": "native/services/world/teleport.cpp:383-399",
           "layouts": [
             "keen::ecs::CurrentTransform.transform",
             "keen::ecs::Teleport.targetTransform",
@@ -1031,10 +1031,10 @@
         "World.Teleport"
       ],
       "evidence": [
-        "native/services/world/world.cpp:74",
-        "native/services/world/world.cpp:130-134",
-        "native/services/world/teleport.cpp:163-181",
-        "native/services/world/teleport.cpp:376-392",
+        "native/services/world/world.cpp:75",
+        "native/services/world/world.cpp:132-136",
+        "native/services/world/teleport.cpp:164-182",
+        "native/services/world/teleport.cpp:383-399",
         "native/services/world/transform_layout.h:20-100"
       ],
       "confidence": "checked",
@@ -1070,7 +1070,7 @@
             "items/JobWriteFlag",
             "world/ReadOther"
           ],
-          "at": "native/services/world/writes.cpp:108-127"
+          "at": "native/services/world/writes.cpp:109-128"
         },
         {
           "what": "for an attribute block whose 'has values' flag (byte 6 bit 0) is set, the game's AttrChanged recalculation is called after the write",
@@ -1078,9 +1078,9 @@
             "items/AttrChanged"
           ],
           "literals": [
-            "native/services/world/writes.cpp:134 attribute block 'has values' flag at byte 6 bit 0"
+            "native/services/world/writes.cpp:135 attribute block 'has values' flag at byte 6 bit 0"
           ],
-          "at": "native/services/world/writes.cpp:130-140"
+          "at": "native/services/world/writes.cpp:131-141"
         }
       ],
       "api": [
@@ -1089,9 +1089,9 @@
       ],
       "evidence": [
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
-        "native/services/world/writes.cpp:80-140",
-        "native/services/world/seh.cpp:163-166",
-        "native/services/world/world.cpp:85-89"
+        "native/services/world/writes.cpp:81-141",
+        "native/services/world/seh.cpp:173-176",
+        "native/services/world/world.cpp:86-90"
       ],
       "confidence": "checked",
       "note": "Needs world.programs, items.fuel's captured WriteOther/JobTracker/JobWriteFlag, world.read_other and world.names (WorldCapabilities.Needs). Which bytes are written is the caller's (its type and offsets); kiln.world only bounds them by the slice the game returns."
@@ -1161,7 +1161,7 @@
           "via": [
             "world/MarkWritten"
           ],
-          "at": "native/services/world/programs.cpp:1275"
+          "at": "native/services/world/programs.cpp:1332"
         },
         {
           "what": "the same mark from a wrap stage's typed view",
@@ -1175,8 +1175,8 @@
         "KilnWorldApi.mark_written"
       ],
       "evidence": [
-        "native/services/world/world.cpp:83",
-        "native/services/world/programs.cpp:1261-1276",
+        "native/services/world/world.cpp:84",
+        "native/services/world/programs.cpp:1318-1333",
         "native/services/world/wraps.cpp:1472-1479"
       ],
       "confidence": "checked",
