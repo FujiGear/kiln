@@ -743,6 +743,12 @@
     "admin_turns_on": "（管理员可用 /creative on <you> 为你开启）",
     "refused": "已拒绝：{reason}",
     "needs_creative": "需要开启创造模式。",
+    "paused": "游戏已暂停，恢复游戏后生效。",
+    "not_sent": {
+      "busy": "等待中的请求过多：请稍后再试。",
+      "failed": "请求未能送达服务器：请重试。",
+      "unsupported": "此服务器无法执行此操作（需要更新版本的 Kiln）。"
+    },
     "tab": {
       "items": "物品",
       "powers": "能力",
@@ -900,6 +906,7 @@
       "clear": "显示全部物品",
       "looks_note": "角色外观通过理发师和角色界面穿戴。在这里拿取只会放进背包。",
       "pick": "请选择物品。",
+      "take_replaced": "游戏已暂停：恢复游戏后只有最后一次领取生效。",
       "previous": "上一页",
       "next": "下一页"
     },

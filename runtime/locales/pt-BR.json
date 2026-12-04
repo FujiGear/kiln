@@ -751,6 +751,12 @@
     "admin_turns_on": "(um admin o ativa: /creative on <você>)",
     "refused": "Recusado: {reason}",
     "needs_creative": "Precisa do modo criativo.",
+    "paused": "O jogo está pausado: isto vale quando você continuar.",
+    "not_sent": {
+      "busy": "Há pedidos demais esperando: tente de novo em instantes.",
+      "failed": "O pedido não chegou ao servidor: tente de novo.",
+      "unsupported": "Este servidor não pode fazer isso (precisa de um Kiln mais novo)."
+    },
     "tab": {
       "items": "Itens",
       "powers": "Poderes",
@@ -908,6 +914,7 @@
       "clear": "Mostrar todos os itens",
       "looks_note": "A aparência do personagem é usada pelo barbeiro e pela tela do personagem. Pegando aqui, ela só fica na sua mochila.",
       "pick": "Escolha um item.",
+      "take_replaced": "O jogo está pausado: só a sua última retirada vale quando você continuar.",
       "previous": "Anterior",
       "next": "Próxima"
     },

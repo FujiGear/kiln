@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 // kiln:creative: the creative menu's requests (take an item, set the time, the day and night cycle, creative mode on
 // or off) and the server's answers. Opened by Kiln on both sides, not required: a game without it joins as before.
-// A game hosting its own world talks to its own server half directly, with no network message.
+// A game hosting its own world talks to its own server half directly, with no network message: its requests wait in the
+// inbox for the world's tick, also while the pause menu of a world hosted offline stops it (they run on resume; the menu
+// says so).
+using System.Globalization;
+
 namespace Kiln;
 
 /// <summary>What the creative menu asks the server for.</summary>
@@ -136,7 +140,7 @@ internal static class CreativeNet
                         static (m, w) => w.Byte((byte)m.Kind).UInt32(m.Item).Int32(m.Count).Int32(m.Level).Int32(m.Rarity).Double(m.Value).Int32(m.Options)
                             .UInt64(m.Slot),
                         static (ref NetReader r) => DecodeRequest(ref r),
-                        static (m, c) => Inbox.Enqueue(c.Player, m, false, c.Sender), NetDirection.ToServer)
+                        static (m, c) => Received(c.Player, m, c.Sender), NetDirection.ToServer)
                     .Register<CreativeStateMsg>(MsgState,
                         EncodeState, DecodeState,
                         static (m, _) => CreativeMenu.OnState(m), NetDirection.ToClient)
@@ -408,26 +412,124 @@ internal static class CreativeNet
     // ---------------------------------------------------------------------------------------- client side ------
 
     /// <summary>Client: sends a request to the server (or, in a game hosting its world, to its own server half). False
-    /// when there is nobody to ask: a remote server without Kiln's creative channel.</summary>
-    public static bool Ask(CreativeRequest req)
+    /// when it did not go (<see cref="Send"/> says why).</summary>
+    public static bool Ask(CreativeRequest req) => Send(req, out _) is null;
+
+    /// <summary>Client: sends a request to the server, or in a game hosting its world queues it for its own server half,
+    /// which runs it on the world's tick (while the pause menu of a world hosted offline stops the world, it waits there
+    /// and runs when the player resumes). Null when it went; else why not, in the player's words, for the menu to show
+    /// (kiln.log says it too, once per kind each time the menu opens). <paramref name="merged"/>: it took the place of
+    /// an earlier request of the same control that was still waiting (CreativeInbox).</summary>
+    internal static string? Send(CreativeRequest req, out bool merged)
     {
-        if (req.Kind == CreativeAsk.Effect && (!ValidEffectRequest(req) || !CreativeMenu.SupportsEffects)) return false;
-        if (req.Kind == CreativeAsk.Boost && (!ValidBoostRequest(req) || CreativeBoost.Server is null)) return false;
-        if (Hosting(out var self))
+        merged = false;
+        string? why = null, logged = null;
+        if (req.Kind == CreativeAsk.Effect && !ValidEffectRequest(req)) (why, logged) = (Unsupported, "not a known power");
+        else if (req.Kind == CreativeAsk.Effect && !CreativeMenu.SupportsEffects) (why, logged) = (Unsupported, "the server sent no power list");
+        else if (req.Kind == CreativeAsk.Boost && !ValidBoostRequest(req)) (why, logged) = (Unsupported, "not a strength 1 to 50");
+        else if (req.Kind == CreativeAsk.Boost && CreativeBoost.Server is null) (why, logged) = (Unsupported, "the server has no boost strength");
+        else if (Hosting(out var self))
         {
-            return Inbox.Enqueue(self, req, true);
+            var queued = Inbox.Offer(self, req, true, null, Clock());
+            if (queued is CreativeQueued.Queued or CreativeQueued.Merged)
+            {
+                merged = queued == CreativeQueued.Merged;
+                return null;
+            }
+            (why, logged) = (queued == CreativeQueued.Invalid ? Unsupported : KilnText.T("creative.not_sent.busy"), CreativeInbox.Reason(queued));
         }
-        var ch = _channel;
-        if (ch is null) return false;
+        else if (_channel is not { } ch) (why, logged) = (KilnText.T("creative.no_server"), "no kiln:creative channel to the server");
+        else
+        {
+            try
+            {
+                if (!ch.SendToServer(req)) (why, logged) = (KilnText.T("creative.not_sent.failed"), "the link to the server did not take it");
+            }
+            catch (Exception e)
+            {
+                (why, logged) = (KilnText.T("creative.not_sent.failed"), e.Message);
+            }
+        }
+        if (why is not null) NotQueued(req, logged!);
+        return why;
+    }
+
+    private static string Unsupported => KilnText.T("creative.not_sent.unsupported");
+
+    // ---------------------------------------------------------------------------------- the hosted world's pause ------
+
+    /// <summary>How long without a creative tick before a hosting game's world counts as stopped (TreeNet's rule).</summary>
+    internal const long StoppedMs = 300;
+
+    /// <summary>The clock of the tick and the inbox (ms; tests).</summary>
+    internal static Func<long> Clock = static () => Environment.TickCount64;
+
+    private static long _tickAt;  // when the creative tick (Drain) last ran, by Clock
+
+    /// <summary>Milliseconds since this game's world last ran the creative tick.</summary>
+    internal static long SinceTick => Clock() - Volatile.Read(ref _tickAt);
+
+    /// <summary>This game hosts its world and the world does not step: the pause menu of a world hosted offline stops it
+    /// (kiln.log: no step for as long as Play/2 lasts), and with it the tick that runs the menu's requests. What the menu
+    /// asks for then waits in the inbox and runs when the player resumes.</summary>
+    internal static bool HostWorldStopped => Hosting(out _) && SinceTick > StoppedMs;
+
+    // ------------------------------------------------------------------------------------------------- kiln.log ------
+
+    /// <summary>Where the menu's and the inbox's lines go (tests).</summary>
+    internal static Action<LogLevel, string> LogSink = static (level, text) => RulesRuntime.Log(level, text);
+
+    internal static void Note(LogLevel level, string text)
+    {
         try
         {
-            return ch.SendToServer(req);
+            LogSink(level, text);
         }
         catch (Exception)
         {
-            return false;
+            // no host (unit tests): the menu still shows it
         }
     }
+
+    // The kinds whose refusal kiln.log already has since the menu opened (one line per kind, not one per frame of polls).
+    private static readonly HashSet<CreativeAsk> NotedKinds = new();
+
+    private static void NotQueued(CreativeRequest req, string why)
+    {
+        lock (NotedKinds)
+            if (!NotedKinds.Add(req.Kind)) return;
+        var hosting = Hosting(out _);
+        Note(LogLevel.Warn, $"creative menu: {Describe(req)} not queued: {why} (hosting {(hosting ? "yes" : "no")}" +
+                            (hosting ? $", last host tick {SinceTick} ms ago)" : ")"));
+    }
+
+    /// <summary>The menu opened (render thread): its state, and whether the world it asks steps, in kiln.log; the next
+    /// refusals of each kind are logged again.</summary>
+    internal static void MenuOpened(CreativeStateMsg? state)
+    {
+        lock (NotedKinds) NotedKinds.Clear();
+        var access = state?.Access ?? CreativeAccess.None;
+        var what = state is null ? "no state yet" : ((access & CreativeAccess.On) != 0 ? "creative on" : "creative off") +
+                                                    ((access & CreativeAccess.Admin) != 0 ? ", admin" : "");
+        var hosting = Hosting(out _);
+        var since = SinceTick;
+        Note(LogLevel.Info, $"creative menu opened: {what}, " + (!hosting ? "joined or no world" : since > StoppedMs
+            ? $"hosting, world stopped {since} ms (the requests wait for it)" : "hosting, world stepping"));
+    }
+
+    /// <summary>One request as kiln.log names it ("Effect mining off", "Creative on").</summary>
+    internal static string Describe(CreativeRequest r) => r.Kind switch
+    {
+        CreativeAsk.Effect => $"Effect {CreativeEffects.Find(r.Item)?.Name ?? "#" + r.Item.ToString(CultureInfo.InvariantCulture)} {(r.Count == 1 ? "on" : "off")}",
+        CreativeAsk.Creative => r.Count != 0 ? "Creative on" : "Creative off",
+        CreativeAsk.Flight => "Flight " + (Enum.IsDefined((CharacterFlightMode)r.Count) ? ((CharacterFlightMode)r.Count).ToString() : r.Count.ToString(CultureInfo.InvariantCulture)),
+        CreativeAsk.Time => string.Create(CultureInfo.InvariantCulture, $"Time {r.Value:0.##} h"),
+        CreativeAsk.Cycle => "Cycle " + (Enum.IsDefined((TimeCycle)r.Count) ? ((TimeCycle)r.Count).ToString() : r.Count.ToString(CultureInfo.InvariantCulture)),
+        CreativeAsk.Boost => string.Create(CultureInfo.InvariantCulture, $"Boost x{r.Value:0}") + (r.Count == 1 ? "" : " (resync)"),
+        CreativeAsk.Give => string.Create(CultureInfo.InvariantCulture, $"Give item 0x{r.Item:x8} x{r.Count}") + (r.Slot != 0 ? " into a backpack slot" : ""),
+        CreativeAsk.Catalog => string.Create(CultureInfo.InvariantCulture, $"Catalog from {r.Count}"),
+        _ => r.Kind.ToString(),
+    };
 
     internal static bool Hosting(out EntityId self)
     {
@@ -448,6 +550,7 @@ internal static class CreativeNet
 
     private static void Drain()
     {
+        Volatile.Write(ref _tickAt, Clock());
         // The handshake can finish before the local character is known. Offline worlds also
         // need this refresh without a network handshake or an already open menu.
         if (Hosting(out var host))
@@ -481,15 +584,46 @@ internal static class CreativeNet
             try
             {
                 // Entity ids can be reused after a leave. A request belongs to the peer that sent it.
-                if (r.Local ? !Hosting(out var self) || self != r.Player
-                    : r.Peer is not { State: NetPeerState.Ready } || !ReferenceEquals(Network.PeerOf(r.Player), r.Peer)) continue;
-                CreativeServer.Handle(r.Player, r.Req, r.Local);
+                if (r.Local)
+                {
+                    if (!Hosting(out var self) || self != r.Player)
+                    {
+                        if (!CreativeInbox.Poll(r.Req))
+                            Note(LogLevel.Info, $"creative menu: {Describe(r.Req)} dropped: " +
+                                                (self.IsNone ? "this game no longer hosts its world" : "the host's player changed"));
+                        continue;
+                    }
+                }
+                else if (r.Peer is not { State: NetPeerState.Ready } || !ReferenceEquals(Network.PeerOf(r.Player), r.Peer))
+                {
+                    if (!CreativeInbox.Poll(r.Req)) Note(LogLevel.Info, $"creative menu: {Describe(r.Req)} from player {r.Player} dropped: the player left");
+                    continue;
+                }
+                CreativeServer.Handle(r.Player, r.Req, r.Local, Math.Max(0, Clock() - r.At));
             }
             catch (Exception e)
             {
                 RulesRuntime.Log(LogLevel.Warn, $"creative menu request {r.Req.Kind} from player {r.Player}: {e.Message}");
             }
         }
+    }
+
+    // Server: a request from a player's game over kiln:creative. One the inbox's caps refuse (a flood, a tick that lags) gets
+    // no answer: kiln.log says so, once a minute for each player (the menu's own polls are not worth a line).
+    private static readonly Dictionary<EntityId, long> RemoteNoted = new();
+
+    private static void Received(EntityId player, CreativeRequest m, NetPeer? peer)
+    {
+        var queued = Inbox.Offer(player, m, false, peer, Clock());
+        if (queued is CreativeQueued.Queued or CreativeQueued.Merged || CreativeInbox.Poll(m)) return;
+        var now = Clock();
+        lock (RemoteNoted)
+        {
+            if (RemoteNoted.TryGetValue(player, out var at) && now - at < 60_000) return;
+            if (RemoteNoted.Count >= 1024) RemoteNoted.Clear();
+            RemoteNoted[player] = now;
+        }
+        Note(LogLevel.Warn, $"creative menu: {Describe(m)} from player {player} not queued: {CreativeInbox.Reason(queued)}");
     }
 
     internal static void Post(Action action, int session)
@@ -500,15 +634,18 @@ internal static class CreativeNet
 
     internal static void WorldClosed()
     {
+        int dropped;
         lock (Lock)
         {
             _menuHost = default;
             Interlocked.Increment(ref _session);
             Completions.Clear();
-            Inbox.Clear();
+            dropped = Inbox.Clear();
             PlacePending.Clear();
             _placeChecked = 0;
+            lock (RemoteNoted) RemoteNoted.Clear();
         }
+        if (dropped > 0) Note(LogLevel.Info, $"creative menu: {dropped} request(s) of the host's dropped: the world closed before it ran them");
         CreativeMap.Reset();  // a hosting game's world closed: its own map reveal goes back to the game's until the next load
         CreativeBoost.Reset();
     }
@@ -643,51 +780,144 @@ internal static class CreativeNet
     }
 }
 
+/// <summary>What became of a request offered to the inbox.</summary>
+internal enum CreativeQueued : byte
+{
+    /// <summary>Queued.</summary>
+    Queued,
+    /// <summary>Queued in the place of an earlier request of the same control (the host's own, still waiting).</summary>
+    Merged,
+    /// <summary>Not a request the server runs.</summary>
+    Invalid,
+    /// <summary>The inbox holds 128 players' requests (or the host's own 64).</summary>
+    Full,
+    /// <summary>The server keeps 1,024 players' counts.</summary>
+    Players,
+    /// <summary>The player has 4 requests waiting.</summary>
+    Pending,
+    /// <summary>The player asked 64 times in a second.</summary>
+    Rate,
+    /// <summary>The player asked for the found items again within 2 s.</summary>
+    Found,
+}
+
 // Keep both memory use and tick work bounded even when a modified client floods an optional channel. Peer identity
 // is retained until dispatch; no field in CreativeRequest can select another player.
+// The hosting game's own requests are its player's presses, never a flood: they are not capped like a remote player's
+// (4 waiting, 64 a second), which the menu's own polls fill while the pause menu stops the world. They wait apart, one
+// per control: a newer request of the same control (the same power's switch, creative mode, flight, the time, the
+// cycle, the boost strength, a take, the state or catalogue poll) takes the older one's place at the end, so what the
+// player pressed while the world was stopped runs when it resumes, the last press of each control, in the order of
+// those last presses.
 internal sealed class CreativeInbox
 {
-    internal readonly record struct Entry(EntityId Player, CreativeRequest Req, bool Local, NetPeer? Peer);
+    internal readonly record struct Entry(EntityId Player, CreativeRequest Req, bool Local, NetPeer? Peer, long At = 0);
+    private const int MaxQueued = 128, MaxHost = 64;
     private readonly Queue<Entry> _queue = new();
+    private readonly List<Entry> _host = new();
     private readonly Dictionary<EntityId, (long Since, int Requests, int Pending, long FoundAt)> _players = new();
-    internal int Count { get { lock (_queue) return _queue.Count; } }
+    internal int Count { get { lock (_queue) return _queue.Count + _host.Count; } }
 
-    public bool Enqueue(EntityId player, CreativeRequest req, bool local, NetPeer? peer = null, long? at = null)
+    /// <summary>A request the menu makes on its own (its state, the catalogue, found items, the backpack, the map reveal's
+    /// report, a boost resync): no answer is waited for, and dropping one is not news.</summary>
+    internal static bool Poll(CreativeRequest r) => r.Kind is CreativeAsk.State or CreativeAsk.Catalog or CreativeAsk.Found or
+        CreativeAsk.Backpack or CreativeAsk.Map || r.Kind == CreativeAsk.Boost && r.Count == 0;
+
+    /// <summary>Why a request was not queued, for kiln.log.</summary>
+    internal static string Reason(CreativeQueued q) => q switch
+    {
+        CreativeQueued.Invalid => "not a valid request",
+        CreativeQueued.Full => "the inbox is full",
+        CreativeQueued.Players => "the server counts 1,024 players already",
+        CreativeQueued.Pending => "4 requests already waiting",
+        CreativeQueued.Rate => "64 requests in the last second",
+        CreativeQueued.Found => "found items asked again within 2 s",
+        _ => "queued",
+    };
+
+    public bool Enqueue(EntityId player, CreativeRequest req, bool local, NetPeer? peer = null, long? at = null) =>
+        Offer(player, req, local, peer, at ?? Environment.TickCount64) is CreativeQueued.Queued or CreativeQueued.Merged;
+
+    public CreativeQueued Offer(EntityId player, CreativeRequest req, bool local, NetPeer? peer, long now)
     {
         if (player.IsNone || !Enum.IsDefined(req.Kind) ||
             (req.Kind == CreativeAsk.Give && !CreativeGiveOptions.Valid(req.Options)) ||
             (req.Kind == CreativeAsk.Effect && !CreativeNet.ValidEffectRequest(req)) ||
             (req.Kind == CreativeAsk.Map && !CreativeNet.ValidMapReport(req)) ||
-            (req.Kind == CreativeAsk.Boost && !CreativeNet.ValidBoostRequest(req))) return false;
-        var now = at ?? Environment.TickCount64;
+            (req.Kind == CreativeAsk.Boost && !CreativeNet.ValidBoostRequest(req))) return CreativeQueued.Invalid;
         lock (_queue)
         {
-            if (_queue.Count >= 128) return false;
+            if (local) return OfferHost(player, req, now);
+            if (_queue.Count >= MaxQueued) return CreativeQueued.Full;
             if (_players.Count >= 1024)
                 foreach (var p in _players.Where(p => p.Value.Pending == 0 && now - p.Value.Since >= 2000).Select(p => p.Key).ToArray())
                     _players.Remove(p);
             if (!_players.TryGetValue(player, out var s))
             {
-                if (_players.Count >= 1024) return false;
+                if (_players.Count >= 1024) return CreativeQueued.Players;
                 s = (now, 0, 0, long.MinValue / 2);
             }
             if (now - s.Since >= 1000) s = (now, 0, s.Pending, s.FoundAt);
-            if (s.Pending >= 4 || s.Requests >= 64 || (req.Kind == CreativeAsk.Found && now - s.FoundAt < 2000)) return false;
+            if (s.Pending >= 4) return CreativeQueued.Pending;
+            if (s.Requests >= 64) return CreativeQueued.Rate;
+            if (req.Kind == CreativeAsk.Found && now - s.FoundAt < 2000) return CreativeQueued.Found;
             _players[player] = (s.Since, s.Requests + 1, s.Pending + 1, req.Kind == CreativeAsk.Found ? now : s.FoundAt);
-            _queue.Enqueue(new(player, req, local, peer));
-            return true;
+            _queue.Enqueue(new(player, req, false, peer, now));
+            return CreativeQueued.Queued;
         }
     }
+
+    // the host's own request (under the lock): one waiting per control, the newest at the end
+    private CreativeQueued OfferHost(EntityId player, CreativeRequest req, long now)
+    {
+        var merged = false;
+        for (var i = 0; i < _host.Count; i++)
+        {
+            var e = _host[i];
+            if (e.Player != player || !SameControl(e.Req, req)) continue;
+            // a boost pick the slider asked an answer for keeps asking for it when a quiet resync of the game follows
+            if (req.Kind == CreativeAsk.Boost && e.Req.Count == 1) req = req with { Count = 1 };
+            _host.RemoveAt(i);
+            merged = true;
+            break;
+        }
+        if (!merged && _host.Count >= MaxHost) return CreativeQueued.Full;
+        _host.Add(new(player, req, true, null, now));
+        return merged ? CreativeQueued.Merged : CreativeQueued.Queued;
+    }
+
+    /// <summary>Whether <paramref name="b"/> is the same control as <paramref name="a"/>: the same kind, and for a power's
+    /// switch the same power.</summary>
+    internal static bool SameControl(CreativeRequest a, CreativeRequest b) =>
+        a.Kind == b.Kind && (a.Kind != CreativeAsk.Effect || a.Item == b.Item);
 
     public bool TryDequeue(out Entry entry)
     {
         lock (_queue)
         {
+            if (_host.Count > 0)
+            {
+                entry = _host[0];
+                _host.RemoveAt(0);
+                return true;
+            }
             if (!_queue.TryDequeue(out entry)) return false;
             var s = _players[entry.Player];
             _players[entry.Player] = (s.Since, s.Requests, s.Pending - 1, s.FoundAt);
             return true;
         }
     }
-    public void Clear() { lock (_queue) { _queue.Clear(); _players.Clear(); } }
+
+    /// <summary>Empties the inbox; answers how many of the host's own requests that were not polls it dropped.</summary>
+    public int Clear()
+    {
+        lock (_queue)
+        {
+            var dropped = _host.Count(e => !Poll(e.Req));
+            _queue.Clear();
+            _host.Clear();
+            _players.Clear();
+            return dropped;
+        }
+    }
 }

@@ -751,6 +751,12 @@
     "admin_turns_on": "(la attiva un admin: /creative on <tu>)",
     "refused": "Rifiutato: {reason}",
     "needs_creative": "Serve la modalità creativa.",
+    "paused": "Il gioco è in pausa: si applica quando riprendi.",
+    "not_sent": {
+      "busy": "Troppe richieste in attesa: riprova tra un momento.",
+      "failed": "La richiesta non ha raggiunto il server: riprova.",
+      "unsupported": "Questo server non può farlo (serve un Kiln più recente)."
+    },
     "tab": {
       "items": "Oggetti",
       "powers": "Poteri",
@@ -908,6 +914,7 @@
       "clear": "Mostra tutti gli oggetti",
       "looks_note": "L'aspetto del personaggio si indossa dal barbiere e dalla schermata del personaggio. Se lo prendi qui, resta solo nello zaino.",
       "pick": "Scegli un oggetto.",
+      "take_replaced": "Il gioco è in pausa: solo l'ultimo prelievo si applica quando riprendi.",
       "previous": "Precedente",
       "next": "Successiva"
     },

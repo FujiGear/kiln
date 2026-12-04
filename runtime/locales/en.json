@@ -1361,6 +1361,12 @@
     "admin_turns_on": "(an admin turns it on: /creative on <you>)",
     "refused": "Refused: {reason}",
     "needs_creative": "Needs creative mode.",
+    "paused": "The game is paused: this applies when you resume.",
+    "not_sent": {
+      "busy": "Too many requests are waiting: try again in a moment.",
+      "failed": "The request could not reach the server: try again.",
+      "unsupported": "This server cannot do that (it needs a newer Kiln)."
+    },
     "tab": {
       "items": "Items",
       "powers": "Powers",
@@ -1518,6 +1524,7 @@
       "clear": "Show all items",
       "looks_note": "Character looks are worn through the barber and the character screen. Taken here, one only sits in your backpack.",
       "pick": "Pick an item.",
+      "take_replaced": "The game is paused: only your last take applies when you resume.",
       "previous": "Previous",
       "next": "Next"
     },

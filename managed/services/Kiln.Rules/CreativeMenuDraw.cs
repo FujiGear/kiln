@@ -50,6 +50,7 @@ internal static partial class CreativeMenu
     private static int _mapPending = -1;      // a reveal picked before the one-time warning was confirmed
     private static DateTime _askedState, _askedCatalog, _askedBackpack;
     private static readonly Dictionary<string, (bool Want, long At)> PendingEffects = new(StringComparer.Ordinal);  // switches just clicked
+    private static (bool Want, long At)? _pendingMode;  // Turn on / Turn off just pressed (as a switch: CreativeText.Shown)
     private static List<CreativeItem> _shown = new();
     private static int _chipTotal;            // the catalogue's items the chosen chip lists (the book's counter)
     private static bool _reveal;              // the grid shows the picked item's page and row (the preview's pick)
@@ -283,13 +284,17 @@ internal static partial class CreativeMenu
                 _askedCatalog = _askedState = default;
             }
         }
+        // A hosting game's world stopped by the pause menu answers nothing until it resumes: no state polls then (the one the
+        // menu makes when it opens waits in the inbox), and what was just pressed stays shown until the answer can come.
+        var stopped = CreativeNet.HostWorldStopped;
         if (Interlocked.Exchange(ref _refreshRequested, 0) != 0) Refresh(catalog: true);
-        if (DateTime.UtcNow - _askedState > TimeSpan.FromSeconds(2)) Refresh(catalog: false);
+        if (!stopped && DateTime.UtcNow - _askedState > TimeSpan.FromSeconds(2)) Refresh(catalog: false);
+        if (stopped) KeepPending(Environment.TickCount64);
         CreativeStateMsg? st;
         lock (Lock) st = _state;
         if (st is not { } s)
         {
-            k.EmptyState(area, CreativeNet.Open || CreativeNet.Hosting(out _) ? T("creative.asking") : T("creative.no_server"));
+            k.EmptyState(area, CreativeNet.Open || CreativeNet.Hosting(out _) ? T("creative.asking") : T("creative.no_server"), PausedLine(stopped));
             return;
         }
         if ((s.Access & CreativeAccess.Idle) != 0)
@@ -302,6 +307,7 @@ internal static partial class CreativeMenu
         var hintH = k.U(k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f);
         var headBottom = Head(ui, k, area, s);
         var top = headBottom + k.U(14);
+        if (PausedLine(stopped) is { } paused) top += Para(k, area.X, top, area.Width, paused, 21, UiToken.Warn, maxLines: 2) + k.U(10);
         var body = new UiRect(area.X, top, area.Width, Math.Max(0, area.Y + area.Height - hintH - k.U(10) - top));
         var (book, info) = k.Split(body);
         switch (_tab)
@@ -314,6 +320,14 @@ internal static partial class CreativeMenu
         ui.PlaceNextWidget(area.X, area.Y + area.Height - hintH, area.X + area.Width, area.Y + area.Height);
         var pad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
         ui.HintBar(_tab == 0 ? pad ? _itemHints : _keyHints : pad ? _pageHints : _keyPageHints);
+    }
+
+    // While the world is stopped, what was just pressed (a power's switch, Turn on / off) keeps showing as asked: its time
+    // starts again with every frame, so it shows CreativeText.PendingMs past the resume, when the answer has come.
+    private static void KeepPending(long now)
+    {
+        foreach (var name in PendingEffects.Keys.ToArray()) PendingEffects[name] = (PendingEffects[name].Want, now);
+        if (_pendingMode is { } m) _pendingMode = (m.Want, now);
     }
 
     // LB / RB: the page before or after; LT / RT on Items: the category before or after (with the game's tab sound).
@@ -371,7 +385,10 @@ internal static partial class CreativeMenu
 
     private static float Head(UiDraw ui, UiKit k, UiRect area, CreativeStateMsg s)
     {
-        var on = (s.Access & CreativeAccess.On) != 0;
+        // Turn on / off just pressed shows as asked until the answer can come (KeepPending), as a power's switch does
+        var now = Environment.TickCount64;
+        if (_pendingMode is { } pm && now - pm.At >= CreativeText.PendingMs) _pendingMode = null;
+        var on = CreativeText.Shown((s.Access & CreativeAccess.On) != 0, _pendingMode, now);
         var admin = (s.Access & CreativeAccess.Admin) != 0;
         var tabsH = k.U(46);
         string state = T(on ? "creative.on" : "creative.off");
@@ -393,8 +410,9 @@ internal static partial class CreativeMenu
         if (button is not null)
         {
             ui.PlaceNextWidget(right - bw, cy - bh / 2, right, cy + bh / 2);
-            if (ui.ActionButton(button + "###creative.mode", on ? UiButtonKind.Secondary : UiButtonKind.Primary, new UiWidgetOptions { Compact = true }))
-                CreativeNet.Ask(CreativeModeRequest(!on));
+            if (ui.ActionButton(button + "###creative.mode", on ? UiButtonKind.Secondary : UiButtonKind.Primary, new UiWidgetOptions { Compact = true }) &&
+                Send(CreativeModeRequest(!on)))
+                _pendingMode = (!on, Environment.TickCount64);
             right -= bw + k.U(14);
         }
         var left = right - badgeW;
@@ -614,7 +632,7 @@ internal static partial class CreativeMenu
             {
                 _journey = !_journey;
                 _scrollTop = true;
-                if (_journey) CreativeNet.Ask(new CreativeRequest(CreativeAsk.Found));
+                if (_journey) Send(new CreativeRequest(CreativeAsk.Found));
             }
             ui.Tooltip(T("creative.items.journey_tip"));
             // the category picker under the search line (where Kiln's Mods page has its tabs), then the tiles
@@ -1082,10 +1100,10 @@ internal static partial class CreativeMenu
     // The backpack as the game's item slots: a slot that is empty or holds the same item takes the held one.
     private static float BackpackPicker(UiDraw ui, UiKit k, in CreativeItem it, float x0, float x1, float y)
     {
-        if (DateTime.UtcNow - _askedBackpack > TimeSpan.FromSeconds(2))
+        if (DateTime.UtcNow - _askedBackpack > TimeSpan.FromSeconds(2) && (_askedBackpack == default || !CreativeNet.HostWorldStopped))
         {
             _askedBackpack = DateTime.UtcNow;
-            CreativeNet.Ask(new CreativeRequest(CreativeAsk.Backpack));
+            CreativeNet.Ask(new CreativeRequest(CreativeAsk.Backpack));  // a poll: a refusal is logged, the next one asks again
         }
         var max = it.IsGear ? 1 : Math.Clamp(it.MaxStack, 1, CreativeTools.MaxGive);
         var count = Math.Clamp(_count, 1, max);
@@ -1280,7 +1298,7 @@ internal static partial class CreativeMenu
                 var value = p!.On;
                 ui.PlaceNextWidget(x0, footTop, x1, bottom);
                 if (ui.Toggle(p.Label + "###creative.power.switch", ref value, new UiWidgetOptions { Disabled = !p.CanToggle }) && p.CanToggle &&
-                    CreativeNet.Ask(EffectRequest(p.Name, value)))
+                    Send(EffectRequest(p.Name, value)))
                     PendingEffects[p.Name] = (value, Environment.TickCount64);
             }
             if (boost is { } bs) BoostSlider(ui, k, bs, on, x0, x1, footTop + ch, ch);
@@ -1355,7 +1373,7 @@ internal static partial class CreativeMenu
         if (pick >= 0 && pick != now)
         {
             if (pick != 0) _flightPick = pick;
-            CreativeNet.Ask(FlightRequest(pick));
+            Send(FlightRequest(pick));
         }
         var key = KeyBindings.All.FirstOrDefault(b => b.Id == FlightKeyId)?.Key.ToString() ?? "none";
         return bottom + k.U(10) + Para(k, x0, bottom + k.U(10), x1 - x0, KilnText.T("creative.flight.help", ("key", key)), 19, UiToken.Muted) + k.U(8);
@@ -1457,7 +1475,7 @@ internal static partial class CreativeMenu
                 var label = KilnText.T("creative.time.set_to", ("time", Time.Format(_hours)));
                 var bw = Math.Min(Math.Max(ButtonWidth(k, label), k.U(170)), x1 - x0);
                 ui.PlaceNextWidget(x1 - bw, bottom - bh, x1, bottom);
-                if (ui.ActionButton(label + "###creative.timeset", UiButtonKind.Primary)) CreativeNet.Ask(TimeRequest(_hours));
+                if (ui.ActionButton(label + "###creative.timeset", UiButtonKind.Primary)) Send(TimeRequest(_hours));
             }
         }
         finally
@@ -1476,7 +1494,7 @@ internal static partial class CreativeMenu
         y += Para(k, x0, y, w, T("creative.time.help"), 21, UiToken.Sub) + k.U(UiKit.SectionGapUnits);
         // the hours every three, one click each; any hour on the slider, then Set
         var (pick, bottom) = ChipRow(k, "##creative.hours", TimeChips, -1, x0, x1, y);
-        if (pick >= 0) CreativeNet.Ask(TimeRequest(pick * 3));
+        if (pick >= 0) Send(TimeRequest(pick * 3));
         // the hour on the slider and its quarter as chips (the old window's slider set any minute: the quarter keeps 14:30)
         _hours = Math.Clamp(_hours, 0, 23.75f);
         var hour = MathF.Floor(_hours);
@@ -1506,7 +1524,7 @@ internal static partial class CreativeMenu
         if ((s.Access & CreativeAccess.Cycle) == 0)
             return y + Para(k, x0, y, w, T((s.Access & CreativeAccess.Admin) != 0 ? "creative.cycle.cannot" : "creative.cycle.admin_only"), 21, UiToken.Warn);
         var (pick, bottom) = ChipRow(k, "##creative.cycle", _cycleNames, Array.IndexOf(CycleOrder, s.Cycle), x0, x1, y);
-        if (pick >= 0 && CycleOrder[pick] != s.Cycle) CreativeNet.Ask(CycleRequest(CycleOrder[pick]));
+        if (pick >= 0 && CycleOrder[pick] != s.Cycle) Send(CycleRequest(CycleOrder[pick]));
         return bottom + k.U(12) + Para(k, x0, bottom + k.U(12), w, T("creative.cycle.help"), 21, UiToken.Sub) + k.U(8);
     }
 
