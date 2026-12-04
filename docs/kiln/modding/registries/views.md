@@ -55,8 +55,10 @@ lab's server build:
   whose code uses `RegistryViews` (Kiln.Host sees it in the mod's DLLs) has them prepared while the game loads, as a mod that
   uses the registry API does, so its first read takes milliseconds (lab: 1 ms at content ready; it was 7.2 s on the tick
   before; the game's load took about 5 s longer for it on that busy lab machine). A first read from code Kiln.Host cannot see
-  (another DLL, native code) waits for the values: they are prepared on Kiln's worker from the first view call on, and nothing
-  else of the registry waits meanwhile. A mod that reads **only advanced views** never needs those values: its kiln.mod.json says
+  (another DLL, native code) waits for the values off the game's threads: they are prepared on Kiln's worker from the first view
+  call on, and nothing else of the registry waits meanwhile. On a world's thread such a read never waits (since
+  0.2.0-dev.32.17): it answers that the registry cannot read it now (`UNAVAILABLE`) until they are ready, and a later step reads
+  them. A mod that reads **only advanced views** never needs those values: its kiln.mod.json says
   `"views": "advanced"` and the start skips preparing them for it (kiln.log: `... reads advanced registry views only ...`); the
   default, `"prepare"`, is the behaviour above ([manifest.md](../manifest.md));
 - the catalog (every view's fields) is built once per process, about 0.1 to 0.2 s on the lab's server. Since 0.2.0-dev.32 a start
