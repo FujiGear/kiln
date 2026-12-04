@@ -19,10 +19,12 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_repl.h"
+#include "../../../core/src/hooks_protect_internal.h"
 
 extern "C" KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info);
 namespace repl {  // track.cpp's receive side (repl.h), called directly by case D to isolate the store hook
 bool track_client_active();
+extern bool (*t_read_site)(uintptr_t, void*, size_t);
 void track_client_store(const uint8_t* msg, uint64_t size);
 }
 
@@ -47,6 +49,7 @@ using StoreFn = void (*)(uintptr_t world, const Slice* msg, uint64_t pred);
 const KilnReplApi* g_table = nullptr;
 const KilnReplNetApi* g_net = nullptr;
 uint64_t g_links = 0;
+int g_protected = 0, g_site_reads = 0;
 std::map<std::string, KilnHandle> g_live;
 std::map<KilnHandle, std::string> g_label;
 void* g_store_detour = nullptr;
@@ -132,9 +135,17 @@ const void* KILN_CALL api_service(KilnStr name, uint32_t) {
         t.subscribe_owner_retiring = &hooks_subscribe_retiring;
         return t;
     }();
+    static KilnHooksInternalApi protect = {
+        {sizeof(KilnHooksInternalApi), KILN_HOOKS_INTERNAL_VERSION},
+        [](KilnOwner owner, const KilnCodeRange* ranges, size_t count, KilnStr reason) -> KilnResult {
+            if (owner != 7 || !ranges || count != 1 || ranges[0].size != 1 || !reason.len) return KILN_ERR_INVALID_ARGUMENT;
+            ++g_protected;
+            return KILN_OK;
+        }, nullptr};
     const std::string n(name.ptr, name.len);
     if (n == KILN_CAPS_SERVICE) return &caps;
     if (n == KILN_HOOKS_SERVICE) return &hooks;
+    if (n == KILN_HOOKS_INTERNAL_SERVICE) return &protect;
     return nullptr;
 }
 KilnResult KILN_CALL api_register(KilnOwner, KilnStr name, const void* table) {
@@ -218,6 +229,15 @@ int32_t KILN_CALL on_msg(const KilnReplMessage*, void*) { return KILN_REPL_PASS;
 }  // namespace
 
 int main() {
+    // The stand-in mid2 does not patch its dummy data addresses. Model the protected 5-byte jump as the message
+    // suite does, rather than making the production receive guard fail before this slot-reclamation test can run.
+    repl::t_read_site = [](uintptr_t, void* out, size_t n) {
+        static const uint8_t jump[6] = {0xE9, 1, 2, 3, 4, 0x8B};
+        if (n > sizeof jump) return false;
+        std::memcpy(out, jump, n);
+        ++g_site_reads;
+        return true;
+    };
     static const KilnApi api = make_api();
     KilnPluginInfo info{};
     info.size = sizeof info;
@@ -297,6 +317,8 @@ int main() {
     std::printf("  C: %d of 70 registrations succeeded; first refusal at #%d; mid hooks still in: %zu\n", ok, first_fail + 1,
                 g_live.count("repl/messages client machine") + g_live.count("repl/messages client player"));
     CHECK(ok == 70);
+    CHECK(g_protected == 2);
+    CHECK(g_site_reads >= 2);
     CHECK(g_live.count("repl/messages client machine") == 0);  // no hook left: the receive sites should be out
 
     std::printf("repl review client repro: %d checks, %d failed\n", g_checks, g_failed);
