@@ -226,6 +226,9 @@ KilnResult apply_kitbash(KilnOwner, uint64_t, const Entry&, const std::string&, 
 }
 KilnResult KILN_CALL nc_text_api(uint32_t, char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_text_info_api(KilnContentTextInfo*) { return KILN_ERR_UNAVAILABLE; }
+// since 0.2.0-dev.32.17: the table appends text_language and item_name (newcontent.cpp, not built here)
+KilnResult KILN_CALL nc_text_language_api(KilnContentTextLanguage*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL nc_item_name_api(uint32_t, uint32_t, char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace kc
 
 // ============================================================================================= the cases =========
