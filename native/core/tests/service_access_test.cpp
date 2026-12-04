@@ -26,6 +26,7 @@
 #include "../src/mod_values_host.h"  // KILN_MOD_VALUES_BACKEND_SERVICE (Kiln-internal)
 #include "../src/owners_internal.h"  // KILN_OWNERS_INTERNAL_SERVICE (Kiln-internal)
 #include "../src/gate_internal.h"    // KILN_GATE_INTERNAL_SERVICE (Kiln-internal, in-core)
+#include "../src/tickstats_internal.h"
 
 namespace {
 int checks = 0, failures = 0;
@@ -60,6 +61,10 @@ const KilnServiceHeader gate_internal_own{sizeof(KilnServiceHeader), KILN_GATE_I
 const void* find(std::string_view name, uint32_t v) {
     return name == KILN_GATE_INTERNAL_SERVICE && v <= KILN_GATE_INTERNAL_VERSION ? &gate_internal_own : nullptr;
 }
+}
+namespace tick {
+const KilnTickStatsInternalApi own{{sizeof(KilnTickStatsInternalApi), KILN_TICKSTATS_INTERNAL_VERSION}, nullptr, nullptr};
+const KilnTickStatsInternalApi* tickstats_internal_table() { return &own; }
 }
 namespace profile { const void* table() { return nullptr; } }
 namespace progress { const void* table() { return nullptr; } }
@@ -336,6 +341,11 @@ int main() {
     internal_hooks_views();
     const KilnServiceHeader table{sizeof(KilnServiceHeader), 1};
     const KilnStr internal{"kiln.internal.example", 21}, open{"kiln.example", 12};
+    const KilnStr tickstats{KILN_TICKSTATS_INTERNAL_SERVICE, std::strlen(KILN_TICKSTATS_INTERNAL_SERVICE)};
+    check(api_service_services(tickstats, 1) == &tick::own && api_service_services(tickstats, 2) == nullptr,
+          "the service view resolves only the supported core tick-stats table version");
+    check(api_service(tickstats, 1) == nullptr && api_service_managed_host(tickstats, 1) == nullptr,
+          "the tick-stats table is absent from public and managed-host views");
     // owner 1 = a service loaded from kiln/services, owner 2 = a plugin, owner 3 = a plugin-made owner
     service_owner_add(1);
     // Registration is split like lookup: the plugins' register_service refuses every internal name, whatever owner it
