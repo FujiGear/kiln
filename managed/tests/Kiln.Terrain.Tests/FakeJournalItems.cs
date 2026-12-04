@@ -31,6 +31,8 @@ internal sealed class FakeJournalItems : IJournalItems
     public bool Unreadable;
     /// <summary>Gives of this item are refused with this reason.</summary>
     public (ItemId Item, string Why)? Refuse;
+    /// <summary>False: game data cannot say which templates have an inventory (kiln.gamedata off).</summary>
+    public bool TemplatesKnown = true;
     /// <summary>Answers complete as kiln.items completes them: continuations run asynchronously (with no synchronization
     /// context, on the thread pool).</summary>
     public bool AnswerAsync;
@@ -93,6 +95,8 @@ internal sealed class FakeJournalItems : IJournalItems
         }
         return new InventoryContents(entity, ready, 0, 8, 8, [(entity, InventoryCategory.Generic)], slots);
     }
+
+    public bool? HoldsItems(Guid template) => TemplatesKnown ? ContainerTemplates.Contains(template) : null;
 
     public JournalGear? Gear(InventorySlot slot) => Gears.TryGetValue(slot.ItemEntity, out var g) ? g : null;
 

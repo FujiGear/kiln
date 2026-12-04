@@ -380,6 +380,34 @@ public sealed class BuildPropJournalTests
         Assert.Equal(1, redo.PropsRemoved);
     }
 
+    // kiln.items cannot read at all (off on this build): before the review every journaled prop removal was recorded as
+    // a container whose items could not be read, so undo of a rock was incomplete and redo left every prop it had put back
+    // alone. Game data says which templates have an inventory (IJournalItems.HoldsItems).
+    [Fact]
+    public async Task With_items_unreadable_a_prop_whose_template_has_no_inventory_comes_back_complete_and_redo_removes_it()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.Unreadable = true;                                       // the whole session
+        const string owner = "player:95038";
+        var rock = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        Assert.True(kiln.Run(() => Build.RemoveProp(rock, Options(95038))));
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(undo!.Complete, undo.Reason);
+        var redo = await kiln.Run(() => Build.Redo(owner));
+        Assert.True(redo!.Complete, redo.Reason);
+        Assert.Equal(1, redo.PropsRemoved);
+
+        // a container is still named, and so is any prop while game data cannot say (kiln.gamedata off)
+        var chest = Chest(kiln, items, template);
+        Assert.True(kiln.Run(() => Build.RemoveProp(chest, Options(95039))));
+        Assert.Contains("could not be read when it was removed", (await kiln.Run(() => Build.Undo("player:95039")))!.Reason);
+        items.TemplatesKnown = false;
+        var unknown = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        Assert.True(kiln.Run(() => Build.RemoveProp(unknown, Options(95039))));
+        Assert.Contains("could not be read when it was removed", (await kiln.Run(() => Build.Undo("player:95039")))!.Reason);
+    }
+
     // The calling mod unloads while its undo waits for the put-back chest's inventory: its scheduler drops the undo's
     // continuation. Before the review the restore ran on that scheduler too (the items were never given back), the entry
     // stayed an undo entry (props and items could come back twice) and the owner stayed locked ("already running").

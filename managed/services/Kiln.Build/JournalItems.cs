@@ -19,6 +19,8 @@
 // is current (Kiln's own /build undo, a job's rollback), where items can be neither read nor given; every answer is
 // therefore waited for a tick at a time (OnTicks). A restore does not run on the calling mod's scheduler either: a mod
 // that unloads while its undo waits for an inventory does not stop its items being given back (Restore).
+using System.Text.Json.Nodes;
+
 namespace Kiln;
 
 /// <summary>What an item with an item entity was, as a give can make it again (ItemSockets.GearState's part).</summary>
@@ -43,6 +45,10 @@ internal interface IJournalItems
 {
     /// <summary>The entity's inventory now, or null when it has none. Throws when items cannot be read here.</summary>
     InventoryContents? Read(EntityId entity);
+
+    /// <summary>Whether props of <paramref name="template"/> have an inventory, by game data; null when that cannot be
+    /// read. Asked only when <see cref="Read"/> cannot read a prop's items.</summary>
+    bool? HoldsItems(Guid template);
 
     /// <summary>What the item in <paramref name="slot"/> is (its item entity's values), or null when it cannot be read.</summary>
     JournalGear? Gear(InventorySlot slot);
@@ -73,7 +79,12 @@ internal static class JournalItems
     {
         InventoryContents? c;
         try { c = IO.Read(prop.Entity); }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return new([], e.Message); }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
+        {
+            // A prop whose template has no inventory (game data) held nothing (a rock, a tree): nothing to keep, so its
+            // undo is complete and its redo is not held up. Any other is named (its items, if it held any, are not kept).
+            return IO.HoldsItems(prop.Template) == false ? null : new([], e.Message);
+        }
         if (c is null || !c.Initialized) return null;
         var stacks = new List<JournalStack>();
         foreach (var s in c.Slots)
@@ -229,6 +240,22 @@ internal static class JournalItems
 internal sealed class GameJournalItems : IJournalItems
 {
     public InventoryContents? Read(EntityId entity) => Items.Read(entity);
+
+    // The template's InventorySetup (the component the game keeps an inventory's setup in), as kiln.gamedata has it.
+    public bool? HoldsItems(Guid template)
+    {
+        try
+        {
+            if (!Capabilities.Is("kiln.gamedata") || Content.Templates.Get(template.ToString("D")) is not { } t) return null;
+            try { return t.GetJson("InventorySetup") is not JsonObject o || o["absent"] is null; }
+            catch (KeyNotFoundException) { return false; }
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException or FormatException
+            or KeyNotFoundException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
 
     public JournalGear? Gear(InventorySlot slot)
     {
