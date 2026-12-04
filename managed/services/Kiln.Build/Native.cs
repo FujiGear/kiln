@@ -17,6 +17,9 @@ internal static unsafe class BuildNative
     public const uint RChanged = 1u << 0, RVerified = 1u << 1, RZone = 1u << 2, RBase = 1u << 3, RNotLoaded = 1u << 4,
         RDryRun = 1u << 5, RKept = 1u << 6;
 
+    // KILN_BUILD_ZONE_* (KilnBuildZoneQuery.result, since 0.2.0-dev.32.17)
+    public const uint ZoneLenient = 1u << 0, ZoneStrict = 1u << 1, ZoneOutside = 1u << 2;
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Vec3
     {
@@ -200,6 +203,26 @@ internal static unsafe class BuildNative
         public delegate* unmanaged[Cdecl]<ulong, uint, int> PropRemoveBy;
         public delegate* unmanaged[Cdecl]<ulong, Break*, BreakResult*, int> BreakBoxBy;
     }
+
+    // KilnBuildZoneQuery (104 bytes): the game's placement-zone checks of a box (since 0.2.0-dev.32.17)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ZoneQuery
+    {
+        public uint Size, Result;
+        public Vec3 NoBuildMin, NoBuildMax, BoundsMin, BoundsMax;
+    }
+
+    // since 0.2.0-dev.32.17: zone_query at offset 224 (feature build.placement)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableZones
+    {
+        public TableBy By;
+        public delegate* unmanaged[Cdecl]<ZoneQuery*, int> ZoneQuery;
+    }
+
+    /// <summary>The table with zone_query when this kiln.build has it, else null.</summary>
+    public static TableZones* Zones(Table* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(TableZones) && sizeof(ZoneQuery) == 104 ? (TableZones*)t : null;
 
     // the owner forms when this kiln.build has them and a mod is calling (else the members above, counted under kiln.build)
     public static TableBy* By(Table* t, out ulong owner)

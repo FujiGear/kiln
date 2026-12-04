@@ -11,3 +11,6 @@ mkdir -p "$out"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/../../../core/abi" "$here/block_policy_test.cpp" "$here/../policy.cpp" -o "$out/block-policy"
 "$out/block-policy"
+"${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../../../core/abi" "$here/placement_test.cpp" "$here/../placement.cpp" -o "$out/placement"
+"$out/placement"

@@ -1,0 +1,406 @@
+// SPDX-License-Identifier: MIT
+// bases_place_altar and bases_remove_altar (since 0.2.0-dev.32.17, Kilnwarden's KILN-ASK item 2): the game's own placement
+// checks answer with a refusal code and place nothing; dryRun answers the same without placing; a placed altar's base is
+// founded with its owner in the server step the base first shows; the owner is checked before anything is placed; the
+// remove takes the altar and its owner record together. The game is a fake (IAltarGame), the bases BaseWorldFake.
+using System.Numerics;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln.Admin.Tests;
+
+public sealed class AltarPlaceTests : AdminTest
+{
+    private const ulong Ann = 76561198000000001, Bo = 76561198000000002;
+    private static readonly Guid Old = Guid.Parse("10000000-0000-0000-0000-000000000001"), New = Guid.Parse("20000000-0000-0000-0000-000000000002");
+    private readonly BaseWorldFake _world = new();
+    private readonly BaseMembersFake _members = new();
+    private readonly AltarGameFake _game = new();
+    private readonly TeamStore _teams;
+    private readonly BaseStore _store;
+    private readonly BaseProtector _guard;
+    private readonly AltarPlacer _placer;
+    private long _now = 1_700_000_000_000;
+
+    public AltarPlaceTests()
+    {
+        Ops.ZoneFactory = new ZoneFactoryFake().Make;
+        _teams = new TeamStore(Path.Combine(Dir, "teams.json"));
+        _store = new BaseStore(Path.Combine(Dir, "bases.json"));
+        _guard = new BaseProtector(_world, _store, _teams, () => _now, Log, _members);
+        // an existing base at the origin, 40 m wide
+        _world.Bases!.Add(BaseWorldFake.Base(Old, 300, new WorldPosition(-20, 80, -20), new WorldPosition(20, 120, 20)));
+        _placer = new AltarPlacer(_game, _store, _guard, id => _teams.Get(id) is not null, Log);
+        _guard.Sync();
+        // the base of an altar the game placed shows after two steps (the game makes its zone, then Kiln.Blocks reads it)
+        _game.OnStep = steps =>
+        {
+            if (steps == 2 && _game.Placed.Count > 0)
+            {
+                var (_, at, _) = _game.Placed[^1];
+                _world.Bases!.Add(BaseWorldFake.Base(New, _game.LastEntity, new WorldPosition(at.X - 20, at.Y - 20, at.Z - 20),
+                    new WorldPosition(at.X + 20, at.Y + 20, at.Z + 20)));
+            }
+        };
+    }
+
+    private JsonObject Place(string json) => _placer.Place(J.O(json)).GetAwaiter().GetResult();
+
+    [Fact]
+    public void A_dry_run_answers_as_a_placement_would_and_places_nothing()
+    {
+        var a = Place("""{"x":30,"z":0,"y":100,"yaw":90,"dryRun":true}""");
+        Assert.True(a["ok"]!.GetValue<bool>(), a.ToJsonString());
+        Assert.Null(a["refusal"]);
+        Assert.True(a["dryRun"]!.GetValue<bool>());
+        Assert.Null(a["entity"]);
+        Assert.Null(a["altar"]);
+        Assert.Equal((30d, 100d, 0d), (a["pos"]!["x"]!.GetValue<double>(), a["pos"]!["y"]!.GetValue<double>(), a["pos"]!["z"]!.GetValue<double>()));
+        // the level-1 zone's half size from the game's table, the count and limits as the game has them
+        Assert.Equal(20f, a["half"]!["x"]!.GetValue<float>());
+        Assert.Equal((2, 4, 16, 2), (a["count"]!.GetValue<int>(), a["limit"]!.GetValue<int>(), a["hard"]!.GetValue<int>(), a["world"]!.GetValue<int>()));
+        Assert.Equal("AltarItem", a["item"]!.GetValue<string>());
+        Assert.Empty(a["zones"]!.AsArray());
+        // its 40 m zone at x 30 reaches the base at the origin: listed, not refused (the game merges them)
+        var t = Assert.Single(a["touches"]!.AsArray())!;
+        Assert.Equal(Old.ToString(), t["altars"]![0]!.GetValue<string>());
+        Assert.False(t["owned"]!.GetValue<bool>());
+        Assert.Equal(["slope", "shroud", "player"], a["unchecked"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Empty(_game.Placed);
+        // the check ran with the request's spot and yaw
+        var (_, at, rot) = _game.Checked[^1];
+        Assert.Equal(new WorldPosition(30, 100, 0), at);
+        Assert.Equal(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2), rot);
+    }
+
+    [Theory]
+    [InlineData(PlacementZones.OutsidePlayableArea, "outside")]
+    [InlineData(PlacementZones.NoBuild, "no_build")]
+    [InlineData(PlacementZones.NoBuildStrict, "no_build")]
+    public void The_game_s_zone_checks_refuse_with_their_code(PlacementZones refused, string code)
+    {
+        _game.Refused = refused;
+        var a = Place("""{"x":500,"z":500,"y":100}""");
+        Assert.False(a["ok"]!.GetValue<bool>());
+        Assert.Equal(code, a["refusal"]!.GetValue<string>());
+        Assert.False(string.IsNullOrEmpty(a["reason"]!.GetValue<string>()));
+        Assert.Empty(_game.Placed);
+    }
+
+    [Fact]
+    public void The_altar_limit_refuses_unless_the_admin_places_past_it()
+    {
+        _game.Count = 4;
+        var a = Place("""{"x":500,"z":500,"y":100}""");
+        Assert.Equal("limit", a["refusal"]!.GetValue<string>());
+        Assert.Contains("pastLimit", a["reason"]!.GetValue<string>());
+        Assert.Empty(_game.Placed);
+        // pastLimit: the admin's choice, no Kiln cap
+        _game.Count = 9;
+        a = Place("""{"x":500,"z":500,"y":100,"pastLimit":true}""");
+        Assert.True(a["ok"]!.GetValue<bool>(), a.ToJsonString());
+        Assert.Single(_game.Placed);
+        Assert.True(a["pastLimit"]!.GetValue<bool>());
+        // a limit that cannot be read: refused without pastLimit (said why), placed with it
+        _game.Count = -1;
+        Assert.Contains("cannot be read", Assert.Throws<AdminError>(() => Place("""{"x":600,"z":600,"y":100}""")).Message);
+        Assert.True(Place("""{"x":600,"z":600,"y":100,"pastLimit":true}""")["ok"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void The_game_s_base_structures_refuse_even_past_the_limit_until_a_mod_raised_the_limit_past_them()
+    {
+        _game.World = 16;
+        var a = Place("""{"x":500,"z":500,"y":100,"pastLimit":true}""");
+        Assert.Equal("game_limit", a["refusal"]!.GetValue<string>());
+        Assert.Empty(_game.Placed);
+        // a running limit above them (a mod's): the game lets players past them, so does this
+        _game.Limit = 20;
+        _game.Count = 16;
+        Assert.True(Place("""{"x":500,"z":500,"y":100}""")["ok"]!.GetValue<bool>());
+        // not known here: not checked
+        _game.Limit = 4; _game.Count = 2; _game.Hard = -1;
+        Assert.True(Place("""{"x":700,"z":700,"y":100}""")["ok"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void Water_refuses_only_an_item_that_does_not_allow_it()
+    {
+        _game.WaterThere = true;
+        Assert.True(Place("""{"x":500,"z":500,"y":100,"dryRun":true}""")["ok"]!.GetValue<bool>());  // the Flame Altar allows water
+        _game.WaterAllowed = false;
+        Assert.Equal("water", Place("""{"x":500,"z":500,"y":100}""")["refusal"]!.GetValue<string>());
+        _game.WaterThere = null;  // cannot be read: not refused
+        Assert.True(Place("""{"x":500,"z":500,"y":100,"dryRun":true}""")["ok"]!.GetValue<bool>());
+        Assert.Empty(_game.Placed);
+    }
+
+    [Fact]
+    public void Without_y_the_ground_is_searched_and_no_ground_or_unloaded_tiles_refuse()
+    {
+        _game.GroundY = 77;
+        var a = Place("""{"x":500,"z":500,"dryRun":true,"from":900,"timeoutMs":2500}""");
+        Assert.Equal(77, a["pos"]!["y"]!.GetValue<double>());
+        Assert.Equal((500d, 500d, (double?)900, TimeSpan.FromMilliseconds(2500)), _game.GroundAsked[^1]);
+        _game.GroundY = null;
+        a = Place("""{"x":500,"z":500}""");
+        Assert.Equal("no_ground", a["refusal"]!.GetValue<string>());
+        Assert.Null(a["zones"]);
+        // y given: no search
+        var asked = _game.GroundAsked.Count;
+        _game.Loads = false;
+        a = Place("""{"x":500,"z":500,"y":100}""");
+        Assert.Equal("unloaded", a["refusal"]!.GetValue<string>());
+        Assert.Equal(asked, _game.GroundAsked.Count);
+        Assert.Empty(_game.Placed);
+    }
+
+    [Fact]
+    public void A_placed_altar_founds_its_base_with_its_owner_in_the_step_the_base_first_shows()
+    {
+        var steps = new List<(int Step, bool Listed, bool Recorded, bool Given)>();
+        var first = _game.OnStep!;
+        _game.OnStep = n =>
+        {
+            first(n);
+            steps.Add((n, _world.Bases!.Count == 2, _store.Get(New.ToString()) is not null, _members.Records.ContainsKey(New.ToString())));
+        };
+        var a = Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}""");
+        Assert.True(a["ok"]!.GetValue<bool>(), a.ToJsonString());
+        Assert.Equal(_game.LastEntity, a["entity"]!.GetValue<uint>());
+        Assert.Equal(New.ToString(), a["altar"]!.GetValue<string>());
+        Assert.False(string.IsNullOrEmpty(a["base"]!.GetValue<string>()));
+        Assert.Equal(Ann.ToString(), a["owner"]!["players"]![0]!.GetValue<string>());
+        // the bases listed the altar in step 2: the record was not there before it, and the same step's read wrote it
+        Assert.Equal([(1, false, false, false), (2, true, false, false)], steps);
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+        Assert.Equal(Bo, _store.FounderOf(New.ToString()));
+        Assert.Equal([Ann], _members.Records[New.ToString()].Members);  // Kiln's base members in that same step
+        Assert.True(Backend.Logged($"Flame Altar {New} (entity {_game.LastEntity}) founded base"));
+        // no placement guess of a founder over the admin's
+        _guard.Placed(Ann, new WorldPosition(500, 100, 500));
+        _guard.Sync();
+        Assert.Equal(Bo, _store.FounderOf(New.ToString()));
+    }
+
+    [Fact]
+    public void A_team_owner_and_no_owner_found_the_base_as_asked()
+    {
+        var red = _teams.Set(J.O("""{"name":"Red"}"""));
+        var a = Place($$$"""{"x":500,"z":500,"y":100,"owner":{"team":"{{{red.Id}}}"}}""");
+        Assert.Equal(red.Id, _store.Get(New.ToString())!.Team);
+        Assert.Null(_store.FounderOf(New.ToString()));
+        Assert.Equal(red.Id, a["owner"]!["team"]!.GetValue<string>());
+        _world.Bases!.RemoveAt(1);
+        _store.Remove(New.ToString());
+        a = Place("""{"x":500,"z":500,"y":100}""");
+        Assert.Equal(New.ToString(), a["altar"]!.GetValue<string>());
+        Assert.Null(a["owner"]);
+        Assert.Null(_store.Get(New.ToString()));
+    }
+
+    [Theory]
+    [InlineData("""{"team":"t-none"}""", "no team")]
+    [InlineData("""{"team":"t-none","players":["76561198000000001"]}""", "not both")]
+    [InlineData("""{"players":["12"]}""", "SteamID64")]
+    [InlineData("""{"players":[]}""", "owner:")]
+    [InlineData("""{"founder":"76561198000000001"}""", "owner:")]
+    [InlineData("""{"players":"76561198000000001"}""", "list")]
+    public void The_owner_is_checked_before_anything_is_placed(string owner, string error)
+    {
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{{{owner}}}}"""));
+        Assert.Contains(error, e.Message);
+        Assert.Empty(_game.Placed);
+        Assert.Empty(_game.Checked);
+    }
+
+    [Theory]
+    [InlineData("""{"z":1,"y":1}""", "x must be a number")]
+    [InlineData("""{"x":1,"z":1,"timeoutMs":0}""", "timeoutMs")]
+    [InlineData("""{"x":1,"z":1,"owner":"me"}""", "owner:")]
+    [InlineData("""{"x":1,"z":1,"pastLimit":"yes"}""", "pastLimit")]
+    public void A_request_without_meaning_is_an_error(string json, string error) =>
+        Assert.Contains(error, Assert.Throws<AdminError>(() => Place(json)).Message);
+
+    [Fact]
+    public void An_item_that_founds_no_base_or_a_build_without_the_checks_is_an_error()
+    {
+        _game.RequiresAltarSlot = false;
+        Assert.Contains("founds no base", Assert.Throws<AdminError>(() => Place("""{"x":1,"z":1,"y":1,"item":"Chair"}""")).Message);
+        _game.Item = null;
+        Assert.Contains("founds a base", Assert.Throws<AdminError>(() => Place("""{"x":1,"z":1,"y":1}""")).Message);
+        _game.OffWhy = "the game's placement checks are off on this server build";
+        Assert.Contains("off on this server", Assert.Throws<AdminError>(() => Place("""{"x":1,"z":1,"y":1}""")).Message);
+        Assert.Empty(_game.Placed);
+    }
+
+    [Fact]
+    public void A_base_that_does_not_show_in_time_gets_no_owner_later()
+    {
+        _game.OnStep = _ => { };
+        var a = Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"]}}""");
+        Assert.True(a["ok"]!.GetValue<bool>());
+        Assert.Null(a["altar"]);
+        Assert.True(Backend.Logged("its base did not show"));
+        _world.Bases!.Add(BaseWorldFake.Base(New, _game.LastEntity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(_game.LastEntity)));
+    }
+
+    [Fact]
+    public void Removing_an_altar_takes_its_owner_record_and_founder_with_it()
+    {
+        Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}""");
+        var entity = _game.LastEntity;
+        var r = _placer.Remove(J.O($$$"""{"altar":"{{{New}}}"}"""));
+        Assert.True(r["removed"]!.GetValue<bool>());
+        Assert.True(r["record"]!.GetValue<bool>());
+        Assert.Equal(entity, r["entity"]!.GetValue<uint>());
+        Assert.Equal([entity], _game.Removed);
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_store.FounderOf(New.ToString()));
+        // by entity too
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), Old.ToString(), _ => true);
+        r = _placer.Remove(J.O("""{"altar":300}"""));
+        Assert.Equal(Old.ToString(), r["altar"]!.GetValue<string>());
+        Assert.Null(_store.Get(Old.ToString()));
+    }
+
+    [Fact]
+    public void An_altar_already_gone_has_its_stale_record_removed_and_a_refused_removal_keeps_it()
+    {
+        var gone = Guid.NewGuid().ToString();
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), gone, _ => true);
+        var r = _placer.Remove(J.O($$$"""{"altar":"{{{gone}}}"}"""));
+        Assert.False(r["removed"]!.GetValue<bool>());
+        Assert.True(r["record"]!.GetValue<bool>());
+        Assert.Null(_store.Get(gone));
+        Assert.Contains("no base has", Assert.Throws<AdminError>(() => _placer.Remove(J.O($$$"""{"altar":"{{{Guid.NewGuid()}}}"}"""))).Message);
+        // a mod refused the removal: the altar stays with its record
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), Old.ToString(), _ => true);
+        _game.RefuseRemove = true;
+        Assert.Contains("not removed", Assert.Throws<AdminError>(() => _placer.Remove(J.O($$$"""{"altar":"{{{Old}}}"}"""))).Message);
+        Assert.NotNull(_store.Get(Old.ToString()));
+        Assert.Contains("altar:", Assert.Throws<AdminError>(() => _placer.Remove(J.O("""{"altar":"x"}"""))).Message);
+    }
+
+    [Fact]
+    public void Removing_one_altar_of_a_merged_base_moves_the_base_s_record_to_the_next()
+    {
+        var other = Guid.Parse("30000000-0000-0000-0000-000000000003");
+        _world.Bases![0] = BaseWorldFake.Base(Old, 300, new WorldPosition(-20, 80, -20), new WorldPosition(60, 120, 20), (other, 301));
+        _guard.Sync();
+        _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), Old.ToString(), _ => true);
+        var r = _placer.Remove(J.O($$$"""{"altar":"{{{Old}}}"}"""));
+        Assert.Equal(other.ToString(), r["movedTo"]!.GetValue<string>());
+        Assert.Null(_store.Get(Old.ToString()));
+        Assert.Equal([Ann], _store.Get(other.ToString())!.Players);
+    }
+
+    [Fact]
+    public void Bases_with_owners_have_no_Kiln_cap()
+    {
+        for (var i = 0; i < 300; i++) _store.Set(J.O($$$"""{"players":["{{{Ann}}}"]}"""), Guid.NewGuid().ToString(), _ => true);
+        Assert.Equal(300, _store.All.Count());
+        var again = new BaseStore(Path.Combine(Dir, "bases.json"));
+        again.Load(Log);
+        Assert.Equal(300, again.All.Count());
+    }
+
+    [Fact]
+    public void The_ops_answer_through_the_bridge()
+    {
+        Ops.DataDirectory = Dir;
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        var teams = Ops.RegisterTeams(bridge, Log);
+        var game = new AltarGameFake();
+        Ops.RegisterBases(bridge, Log, teams, _world, () => _now, _members, game);
+        JsonObject? r = null;
+        bridge.Execute(J.O("""{"op":"bases_place_altar","x":500,"z":500,"y":100,"dryRun":true}"""), x => r = x);
+        Assert.True(r!["ok"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.True(r["data"]!["ok"]!.GetValue<bool>());
+        bridge.Execute(J.O("""{"op":"bases_place_altar","x":500,"z":500}"""), x => r = x);
+        Assert.Equal("no_ground", r!["data"]!["refusal"]!.GetValue<string>());
+        game.OffWhy = "kiln.build is unavailable on this server build: Flame Altars can't be placed";
+        bridge.Execute(J.O("""{"op":"bases_place_altar","x":500,"z":500,"y":1}"""), x => r = x);
+        Assert.False(r!["ok"]!.GetValue<bool>());
+        Assert.Contains("kiln.build is unavailable", r["error"]!.GetValue<string>());
+        game.OffWhy = null;
+        game.Throw = new KilnUnavailableException("build.placement", "the game's no-build query does not resolve on this game build");
+        bridge.Execute(J.O("""{"op":"bases_place_altar","x":500,"z":500,"y":1}"""), x => r = x);
+        Assert.Contains("does not resolve", r!["error"]!.GetValue<string>());
+        bridge.Execute(J.O($$$"""{"op":"bases_remove_altar","altar":"{{{Guid.NewGuid()}}}"}"""), x => r = x);
+        Assert.Contains("no base has", r!["error"]!.GetValue<string>());
+    }
+}
+
+/// <summary>The game for bases_place_altar: one altar item (the Flame Altar's data as the builds have it), the counts, the
+/// ground and tiles, and the props it placed and removed.</summary>
+internal sealed class AltarGameFake : IAltarGame
+{
+    public string? OffWhy;
+    public string? Item = "AltarItem";
+    public PlacementZones Refused;
+    public bool RequiresAltarSlot = true, WaterAllowed = true, Loads = true, RefuseRemove;
+    public bool? WaterThere = false;
+    public double? GroundY;
+    public int Count = 2, Limit = 4, Hard = 16, World = 2;
+    public Exception? Throw;
+    public Action<int>? OnStep;
+    public uint LastEntity;
+    public readonly List<(string Item, WorldPosition At, Quaternion Rotation)> Checked = [];
+    public readonly List<(string Item, WorldPosition At, Quaternion Rotation)> Placed = [];
+    public readonly List<uint> Removed = [];
+    public readonly List<(double X, double Z, double? From, TimeSpan Timeout)> GroundAsked = [];
+    private readonly HashSet<uint> _props = [300, 301];
+    private int _steps;
+
+    public string? Off() => Throw is { } e ? throw e : OffWhy;
+    public string? AltarItem(string? item) => item ?? Item;
+
+    public PlacementCheck Check(string item, WorldPosition at, Quaternion rotation)
+    {
+        Checked.Add((item, at, rotation));
+        return new PlacementCheck
+        {
+            Item = item, ItemId = 3954785428, BoundsMin = new(at.X - 1.75, at.Y - 1, at.Z - 1.75), BoundsMax = new(at.X + 2.25, at.Y + 1, at.Z + 2.25),
+            NoBuildMin = new(at.X - 1.75, at.Y - 1, at.Z - 1.75), NoBuildMax = new(at.X + 2.25, at.Y + 2.5, at.Z + 2.25),
+            Zones = Refused, Refused = Refused, InhibitCheck = "Strict", RequiresAltarSlot = RequiresAltarSlot, WaterAllowed = WaterAllowed,
+        };
+    }
+
+    public Task<double?> Ground(double x, double z, double? from, TimeSpan timeout)
+    {
+        GroundAsked.Add((x, z, from, timeout));
+        return Task.FromResult(GroundY);
+    }
+
+    public Task<bool> Load(WorldPosition min, WorldPosition max, TimeSpan timeout) => Task.FromResult(Loads);
+    public bool? Water(WorldPosition min, WorldPosition max) => WaterThere;
+    public AltarCounts Counts() => new(Count, Limit, Hard, World, new Vector3(40));
+
+    public EntityId Place(string item, WorldPosition at, Quaternion rotation)
+    {
+        LastEntity = 1000 + (uint)Placed.Count;
+        Placed.Add((item, at, rotation));
+        _props.Add(LastEntity);
+        _steps = 0;
+        return new EntityId(LastEntity);
+    }
+
+    public bool Remove(EntityId altar)
+    {
+        if (RefuseRemove || !_props.Remove(altar.Value)) return false;
+        Removed.Add(altar.Value);
+        return true;
+    }
+
+    public bool Exists(EntityId entity) => _props.Contains(entity.Value);
+
+    public Task NextStep()
+    {
+        OnStep?.Invoke(++_steps);
+        return Task.CompletedTask;
+    }
+}

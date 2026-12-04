@@ -69,6 +69,29 @@ bool seh_spawn(uintptr_t world, const uint8_t* guid, const void* slice, uint32_t
     }
 }
 
+bool seh_no_build(uintptr_t f, uintptr_t bzs, const float* box8, uint8_t kinds, uint8_t* out) {
+    // exclude 0: the query skips no zone (it compares a zone's id with it only when it is non-zero)
+    using Fn = uint8_t* (*)(uint8_t*, uintptr_t, const float*, uint8_t, uint32_t);
+    __try {
+        reinterpret_cast<Fn>(f)(out, bzs, box8, kinds, 0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out = 0;
+        return false;
+    }
+}
+
+bool seh_playable(uintptr_t f, uintptr_t bzs, const int64_t* pos3, bool* inside) {
+    using Fn = bool (*)(uintptr_t, const int64_t*);
+    __try {
+        *inside = reinterpret_cast<Fn>(f)(bzs, pos3);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *inside = false;
+        return false;
+    }
+}
+
 bool seh_transform(uintptr_t world, uint32_t entity, const int64_t** out) {
     __try {
         *out = fn.get_transform(world, entity);

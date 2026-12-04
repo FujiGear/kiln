@@ -47,6 +47,8 @@ struct Layout {
     int64_t store_unavailable = -1, store_layer = -1, store_lock = -1;
     int64_t item_material_ref = -1, item_material_id = -1, item_placed_entity = -1;
     int64_t bzs_bases = -1, zone_stride = 72, zone_entity = -1, zone_abandoned = -1;  // BuildZoneSystem base zones
+    // build.placement (0.2.0-dev.32.17): the no-build query's answer bits and the zone kinds the build cursor checks
+    int64_t nobuild_strict = -1, nobuild_lenient = -1, no_build_kinds = -1;
     float base_size = 0;           // level-0 cell size (32 m); cell size = base_size / 2^level
 };
 extern Layout L;
@@ -62,11 +64,14 @@ struct Fns {
     SpawnWrapperFn spawn = nullptr;
     using GetTransformFn = const int64_t* (*)(uintptr_t world, uint32_t entity);
     GetTransformFn get_transform = nullptr;
+    // build.placement: build/NoBuildZoneQuery u8* (u8* out, bzs, const f32 box[8], u8 kinds, u32 exclude) and
+    // build/PlayableAreaContains bool (bzs, const i64 pos[3])
+    uintptr_t no_build_query = 0, playable_contains = 0;
 };
 extern Fns fn;
 
 struct Features {
-    bool read = false, write = false, items = false, props = false, zones = false, persist = false;
+    bool read = false, write = false, items = false, props = false, zones = false, persist = false, placement = false;
 };
 extern Features F;
 
@@ -120,6 +125,7 @@ inline double cell_lo(const VoxelWorld& v, int axis, int32_t c) { return v.origi
 uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action);  // 0 = allowed
 bool touches_base(KilnVec3 lo, KilnVec3 hi, KilnEntity* altar);
 KilnResult bases_list(KilnBuildBase* out, size_t capacity, size_t* count);
+KilnResult zone_query(KilnBuildZoneQuery* q);  // the game's placement-zone checks (build.placement)
 
 // ---- shapes (shapes.cpp; tick thread) ----
 KilnResult shape_box(const KilnBuildShape* s, int32_t origin[3], uint32_t dims[3]);
@@ -192,5 +198,8 @@ bool seh_copy(void* dst, const void* src, size_t n);
 bool seh_item(uint32_t item, uintptr_t registry, const uint8_t** out);
 bool seh_spawn(uintptr_t world, const uint8_t* guid, const void* slice, uint32_t* out, unsigned long* code);
 bool seh_transform(uintptr_t world, uint32_t entity, const int64_t** out);
+// build.placement: false when the game's code faulted
+bool seh_no_build(uintptr_t fn, uintptr_t bzs, const float* box8, uint8_t kinds, uint8_t* out);
+bool seh_playable(uintptr_t fn, uintptr_t bzs, const int64_t* pos3, bool* inside);
 
 }  // namespace kb

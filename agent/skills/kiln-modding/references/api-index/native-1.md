@@ -197,6 +197,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.prop_place_by` @200 `0.2.33`
 - kiln_build.h `KilnBuildApi.prop_remove_by` @208 `0.2.33`
 - kiln_build.h `KilnBuildApi.break_box_by` @216 `0.2.33`
+- kiln_build.h `KilnBuildApi.zone_query` `upcoming` — since 0.2.0-dev.32.17 at offset 224 (check header.size; feature build.placement): the game's own...
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes

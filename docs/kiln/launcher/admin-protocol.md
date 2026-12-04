@@ -438,6 +438,8 @@ docs/re/admin-protect.md 4).
 | `zones_add` (zone shapes, 0.2.0-dev.32.3) | adds `shape?: "sphere" \| "box" \| null` and `size?: {x, y, z}` (a box: the full length of each side in metres, each 1 to 4000; axis-aligned, around `x, y, z`). A new zone is a sphere unless `shape` says `"box"`; on a zone that is there already, `shape` left out or `null` keeps the zone's shape, so a client that knows only radius never turns a box into a sphere. A box needs `size` when it is new or was a sphere (a base zone sent `base: null` and `shape: "box"` keeps its base's box if every side is 1 to 4000 m, otherwise send an explicit valid `size`; a box changed without `size` keeps its own); `size` alone on a box resizes it. `radius` is a sphere's: on a new box it is refused, and on a box it passes only as the radius zones_list shows for it (what an older client sends back when it saves the box without touching the radius); any other radius is refused (`zone '…' is a box (40 x 20 x 10 m): its size is set per side …, not with radius`), and nothing changes. `size` on a sphere and `shape: "sphere"` or `size` on a base zone are refused. `zones_list` shows `size` for every box (a base zone's: its box's) and `null` for a sphere; a box of its own has `shape: "box"`, `base: null`, `pos` its centre, `min`/`max` its corners and `radius` half the diagonal of its floor, at least 1 m (the reach a raid aimed at it uses, and the circle an older client draws) |
 | `bases_list` | `{}` → `[{id, present, key, altars: [{entity, id, pos?, level?, name?}], min, max, name, team, players[], founder, protect: {on, build, kinds[], transfer, altar, allowAdmins}, zone: {id, active}, storage, stations}]` (`key`: the altar id the record is kept by; records whose base is not there now are listed with `present: false`). Since 0.2.0-dev.32.1 an altar line also has altars_list's `pos`, `level` (null when not known) and `name` (when a player named it), matched by entity; without kiln.build (no altars_list) the lines are entity and id only |
 | `bases_set` | `{altar, team? (null clears), players?[], founder? ("" clears), protect?: {on?, build?, kinds?[], transfer?, altar?, allowAdmins?}}` → as `bases_list`; a missing key keeps what the base had |
+| `bases_place_altar` (async, 0.2.0-dev.32.17) | `{x, z, y?, yaw? (degrees, 0), owner?: {players: [SteamID64...], founder?} \| {team, founder?}, pastLimit? (false), dryRun? (false), item?, from?, timeoutMs? (10000)}` → `{ok, refusal, reason, dryRun, entity, altar, base, pos{x,y,z}, yaw, half{x,y,z}, count, limit, hard, world, pastLimit, item, displayName, zones[], touches[{base, altars[], owned}], owner, unchecked[]}`. Places a Flame Altar where the game's own placement checks allow it and founds its base with its owner in the server step the base first shows (below, "Placing an altar"). `ok: false` with a `refusal` code and a plain `reason` places nothing; `dryRun` answers the same without placing |
+| `bases_remove_altar` (0.2.0-dev.32.17) | `{altar}` (the altar's id, a GUID, or its entity) → `{removed, altar, entity, record, movedTo}`: removes the altar and its owner record and founder together (below) |
 | `objects_list` | `{}` → `[{id, template, templateName, pos, entity, protection, deny[], team, players[], slots, label, allowAdmins, missingSince}]` |
 | `objects_protect` | `{id?, entity \| template + x, y, z, deny?: [interact, loot, transfer, break, altar, craft], team? \| players?[], slots?[], label?, allowAdmins?}` → the list |
 | `objects_remove` | `{id}` → the list |
@@ -453,7 +455,8 @@ docs/re/admin-protect.md 4).
   read is skipped after the file as it was is copied aside (`zones.json.unreadable-<UTC time>`; a file that is not JSON is
   moved aside), so the next change loses nothing. Written atomically at every change; each change logs
   one `kiln-admin:` line; an unreadable file is moved aside as for the creature files. Names are 1 to 48 characters; at
-  most 32 teams of 64 members, 256 protected objects, 256 bases with an owner or protection.
+  most 32 teams of 64 members, 256 protected objects. Bases with an owner or protection have no Kiln cap (since
+  0.2.0-dev.32.17; before: 256).
 - **Teams.** A player (SteamID64) is in one team at most: `teams_set` refuses a member of another team, `teams_member
   add` moves them. When a team's last leader leaves, its longest member leads; a team that had no leader (run from the
   page) gets none. A team a player made with `/team create` goes when its last member leaves; a team made on the page stays. A removed team's bases and locks lose their
@@ -485,6 +488,41 @@ docs/re/admin-protect.md 4).
   minute, names its founder: the altar's own placement (earliest on a tie), not a prop someone sets beside it before the
   bases are read again. A founder is shown and kept, and grants nothing: owners and protection are what `bases_set` says. Altars there before the server started have none unless an admin sets
   one (`bases_set founder`).
+- **Placing an altar** (`bases_place_altar`, since 0.2.0-dev.32.17, Kilnwarden's KILN-ASK item 2). The item is the one
+  `item` names, else the first item whose game data says `equipment.requiresAltarSlot` (the Flame Altar; Kiln names no
+  item). Without `y`, the ground is the map's own search at (x, z) (`MapActionRequest.FindGroundAsync`, from `from` or its
+  own start). The checks, each a `refusal` code, in this order:
+  - `no_ground`: no `y` and the search found no ground within `timeoutMs` (none in the column, or its tiles did not load).
+  - `outside`, `no_build`: the game's own zone checks, the ones its build cursor runs (`Build.CheckPlacement`,
+    [build.md](../services/build.md#placement-checks-since-020-dev3217)): a corner of the item's placement box outside the
+    playable area; the no-build zones its `checkInhibitBuild` names (the world's, and the ones the game keeps around
+    NPCs). `zones` lists what the checks found (`no_build`, `no_build_strict`, `outside`), refused or not.
+  - `water`: water in the placement box, for an item that does not allow it (the Flame Altar allows it).
+  - `limit`: the game's own count (`count`) at its limit at the world's Flame level (`limit`). `pastLimit: true` is the
+    admin's choice to place past it; Kiln adds no cap. A limit that cannot be read is an error without `pastLimit`.
+  - `game_limit`: the altars in the world that are not abandoned (`world`) at the game's base structures (`hard`, 16 on
+    every build so far): its base grouping keeps that many areas (docs/re/build.md sections 12 and 14). `pastLimit` does
+    not pass it; a running limit above `hard` (a mod raised it) does, as the game then lets players past it too.
+  - `unloaded`: the voxel tiles under the altar did not load within `timeoutMs`.
+
+  Not refused: `overlap`. The game merges overlapping altar zones into one base (docs/re/build.md section 12), so a spot
+  whose level-1 zone (`half`, from the table the game runs with) reaches another base is placed; `touches` lists those
+  bases (`owned`: Kiln.Admin has a record for it). Not checked (`unchecked`): `slope` (the build cursor's on a client),
+  `shroud`, and `player` (what a player's cursor checks for the player: reach, permission, materials, enemies near, what
+  occupies the spot). A placed altar is a Kiln prop (`AllowAltars`, `InBases`); the owner is checked before it is placed
+  (as `bases_set` checks it). Each step after, the bases are read; the read that first lists the altar writes its record
+  (owner, protection off) and founder at once, gives the owners to Kiln's base members in that step, and the answer has
+  `altar` (its id), `base`, `owner` and the counts then. A base that does not show within `timeoutMs` is answered with
+  `altar: null` and gets no owner (set it with `bases_set` once `altars_list` lists it). A placed altar's founder is the
+  request's `founder` only, never a placement guess.
+- **Removing an altar** (`bases_remove_altar`, since 0.2.0-dev.32.17). Removes the altar (`Build.RemoveProp`) and its
+  record and founder together. When its base keeps other altars and the record was the base's, the record moves to the
+  next of them (`movedTo`; the base keeps its owner). An altar already gone has its record removed (`removed: false`,
+  `record: true`). A removal a mod refuses changes nothing (an error).
+- **Bases founded apart** (KILN-ASK item 6). The game has no base of several altars placed apart: a base is the union of
+  overlapping altar zones (docs/re/build.md section 12), so two altars make one base only when their zones overlap, and
+  `bases_list` shows such a base with every altar (`altars`). Its record is kept by one of them (`key`); it moves to
+  another when that altar is removed with `bases_remove_altar`.
 - **Base members for other mods** (since 0.2.0-dev.32.16). Kiln.Admin gives each base's owners to Kiln's base members
   (`BaseMembers`, [stations.md](../services/stations.md#base-members-and-who-may-build-since-020-dev3216)), so other mods
   see them (`Bases.MayBuild`): by the record's altar, no owner, the team's members or the listed players as members (the

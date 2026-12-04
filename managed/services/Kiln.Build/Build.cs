@@ -37,7 +37,7 @@ public static partial class Build
         /// <summary>The sigdb features kiln.build serves.</summary>
         public static readonly string[] Features = ["build.read", "build.write", "build.persist", "build.items", "build.zones",
             "build.block_info", "build.block_metadata", "build.block_provenance", "build.find_wall", "build.break_building",
-            "build.break_damage", "build.break_drops", "build.break_terrain"];
+            "build.break_damage", "build.break_drops", "build.break_terrain", PlacementCapability];
 
         /// <summary>Kiln.Build's row (since 0.2.0-dev.31): <see cref="Build.BaseLimits"/> reads kiln.base_rules and the world.</summary>
         public const string BaseLimits = "build.base_limits";
@@ -67,6 +67,8 @@ public static partial class Build
         if (T->Header.Size < 184)
             foreach (var name in Caps.Features.AsSpan(5))
                 ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than the block API");
+        else if (BuildNative.Zones(T) == null)
+            ServiceCaps.LowerOff(PlacementCapability, CapabilityReason.ServiceOlder, "kiln.build is older than the placement checks (0.2.0-dev.32.17)");
     }
 
     private static KilnUnavailableException Unavailable()

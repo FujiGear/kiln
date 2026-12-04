@@ -1,4 +1,4 @@
-kiln_service(build build.cpp voxel.cpp shapes.cpp props.cpp policy.cpp regions.cpp transient.cpp transient_journal.cpp debug.cpp seh.cpp
+kiln_service(build build.cpp voxel.cpp shapes.cpp props.cpp policy.cpp placement.cpp regions.cpp transient.cpp transient_journal.cpp debug.cpp seh.cpp
               voxel_tasks.cpp voxel_tasks_hold.cpp block_ops.cpp block_runtime.cpp block_engine_win.cpp)
 # The task-thread voxel members use kiln.internal.engine's write gate (Kiln-internal, same tree).
 target_include_directories(kiln-build PRIVATE "${CMAKE_SOURCE_DIR}/services/engine/include")
@@ -17,10 +17,11 @@ set_target_properties(build-voxel-fault PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${C
 add_executable(build-block-ops EXCLUDE_FROM_ALL tests/block_ops_test.cpp block_ops.cpp)
 add_executable(build-block-engine EXCLUDE_FROM_ALL tests/block_engine_win_test.cpp block_engine_win.cpp)
 add_executable(build-block-policy EXCLUDE_FROM_ALL tests/block_policy_test.cpp policy.cpp)
+add_executable(build-placement EXCLUDE_FROM_ALL tests/placement_test.cpp placement.cpp)
 add_executable(build-block-writer EXCLUDE_FROM_ALL tests/block_writer_win_test.cpp voxel.cpp shapes.cpp policy.cpp
                                                  block_runtime.cpp block_ops.cpp block_engine_win.cpp)
 target_include_directories(build-block-writer PRIVATE "${KILN_ENGINE_DIR}/include")
-foreach(test build-block-ops build-block-engine build-block-policy build-block-writer)
+foreach(test build-block-ops build-block-engine build-block-policy build-placement build-block-writer)
     target_include_directories(${test} PRIVATE "${CMAKE_SOURCE_DIR}/core/abi")
     set_target_properties(${test} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 endforeach()

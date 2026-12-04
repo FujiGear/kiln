@@ -203,6 +203,51 @@
       "find": [
         { "pattern": "48 8B C4 55 48 8D 68 A1 48 81 EC 90 00 00 00 F3 0F 10 15 ?? ?? ?? ?? 41 0F 28 08 41 0F 28 60 10 4D 8B 01 4C 8D 4D E7 0F 29 70 E8 0F 29 4D 07 F3 0F 10 6D 0F F2 41 0F 10 80 ?? ?? ?? ??" }
       ]
+    },
+    "build/NoBuildZoneQuery": {
+      "comment": "u8* (u8* out, BuildZoneSystem* bzs, const f32 box[8], u8 kinds, u32 exclude): the build cursor's no-build test (server_cursor_no_prediction's placement checks, rules/AltarCursorMain, call it with the item's placement no-build box). box = {min xyz, pad, max xyz, pad} in world metres. It walks the dynamic list (build/bzs.dynamic, around NPCs) and the no-build list (build/bzs.nobuild) and sets one bit of *out per list the box crosses (build/nobuild.strict, build/nobuild.lenient); a zone's kind byte selects it through `kinds`, a zone whose id equals `exclude` is skipped (0 skips none). kiln.build's zone_query (0.2.0-dev.32.17). Evidence: docs/re/build.md section 7, 'Placement checks'.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 10 48 89 68 18 48 89 70 20 48 89 48 08 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 8B 9C 24 ?? ?? ?? ?? 45 33 FF 41 0F B6 F9"
+        }
+      ]
+    },
+    "@build/NoBuildZoneQuery.result": {
+      "comment": "the cursor's call of build/NoBuildZoneQuery: the bit of its answer that becomes CursorFlag 0x20 (strict, the dynamic list) and the one that becomes 0x10 (lenient, the no-build list, unless the cursor settings waive it). The 0x10/0x20 ORs are 10 bytes on every build (74 03 83 0F 20 41 80 7D xx 00 / 74 04 41 83 0F 20 80 7F xx 00), hence the wildcards.",
+      "find": [
+        {
+          "pattern": "89 44 24 20 E8 {build/NoBuildZoneQuery:rel32} 0F B6 85 ?? ?? ?? ?? A8 {build/nobuild.strict:d8} 74 ?? ?? ?? ?? ?? ?? ?? ?? 00 75 ?? A8 {build/nobuild.lenient:d8} 74"
+        }
+      ]
+    },
+    "build/CursorZoneConfig": {
+      "comment": "server_cursor_no_prediction (rules/ZoneFlag is in it) sets up its two placement-check settings records: mov qword [rbp+x], 0x00{kinds}0201, where kinds is the no-build zone kinds mask build/NoBuildZoneQuery gets. Per item, the settings fill that follows overwrites the 01 and 02 with the item's equipment.buildZoneRequired and checkInhibitBuild (data Kiln reads by name) and keeps kinds, except for terraforming tools of four terraformingType values, which drop three kinds (and byte [settings+kinds], 0xd3); a placed item such as a Flame Altar keeps it. Builds 27054986 and later (find[0]: the next record field is a word store) and 26430253/26430625 (find[1]: a byte store; the second record there has a 32-bit displacement in the newer builds and a byte store in these, so find[1] pins the first). Address only names the store; nothing hooks it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/ZoneFlag",
+            "size": 4096
+          },
+          "pattern": "C6 45 ?? 1F 48 C7 45 ?? 01 02 {build/cursor.no_build_kinds:d8} 00 44 89 6D ?? 66 C7 45",
+          "offset": 4
+        },
+        {
+          "scope": {
+            "symbol": "rules/ZoneFlag",
+            "size": 4096
+          },
+          "pattern": "C6 45 ?? 1F 48 C7 45 ?? 01 02 {build/cursor.no_build_kinds:d8} 00 44 89 6D ?? C6 45 00 01",
+          "offset": 4
+        }
+      ]
+    },
+    "build/PlayableAreaContains": {
+      "comment": "bool (BuildZoneSystem* bzs, const i64 pos[3]): true when the point (32.32 fixed-point metres) lies in one of the world's playable-area boxes, or when there are none. The build cursor tests both corners of the placement box with it (CursorFlag 0x2 when either is outside; rules/AltarPlacementCapture is the newer builds' site). kiln.build's zone_query (0.2.0-dev.32.17).",
+      "find": [
+        {
+          "pattern": "4C 8B 99 ?? ?? ?? ?? 4C 8B D2 4D 85 DB 74 ?? 45 33 C0 4D 85 DB 74 ?? 4C 8B 0A 48 8B 81 ?? ?? ?? ?? 4C 3B 08 7C ?? 49 8B 4A 08 48 3B 48 08"
+        }
+      ]
     }
   },
   "constants": {
@@ -286,6 +331,15 @@
     },
     "build/region.size": {
       "value": 48
+    },
+    "build/nobuild.strict": {
+      "min_votes": 1
+    },
+    "build/nobuild.lenient": {
+      "min_votes": 1
+    },
+    "build/cursor.no_build_kinds": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -348,6 +402,19 @@
       "constants": [
         "build/region.size",
         "build/bzs.bases_data"
+      ]
+    },
+    "build.placement": {
+      "symbols": [
+        "build/NoBuildZoneQuery",
+        "@build/NoBuildZoneQuery.result",
+        "build/CursorZoneConfig",
+        "build/PlayableAreaContains"
+      ],
+      "constants": [
+        "build/nobuild.strict",
+        "build/nobuild.lenient",
+        "build/cursor.no_build_kinds"
       ]
     }
   }

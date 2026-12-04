@@ -354,6 +354,9 @@ KilnResult KILN_CALL t_prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 KilnResult KILN_CALL t_bases(KilnBuildBase* out, size_t cap, size_t* count) {
     return guarded("bases", [&] { return bases_list(out, cap, count); });
 }
+KilnResult KILN_CALL t_zone_query(KilnBuildZoneQuery* q) {
+    return guarded("zone_query", [&] { return zone_query(q); });
+}
 uint32_t KILN_CALL t_item_material(uint32_t item) {
     try {
         return item_material(item);
@@ -522,6 +525,7 @@ const KilnBuildApi kTable = {
     &t_prop_place_by,
     &t_prop_remove_by,
     &t_break_box_by,
+    &t_zone_query,
 };
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
@@ -588,6 +592,17 @@ void resolve() {
         F.zones = cst("build/bzs.bases", &L.bzs_bases) && cst("build/zone.stride", &L.zone_stride) &&
                   cst("build/zone.entity", &L.zone_entity) && L.zone_stride >= 0x48 && L.zone_entity + 7 <= L.zone_stride;
     if (!cst("build/zone.abandoned", &L.zone_abandoned) || L.zone_abandoned >= L.zone_stride) L.zone_abandoned = -1;
+    // the game's placement-zone checks (zone_query): two functions and the bits/kinds the cursor uses, all per build;
+    // a d8 capture is one byte, and an answer bit must be a single bit for the mapping to mean anything
+    if (feat("build.placement")) {
+        const auto one_bit = [](int64_t v) { return v > 0 && v < 0x100 && (v & (v - 1)) == 0; };
+        F.placement = sym("build/NoBuildZoneQuery", &fn.no_build_query) &&
+                      sym("build/PlayableAreaContains", &fn.playable_contains) &&
+                      cst("build/nobuild.strict", &L.nobuild_strict) && cst("build/nobuild.lenient", &L.nobuild_lenient) &&
+                      cst("build/cursor.no_build_kinds", &L.no_build_kinds) && one_bit(L.nobuild_strict) &&
+                      one_bit(L.nobuild_lenient) && L.nobuild_strict != L.nobuild_lenient && L.no_build_kinds >= 0 &&
+                      L.no_build_kinds < 0x100;
+    }
     if (F.write && feat("build.persist")) {
         int64_t rs = 0;
         F.persist = cst("build/region.size", &rs) && rs == 0x30;
@@ -628,9 +643,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     resolve();
     char d[160];
     detail_copy(d, sizeof d);
-    KB_I("kiln.build: read %s, write %s, items %s, base zones %s; level %lld, base cell %.1f m, store +0x%llx%s%s",
+    KB_I("kiln.build: read %s, write %s, items %s, base zones %s, placement checks %s; level %lld, base cell %.1f m, "
+         "store +0x%llx%s%s",
          F.read ? "on" : "off", F.write ? "on" : "off", F.items ? "on" : "off", F.zones ? "on" : "off",
-         static_cast<long long>(L.level),
+         F.placement ? "on" : "off", static_cast<long long>(L.level),
          L.base_size, static_cast<unsigned long long>(L.world_store), d[0] ? "; " : "", d);
     if (!F.read) return KILN_ERR_UNAVAILABLE;
     regions_install();  // says in kiln.log when build.persist is off

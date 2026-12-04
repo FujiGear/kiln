@@ -421,6 +421,39 @@ dedicated server runs that step's programs on worker threads. Not established: w
 commit runs outside the world's jobs (the store commit's other callers and the streaming threads were not traced).
 The tiles must be loaded: a missing tile is `NotLoaded`, also with `BuildFlags.Unloaded`.
 
+## Placement checks (since 0.2.0-dev.32.17)
+
+The game's own checks of a spot before its build cursor places an item there, run by the game's code (capability
+`build.placement`, a sigdb feature on every build: the game's no-build query and playable-area test; Kiln adds no rule
+and names no number of the game's):
+
+```csharp
+if (Build.PlacementAvailable)
+{
+    var check = Build.CheckPlacement("Prop_Building_T0_FlameAltar_Small_Build_Base", spot, Quaternion.Identity);
+    if (!check.Ok) Log.Info($"{check.DisplayName}: the game refuses it here ({check.Refused})");
+}
+```
+
+- `Build.CheckPlacement(item, position, rotation)` → `PlacementCheck`: the item's own data (read by name from
+  kiln.gamedata: `equipment.placementAABBmin/max`, `placementNoBuildZones`, `checkInhibitBuild`, `buildZoneRequired`,
+  `requiresAltarSlot`, `cursorConfig.allowWaterPlacement`) gives the two boxes the cursor tests: the placement box (the
+  item's box turned and moved to the spot) and the no-build box (that box grown by the item's no-build shapes). `Zones`
+  is what the game's checks found, `Refused` what the game refuses this item for: `OutsidePlayableArea` always, and the
+  no-build zones its `checkInhibitBuild` names (`None`: neither, `Lenient`: the ones around NPCs, `Strict`: both).
+  `Ok` when nothing is refused. Places nothing.
+- `Build.CheckPlacementZones(noBuildMin, noBuildMax, boundsMin, boundsMax)` → `PlacementZones` (`NoBuild`, the world's
+  no-build zones; `NoBuildStrict`, the ones the game keeps around NPCs; `OutsidePlayableArea`, a corner of the bounds
+  outside the playable area): the same two game calls for boxes of your own.
+- Not part of it: what a player's cursor checks for the player (reach, permission, materials, enemies near, the altar
+  limit: `Build.BaseLimits`), what occupies the spot, the slope a client's cursor sees, and the Shroud.
+- Both are tick-thread calls that throw `KilnUnavailableException` where `build.placement` is off (an older kiln.build,
+  or a game build where the functions do not resolve: held per build), `ArgumentException` for a coordinate that is NaN
+  or infinite or an inverted box, and `BuildException` when no server world runs or the game's code faulted.
+- Kiln.Admin's `bases_place_altar` runs them before it places a Flame Altar
+  ([admin-protocol.md](../launcher/admin-protocol.md), "Placing an altar"). Evidence: docs/re/build.md section 7,
+  "Placement checks"; `tools/sigport/tests/test_build_placement.py` checks the feature on all seven builds.
+
 ## Base rules and base limits (since 0.2.0-dev.31)
 
 How many Flame Altars a world may have at each Flame level, and how large an altar's build zone is at each altar level,
@@ -734,7 +767,9 @@ Admin edits by hand may touch bases (`InBases` is set: the admin asked for it by
 `status`, `grid`, `ready` (asks for missing tiles), `read`, `write` (`KilnBuildWrite`: box, cells, optional mask,
 flags, actor), `shape_box`, `shape` (`KilnBuildShape`: op, shape, centre, half, level, strength, passes, material),
 `prop_place` (`KilnBuildProp`), `prop_remove`, `props_in_box`, `prop_info`, `bases`, `item_material`, `item_template`,
-`keep`, `release`, `terrain_budget_reserve`, `terrain_budget_charge`, and from task threads `grid_for_session`
+`keep`, `release`, `terrain_budget_reserve`, `terrain_budget_charge`, `zone_query` (since 0.2.0-dev.32.17:
+`KilnBuildZoneQuery`, the game's placement-zone checks of a box, [above](#placement-checks-since-020-dev3217)), and from
+task threads `grid_for_session`
 ([below](#voxels-from-tasks-since-020-dev303)). Results in `KilnBuildResult` (`R_CHANGED`, `R_VERIFIED`, `R_KEPT`, `R_ZONE`, `R_BASE`,
 `R_NOT_LOADED`, `R_DRY_RUN`). Tick thread except `status`. Lab-only debug channel: create `kiln/data/kiln.build/debug`
 before boot, then write commands (`info`, `column x z`, `dump`, `surface`, `tiles`, `load`, `bases`, `props`, `item`,

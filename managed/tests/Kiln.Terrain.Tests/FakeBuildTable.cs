@@ -28,7 +28,7 @@ internal static unsafe class FakeBuildTable
         public delegate* unmanaged[Cdecl]<WriteArgs*, ResultArgs*, int> WriteCells;
         // shape_box, shape, prop_place, prop_remove, props_in_box, prop_info, bases, item_material, item_template, keep,
         // release: never reached by these tests
-        public fixed ulong Rest[17]; // allocate optional block rows, normally advertise the original 136-byte prefix
+        public fixed ulong Rest[23]; // allocate the optional rows through zone_query (232 bytes), normally advertise the original 136-byte prefix
     }
 
     // KilnBuildWrite (72 bytes)
@@ -126,6 +126,29 @@ internal static unsafe class FakeBuildTable
         *((nint*)((byte*)_table + 160)) = (nint)(delegate* unmanaged[Cdecl]<Vec, byte*, int>)&BlockAtFn;
         *((nint*)((byte*)_table + 168)) = (nint)(delegate* unmanaged[Cdecl]<Vec, Vec, uint, byte*, int>)&FindWallFn;
         *((nint*)((byte*)_table + 176)) = (nint)(delegate* unmanaged[Cdecl]<byte*, byte*, int>)&BreakBoxFn;
+    }
+    /// <summary>Advertises the table through zone_query (since 0.2.0-dev.32.17, 232 bytes) or back the original prefix.</summary>
+    public static void ZoneRows(bool enabled)
+    {
+        ZoneAnswer = 0; ZoneCode = Ok; ZoneCalls = 0;
+        Use(); _table->Size = enabled ? 232u : 136u;
+        *((nint*)((byte*)_table + 224)) = (nint)(delegate* unmanaged[Cdecl]<byte*, int>)&ZoneQueryFn;
+    }
+    /// <summary>What zone_query answers (KILN_BUILD_ZONE_* bits) and returns.</summary>
+    public static uint ZoneAnswer;
+    public static int ZoneCode;
+    /// <summary>zone_query's last request: size, then no-build min/max and bounds min/max (x, y, z each).</summary>
+    public static uint ZoneSize;
+    public static double[] ZoneBoxes = new double[12];
+    public static int ZoneCalls;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ZoneQueryFn(byte* q)
+    {
+        ZoneCalls++;
+        ZoneSize = *(uint*)q;
+        for (var i = 0; i < 12; i++) ZoneBoxes[i] = *(double*)(q + 8 + 8 * i);
+        *(uint*)(q + 4) = ZoneCode == Ok ? ZoneAnswer : 0;
+        return ZoneCode;
     }
     private static int BlockInfoFn(byte* p)
     {
