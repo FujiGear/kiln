@@ -307,6 +307,10 @@ class Suite:
         self.check("frame.unknown-op", res and res["ok"] is False and res["code"] == "unknown_op" and res["error"] == "unknown op no_such_op", str(res))
         res = k.call("mod_reload", {"id": "kiln-admin"})
         self.check("frame.op-failed", res and res["ok"] is False and res["code"] == "op_failed", str(res))
+        if "bases_remove_altar" in (k.ready or {}).get("ops", []):
+            # since 0.2.0-dev.32.18: an error that changed nothing (here a request without an altar) is code refused
+            res = k.call("bases_remove_altar", {})
+            self.check("frame.refused", res and res["ok"] is False and res["code"] == "refused", str(res))
         k.send_raw(b"{not json")
         r = k.read()
         self.check("frame.bad-json-fatal", r.get("code") == "bad_frame" and k.closed(), str(r))
@@ -336,16 +340,21 @@ class Suite:
             if a is None or b is None:
                 diff.append(f"{op}: no answer ({'file' if a is None else 'tcp'})")
                 continue
+            # the KAP code is compared on its own: the file result carries only "refused" (since 0.2.0-dev.32.18),
+            # KAP every failure's code
+            a2 = {x: y for x, y in a.items() if x != "code"}
             b2 = {x: y for x, y in b.items() if x not in ("t", "id", "code")}
-            d = first_diff(normalize(a), normalize(b2))
+            d = first_diff(normalize(a2), normalize(b2))
             if d:
                 diff.append(f"{op}: {d}")
             else:
                 same += 1
             if self.verbose:
                 print(f"  {op}: ok={a.get('ok')} {'' if not d else 'DIFF ' + d}")
-            if b.get("ok") is False and b.get("code") not in ("op_failed", "unknown_op"):
+            if b.get("ok") is False and b.get("code") not in ("op_failed", "unknown_op", "refused"):
                 diff.append(f"{op}: code {b.get('code')}")
+            if (a.get("code") == "refused") != (b.get("code") == "refused"):
+                diff.append(f"{op}: code refused over {'the file bridge' if a.get('code') == 'refused' else 'KAP'} only")
         self.check("ops.tcp-equals-file", not diff, f"{same} of {len(ops)} ops equal, skipped {len(skipped)} ({', '.join(skipped)})" +
                    ("; " + " | ".join(diff[:8]) if diff else ""))
         # the new ops answer the same way on both transports too (checked above); their shapes:

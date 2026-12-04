@@ -367,8 +367,8 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
     /// whose record is the base's; without it the op is an error and removes nothing), Kiln.Admin's own base store, and for
     /// an altar still standing kiln.build's prop removal (<see cref="IAltarGame.RemoveOff"/>). Not the game's placement
     /// checks or the item data. Its own errors all come before anything is removed or forgotten, so each is a refusal
-    /// (<see cref="AdminError.Refused"/>, KAP code <c>refused</c>: nothing changed); an exception from the game while
-    /// removing stays <c>op_failed</c> (the altar may be gone already).</remarks>
+    /// (<see cref="AdminError.Refused"/>, KAP code <c>refused</c>: nothing changed); an exception (from the game, above all
+    /// while removing, a Kiln service, or the record's write) stays <c>op_failed</c> (the altar may be gone already).</remarks>
     public JsonObject Remove(JsonObject req)
     {
         var g = Guid.Empty;
