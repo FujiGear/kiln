@@ -46,8 +46,6 @@ Kiln.WaterOptions.Label.get -> string!
 Kiln.WaterOptions.Label.init -> void
 Kiln.WaterOptions.LoadTimeout.get -> System.TimeSpan
 Kiln.WaterOptions.LoadTimeout.init -> void
-Kiln.WaterOptions.Sphere.get -> bool
-Kiln.WaterOptions.Sphere.init -> void
 Kiln.WaterOptions.Transaction.get -> Kiln.BuildTransaction?
 Kiln.WaterOptions.Transaction.init -> void
 Kiln.WaterOptions.WaterOptions() -> void

@@ -37,8 +37,6 @@ public sealed record WaterOptions
     /// <summary>Optional additional check on every touched base (including with InBases). False refuses the edit.
     /// Can call Kiln.Blocks' Bases.MayBuild for an own-bases-only policy. Null adds no check.</summary>
     public Func<PlayerBase, bool>? BasePermission { get; init; }
-    /// <summary>Pour as a sphere through the game's Add operation. Default false.</summary>
-    public bool Sphere { get; init; }
     /// <summary>Never-null label for a UI.</summary>
     public string DisplayName => Label ?? "";
     internal BuildOptions BuildOptions => new() { Actor = Actor, Flags = Flags, Transaction = Transaction,

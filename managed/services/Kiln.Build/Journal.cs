@@ -30,7 +30,8 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     public string Reason { get; init; } = "";
     /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.18.</summary>
     public double WaterRestored { get; init; }
-    /// <summary>Recorded full-cell volume that could not be restored after flow, drainage or a refusal.
+    /// <summary>Recorded full-cell volume that could not be restored after flow, drainage or a refusal. Less than one
+    /// cell in all is within the water sampling's precision and still counts as <see cref="UndoResult.Complete"/>.
     /// Since 0.2.0-dev.32.18.</summary>
     public double WaterMissing { get; init; }
 }
@@ -256,15 +257,20 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         {
             var why = new List<string>();
             if (_kept > 0) why.Add($"{_kept} cells changed since and were left alone");
-            if (_waterMissing > 0) why.Add("some water had flowed or drained away since, or could not be restored");
+            // Less than one cell short in all is within the water sampling's precision (kw-lab: a filled basin's top cell
+            // read 248 of 256 after the game reported it full); WaterMissing still says how much
+            var shortfall = _waterMissing >= WaterPrecisionUnits;
+            if (shortfall) why.Add("some water had flowed or drained away since, or could not be restored");
             why.AddRange(_why);
             if (!_complete && why.Count == 0) why.Add("a restored write did not read back as written");
-            return new(entry.Id, entry.Label, _restored, _kept, _removed, _putBack, _complete && _kept == 0 && _waterMissing == 0)
+            return new(entry.Id, entry.Label, _restored, _kept, _removed, _putBack, _complete && _kept == 0 && !shortfall)
                 { Reason = string.Join("; ", why), WaterRestored = _waterRestored / (double)Kiln.Water.UnitsPerCell,
                     WaterMissing = _waterMissing / (double)Kiln.Water.UnitsPerCell };
         }
     }
     private void Incomplete(string why) { _complete = false; if (!_why.Contains(why)) _why.Add(why); }
+    // A reversal less than this short of its recorded water (one cell, in all) is complete.
+    internal const long WaterPrecisionUnits = Kiln.Water.UnitsPerCell;
 
     internal int Step(int budget)
     {
@@ -359,7 +365,6 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 var changed = Math.Clamp(result.Item2, 0, desired);
                 _waterRestored += changed; _waterMissing += amount - changed;
                 if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
-                if (changed != amount) _complete = false;
                 if (changed > 0)
                 {
                     // Consume the reversed volume now. A reversal that stops later (a timeout, an unload, a job's

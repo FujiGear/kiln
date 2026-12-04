@@ -480,14 +480,14 @@ public sealed class WaterTests
 
     [Theory]
     [InlineData(250, true)]
-    [InlineData(256, true)]
-    [InlineData(257, false)]
+    [InlineData(255, true)]
+    [InlineData(256, false)]
     [InlineData(300, false)]
-    public async Task An_undo_short_by_at_most_one_cell_is_complete_and_more_is_not(int shortUnits, bool complete)
+    public async Task An_undo_short_by_less_than_one_cell_is_complete_and_a_cell_or_more_is_not(int shortUnits, bool complete)
     {
         // kw-lab: undoing a full basin's Fill always came out 0.98 cells short (Complete=false): the game reported every
-        // cell added while the sampled top cell read 248 of 256. A shortfall of up to one cell per undo or redo is within
-        // the sampling's precision and counts as complete; WaterMissing still says how much, and more is a real shortfall.
+        // cell added while the sampled top cell read 248 of 256. A shortfall of less than one cell per undo or redo is within
+        // the sampling's precision and counts as complete; WaterMissing still says how much, and a whole cell is a real one.
         using var kiln = Start(out var f);
         var box = Box with { SizeY = 4 };
         f.ShortOnAdd = shortUnits;

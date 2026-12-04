@@ -264,7 +264,8 @@ public static class Water
                 if (why.Length == 0 && (o.Flags & BuildFlags.DryRun) == 0 && units > 0)
                 {
                     Keep(box, o);
-                    var result = await Write(() => mode == Mode.Pour ? Writes.Add(at, units, radius, o.Sphere) : Writes.Remove(at, units, radius), o, box, generation);
+                    // never the game's sphere pour: in a lab it added 2 or 3 of 10 cells and once left them unsimulated
+                    var result = await Write(() => mode == Mode.Pour ? Writes.Add(at, units, radius, false) : Writes.Remove(at, units, radius), o, box, generation);
                     if (mode == Mode.Pour) added = result.Units; else removed = result.Units;
                     var patches = snapshots.Select(s => PendingPatch(entry, s.Box, s.Before, rules)).ToArray();
                     var expected = result.Status == WaterStatus.Fault && result.Refusal.Length == 0 ? units : result.Units;
