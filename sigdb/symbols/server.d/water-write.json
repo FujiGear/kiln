@@ -1,0 +1,97 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.queries water writes (since 0.2.0-dev.32.18; for Kiln.Build's water edits): the game's own Add, Remove and ClearBox on the WaterSimulationServer, the calls of the watering can's pour and fill and of the flame altar's 'Remove water' (docs/re/water.md). Each takes the server's handle to the simulation (the value at queries/water.server_sim in the GameServer, queries-water.json) and reads the simulation through it. kiln.queries calls them on the tick thread only when that is the server update's thread, between two updates (the observer of queries/WaterServerUpdate). InArea answers whether a point is inside the simulation's area; the area itself (origin and size in cells, the cell's size in metres) is captured from InArea, its area test and ClearBox, so a box is clamped to it before ClearBox is called (the game clamps each side of the box once only). Every pattern matches once on server 26430253, 27054986, 27094742 and client 26430625, 27054636, 27063612, 27093864; the client uses this file unchanged.",
+  "symbols": {
+    "queries/WaterAdd": {
+      "comment": "Result* (Result* out, Handle* sim, const i64 position[3], u32 units, f32 radius, u8 asSphere); Result {u8 error; i32 added at +8}; error 0 done (also outside the area: added 0), 2 out of memory, 3 the chunk is not active (the game asked for it) or the simulation is not running. Units are 1/256 of a cell. Starts with InArea",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 70 48 8B F2 48 8B D9 48 8B CE 49 8B D0 41 8B E9 49 8B F8 E8 ?? ?? ?? ?? 84 C0 75 ?? 33 C0 48 89 43 04 88 03" }
+      ]
+    },
+    "@queries/WaterAdd.result": {
+      "comment": "Add's tail: AddCore's Result copied to the caller's, 8 bytes at +0 (the error byte first) and the units added at queries/water.add_added",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterAdd", "size": 512 },
+          "pattern": "E8 ?? ?? ?? ?? F2 0F 10 44 24 40 8B 44 24 48 F2 0F 11 03 89 43 {queries/water.add_added:d8} 4C 8D 5C 24 70"
+        }
+      ]
+    },
+    "queries/WaterRemove": {
+      "comment": "u32 (Handle* sim, const i64 position[3], u32 units, f32 radius): the units removed; 0 also when the chunk is not active (the game then asks for it). Starts with InArea",
+      "find": [
+        { "pattern": "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 60 44 0F 29 44 24 50 41 8B F0 44 0F 28 C3 48 8B DA 48 8B F9 E8 ?? ?? ?? ?? 84 C0 75 ?? 33 C0" }
+      ]
+    },
+    "queries/WaterClearBox": {
+      "comment": "void (Handle* sim, const f32 box[8]): box = {min xyz, pad, max xyz, pad} in world metres, 16-byte aligned (movaps); removes the water layers inside it, also of chunks that are not active. The movss loads the cell's size in metres (queries/WaterCellSize), the movsd the simulation's origin in cells",
+      "find": [
+        { "pattern": "48 8B C4 55 48 8D 68 A1 48 81 EC 90 00 00 00 F3 0F 10 15 {queries/WaterCellSize:rel32} 48 8B 09 0F 28 0A 0F 28 62 10 48 8D 55 E7 0F 29 70 E8 F2 0F 10 81 {queries/water.origin:d32}" }
+      ]
+    },
+    "queries/WaterInArea": {
+      "comment": "u8 (Handle* sim, const i64 position[3]): whether a point (metres as 32.32 fixed point) is inside the simulation's area; the movsd loads the origin's x and y in cells",
+      "find": [
+        { "pattern": "48 83 EC 68 4C 8B 01 0F 57 E4 F3 0F 10 2D ?? ?? ?? ?? F3 0F 10 1D ?? ?? ?? ?? F3 48 0F 2C C4 F2 41 0F 10 80 {queries/water.origin:d32}" }
+      ]
+    },
+    "@queries/WaterInArea.fields": {
+      "comment": "InArea's origin z (movd, i32 cells) and its area test, called last with the simulation and the position in metres relative to the area",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterInArea", "size": 256 },
+          "pattern": "66 41 0F 6E 88 {queries/water.origin_z:d32} 48 03 0A"
+        },
+        {
+          "scope": { "symbol": "queries/WaterInArea", "size": 256 },
+          "pattern": "48 8D 54 24 20 F3 0F 59 C3 F3 0F 11 44 24 28 E8 {queries/WaterAreaTest:rel32} 48 83 C4 68 C3"
+        }
+      ]
+    },
+    "@queries/WaterAreaTest.fields": {
+      "comment": "the area test: 0 <= p < size * cell on each axis; the movsd loads the size's x and y (u32 cells), the mov its z, the movss the cell's size in metres",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterAreaTest", "size": 64 },
+          "pattern": "48 83 EC 18 F2 0F 10 41 {queries/water.size:d8} 0F 57 C9 F2 0F 10 1A 0F 57 D2 F3 0F 10 25 {queries/WaterCellSize:rel32}"
+        },
+        {
+          "scope": { "symbol": "queries/WaterAreaTest", "size": 96 },
+          "pattern": "8B 41 {queries/water.size_z:d8} F3 0F 59 D4 F3 0F 59 CC 0F 2F C8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "queries/water.origin": { "min_votes": 2 },
+    "queries/water.origin_z": { "min_votes": 1 },
+    "queries/water.size": { "min_votes": 1 },
+    "queries/water.size_z": { "min_votes": 1 },
+    "queries/water.add_added": { "min_votes": 1 }
+  },
+  "features": {
+    "queries.water_write": {
+      "symbols": [
+        "queries/WaterServerUpdate",
+        "queries/WaterAdd",
+        "@queries/WaterAdd.result",
+        "queries/WaterRemove",
+        "queries/WaterClearBox",
+        "queries/WaterInArea",
+        "@queries/WaterInArea.fields",
+        "queries/WaterAreaTest",
+        "@queries/WaterAreaTest.fields",
+        "queries/WaterCellSize"
+      ],
+      "constants": [
+        "queries/water.server_sim",
+        "queries/water.origin",
+        "queries/water.origin_z",
+        "queries/water.size",
+        "queries/water.size_z",
+        "queries/water.add_added"
+      ]
+    }
+  }
+}
