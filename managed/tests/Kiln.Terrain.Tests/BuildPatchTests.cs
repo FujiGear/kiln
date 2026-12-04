@@ -407,6 +407,10 @@ public sealed class BuildPatchTests : IDisposable
     {
         using var kiln = Start();
         Assert.True(kiln.Run(() => Build.PatchesAvailable));
+        Assert.True(kiln.Run(() => Capabilities.Is("build.patches")));
+        kiln.Capabilities.Override("build.write", false, "writes held for the test");
+        Assert.False(kiln.Run(() => Build.PatchesAvailable));  // build.write is read when asked, not only at the first tick
+        Assert.True(kiln.Run(() => Capabilities.Is("build.patches")));
     }
 
     // The journal's compose index (JournalIndex.cs) must give exactly what the full scan gave: thousands of block patches

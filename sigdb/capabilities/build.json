@@ -30,12 +30,12 @@
       "sides": ["client", "server"],
       "producer": "Kiln.Build",
       "class": 3,
-      "inputs": { "capabilities": ["kiln.build", "build.read", "build.write"] },
+      "inputs": { "capabilities": ["kiln.build"] },
       "writes": [{ "what": "prepared whole commit blocks through kiln.build's write_blocks: per block the cells read, set (compare-and-write per cell), committed once with the same store commit build.write uses, and read back", "at": "native/services/build/write_blocks.cpp:178" }],
       "api": ["Build.PatchesAvailable", "Build.ApplyPatches", "Build.StartPatchJob"],
-      "evidence": ["managed/services/Kiln.Build/Build.cs:69-71", "managed/services/Kiln.Build/Patches.cs:509", "managed/services/Kiln.Build/Patches.cs:662", "native/services/build/build.cpp:238-246"],
+      "evidence": ["managed/services/Kiln.Build/Build.cs:69-71", "managed/services/Kiln.Build/Patches.cs:510-517", "managed/services/Kiln.Build/Patches.cs:670", "native/services/build/build.cpp:238-246"],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.18; on when the kiln.build table has write_blocks (240 bytes) and build.read and build.write are on. No new symbols, layouts or game values: write_blocks commits through vox_commit_block, build.write's path."
+      "note": "since 0.2.0-dev.32.18; on when the kiln.build table has write_blocks (240 bytes). Build.PatchesAvailable and the calls also need build.read and build.write, read when asked. No new symbols, layouts or game values: write_blocks commits through vox_commit_block, build.write's path."
     },
     "build.base_limits": {
       "kind": "managed-row",

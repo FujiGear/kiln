@@ -499,14 +499,22 @@ internal static unsafe class BuildPatchNative
 
 public static partial class Build
 {
-    /// <summary>The capability of prepared block writes (<see cref="ApplyPatches"/>, <see cref="StartPatchJob"/>): kiln.build's
-    /// write_blocks (0.2.0-dev.32.18) with build.read and build.write. Since 0.2.0-dev.32.18.</summary>
+    /// <summary>The row of prepared block writes (<see cref="ApplyPatches"/>, <see cref="StartPatchJob"/>): kiln.build has
+    /// write_blocks (0.2.0-dev.32.18). Since 0.2.0-dev.32.18.</summary>
     internal const string PatchesCapability = "build.patches";
 
-    /// <summary>Whether <see cref="ApplyPatches"/> and <see cref="StartPatchJob"/> can run (capability <c>build.patches</c>:
-    /// kiln.build's block writer of 0.2.0-dev.32.18 or later, build.read and build.write). Since 0.2.0-dev.32.18.</summary>
-    [AnyThread, CapabilityGuard(PatchesCapability)]
-    public static bool PatchesAvailable { get { Rows.Ensure(); return Available && Capabilities.Is(PatchesCapability); } }
+    /// <summary>Whether <see cref="ApplyPatches"/> and <see cref="StartPatchJob"/> can run: capability <c>build.patches</c>
+    /// (kiln.build's block writer, 0.2.0-dev.32.18 or later) and the rows of the reads and writes it makes,
+    /// <c>build.read</c> and <c>build.write</c>. Since 0.2.0-dev.32.18.</summary>
+    [AnyThread, CapabilityGuard(PatchesCapability, "build.read", "build.write")]
+    public static bool PatchesAvailable
+    {
+        get
+        {
+            Rows.Ensure();
+            return Available && Capabilities.Is(PatchesCapability) && Capabilities.Is("build.read") && Capabilities.Is("build.write");
+        }
+    }
 
     /// <summary>Reads the cells of a box (x fastest) into the caller's buffer, which needs room for
     /// <see cref="CellBox.Count"/> cells (more is left as it was). Allocates nothing, so a loop that reuses one buffer makes

@@ -528,7 +528,7 @@ tx.Commit();                                          // one undo entry for the 
 
 | Capability | Kind | Says |
 |---|---|---|
-| `build.patches` | managed (Kiln.Build), static, first use | kiln.build has `write_blocks` (table of 240 bytes, 0.2.0-dev.32.18) and `build.read` and `build.write` are available; otherwise the first missing dependency's reason, or `ServiceOlder` for an older kiln.build |
+| `build.patches` | managed (Kiln.Build), static, first use | kiln.build has `write_blocks` (table of 240 bytes, 0.2.0-dev.32.18); otherwise kiln.build's reason, or `ServiceOlder` for an older kiln.build. `Build.PatchesAvailable` also reads `build.read` and `build.write` when asked (they can be decided after the first service tick) |
 
 Host tests: `managed/tests/Kiln.Terrain.Tests/BuildPatchTests.cs` (a fake `write_blocks` in `FakeBuildTable.cs`: binning,
 worker fills, pacing, compare-and-write keeps, transactions, refusals, tile waits, writer faults, jobs, cancel and refusal

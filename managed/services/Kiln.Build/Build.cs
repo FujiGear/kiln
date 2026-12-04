@@ -66,9 +66,9 @@ public static partial class Build
             BaseRulesNative.Here ? "kiln.world is not running" : "kiln.base_rules is not in this build (kiln.content of 0.2.0-dev.31 or later publishes it)");
         ServiceCaps.Static(Caps.Surface, Available && Capabilities.Is("build.read"), CapabilityReason.ServiceMissing,
             "kiln.build's voxel reader is unavailable", Caps.Service, "build.read");
-        ServiceCaps.Static(PatchesCapability, Available && BuildPatchNative.Blocks(T) != null && Capabilities.Is("build.read") &&
-            Capabilities.Is("build.write"), CapabilityReason.ServiceOlder, "kiln.build is older than the block-patch writer (0.2.0-dev.32.18)",
-            Caps.Service, "build.read", "build.write");
+        // the table alone (PatchesAvailable reads build.read and build.write when asked: they may be decided after this tick)
+        ServiceCaps.Static(PatchesCapability, Available && BuildPatchNative.Blocks(T) != null, CapabilityReason.ServiceOlder,
+            "kiln.build is older than the block-patch writer (0.2.0-dev.32.18)", Caps.Service);
         if (!Available)
         {
             ServiceCaps.LowerFeatures(Caps.Service, Caps.Features);
