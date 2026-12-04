@@ -2319,3 +2319,132 @@ fn play_says_when_ual_came_back_over_kilns_proxy() {
     kiln_manage::launch::play_with(&dirs, &client(&g), &req(kiln_manage::launch::LaunchMode::Profile), Some(&[]), &opener).unwrap();
     assert_eq!(*opened.borrow(), 1);
 }
+
+fn server(dir: &Path) -> GameInstall {
+    let mut srv = client(dir);
+    srv.kind = GameKind::Server;
+    srv.exe = "enshrouded_server.exe".into();
+    srv.platform = Platform::Windows;
+    srv
+}
+
+/// The files a server install of `bundle` brings (bundle::read + install::plan): what verify_tree checks.
+fn server_files(bundle: &Path) -> Vec<kiln_manage::bundle::RuntimeFile> {
+    install::plan(&bundle::read(bundle).unwrap(), kiln_manage::manifest::RunSide::Server, None).unwrap()
+}
+
+/// (0.2.0-dev.32.17, lane win-deploy) The installed tree is read back from disk: every file the bundle brings, config
+/// files aside; a file that is missing or other bytes is named, dinput8.dll first (without it the game runs vanilla).
+#[test]
+fn the_installed_tree_is_read_back_and_what_differs_is_named() {
+    let t = tmp("verify-tree");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let game = t.0.join("EnshroudedServer");
+    put(&game, "enshrouded_server.exe", b"MZ");
+    let r = install::install(&dirs, &server(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let files = server_files(&b);
+    assert_eq!(files.len(), r.files.len());
+    install::verify_tree(&game, &files).unwrap();
+    // a config file is the player's once it is there
+    std::fs::write(game.join("kiln/kiln.json"), b"{\"policy\": \"any\"}").unwrap();
+    install::verify_tree(&game, &files).unwrap();
+    // a changed core and a proxy that is not the bundle's: both named, the proxy first
+    std::fs::write(game.join("kiln/kiln-core.dll"), b"something else").unwrap();
+    std::fs::write(game.join("dinput8.dll"), build_test_dll(&["DirectInput8Create"], b"another dinput8")).unwrap();
+    let e = install::verify_tree(&game, &files).unwrap_err();
+    assert_eq!(e.code, ErrorCode::HashMismatch);
+    assert!(e.message.starts_with("the install was undone: 2 file(s)"), "{}", e.message);
+    assert!(e.message.contains("dinput8.dll (other bytes), kiln/kiln-core.dll (other bytes)"), "{}", e.message);
+    assert!(e.message.contains("starts without Kiln"), "{}", e.message);
+    assert_eq!(e.detail.as_ref().unwrap()["files"], serde_json::json!(["dinput8.dll", "kiln/kiln-core.dll"]));
+    // a missing file
+    std::fs::remove_file(game.join("dinput8.dll")).unwrap();
+    let e = install::verify_tree(&game, &files).unwrap_err();
+    assert!(e.message.contains("dinput8.dll (missing or unreadable)"), "{}", e.message);
+    // the same bundle again puts the tree back, and the install checks it said so
+    let mut said = Vec::new();
+    let mut p = |_: Option<f32>, m: &str| said.push(m.to_string());
+    install::install(&dirs, &server(&game), &b, &InstallOptions::default(), &mut p).unwrap();
+    assert!(said.iter().any(|m| m == "checking the installed files"), "{said:?}");
+    install::verify_tree(&game, &files).unwrap();
+}
+
+/// (0.2.0-dev.32.17, lane win-deploy) A launcher deploy over a server folder that runs an older Kiln: Kiln's own proxy
+/// is never taken for a foreign loader (never chained, never moved to kiln/chain), whether the receipt names it (the
+/// previous launcher deploy) or not (a server zip unpacked by hand over it), and the folder ends as the new bundle.
+#[test]
+fn a_server_upgrade_replaces_kilns_own_proxy_and_never_chains_it() {
+    let t = tmp("srv-upgrade");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out-b"), &opts(1_793_880_000, "bbbbbbb")).unwrap();
+    let game = t.0.join("EnshroudedServer");
+    put(&game, "enshrouded_server.exe", b"MZ");
+    // the previous launcher's deploy, then this one's
+    install::install(&dirs, &server(&game), &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let r = install::install(&dirs, &server(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(!r.replaced.iter().any(|x| x.path == "dinput8.dll"), "the receipt's own proxy is no foreign file: {:?}", r.replaced);
+    assert!(chain::read(&game).unwrap().chain.is_empty());
+    assert!(!game.join("kiln/chain").exists());
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), kiln_proxy("0.2.0-dev+b"));
+    install::verify_tree(&game, &server_files(&b)).unwrap();
+    // a Kiln proxy the receipt does not name (a server zip of another version unpacked by hand): replaced as Kiln's
+    put(&game, "dinput8.dll", &kiln_proxy("0.2.0-dev+hand"));
+    let r = install::install(&dirs, &server(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let rec = r.replaced.iter().find(|x| x.path == "dinput8.dll").expect("recorded");
+    assert_eq!((rec.class, rec.action), (Some(install::ReplacedClass::Kiln), install::ReplacedAction::Replaced));
+    assert!(chain::read(&game).unwrap().chain.is_empty(), "Kiln's own proxy is never chained");
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), kiln_proxy("0.2.0-dev+b"));
+    install::verify_tree(&game, &server_files(&b)).unwrap();
+}
+
+#[test]
+fn a_readback_failure_rolls_back_the_upgrade_and_its_receipt() {
+    let t = tmp("readback-rollback");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out-b"), &opts(1_793_880_000, "bbbbbbb")).unwrap();
+    let game = t.0.join("EnshroudedServer");
+    put(&game, "enshrouded_server.exe", b"MZ");
+    install::install(&dirs, &server(&game), &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let receipt = std::fs::read(game.join("kiln/.install.json")).unwrap();
+    let mut tamper = |_: Option<f32>, m: &str| {
+        if m == "checking the installed files" {
+            std::fs::write(game.join("dinput8.dll"), b"changed after placement").unwrap();
+        }
+    };
+    let e = install::install(&dirs, &server(&game), &b, &InstallOptions::default(), &mut tamper).unwrap_err();
+    assert_eq!(e.code, ErrorCode::HashMismatch);
+    assert!(e.message.contains("dinput8.dll"), "{}", e.message);
+    assert_eq!(std::fs::read(game.join("kiln/.install.json")).unwrap(), receipt);
+    install::verify_tree(&game, &server_files(&a)).unwrap();
+}
+
+/// Archive streams are not payload. The extractor writes a new primary stream, rather than asking Explorer to
+/// extract or copying a file (which can carry ADS). Check both a tagged zip and a tagged unpacked source on NTFS.
+#[cfg(windows)]
+#[test]
+fn motw_on_a_bundle_or_folder_source_does_not_propagate_to_deployed_files() {
+    let t = tmp("motw");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let ads = |p: &Path| { let mut s = p.as_os_str().to_os_string(); s.push(":Zone.Identifier"); PathBuf::from(s) };
+    std::fs::write(ads(&b), b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+    let folder = t.0.join("folder-source");
+    // Use Windows' built-in archive reader only on this fixture archive, never on a player archive.
+    let output = std::process::Command::new("tar.exe").args(["-xf"]).arg(&b).arg("-C").arg({std::fs::create_dir(&folder).unwrap(); &folder}).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    for f in bundle::read(&folder).unwrap().files {
+        std::fs::write(ads(&folder.join(f.path)), b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+    }
+    for (name, source) in [("zip", &b), ("folder", &folder)] {
+        let game = t.0.join(name);
+        put(&game, "enshrouded_server.exe", b"MZ");
+        let r = install::install(&dirs, &server(&game), source, &InstallOptions::default(), &mut NoProgress).unwrap();
+        for f in &r.files {
+            assert!(!ads(&game.join(&f.path)).exists(), "Zone.Identifier propagated to {}", f.path);
+        }
+        install::verify_tree(&game, &server_files(source)).unwrap();
+    }
+}

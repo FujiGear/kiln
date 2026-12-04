@@ -60,6 +60,10 @@ pub struct RunRecord {
     /// The player chose Keep running for this process: no notice about it any more.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
+    /// (0.2.0-dev.32.17) Whether this start expected Kiln: false for an intentional KILN_DISABLE=1. None for older
+    /// records and starts outside the manager, whose environment is unknown. Bound to the same pid/start as the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiln_expected: Option<bool>,
     /// What wrote the record: "start", "supervisor-state.json", "kept".
     pub by: String,
     /// When (RFC 3339 UTC).
@@ -204,6 +208,7 @@ pub fn record_of(instance: &ServerInstance, pid: u32, run: Option<(String, Strin
         run_id: run.as_ref().map(|(id, _)| id.clone()),
         via: run.map(|(_, via)| via),
         kept: false,
+        kiln_expected: None,
         by: by.into(),
         at: crate::util::now_rfc3339(),
     })
@@ -314,7 +319,32 @@ pub fn refusal(instance: &ServerInstance, found: &Found) -> Option<Error> {
 /// Once a start's server process is there (`pid`, found by the scan): its record, with the run the supervisor
 /// registered for the folder ([`super::supervise::current_run`]). Kept as it is when it names this process already.
 pub fn record_start(instance: &ServerInstance, pid: u32) -> Result<()> {
-    ensure_record(instance, pid, instance.dir.as_deref().and_then(super::supervise::current_run), "start")
+    ensure_record(instance, pid, instance.dir.as_deref().and_then(super::supervise::current_run), "start")?;
+    let Some(mut record) = read_record(instance) else { return Ok(()) };
+    if record.kiln_expected.is_none() {
+        record.kiln_expected = expected_at_start(instance);
+        write_record(instance, &record)?;
+    }
+    Ok(())
+}
+
+// The same environment choices as run.rs and wine::apply_env; never infer a live server's environment from a
+// later launcher's. Windows inherits it, Steam-on-Unix scrubs it, kilnctl uses only its explicit instance setting.
+fn expected_at_start(instance: &ServerInstance) -> Option<bool> {
+    #[cfg(windows)]
+    if matches!(instance.runner, ServerRunner::Windows | ServerRunner::Steam) {
+        return Some(std::env::var_os("KILN_DISABLE").as_deref() != Some(std::ffi::OsStr::new("1")));
+    }
+    #[cfg(unix)]
+    if instance.runner == ServerRunner::Steam {
+        // Inherited KILN_DISABLE is scrubbed, but an explicit Steam launch-option assignment is applied afterwards.
+        return super::proton::plan(instance).ok().map(|p| !p.env.iter().any(|(k, v)| k == "KILN_DISABLE" && v == "1"));
+    }
+    #[cfg(all(unix, feature = "server"))]
+    if instance.runner == ServerRunner::Kilnctl {
+        return instance.kilnctl_instance().ok().map(|i| i.env.get("KILN_DISABLE").map(String::as_str) != Some("1"));
+    }
+    None
 }
 
 /// The record names `pid` as it runs now, else it is written (`run`: the supervised run; `by`: what writes it). For a

@@ -3107,6 +3107,7 @@
       "stopNamed": "Stop {name}",
       "consoleNamed": "Open the console of {name}",
       "updateNamed": "Update Kiln on {name}",
+      "reinstallKiln": "Reinstall Kiln",
       "stepOf": "{n} of {count}: {step}",
       "word": {
         "starting": "Starting",
@@ -3416,6 +3417,15 @@
       "processStarted": "Process {pid}, started {time}.",
       "keep": "Keep running",
       "keepFailed": "Could not keep it running"
+    },
+    "silent": {
+      "title": "Kiln did not load on this server",
+      "body": "Kiln {version} is installed, but this run of the server started without it: Kiln's dinput8.dll left no log in this start, so players join a server without mods.",
+      "system32": "Windows started the server with its \"prefer system images\" setting, which can prevent Kiln from loading. Repair tries starting it from the desktop instead. If Kiln still does not load, close the launcher and open it again from the Start menu.",
+      "launcherSystem32": "The launcher has Windows' \"prefer system images\" rule from the program that started it (often its installer), which can keep Kiln's dinput8.dll from loading. If Repair does not help, close the launcher and open it again from the Start menu.",
+      "repairHint": "Repair stops the server, installs Kiln {version} again, checks every file and starts the server again.",
+      "noBundle": "Repair needs a Kiln runtime for servers on the Runtime page.",
+      "repair": "Repair"
     },
     "recent": {
       "title": "Recent",

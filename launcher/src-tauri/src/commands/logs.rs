@@ -149,12 +149,36 @@ pub(crate) fn report_input(app: &tauri::AppHandle, target: Option<LogTarget>) ->
     }
     // Windows: the launcher's own exe or uninstaller gone from its folder (an antivirus; crate::own_files)
     input.findings.extend(crate::own_files::finding());
+    // (0.2.0-dev.32.17) Windows: the launcher's image-load rule, which the servers it starts inherit (run::spawn_windowless)
+    if let Some(on) = kiln_manage::server::run::launcher_prefers_system32() {
+        input.facts.push(("Prefer system images".into(), if on {
+            "yes: inherited from what started the launcher (often its installer); its servers start from the desktop without it".into()
+        } else {
+            "no".into()
+        }));
+    }
+    // (0.2.0-dev.32.17) a local server that runs without the Kiln in its folder (`server-kiln-silent`)
+    input.findings.extend(silent_servers());
     match target {
         Some(LogTarget::Game(id)) => input.install = Some(crate::state::game(&id)?),
         Some(t @ LogTarget::Server(_)) => input.game_dir = Some(target_dir(&t)?),
         None => {}
     }
     Ok(input)
+}
+
+/// (0.2.0-dev.32.17) The report's finding for each local server that runs without the Kiln in its folder
+/// (ServerStatus.kilnSilent, kiln_manage::server::run::kiln_silent_finding).
+fn silent_servers() -> Vec<kiln_manage::report::Finding> {
+    use kiln_manage::server::instance::ServerRunner;
+    let Ok(list) = kiln_manage::server::instance::list() else { return Vec::new() };
+    list.iter()
+        .filter(|i| !matches!(i.runner, ServerRunner::Remote | ServerRunner::Rented))
+        .filter_map(|i| {
+            let st = kiln_manage::server::run::status(i).ok()?;
+            st.kiln_silent.as_ref().map(|s| kiln_manage::server::run::kiln_silent_finding(&i.name, s))
+        })
+        .collect()
 }
 
 /// The launcher's channel for the report: its build's (baked in for a test build) and the one it follows.

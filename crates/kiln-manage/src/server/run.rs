@@ -84,7 +84,8 @@ pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
     if instance.runner == ServerRunner::Rented {
         // a rented host's process is not visible through its file access: the launcher can't tell
         return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None,
-            players: None, kiln: None, installed: None, boot: None, capabilities: None, build: None, endpoint: None, still_running: None, pack: None });
+            players: None, kiln: None, installed: None, boot: None, capabilities: None, build: None, endpoint: None, still_running: None, pack: None,
+            kiln_silent: None });
     }
     if instance.runner == ServerRunner::Remote {
         return remote_status(instance);
@@ -118,6 +119,20 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
     } else {
         None
     };
+    let installed = installed_kiln(dir);
+    let proxy_log = std::fs::metadata(dir.join(crate::paths::game::PROXY_LOG)).and_then(|m| m.modified()).ok();
+    let kiln_silent = match (pid, installed.as_deref()) {
+        (Some(p), Some(v)) if matches!(&found, super::adopt::Found::Ours { record, .. } if record.kiln_expected == Some(true))
+            && kiln_silent_of(state, up, boot.is_some() || endpoint.is_some(), proxy_log, started) => Some(super::KilnSilent {
+            pid: p,
+            installed: v.to_string(),
+            started: started.map(rfc3339_of),
+            proxy_log: proxy_log.map(rfc3339_of),
+            server_prefers_system32: server_prefers_system32(p),
+            launcher_prefers_system32: launcher_prefers_system32(),
+        }),
+        _ => None,
+    };
     Ok(ServerStatus {
         id: instance.id.clone(),
         state,
@@ -126,14 +141,75 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         last_start_s: capture.and_then(|p| read_last_start(p, dir)),
         players,
         kiln: boot.as_ref().map(|b| b.kiln.clone()),
-        installed: installed_kiln(dir),
+        installed,
         build: local_build(dir),
         capabilities: boot.as_ref().and_then(|b| crate::state::read_capabilities_for(dir, b)),
         boot,
         endpoint,
         still_running: super::adopt::still_running(instance, &found),
         pack: pack_note(dir),
+        kiln_silent,
     })
+}
+
+fn rfc3339_of(t: SystemTime) -> String {
+    crate::util::rfc3339(t.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0))
+}
+
+/// (0.2.0-dev.32.17) How long a starting server may run before a proxy.log missing from this run counts (Kiln's
+/// dinput8.dll writes it within the first second; a running world counts at once).
+pub const KILN_SILENT_AFTER_S: u64 = 45;
+
+/// Whether a running local server with Kiln in its folder runs without Kiln (ServerStatus.kiln_silent): no boot.json
+/// or endpoint of this run (`kiln_seen`), and no proxy.log written since the process `started` (Kiln's proxy writes it
+/// in every start before anything else can fail), once its world runs or it ran [`KILN_SILENT_AFTER_S`]. An unknown start
+/// time says nothing.
+pub fn kiln_silent_of(state: ServerState, uptime: Option<Duration>, kiln_seen: bool, proxy_log: Option<SystemTime>, started: Option<SystemTime>) -> bool {
+    if kiln_seen || started.is_none() || crate::launch::written_after_start(proxy_log, started) {
+        return false;
+    }
+    state == ServerState::Running || (state == ServerState::Starting && uptime.is_some_and(|u| u.as_secs() >= KILN_SILENT_AFTER_S))
+}
+
+#[cfg(windows)]
+fn server_prefers_system32(pid: u32) -> Option<bool> {
+    spawn_windows::pid_prefers_system32(pid)
+}
+#[cfg(not(windows))]
+fn server_prefers_system32(_pid: u32) -> Option<bool> {
+    None
+}
+#[cfg(windows)]
+pub fn launcher_prefers_system32() -> Option<bool> {
+    spawn_windows::prefers_system32()
+}
+#[cfg(not(windows))]
+pub fn launcher_prefers_system32() -> Option<bool> {
+    None
+}
+
+/// (0.2.0-dev.32.17) The report's finding for a server `name` that runs without the Kiln in its folder
+/// (`server-kiln-silent`, launcher side: `ReportInput::findings`).
+pub fn kiln_silent_finding(name: &str, s: &super::KilnSilent) -> crate::report::Finding {
+    let why = if s.server_prefers_system32 == Some(true) {
+        " The server process has Windows' \"prefer system images\" rule, inherited from what started the launcher (often its \
+         installer), so it loaded Windows' own dinput8.dll: close the launcher, start it again from the Start menu, then \
+         repair or restart the server."
+    } else if s.launcher_prefers_system32 == Some(true) {
+        " The launcher has Windows' \"prefer system images\" rule, inherited from what started it (often its installer): \
+         close it and start it again from the Start menu, then repair or restart the server."
+    } else {
+        " Its dinput8.dll did not load: Repair on the server page installs Kiln again and checks every file."
+    };
+    crate::report::Finding {
+        id: "server-kiln-silent".into(),
+        level: crate::report::Level::Problem,
+        text: format!(
+            "Kiln {} is installed on the server {name}, but the server (pid {}) runs without it: Kiln's proxy wrote no proxy.log \
+             in this start{}.{why}",
+            s.installed, s.pid,
+            s.proxy_log.as_deref().map(|t| format!(" (the last one is from {t})")).unwrap_or_default()),
+    }
 }
 
 // The server may be stopped or Steam may have replaced its exe since boot.json was written.
@@ -205,7 +281,12 @@ fn kiln_world_started(log: &str) -> bool {
 /// and a start that ended on it must not read as starting again afterwards. A kiln.log not written since the process
 /// started (`started`; None: unknown) is the last run's and counts for nothing.
 pub(super) fn world_runs(instance: &ServerInstance, dir: &Path, started: Option<SystemTime>) -> bool {
-    let log = log_path(instance).ok().and_then(|p| super::game::read_log(&p));
+    let log = log_path(instance).ok().and_then(|p| {
+        // A previous run's ready line is not evidence about the new process (nor a reason to warn before 45 s).
+        let written = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+        if started.is_some_and(|s| written.is_none_or(|w| w < s)) { return None; }
+        super::game::read_log(&p)
+    });
     if log.as_deref().and_then(super::game::last_state).is_some_and(|s| s.contains("Run"))
         || log.as_deref().is_some_and(|t| t.contains(super::game::READY))
     {
@@ -240,6 +321,7 @@ fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
         endpoint: ep,
         still_running: None,
         pack: None,
+        kiln_silent: None,
     })
 }
 
@@ -558,19 +640,98 @@ pub const WINDOWS_START_FLAGS: u32 = 0x0800_0000;
 #[cfg(windows)]
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
-/// Starts `exe` windowless with stdout and stderr into `output` (Windows; the launcher and a Wine test use it).
 #[cfg(windows)]
-pub fn spawn_windowless(exe: &Path, dir: &Path, args: &[String], output: std::fs::File) -> std::io::Result<std::process::Child> {
-    use std::os::windows::process::CommandExt;
-    let mut cmd = crate::hostenv::command(exe);
-    cmd.current_dir(dir).args(args).stdin(std::process::Stdio::null()).stdout(output.try_clone()?).stderr(output);
-    // a supervised start (the launcher, kilnctl supervise): this run's id and who brings a requested restart back
-    cmd.envs(super::supervise::launch_env(dir));
-    match cmd.creation_flags(WINDOWS_START_FLAGS | CREATE_BREAKAWAY_FROM_JOB).spawn() {
-        Ok(c) => Ok(c),
-        Err(_) => cmd.creation_flags(WINDOWS_START_FLAGS).spawn(),
+#[path = "spawn_windows.rs"]
+pub mod spawn_windows;
+
+/// A Windows server process [`spawn_windowless`] started: through std's `Command`, or through [`spawn_windows`] when
+/// this process prefers System32's DLLs.
+#[cfg(windows)]
+pub enum WindowsChild {
+    Std(std::process::Child),
+    Own(spawn_windows::Spawned),
+}
+
+#[cfg(windows)]
+impl WindowsChild {
+    pub fn id(&self) -> u32 {
+        match self {
+            WindowsChild::Std(c) => c.id(),
+            WindowsChild::Own(c) => c.id(),
+        }
+    }
+
+    pub fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        match self {
+            WindowsChild::Std(c) => c.try_wait(),
+            WindowsChild::Own(c) => c.try_wait(),
+        }
     }
 }
+
+/// Starts `exe` windowless with stdout and stderr into `output` (Windows; the launcher and a Wine test use it).
+/// (0.2.0-dev.32.17) When this process has Windows' "prefer system images" rule, which every process it starts
+/// inherits, the server would load System32's dinput8.dll instead of Kiln's proxy next to it and run without Kiln: such
+/// a start goes through [`spawn_windows::spawn`] as a child of the desktop's shell, which has no such rule
+/// ([`spawn_windows::shell_process`]); without one, the start goes as usual and says that Kiln may not load.
+#[cfg(windows)]
+pub fn spawn_windowless(exe: &Path, dir: &Path, args: &[String], output: std::fs::File) -> std::io::Result<WindowsChild> {
+    spawn_windowless_noted(exe, dir, args, output, &mut Vec::new())
+}
+
+/// [`spawn_windowless`], with what the start has to say about it in `notes`.
+#[cfg(windows)]
+pub fn spawn_windowless_noted(exe: &Path, dir: &Path, args: &[String], output: std::fs::File, notes: &mut Vec<String>) -> std::io::Result<WindowsChild> {
+    spawn_windowless_with(exe, dir, args, output, notes, spawn_windows::prefers_system32() == Some(true), &spawn_windows::shell_process)
+}
+
+/// [`spawn_windowless_noted`] with what it looks up given: whether this process `prefers_system32`, and the process
+/// that becomes the server's parent then (`clean_parent`; the tests pass their own).
+#[cfg(windows)]
+pub fn spawn_windowless_with(exe: &Path, dir: &Path, args: &[String], output: std::fs::File, notes: &mut Vec<String>, prefers_system32: bool,
+                             clean_parent: &dyn Fn() -> Option<std::os::windows::io::OwnedHandle>) -> std::io::Result<WindowsChild> {
+    use std::os::windows::process::CommandExt;
+    // a supervised start (the launcher, kilnctl supervise): this run's id and who brings a requested restart back
+    let launch = super::supervise::launch_env(dir);
+    if prefers_system32 {
+        let failed = match clean_parent() {
+            Some(parent) => {
+                let mut env = crate::hostenv::changes(std::env::vars_os());
+                env.extend(launch.iter().map(|(k, v)| (std::ffi::OsString::from(k), Some(std::ffi::OsString::from(v)))));
+                let own = spawn_windows::spawn(exe, dir, args, &env, &output, WINDOWS_START_FLAGS | CREATE_BREAKAWAY_FROM_JOB, Some(&parent))
+                    .or_else(|_| spawn_windows::spawn(exe, dir, args, &env, &output, WINDOWS_START_FLAGS, Some(&parent)));
+                match own {
+                    Ok(c) => {
+                        notes.push(PREFERS_SYSTEM32_STARTED.into());
+                        return Ok(WindowsChild::Own(c));
+                    }
+                    Err(e) => format!("starting it from the desktop failed ({e})"),
+                }
+            }
+            None => "no desktop shell without that rule was there to start it from".to_string(),
+        };
+        notes.push(format!("{PREFERS_SYSTEM32_SILENT}; {failed}"));
+    }
+    let mut cmd = crate::hostenv::command(exe);
+    cmd.current_dir(dir).args(args).stdin(std::process::Stdio::null()).stdout(output.try_clone()?).stderr(output);
+    cmd.envs(launch);
+    match cmd.creation_flags(WINDOWS_START_FLAGS | CREATE_BREAKAWAY_FROM_JOB).spawn() {
+        Ok(c) => Ok(WindowsChild::Std(c)),
+        Err(_) => cmd.creation_flags(WINDOWS_START_FLAGS).spawn().map(WindowsChild::Std),
+    }
+}
+
+/// What a start says when this launcher has "prefer system images" and the server starts from the desktop's shell.
+#[cfg(windows)]
+pub const PREFERS_SYSTEM32_STARTED: &str = "this launcher has Windows' \"prefer system images\" rule from the program that \
+    started it (often an installer), which would make the server load Windows' own dinput8.dll instead of Kiln's: the \
+    server starts from the desktop instead, without that rule";
+
+/// What a start says when this launcher has "prefer system images" and the server could not start without it.
+#[cfg(windows)]
+pub const PREFERS_SYSTEM32_SILENT: &str = "this launcher has Windows' \"prefer system images\" rule from the program that \
+    started it (often an installer), so the server may load Windows' own dinput8.dll and run without Kiln: close the \
+    launcher and start it again from the Start menu";
 
 #[cfg(windows)]
 fn start_windows(instance: &ServerInstance, logs: StartLogs, pre: &[String], progress: &mut dyn Progress) -> Result<ServerStatus> {
@@ -578,7 +739,11 @@ fn start_windows(instance: &ServerInstance, logs: StartLogs, pre: &[String], pro
     let exe = dir.join(super::game::EXE);
     let notes: Vec<String> = std::iter::once(format!("{} in {} (no window)", exe.display(), dir.display())).chain(pre.iter().cloned()).collect();
     let (cap, out) = super::console::open_capture(instance, &notes)?;
-    let mut child = spawn_windowless(&exe, dir, &[], out).map_err(|e| Error::new(ErrorCode::Io, format!("starting {}: {e}", super::game::EXE)))?;
+    let mut said = Vec::new();
+    let mut child = spawn_windowless_noted(&exe, dir, &[], out, &mut said).map_err(|e| Error::new(ErrorCode::Io, format!("starting {}: {e}", super::game::EXE)))?;
+    for n in &said {
+        progress.report(None, n);
+    }
     let spawned = Instant::now();
     let message = format!("started {} (pid {}), output in {}", super::game::EXE, child.id(), cap.display());
     await_start(instance, logs, &cap, spawned, &message, progress, &mut || {
@@ -1629,5 +1794,54 @@ mod restart_tests {
         assert!(!args.exists(), "no update asked: no SteamCMD");
         crate::server::steamcmd::set_program(None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// (0.2.0-dev.32.17, lane win-deploy) A running server whose start left no proxy.log runs without the Kiln in its
+/// folder: the server page's warning and the report's `server-kiln-silent`.
+#[cfg(test)]
+mod kiln_silent_tests {
+    use super::{kiln_silent_finding, kiln_silent_of, KILN_SILENT_AFTER_S};
+    use crate::server::{KilnSilent, ServerState};
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn a_run_that_never_wrote_proxy_log_is_silent() {
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_340_000);
+        let before = Some(start - Duration::from_secs(1800)); // the last start's proxy.log (the player's: 32.12's)
+        let now_ = Some(start + Duration::from_millis(300)); // this start's
+        let up = |s: u64| Some(Duration::from_secs(s));
+        // the player's case: the world runs, proxy.log is the previous start's, no boot.json
+        assert!(kiln_silent_of(ServerState::Running, up(20), false, before, Some(start)));
+        assert!(kiln_silent_of(ServerState::Running, up(20), false, None, Some(start)), "no proxy.log at all");
+        // Kiln's proxy wrote it in this start, or Kiln answered (boot.json, Kiln.Admin): not silent
+        assert!(!kiln_silent_of(ServerState::Running, up(20), false, now_, Some(start)));
+        assert!(!kiln_silent_of(ServerState::Running, up(20), true, before, Some(start)));
+        // still starting: only after the grace
+        assert!(!kiln_silent_of(ServerState::Starting, up(KILN_SILENT_AFTER_S - 1), false, before, Some(start)));
+        assert!(kiln_silent_of(ServerState::Starting, up(KILN_SILENT_AFTER_S), false, before, Some(start)));
+        // no start time: nothing can be said; stopped: nothing to say
+        assert!(!kiln_silent_of(ServerState::Running, up(20), false, before, None));
+        assert!(!kiln_silent_of(ServerState::Stopped, None, false, before, Some(start)));
+    }
+
+    #[test]
+    fn the_finding_says_why_when_windows_tells() {
+        let mut s = KilnSilent { pid: 4242, installed: "0.2.0-dev.32.16+20261204.1b89acb".into(), started: Some("2026-12-04T03:20:22Z".into()),
+            proxy_log: Some("2026-12-04T02:51:38Z".into()), server_prefers_system32: None, launcher_prefers_system32: None };
+        let f = kiln_silent_finding("steam", &s);
+        assert_eq!((f.id.as_str(), f.level), ("server-kiln-silent", crate::report::Level::Problem));
+        assert!(f.text.starts_with("Kiln 0.2.0-dev.32.16+20261204.1b89acb is installed on the server steam, but the server (pid 4242) runs without it"), "{}", f.text);
+        assert!(f.text.contains("(the last one is from 2026-12-04T02:51:38Z)") && f.text.contains("Repair on the server page"), "{}", f.text);
+        s.server_prefers_system32 = Some(true);
+        let f = kiln_silent_finding("steam", &s);
+        assert!(f.text.contains("The server process has Windows' \"prefer system images\" rule") && f.text.contains("Start menu"), "{}", f.text);
+        s.server_prefers_system32 = Some(false);
+        s.launcher_prefers_system32 = Some(true);
+        assert!(kiln_silent_finding("steam", &s).text.contains("The launcher has Windows' \"prefer system images\" rule"));
+        // the status JSON the launcher reads
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["proxyLog"], "2026-12-04T02:51:38Z");
+        assert_eq!(json["launcherPrefersSystem32"], true);
     }
 }

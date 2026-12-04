@@ -365,6 +365,31 @@ mod tests {
         }
     }
 
+    /// (0.2.0-dev.32.17) The launcher's finding for a server that runs without the Kiln in its folder reaches a known
+    /// problem that names it (on every system: a list entry may narrow it to Windows).
+    #[test]
+    fn the_launchers_server_kiln_silent_finding_reaches_the_known_problem() {
+        let silent = crate::server::KilnSilent { pid: 4242, installed: "0.2.0-dev.32.16".into(), started: None, proxy_log: None,
+            server_prefers_system32: Some(true), launcher_prefers_system32: Some(true) };
+        let input = crate::report::ReportInput {
+            tool: "kiln-launcher 0.2.0-dev.32.17".into(),
+            roots: Some(Vec::new()),
+            deck: Some(false),
+            redactor: Some(crate::report::Redactor::new(None, None, None)),
+            launcher_log: Some(super::super::testing::tmp("known-silent").path().join("none.log")),
+            findings: vec![crate::server::run::kiln_silent_finding("steam", &silent)],
+            ..Default::default()
+        };
+        let r = crate::report::build(&input);
+        assert!(r.findings.iter().any(|f| f.id == "server-kiln-silent" && f.level == Level::Problem), "{:?}", r.findings);
+        let l = list(r#"{ "format": 1, "issues": [
+            { "id": "proton-override", "title": "Steam's launch option is missing", "fix": "x", "match": { "findings": ["proton-override"] } },
+            { "id": "server-kiln-silent", "title": "Kiln did not load on your server", "fix": "Start the launcher from the Start menu, then Repair.",
+              "match": { "findings": ["server-kiln-silent"], "text": ["prefer system images"] } }
+        ] }"#);
+        assert_eq!(best(&l, &r, NOW).map(|i| i.id.as_str()), Some("server-kiln-silent"));
+    }
+
     #[test]
     fn the_list_keeps_good_entries_and_drops_broken_ones() {
         let l = list(r#"{ "format": 1, "issues": [

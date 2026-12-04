@@ -52,3 +52,82 @@ fn lab_windows_windowless() {
     assert!(tail.iter().any(|l| l.contains("exit: Ctrl_C") || l.contains("Close Log file")), "a graceful shutdown in the output");
     println!("shutdown line: {:?}", tail.iter().find(|l| l.contains("exit: Ctrl_C")));
 }
+
+
+fn scratch(what: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("kiln-{what}-{}", crate::util::uuid_v4().unwrap()))
+}
+
+fn fake_instance(root: &std::path::Path, runner: ServerRunner) -> ServerInstance {
+    let dir = root.join("server");
+    std::fs::create_dir_all(dir.join("logs")).unwrap();
+    std::fs::write(dir.join(super::game::EXE), []).unwrap();
+    ServerInstance { id: "local".into(), name: "Fake server".into(), kind: InstanceKind::Local, dir: Some(dir),
+        port: 15637, query_port: 15637, wine: None, policy: "any".into(), source: "launcher".into(), remote: None,
+        runner, prefix: None, backup_dir: None, kilnctl: None, stop_timeout_s: 90 }
+}
+
+#[test]
+fn a_previous_runs_game_log_does_not_trigger_a_kiln_warning() {
+    let root = scratch("stale-world");
+    let instance = fake_instance(&root, ServerRunner::Windows);
+    let dir = instance.dir.as_ref().unwrap();
+    let log = dir.join("logs").join(super::game::LOG);
+    let start = std::time::SystemTime::now() - std::time::Duration::from_secs(30);
+    std::fs::write(&log, super::game::READY).unwrap();
+    std::fs::File::options().write(true).open(&log).unwrap().set_modified(start - std::time::Duration::from_secs(600)).unwrap();
+    let stale = run::world_runs(&instance, dir, Some(start));
+    std::fs::File::options().write(true).open(&log).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+    let fresh = run::world_runs(&instance, dir, Some(start));
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(!stale, "the previous run's game log must not trigger an immediate Kiln warning");
+    assert!(fresh);
+}
+
+#[cfg(windows)]
+#[test]
+fn intentionally_disabled_kiln_has_no_repair_warning() {
+    let root = scratch("disabled-kiln");
+    std::fs::create_dir_all(&root).unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "server::tests_windows::disabled_server_helper", "--ignored", "--nocapture"])
+        .env("KILN_DISABLED_CASE", "manager").env("KILN_DISABLE", "1")
+        .env("KILN_DATA_DIR", root.join("data")).env("KILN_DISABLED_ROOT", &root).output().unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore]
+fn disabled_server_helper() {
+    let Ok(role) = std::env::var("KILN_DISABLED_CASE") else { return };
+    if role == "server" {
+        // Stand-in process only: no game or Kiln DLL is run. The manager ends this exact process.
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        return;
+    }
+    let root = PathBuf::from(std::env::var_os("KILN_DISABLED_ROOT").unwrap());
+    let inst = fake_instance(&root, ServerRunner::Windows);
+    let dir = inst.dir.as_ref().unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), dir.join(super::game::EXE)).unwrap();
+    std::fs::create_dir_all(dir.join("kiln")).unwrap();
+    std::fs::write(dir.join("kiln/.install.json"), serde_json::json!({
+        "format": 1, "installId": "4b8e2c1a-0000-4000-8000-000000000001", "installed": "2026-11-06T12:00:00Z",
+        "runtime": { "version": "0.2.0-dev.32.17", "components": ["core"] }, "side": "server", "files": []
+    }).to_string()).unwrap();
+    let mut child = std::process::Command::new(dir.join(super::game::EXE))
+        .args(["--exact", "server::tests_windows::disabled_server_helper", "--ignored"])
+        .env("KILN_DISABLED_CASE", "server").stdout(std::process::Stdio::null()).spawn().unwrap();
+    super::adopt::record_start(&inst, child.id()).unwrap();
+    // A later launcher may have another environment: the run record must retain this start's intent.
+    // This is an isolated helper process with only this test running.
+    unsafe { std::env::remove_var("KILN_DISABLE") };
+    std::fs::write(dir.join("logs").join(super::game::LOG), super::game::READY).unwrap();
+    let status = run::status(&inst);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let status = status.unwrap();
+    assert_eq!(status.pid, Some(child.id()));
+    assert!(status.kiln_silent.is_none(), "KILN_DISABLE=1 is intentional, not a broken install: {:?}", status.kiln_silent);
+}

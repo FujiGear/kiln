@@ -78,3 +78,11 @@ export function shortKiln(v: string | null | undefined): string | null {
   if (!v) return null;
   return v.split("+")[0];
 }
+
+/** (0.2.0-dev.32.17) The version Reinstall puts back on a server whose Kiln has no update: the installed version, when
+ *  the launcher has its bundle for servers; null otherwise ("unknown", none installed, remote, an update waits, or the
+ *  bundle is gone). The Servers list offered nothing then, and a server whose Kiln did not load had no way to repair. */
+export function kilnReinstallFor(installed: string | null | undefined, bundles: RuntimeBundle[] | undefined, remote = false): string | null {
+  if (remote || !installed || installed === "unknown" || kilnUpdateFor(installed, bundles, remote)) return null;
+  return (bundles ?? []).some((b) => b.version === installed && b.sides.includes("server")) ? installed : null;
+}

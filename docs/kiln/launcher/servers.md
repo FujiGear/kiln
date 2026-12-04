@@ -209,6 +209,30 @@ process handle) and rechecks its exact identity before signalling, force-ending,
 An unreadable identity is never signalled on the strength of a recorded pid alone. A server that kilnctl's systemd unit
 runs gets no notice.
 
+(0.2.0-dev.32.17) When Kiln is in the folder of a running launcher-managed local server but this run never loaded it,
+`ServerStatus.kilnSilent` says so (`run::kiln_silent_of`): Kiln's `dinput8.dll` writes `kiln/logs/proxy.log` first thing in
+every start, and this run left none (nor a `boot.json` or Kiln.Admin endpoint) once a fresh log says its world runs or
+45 s passed. The run record must say this start expected Kiln: `KILN_DISABLE=1` starts are not warned about. Older
+records and starts outside the manager have unknown intent and do not trigger the warning. It
+names the pid, the installed Kiln, the process start, the last `proxy.log`'s time and, on Windows, whether the server
+process and the launcher have Windows' "prefer system images" rule. The server's pages then show "Kiln did not load on
+this server" with **Repair** (stop, `server_deploy` of the installed version's bundle, else the newest for servers, and
+start again), and a support report gets the finding `server-kiln-silent`. The Servers list's ··· menu offers **Reinstall
+Kiln** for a server on the newest Kiln (the same version again), where its **Update Kiln** used to stay greyed out.
+
+Windows' "prefer system images" rule (the image-load mitigation PreferSystem32Images) makes the loader take a DLL from
+System32 before the exe's folder, and every process passes it on to the processes it starts; a creation attribute cannot
+turn it off for a child. A launcher that inherited it (from its installer, started by a program that had it) would start
+every server with Windows' own `dinput8.dll`: the server runs vanilla and writes no `proxy.log`. This mechanism was
+reproduced on win1 with a stand-in server. A player reopening the launcher before his successful start is consistent
+with it, but his failed process's policy was not recorded. Such a launcher (launcher.log says so
+once at its start: `windows: this launcher has Windows' "prefer system images" rule ...`) starts a Windows server as a
+child of the desktop's shell, Explorer, which has no such rule (`run::spawn_windowless`, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS:
+the server's rule, token and job come from Explorer; only its stdin and output handles are passed). The shell must
+have the same user, session and integrity as the launcher; otherwise no handles are copied into it and the usual
+start is used, with a warning. An elevated launcher is never silently downgraded to a non-elevated Explorer. Without a usable
+shell the start goes as before and its task says Kiln may not load and to open the launcher again from the Start menu.
+
 **A plain Windows server: `kilnctl supervise`.** `kilnctl.exe` is in the runtime package:
 
     kilnctl supervise "D:\EnshroudedServer" [--steamcmd "C:\steamcmd\steamcmd.exe"]
