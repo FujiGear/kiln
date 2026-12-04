@@ -176,17 +176,20 @@ public sealed class BuildHistoryTests
     }
 
     [Fact]
-    public async Task Undo_puts_a_scaled_removed_prop_back_and_reports_the_scale_loss()
+    public async Task Undo_puts_a_scaled_removed_prop_back_at_its_scale()
     {
         using var kiln = Start();
+        kiln.Capabilities.Override("build.prop_scale", true);
         var prop = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: new BuildOptions { Journal = false }));
         FakeBuildTable.ScaleProp(prop, 2);
         Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(91012))));
         var undo = await kiln.Run(() => Build.Undo("player:91012"));
-        // as shipped: the prop comes back (at the scale the place ABI can set), but the result says what was lost
+        // since 0.2.0-dev.32.17 the place ABI takes a uniform scale: the prop comes back at it, complete
         Assert.Equal(1, undo!.PropsRestored);
-        Assert.False(undo.Complete);
-        Assert.Contains("scale", undo.Reason);
+        Assert.True(undo.Complete, undo.Reason);
+        Assert.Equal("", undo.Reason);
+        Assert.Equal(2f, FakeBuildTable.LastPlaceScale);
+        Assert.Equal(new System.Numerics.Vector3(2), FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
         kiln.Run(() => Build.Write(Box, [Voxel.Of(4), Voxel.Of(4)], Options(91013)));
         var clean = await kiln.Run(() => Build.Undo("player:91013"));
         Assert.True(clean!.Complete);
