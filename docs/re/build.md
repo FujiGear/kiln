@@ -559,7 +559,12 @@ way, and a header whose width x depth differs logs "[Water] Water savegame size 
   3640, 1171, centre 3640.25, 1171.25, zone 3620.25..3660.25) saves its columns from `floor(7240.5)` = 7240 and loads them
   from 7241: the same count, so no error, but the water comes back one column (0.5 m) further along each such axis. A
   6 x 6 stone basin in it kept 25 of 36 columns' water (lab 69.3% and 70.0%, then level). That is the game's own save,
-  Kiln or not.
+  Kiln or not. Since kw-lab (owner 2026-12-04: "fix for all bases") the same hook, with kiln/config/build.json
+  `fixBaseWaterSave` on (the default), hands the water save of every record that is no Kiln box its bounds as
+  `0x6fccd0` keeps them (in float, `trunc(2 v ± 0.5) * 0.5`; a value the i32 cannot hold, or not finite, goes through
+  as handed): the save then starts at the same column as the load and counts the same columns (zone 3620.25..3660.25 is
+  saved as 3620.5..3660.5, columns 7241..7320, where the load puts them). A whole-cell base's bounds do not change. The
+  column a zone edge cuts on its low side (7240 here) is outside the saved bounds, as it is outside the loaded ones.
 
 **Flame Altars in the world list.** The world-selection / base-sharing loca record has `flameAltars` (`+0x40`) and
 `noFlameAltarSavegameHeader`; the count shown follows the save's records (kiln#136: 1 altar + 20 Kiln boxes showed 21;

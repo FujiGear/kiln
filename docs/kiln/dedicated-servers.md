@@ -361,6 +361,24 @@ launcher builds the modpack from the server's own mod folders, so it needs the s
 rented host that means working from a copy of the server folder, which we haven't tested. Details:
 [launcher/modpacks.md](launcher/modpacks.md).
 
+## Kiln's server settings (`kiln/config`)
+
+Kiln's own settings are JSON files in `kiln/config` (or the active profile's configDir). Each is optional: without it,
+or without a key, the default applies.
+
+| File | Sets | Details |
+|---|---|---|
+| `permissions.json` | permission groups and rules for players and the server's user groups (who may use what) | [permissions.md](permissions.md) |
+| `network.json` | the joining rules: `modSync`, `versionMatch`, `requireKiln`, ... | [network.md](network.md) |
+| `chat.json` | `unknownCommands`: what a command no mod knows gets | [services/chat.md](services/chat.md) |
+| `characters.json` | `importProgress`, `storage`: whether the server takes the progress and storage a character brings | [services/character-data.md](services/character-data.md) |
+| `combat.json` | `meleeSampling: false` turns melee hit sampling off (read at start) | [services/combat.md](services/combat.md) |
+| `build.json` | `fixBaseWaterSave` (default `true`): water in bases comes back where it was after a restart; `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.18) | [services/build.md](services/build.md#water-since-020-dev3218) |
+
+```json
+{ "fixBaseWaterSave": false }
+```
+
 ## Game updates
 
 Every Enshrouded update changes the server program. Kiln checks the build at every start:

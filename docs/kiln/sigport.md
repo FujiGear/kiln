@@ -140,7 +140,8 @@ build can still be verified. The first three are kiln.build's save-region caller
 `build/RetSaveRegionsBaseZones` and `build/RetSaveRegionsBaseQuery` (warn: without them kiln.build warns at every
 start, and the world save alone still gets the boxes; since 0.2.0-dev.30.9). `build/WaterSaveRecord` (warn: the
 world save's water save of one record; without it the water inside Kiln's save boxes is lost at every restart, their
-terrain kept; since 0.2.0-dev.32.18).
+terrain kept, and base water keeps the game's own save, `fixBaseWaterSave` in
+[build.md](services/build.md#water-since-020-dev3218); since 0.2.0-dev.32.18).
 
 | Where | What fails (a `fail` name) | A `warn` name |
 |---|---|---|
