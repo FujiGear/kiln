@@ -529,6 +529,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if ((g_steps & 63) == 0) attach_world_state();
     block_tick(tick);
     block_caps();
+    props_scale_caps();
     if (!server_world()) return;
     g_terrain_budget.begin(tick ? tick->step : g_steps);
     try {

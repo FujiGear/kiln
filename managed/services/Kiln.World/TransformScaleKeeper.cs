@@ -42,6 +42,9 @@ internal static class TransformScaleKeeper
     private static readonly Dictionary<uint, Waiting> ToApply = new();
     private static readonly HashSet<string> IdentityNotes = new(StringComparer.Ordinal);
     private static readonly HashSet<uint> Applied = new();  // entities whose kept scale this session wrote or set again
+    // entities whose scale Kiln set this session, kept or not (World.SetTransformScale, Build.PlaceProp's Scale): Kiln.Build's
+    // undo/redo restores only these, since 0.2.0-dev.32.17
+    private static readonly HashSet<uint> SetHere = new();
     private static bool _registered, _ticking, _recording;
     private static int _notTheEntity;  // waiting scales dropped because their id named another entity (tests, diagnostics)
 
@@ -139,11 +142,19 @@ internal static class TransformScaleKeeper
     /// <summary>Tests: kept scales waiting to be set again, and scales written this session.</summary>
     internal static (int Waiting, int Applied, int NotTheEntity) Counts => (ToApply.Count, Applied.Count, _notTheEntity);
 
+    /// <summary>Kiln set <paramref name="entity"/>'s scale this session (tick thread).</summary>
+    internal static void Touched(EntityId entity) => SetHere.Add(entity.Value);
+
+    /// <summary>Whether the scale <paramref name="entity"/> has is one Kiln set this session or keeps for it (tick thread).</summary>
+    internal static bool SetByKiln(EntityId entity) =>
+        SetHere.Contains(entity.Value) || Applied.Contains(entity.Value) || ToApply.ContainsKey(entity.Value);
+
     // kiln.saves let the world's data go (a hosted world closed, another world loads): ids from before name nothing now
     internal static void OnWorldChanged()
     {
         ToApply.Clear();
         Applied.Clear();
+        SetHere.Clear();
         IdentityNotes.Clear();
     }
 

@@ -1,7 +1,7 @@
 #nullable enable
-const Kiln.Water.MaxRadius = 8 -> double
-const Kiln.Water.UnitsPerCell = 256 -> int
 Kiln.BuildEditKind.Water = 14 -> Kiln.BuildEditKind
+Kiln.BuildOptions.Scale.get -> float?
+Kiln.BuildOptions.Scale.init -> void
 Kiln.UndoResult.WaterMissing.get -> double
 Kiln.UndoResult.WaterMissing.init -> void
 Kiln.UndoResult.WaterRestored.get -> double
@@ -69,6 +69,8 @@ Kiln.WaterResult.Ok.init -> void
 Kiln.WaterResult.Reason.get -> string!
 Kiln.WaterResult.Reason.init -> void
 Kiln.WaterResult.WaterResult(bool Ok, string! Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId) -> void
+const Kiln.Water.MaxRadius = 8 -> double
+const Kiln.Water.UnitsPerCell = 256 -> int
 override Kiln.WaterColumn.Equals(object? obj) -> bool
 override Kiln.WaterColumn.GetHashCode() -> int
 override Kiln.WaterColumn.ToString() -> string!
@@ -78,6 +80,7 @@ override Kiln.WaterOptions.ToString() -> string!
 override Kiln.WaterResult.Equals(object? obj) -> bool
 override Kiln.WaterResult.GetHashCode() -> int
 override Kiln.WaterResult.ToString() -> string!
+static Kiln.Build.PropScaleAvailable.get -> bool
 static Kiln.Water.Available.get -> bool
 static Kiln.Water.BehaviourOf(byte material) -> Kiln.WaterBehaviour
 static Kiln.Water.Clear(Kiln.CellBox box, Kiln.WaterOptions? options = null) -> System.Threading.Tasks.Task<Kiln.WaterResult!>!

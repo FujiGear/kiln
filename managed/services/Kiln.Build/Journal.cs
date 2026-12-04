@@ -26,7 +26,8 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     bool Complete)
 {
     /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
-    /// back without its scale); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
+    /// back without the scale Kiln gave it: since 0.2.0-dev.32.17 only one that is not uniform, or while
+    /// <c>build.prop_scale</c> is off); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
     public string Reason { get; init; } = "";
     /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.17.</summary>
     public double WaterRestored { get; init; }
@@ -320,15 +321,16 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             }
             foreach (var p in entry.Removed)
             {
-                // Never duplicate a still-existing identity. A scaled prop comes back as shipped (the place ABI has no
-                // scale), and the result says so rather than dropping the prop or hiding the loss.
+                // Never duplicate a still-existing identity. Since 0.2.0-dev.32.17 a prop Kiln scaled comes back at that
+                // scale (BuildOptions.Scale); any other comes back at its template's own, untouched. A scale a placement
+                // cannot set is put back at the template's own, and the result says so rather than hiding the loss.
                 if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
+                var (scale, lost) = Build.PutBackScale(p);
                 var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
-                    new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false }, Inverse);
+                    new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
-                if (p.Scale != System.Numerics.Vector3.One)
-                    Incomplete($"a removed prop ({p.DisplayName}) was put back at unit scale: its scale {p.Scale.X:0.###}x{p.Scale.Y:0.###}x{p.Scale.Z:0.###} cannot be restored by undo/redo");
+                if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
             _props = true;
         }
@@ -417,6 +419,21 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 
 public static partial class Build
 {
+    // The scale undo/redo puts a removed prop back at (since 0.2.0-dev.32.17), and why it is lost when it is. Null: the
+    // template's own, untouched (no build.prop_scale, nothing kept beside the save). Kiln restores the scales Kiln set
+    // (BuildOptions.Scale, World.SetTransformScale, a kept scale set again after a restart): any other uniform scale is
+    // the template's own. A placement sets one uniform scale, and only while build.prop_scale is on.
+    internal static (float? Scale, string? Lost) PutBackScale(PlacedProp p)
+    {
+        var s = p.Scale;
+        var uniform = s.X == s.Y && s.Y == s.Z && float.IsFinite(s.X) && s.X > 0f;
+        if (!uniform) return (null, $"its scale {s.X:0.###}x{s.Y:0.###}x{s.Z:0.###} is not uniform (a placement sets one)");
+        if (!TransformScaleKeeper.SetByKiln(p.Entity)) return (null, null);
+        if (!PropScaleAvailable)
+            return (null, $"its scale {s.X:0.###} needs {Caps.PropScale}, which is off ({Capabilities.Why(Caps.PropScale)})");
+        return (s.X, null);
+    }
+
     /// <summary>The session journal, newest first (all owners, or one mod id/player:&lt;entity&gt;).</summary>
     public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(owner);
     /// <summary>The owner of edits with these options.</summary>

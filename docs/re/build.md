@@ -683,3 +683,60 @@ checked by `native/services/rules/base_count_sigdb_test.py` on the 7 read-only c
 
 - **Not seen in a running game yet:** the stage's effect on a placement at the limit, a joined game's cursor and base
   list with an uncounted altar, and the world-selection count (section 12: it follows the save's records, not this count).
+
+## 15. Prop scale, and why a prop is not moved in place (kp-scale, 0.2.0-dev.32.17; all 7 builds)
+
+Static reads only (**[dis]** capstone on server 27094742, **[data]** the program records in `sigdb/programs/*/` and the
+descriptors' flags `+0x180` read from all 7 exes, **[refl]** `sigdb/types/*/`). Nothing here was seen in a running game.
+
+- **The collider is made once.** `static_collider` (flags `0x8`, INIT: it runs on newly created entities only, like the
+  `*_init` programs; tpl `ColliderResourceComponent`, read `CurrentTransform`, write `StaticCollider`, sys-write
+  `ecs::ColliderSystem`, without `Collider`) builds a static prop's collider from its CurrentTransform and stores its
+  handle in `StaticCollider+8`. Its pose is the position (32.32 fixed point, each times 2^-32), the **scale's x alone**
+  (`movss xmm0, [rcx+0x28]`) as the fourth float, then the rotation (`[rcx+0x18]`), the same pose shape as
+  docs/re/action-speed.md row 14. The client's `static_collider_client` (flags `0x9`) does the same for
+  `StaticClientCollider`. **[dis] [data]**
+- **Nothing moves it later.** `move_colliders` (flags 0, every step) updates the colliders of moving entities and is
+  `without MoveColliderWithRay, StaticCollider, StaticTransformDynamic`; `collider` (`0x200`) makes dynamic colliders and
+  is `without StaticCollider`. No program writes `StaticCollider` again but `gravity_static_collider` (with `Gravity`).
+  **[data]**
+- **So a placed prop cannot be moved in place safely.** A tracked write of a prop's CurrentTransform position or
+  rotation is saved and replicated (docs/re/world.md "What the save does with it"), but its collision, interaction and aim
+  volume stays where the prop was made, on the server and on every client, until the entity is made again (a restart; a
+  client also when it streams the prop in again). Whether a client even draws a static prop at a changed transform is
+  not known (`StaticTransformDynamic`, a component that exempts an entity from `move_colliders`, suggests static
+  transforms are not expected to change). A real in-place move would have to rebuild the collider: remove and add
+  `StaticCollider` again (whether that runs the INIT again, and whether the remove frees the old collider in
+  `ecs::ColliderSystem`, is not known), or call the ColliderSystem's own create/destroy. Neither is done; Kiln has no
+  in-place prop move (0.2.0-dev.32.17 dropped it), and moving a prop stays remove + place (a new entity).
+- **The game's own scale is uniform.** `scale_init` (flags `0x8`, read `ScaleComponent`, write `CurrentTransform`) sets
+  the transform's scale x, y and z to `ScaleComponent.uniformScale` (`movss xmm6, [rax]`, then
+  `[rax+0x28]`, `+0x2c`, `+0x30`) in the creation step. A template with a ScaleComponent therefore overwrites a spawned
+  transform's scale with its own uniformScale unless the entity's ScaleComponent says the same. Its order against
+  `static_collider` in that step is the scheduler's and was not read. **[dis] [data]**
+- **What kiln.build does (props.cpp, prop_scale.h).** A prop placed at a scale (an absolute value; 0 leaves the
+  template's own scale untouched: CurrentTransform at 1 and the template's ScaleComponent as it is, as before 32.17)
+  gets it in the spawned CurrentTransform (x, y and z: one factor), and, when the new entity has a ScaleComponent, that component's uniformScale set to the same
+  factor right after the create (no program has run on it yet). So `scale_init` keeps it and `static_collider` builds the
+  collider at it, in whichever order the two run. The layouts come from the build's reflection, by name, checked at kiln.build's start: keen::WorldTransform
+  56 bytes, `position` +0 (24), `orientation` +24 (16), `scale` +40 (keen::float3, float32 x, y, z at 0, 4, 8), and
+  `keen::ecs::ScaleComponent.uniformScale` (float32 at +0 of 4 bytes) on all 7 builds (`sigdb/types/*`); a build where
+  they differ turns off only the kiln.caps row `build.prop_scale`. **[refl]**
+- **After a restart.** The save's entity records hold template, position and a packed rotation, no scale (docs/re/world.md
+  "Transform scale and the save"), and a loaded prop's ScaleComponent is its template's (not saved). A scaled prop loads at
+  its template's size and its INIT programs build the collider at that size. Kiln.World's kept scales (kiln.saves'
+  `entity/kiln:world`) set the transform's scale again once kiln.saves matched the prop, after its INIT ran: the prop is
+  drawn at its scale (where the client takes the replicated transform) but collides at the template's size. Putting the
+  scale in before the INIT would need Kiln to match the save's records inside the creation step (a loader hook, or an
+  INIT program of Kiln's ordered before `static_collider`): not done.
+- **Addresses** (update functions; flags):
+
+| Build | static_collider | static_collider_client | scale_init | move_colliders |
+|---|---|---|---|---|
+| server 26430253 | `0x6bb6e0` (0x8) | no update (0x9) | `0x108540` (0x8) | `0x6b9bb0` (0) |
+| server 27054986 | `0x6bf720` (0x8) | no update (0x9) | `0x10a400` (0x8) | `0x6bdb90` (0) |
+| server 27094742 | `0x6bfad0` (0x8) | no update (0x9) | `0x10a400` (0x8) | `0x6bdf40` (0) |
+| client 26430625 | `0xa1ebf0` (0x8) | `0xa1ee20` (0x9) | `0x348ee0` (0x8) | `0xa1d0c0` (0) |
+| client 27054636 | `0xa25760` (0x8) | `0xa25990` (0x9) | `0x34cc30` (0x8) | `0xa23bd0` (0) |
+| client 27063612 | `0xa256d0` (0x8) | `0xa25900` (0x9) | `0x34cc30` (0x8) | `0xa23b40` (0) |
+| client 27093864 | `0xa25c20` (0x8) | `0xa25e50` (0x9) | `0x34cd60` (0x8) | `0xa24090` (0) |

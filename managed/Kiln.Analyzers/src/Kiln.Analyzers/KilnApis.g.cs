@@ -1084,6 +1084,7 @@ internal static partial class KilnApis
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
         "P:Kiln.Build.JobsAvailable=build.jobs,kiln.build", // [CapabilityGuard("build.jobs")]; via Kiln.Build.Available
+        "P:Kiln.Build.PropScaleAvailable=build.prop_scale,kiln.build", // [CapabilityGuard("build.prop_scale")]; via Kiln.Build.Available
         "P:Kiln.Build.StructuresAvailable=build.structures", // [CapabilityGuard("build.structures")]
         "P:Kiln.Build.SurfaceAvailable=build.read,build.surface,kiln.build", // [CapabilityGuard("build.surface")]; Is("build.read"); via Kiln.Build.Available
         "P:Kiln.Build.TransactionsAvailable=build.transactions,kiln.build", // [CapabilityGuard("build.transactions")]; via Kiln.Build.Available

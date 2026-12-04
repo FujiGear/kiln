@@ -157,7 +157,7 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
-            Cells.Clear(); Props.Clear(); WaterBases = []; BaseReadsAvailable = true;
+            Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true;
             FailAfterFirstCell = FailWrites = HidePropInfo = false;
             _loaded = true;
             _commits = 0;
@@ -188,6 +188,20 @@ internal static unsafe class FakeBuildTable
     public static void MoveProp(EntityId id) { fixed (byte* p = Props[id.Value]) *(double*)(p + 24) += 1; }
     /// <summary>Gives a prop a uniform non-unit scale (KilnBuildPropInfo.scale at +64), as World.SetTransformScale would.</summary>
     public static void ScaleProp(EntityId id, float s) { fixed (byte* p = Props[id.Value]) *(float*)(p + 64) = *(float*)(p + 68) = *(float*)(p + 72) = s; }
+    /// <summary>Gives a prop a non-uniform scale (KilnBuildPropInfo.scale at +64).</summary>
+    public static void ScaleProp(EntityId id, float x, float y, float z) { fixed (byte* p = Props[id.Value]) { *(float*)(p + 64) = x; *(float*)(p + 68) = y; *(float*)(p + 72) = z; } }
+    /// <summary>The last prop prop_place made, and the KilnBuildProp.size and .scale it was asked with.</summary>
+    public static EntityId LastPlaced => new(_nextProp);
+    public static uint LastPlaceSize;
+    public static float LastPlaceScale;
+    /// <summary>Templates with a scale of their own (a ScaleComponent's uniformScale), the scale a prop placed without
+    /// one gets. Cleared by <see cref="Reset"/>.</summary>
+    public static readonly Dictionary<Guid, float> TemplateScales = new();
+    /// <summary>A placed prop's scale (KilnBuildPropInfo.scale), as prop_info reports it.</summary>
+    public static System.Numerics.Vector3 ScaleOf(EntityId id)
+    {
+        fixed (byte* p = Props[id.Value]) return new(*(float*)(p + 64), *(float*)(p + 68), *(float*)(p + 72));
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int GridFn(void* data)
@@ -209,7 +223,13 @@ internal static unsafe class FakeBuildTable
             *(uint*)q = 216; *(uint*)(q + 4) = *id;
             new ReadOnlySpan<byte>(p + 8, 16).CopyTo(new Span<byte>(q + 8, 16));
             new ReadOnlySpan<byte>(p + 40, 40).CopyTo(new Span<byte>(q + 24, 40));
-            *(float*)(q + 64) = *(float*)(q + 68) = *(float*)(q + 72) = 1;
+            // since 0.2.0-dev.32.17: KilnBuildProp.scale at +104 (size 112), the absolute uniform scale; 0 or a v1 request
+            // (size 104) = the template's own (its ScaleComponent's, TemplateScales; 1 without one)
+            LastPlaceSize = *(uint*)p;
+            LastPlaceScale = LastPlaceSize >= 108 ? *(float*)(p + 104) : 0;
+            var own = TemplateScales.TryGetValue(new Guid(new ReadOnlySpan<byte>(p + 8, 16)), out var t) ? t : 1f;
+            var s = LastPlaceScale == 0 ? own : LastPlaceScale;
+            *(float*)(q + 64) = *(float*)(q + 68) = *(float*)(q + 72) = s;
             *(uint*)(q + 76) = *(uint*)(p + 80) == uint.MaxValue ? 0 : *(uint*)(p + 80);
         }
         Props[*id] = bytes;

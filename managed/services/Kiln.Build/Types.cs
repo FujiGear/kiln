@@ -181,6 +181,21 @@ public sealed class BuildOptions
     /// Since 0.2.0-dev.32.16.</summary>
     public BuildTransaction? Transaction { get; init; }
 
+    /// <summary>Props only (<see cref="Build.PlaceProp(string, WorldPosition, System.Numerics.Quaternion?, uint, BuildOptions?)"/>):
+    /// the prop's absolute scale, one uniform factor, the value <see cref="PlacedProp.Scale"/> reads back (so a copy or
+    /// an undo passes what it read). Null (the default): the template's own scale, untouched; some templates have their
+    /// own (1.4, say), so 1 is not "the template's size". A value must be finite and above 0, else
+    /// <see cref="ArgumentOutOfRangeException"/>; Kiln sets no upper limit (what a huge scale does to the game is the
+    /// mod's to judge). A value needs
+    /// <see cref="Build.PropScaleAvailable"/> (capability <c>build.prop_scale</c>), else
+    /// <see cref="KilnUnavailableException"/>. Uniform because the game builds a prop's collision once, when the prop is
+    /// made, from one factor. Undo and redo put a prop back at the scale Kiln gave it. The game's save keeps no scale:
+    /// Kiln keeps a value beside the save for the calling mod (as <c>World.SetTransformScale</c> does) and sets it again
+    /// after a restart while that mod is loaded and lists <c>CurrentTransform</c> under <c>"writes"</c>; with no mod
+    /// context (Kiln's own tools) it is for this session only. After a restart the prop shows at its scale but its
+    /// collision is the template's size. Since 0.2.0-dev.32.17.</summary>
+    public float? Scale { get; init; }
+
     /// <summary>The options a call uses when it is given none: no flags, no actor, journaled, the default load timeout and
     /// no label.</summary>
     public static BuildOptions Default { get; } = new();

@@ -127,6 +127,7 @@ KilnResult shape_run(const KilnBuildShape* s, KilnBuildResult* result);
 
 // ---- props (props.cpp; tick thread) ----
 void props_resolve();
+void props_scale_caps();  // the kiln.caps row build.prop_scale (on_ready, then Pre until decided)
 KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out);
 KilnResult prop_remove(KilnEntity e);
 KilnResult props_in_box(KilnVec3 min, KilnVec3 max, uint32_t filter, KilnBuildPropInfo* out, size_t capacity,

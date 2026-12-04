@@ -12,6 +12,8 @@
 #include <unordered_map>
 
 #include "internal.h"
+#include "prop_scale.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_items.h"
 
 namespace kb {
@@ -43,6 +45,13 @@ const KilnItemsApi* g_items = nullptr;
 std::mutex g_item_mu;
 std::map<std::array<uint8_t, 16>, uint32_t> g_tpl_item;  // template GUID -> item that places it
 uint32_t g_tpl_map_items = 0;  // how many items the map was built from: new items and clones come later
+
+// build.prop_scale (since 0.2.0-dev.32.17): Kiln's WorldTransform view and ScaleComponent.uniformScale, checked
+// against kiln.types (prop_scale.h). Decided at on_ready when the build's reflection is there; otherwise pending until
+// the world runs, then decided once.
+PropScaleView g_scale_view;
+enum class ScaleRow { Unreported, Pending, Decided } g_scale_row = ScaleRow::Unreported;
+uint32_t g_scale_hash = 0;  // keen::ecs::ScaleComponent's component hash (by its name)
 
 bool guid_zero(const KilnGuid& g) {
     for (uint8_t b : g.b)
@@ -127,6 +136,44 @@ void props_resolve() {
     g_items = static_cast<const KilnItemsApi*>(g_api->service(kstr(KILN_ITEMS_SERVICE), 1));
     F.props = fn.spawn && fn.get_transform && g_spawn && g_world;
     if (!g_items) KB_W("kiln.items is unavailable: props get no UsedItem unless the caller names the item");
+    g_scale_hash = ecs_hash("ScaleComponent");
+    props_scale_caps();
+}
+
+// The kiln.caps row build.prop_scale: on_ready, then every Pre until decided (cheap once decided).
+void props_scale_caps() {
+    if (g_scale_row == ScaleRow::Decided) return;
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
+    const char* name = "build.prop_scale";
+    if (!F.props) {
+        g_scale_view = PropScaleView{};
+        caps->report(g_owner, kstr(name), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                     kstr("prop placement is off on this build (kiln.build props)"));
+        g_scale_row = ScaleRow::Decided;
+        return;
+    }
+    g_scale_view = prop_scale_view(kiln::game_enum::types(g_api), sizeof(WorldTransform), offsetof(WorldTransform, pos),
+                                   offsetof(WorldTransform, rot), offsetof(WorldTransform, scale));
+    if (g_scale_view.ok) {
+        caps->report(g_owner, kstr(name), KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, kstr(""));
+        g_scale_row = ScaleRow::Decided;
+        KB_I("props: placement at a scale on (ScaleComponent.uniformScale +%llu of %u bytes)",
+             static_cast<unsigned long long>(g_scale_view.scale_component_offset), g_scale_view.scale_component_size);
+        return;
+    }
+    // The build's reflection may fill after on_ready (a hosting client): wait for the world before deciding.
+    if (!world_running()) {
+        if (g_scale_row == ScaleRow::Unreported)
+            caps->report(g_owner, kstr(name), KILN_CAP_PENDING, KILN_CAP_REASON_SESSION,
+                         kstr("waiting for the game's type table"));
+        g_scale_row = ScaleRow::Pending;
+        return;
+    }
+    const std::string why = g_scale_view.why;
+    caps->report(g_owner, kstr(name), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, kstr(why));
+    g_scale_row = ScaleRow::Decided;
+    KB_W("props: placement at a scale off: %s", why.c_str());
 }
 
 uint32_t item_material(uint32_t item) {
@@ -158,9 +205,13 @@ KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 
 KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     if (out) *out = 0;
-    if (!p || p->size < sizeof(KilnBuildProp)) return KILN_ERR_INVALID_ARGUMENT;
+    // the older record (no scale) is offsetof(KilnBuildProp, scale) bytes
+    if (!p || p->size < offsetof(KilnBuildProp, scale)) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!F.props) return KILN_ERR_UNAVAILABLE;
+    float scale = 0.f;  // 0: the template's own, untouched
+    if (prop_scale_arg(p, &scale) != KILN_OK) return KILN_ERR_INVALID_ARGUMENT;
+    if (scale != 0.f && !g_scale_view.ok) return KILN_ERR_UNAVAILABLE;
     const uintptr_t w = server_world();
     if (!w || !world_running()) return KILN_ERR_UNAVAILABLE;
     if (!std::isfinite(p->position.x) || !std::isfinite(p->position.y) || !std::isfinite(p->position.z))
@@ -217,7 +268,7 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     if (!(len > 1e-6f) || !std::isfinite(len)) q[0] = q[1] = q[2] = 0, q[3] = 1;
     else for (float& c : q) c /= len;
     std::memcpy(xf.rot, q, sizeof q);
-    xf.scale[0] = xf.scale[1] = xf.scale[2] = 1.f;
+    xf.scale[0] = xf.scale[1] = xf.scale[2] = scale != 0.f ? scale : 1.f;
     uint8_t disable = 0;
     SpawnComponent comps[3] = {{kCurrentTransform, 0, &xf, sizeof xf}, {kDisableLoot, 0, &disable, 1},
                                {kUsedItem, 0, &item, 4}};
@@ -240,10 +291,26 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
         S.refused.fetch_add(1, std::memory_order_relaxed);
         return KILN_ERR_REVOKED;
     }
+    // The game's scale_init (an INIT program on the new entity) sets the transform's scale from
+    // ScaleComponent.uniformScale when the prop has one; its order against static_collider was not read (RE
+    // docs/re/build.md §15). Kiln sets both to the requested scale, so either order gives it. No program ran since
+    // the create; the first replication carries both. Without a requested scale both stay the template's.
+    if (scale != 0.f) {
+        uint32_t csz = 0;
+        if (const void* c = g_world->component(id, g_scale_hash, &csz)) {
+            if (csz != g_scale_view.scale_component_size ||
+                !seh_copy(static_cast<uint8_t*>(const_cast<void*>(c)) + g_scale_view.scale_component_offset, &scale,
+                          sizeof scale)) {
+                g_spawn->destroy(id);
+                KB_W("prop %s: its ScaleComponent (%u bytes) could not take the scale; not placed", ti.name, csz);
+                return KILN_ERR_INTERNAL;
+            }
+        }
+    }
     S.props_placed.fetch_add(1, std::memory_order_relaxed);
     if (out) *out = id;
-    KB_D("prop %s placed as %u at (%.2f, %.2f, %.2f), item %u", ti.name, id, p->position.x, p->position.y,
-         p->position.z, item);
+    KB_D("prop %s placed as %u at (%.2f, %.2f, %.2f), item %u, scale %g (0: the template's)", ti.name, id,
+         p->position.x, p->position.y, p->position.z, item, static_cast<double>(scale));
     return KILN_OK;
 }
 
