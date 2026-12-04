@@ -75,10 +75,11 @@ public sealed record WaterColumn(bool Ok, string Reason, CellBox Box, IReadOnlyL
     public string DisplayName => $"Water at {Box.X}, {Box.Z}";
 }
 
-internal enum WaterStatus { Ok, Off, WrongThread, OutsideArea, ChunkNotLoaded, OutOfMemory, BadArguments, Fault }
+internal enum WaterStatus { Ok, Off, WrongThread, OutsideArea, ChunkNotLoaded, OutOfMemory, BadArguments, Fault, NotReady, Budget }
 internal interface IWaterWrites
 {
     bool Available { get; }
+    int MaxUnits => int.MaxValue;
     (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere);
     (WaterStatus Status, int Units) Remove(WorldPosition at, int units, double radius);
     (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max);
@@ -95,7 +96,7 @@ internal interface IWaterWorld
 }
 internal sealed record WaterPatch(CellBox Box, ushort[] Before, ushort[] After)
 {
-    // An after read can be refused after the game already changed water. Keep an explicit unverified patch rather
-    // than discard the edit or claim its estimated distribution was observed; reversal reports it missing.
-    internal bool Verified = true;
+    // Signed credit is bounded to what this operation actually changed, not every flow visible in its after-sample.
+    // Default is for reversal patches, whose before/after describe an actual per-cell write.
+    internal readonly int[] Credits = Before.Zip(After, (b, a) => (int)a - b).ToArray();
 }

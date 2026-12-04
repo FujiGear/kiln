@@ -16,7 +16,10 @@ public sealed class WaterTests
         internal readonly List<string> Calls = new();
         internal bool Loaded = true;
         internal string Denial = "";
-        internal int Waits, Keeps, UnloadedWrites;
+        internal Func<CellBox, string>? DenyBox;
+        internal int Waits, Keeps, UnloadedWrites, ExtraWaterOnAdd;
+        internal WaterStatus RetryStatus = WaterStatus.ChunkNotLoaded;
+        internal Action? WaterWriting;
         internal bool ReadBackFails;
         internal Action? Waiting;
         internal Task? WaitTask;
@@ -27,15 +30,16 @@ public sealed class WaterTests
         public (ushort[]? Units, string Reason) Sample(CellBox box) => ReadBackFails && Calls.Count > 0
             ? (null, "water could not be sampled after the write") : (Enumerable.Range(0, box.SizeY)
                 .Select(i => Wet.GetValueOrDefault(new(box.X, box.Y + i, box.Z))).ToArray(), "");
-        public string Check(CellBox box, WaterOptions options) => Denial;
+        public string Check(CellBox box, WaterOptions options) => DenyBox?.Invoke(box) ?? Denial;
         public void Keep(CellBox box) { Keeps++; }
         public Task NextTick() { Waits++; Loaded = true; Waiting?.Invoke(); return WaitTask ?? Task.CompletedTask; }
         public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere)
         {
             Calls.Add("water add");
-            if (UnloadedWrites-- > 0) return (WaterStatus.ChunkNotLoaded, 0);
+            if (UnloadedWrites-- > 0) return (RetryStatus, 0);
+            WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
-            var left = units;
+            var left = units + ExtraWaterOnAdd; ExtraWaterOnAdd = 0; // another flow joins before the after-sample
             while (left > 0)
             {
                 var n = Math.Min(256 - Wet.GetValueOrDefault(p), left);
@@ -47,6 +51,7 @@ public sealed class WaterTests
         public (WaterStatus Status, int Units) Remove(WorldPosition at, int units, double radius)
         {
             Calls.Add("water remove");
+            WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
             var n = Math.Min(Wet.GetValueOrDefault(p), units);
             Wet[p] = (ushort)(Wet.GetValueOrDefault(p) - n);
@@ -86,6 +91,21 @@ public sealed class WaterTests
     }
 
     [Fact]
+    public async Task Pour_Draw_and_Column_use_full_cell_units_and_behaviour_is_unknown_without_the_resource()
+    {
+        using var kiln = Start(out _);
+        var options = new WaterOptions { Actor = new(94010) };
+        var pour = await kiln.Run(() => Water.Pour(new(32, 52, 32), .5, .25, options));
+        Assert.True(pour.Ok, pour.Reason); Assert.Equal(.5, pour.CellsAdded);
+        var column = kiln.Run(() => Water.Column(64, 64, 104, 106));
+        Assert.True(column.Ok, column.Reason); Assert.Equal(.5, column.Cells);
+        var draw = await kiln.Run(() => Water.Draw(new(32, 52, 32), .5, .25, options));
+        Assert.True(draw.Ok, draw.Reason); Assert.Equal(.5, draw.CellsRemoved);
+        Assert.Equal(0, kiln.Run(() => Water.Column(64, 64, 104, 106)).Cells);
+        Assert.Equal(WaterBehaviour.Unknown, kiln.Run(() => Water.BehaviourOf(1)));
+    }
+
+    [Fact]
     public async Task Refusals_do_not_write_and_load_wait_has_a_defined_timeout()
     {
         using var kiln = Start(out var f);
@@ -122,6 +142,7 @@ public sealed class WaterTests
     {
         using var kiln = Start(out var f);
         f.Wet[new(Box.X, Box.Y, Box.Z)] = 192;
+        f.Loaded = false; // the native clear supports inactive chunks and does not need voxel tiles
         var r = await kiln.Run(() => Water.Clear(Box, new() { Actor = new(94004), Flags = BuildFlags.GameSave }));
         Assert.True(r.Ok, r.Reason); Assert.Equal(.75, r.CellsRemoved); Assert.Equal(0, f.Keeps);
         var undo = await kiln.Run(() => Build.Undo("player:94004"));
@@ -148,6 +169,16 @@ public sealed class WaterTests
     }
 
     [Fact]
+    public async Task Fill_checks_the_native_pour_fringe_not_just_the_selected_column()
+    {
+        using var kiln = Start(out var f);
+        f.DenyBox = b => b.Contains(Box.Min with { X = Box.X - 1 }) ? "inside a neighbouring base" : "";
+        var r = await kiln.Run(() => Water.Fill(Box));
+        Assert.True(!r.Ok, "error Fill did not check the neighbouring column in the pour's footprint");
+        Assert.Contains("base", r.Reason); Assert.Empty(f.Calls);
+    }
+
+    [Fact]
     public async Task A_chunk_retry_rechecks_rules_before_writing()
     {
         using var kiln = Start(out var f);
@@ -156,6 +187,49 @@ public sealed class WaterTests
         var r = await kiln.Run(() => Water.Fill(Box, new() { Actor = new(94005) }));
         Assert.False(r.Ok); Assert.Contains("protected zone", r.Reason); Assert.Empty(f.Wet);
         Assert.Empty(Build.History("player:94005"));
+    }
+
+    [Fact]
+    public async Task Undo_never_removes_more_than_the_operation_added_when_other_water_flows_in()
+    {
+        using var kiln = Start(out var f);
+        f.ExtraWaterOnAdd = 128;
+        var pour = await kiln.Run(() => Water.Pour(new(32, 52, 32), .5, .25, new() { Actor = new(94011) }));
+        Assert.True(pour.Ok, pour.Reason); Assert.Equal(.5, pour.CellsAdded);
+        Assert.Equal(256, f.Wet[Box.Min]);
+        var undo = await kiln.Run(() => Build.Undo("player:94011"));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.True(undo.WaterRestored == .5, $"error undo restored {undo.WaterRestored} cells, but this pour added only 0.5");
+        Assert.Equal(128, f.Wet[Box.Min]);
+    }
+
+    [Fact]
+    public async Task A_write_budget_wait_replans_from_the_water_now_there()
+    {
+        using var kiln = Start(out var f);
+        f.UnloadedWrites = 1; f.RetryStatus = WaterStatus.Budget;
+        f.Waiting = () => f.Wet[Box.Min] = 128;
+        var r = await kiln.Run(() => Water.Fill(Box, new() { Actor = new(94008) }));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(1.5, r.CellsAdded);
+        f.Waiting = null;
+        var undo = await kiln.Run(() => Build.Undo("player:94008"));
+        Assert.True(undo!.Complete, undo.Reason); Assert.Equal(1.5, undo.WaterRestored);
+        Assert.Equal(128, f.Wet[Box.Min]);
+    }
+
+    [Fact]
+    public async Task Undo_water_precedes_voxels_and_redo_water_follows_voxels()
+    {
+        using var kiln = Start(out var f);
+        var box = Box with { SizeY = 1 };
+        var tx = kiln.Run(() => Build.BeginTransaction(new() { Actor = new(94009) }));
+        await kiln.Run(() => Water.Fill(box, new() { Actor = new(94009), Transaction = tx }));
+        kiln.Run(() => { Build.Write(box, [Voxel.Of(3)], tx.Options); tx.Commit(); });
+        f.WaterWriting = () => Assert.Equal(Voxel.Of(3), FakeBuildTable.Get(box.Min));
+        var undo = await kiln.Run(() => Build.Undo("player:94009"));
+        Assert.True(undo!.Complete, undo.Reason); Assert.Equal(Voxel.Air, FakeBuildTable.Get(box.Min));
+        var redo = await kiln.Run(() => Build.Redo("player:94009"));
+        Assert.True(redo!.Complete, redo.Reason); Assert.Equal(Voxel.Of(3), FakeBuildTable.Get(box.Min));
     }
 
     [Fact]
@@ -169,6 +243,23 @@ public sealed class WaterTests
         var undo = await kiln.Run(() => Build.Undo("player:94006"));
         Assert.False(undo!.Complete); Assert.Equal(2, undo.WaterMissing); Assert.Equal(0, undo.WaterRestored);
         Assert.Equal(512, f.Wet.Values.Sum(x => (int)x));
+    }
+
+    [Fact]
+    public async Task A_captured_mod_unload_blocker_releases_after_the_water_edit_finishes()
+    {
+        using var kiln = Start(out var f);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("water-unload")); kiln.Step(2);
+        var due = new TaskCompletionSource(); f.Loaded = false; f.WaitTask = due.Task;
+        var pending = kiln.As(mod, () => Water.Fill(Box));
+        // ModContext snapshots these delegates when unload starts; unsubscribing does not erase that snapshot.
+        var blocker = kiln.As(mod, () => ((Delegate)typeof(ModContext).GetField("UnloadStarting",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(mod.Context)!)
+            .GetInvocationList().Cast<Func<string?>>().Single(x => x()?.Contains("water edit") == true));
+        kiln.Run(() => due.SetResult());
+        kiln.StepUntil(() => pending.IsCompleted, 20);
+        Assert.True((await pending).Ok);
+        Assert.True(blocker() is null, "error completed water edit still blocks the captured unload callback");
     }
 
     [Fact]

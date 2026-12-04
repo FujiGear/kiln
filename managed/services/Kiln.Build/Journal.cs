@@ -76,9 +76,10 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
             for (var y = lo; y < hi; y++)
             {
                 var i = y - old.Box.Y; var j = y - patch.Box.Y;
-                if (old.Before[i] == old.After[i]) continue;
+                if (old.Credits[i] == 0) continue;
                 patch.Before[j] = old.Before[i]; old.After[i] = old.Before[i];
-                patch.Verified &= old.Verified;
+                patch.Credits[j] = (int)Math.Clamp((long)patch.Credits[j] + old.Credits[i], -int.MaxValue, int.MaxValue);
+                old.Credits[i] = 0;
             }
         }
         Water.Add(patch);
@@ -305,18 +306,11 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     {
         var patch = entry.Water[_waterPatch];
         var box = patch.Box with { Y = patch.Box.Y + _waterOffset, SizeY = 1 };
-        var before = patch.Before[_waterOffset]; var after = patch.After[_waterOffset];
-        var amount = Math.Abs(before - after);
+        var before = patch.Before[_waterOffset];
+        var credit = patch.Credits[_waterOffset];
+        var amount = Math.Abs(credit);
         if (amount > 0)
         {
-            if (!patch.Verified)
-            {
-                _waterMissing += amount;
-                Incomplete("water changed but its after-sample was unavailable; it was left alone");
-                _waterOffset++;
-                if (_waterOffset == patch.Before.Length) { _waterPatch--; _waterOffset = 0; }
-                return 1;
-            }
             var sample = Kiln.Water.World.Sample(box);
             if (sample.Units is null && sample.Reason is "BudgetExceeded" or "FrameBudget" or "WorldNotReady")
             { WaitingForWater = true; return 0; }
@@ -326,18 +320,19 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 var now = sample.Units[0];
                 // Removing cannot take more than the recorded addition still present. Adding never overwrites a
                 // later volume: restore only the missing part up to the recorded before level.
-                var desired = before < after ? Math.Min(amount, now) : Math.Min(amount, Math.Max(0, before - now));
-                var result = desired == 0 ? (WaterStatus.Ok, 0) : before < after
+                var desired = credit > 0 ? Math.Min(amount, now) : Math.Min(amount, Math.Max(0, before - now));
+                var result = desired == 0 ? (WaterStatus.Ok, 0) : credit > 0
                     ? Kiln.Water.Writes.Remove(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2)
                     : Kiln.Water.Writes.Add(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2, false);
-                if (result.Item1 == WaterStatus.ChunkNotLoaded && result.Item2 == 0) { WaitingForWater = true; return 0; }
+                if (result.Item1 is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget && result.Item2 == 0)
+                { WaitingForWater = true; return 0; }
                 var changed = Math.Clamp(result.Item2, 0, desired);
                 _waterRestored += changed; _waterMissing += amount - changed;
                 if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
                 if (changed != amount) _complete = false;
                 if (changed > 0)
                 {
-                    var next = (ushort)(before < after ? now - changed : now + changed);
+                    var next = (ushort)(credit > 0 ? now - changed : now + changed);
                     Inverse.AddWater(new(box, [now], [next]));
                 }
             }
@@ -393,6 +388,12 @@ public static partial class Build
         if (e is null) return null;
         if (!Journal.Busy.Add(e.Owner)) throw new InvalidOperationException("an undo or redo is already running for this owner");
         var revision = Journal.Revision(e.Owner);
+        var session = Lifecycle.ServerSession;
+        var mod = e.Water.Count > 0 ? ModContext.CurrentMod : null;
+        // A retiring mod's scheduler drops queued continuations. Do not leave a player owner locked forever if
+        // that happens while this reversal is waiting for water.
+        Action retiring = () => Journal.Busy.Remove(e.Owner);
+        if (mod is not null) mod.Retiring += retiring;
         try
         {
             foreach (var c in e.Cells)
@@ -406,6 +407,8 @@ public static partial class Build
             var waterSteps = 0;
             while (!reversal.Done)
             {
+                if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)
+                    throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
                 var count = reversal.Step(int.MaxValue);
                 if (count == 0 && !reversal.Done)
                 {
@@ -432,6 +435,10 @@ public static partial class Build
                     0, historyChanged: redo && (result.CellsRestored > 0 || result.WaterRestored > 0)));
             return result;
         }
-        finally { Journal.Busy.Remove(e.Owner); }
+        finally
+        {
+            if (mod is not null) mod.Retiring -= retiring;
+            Journal.Busy.Remove(e.Owner);
+        }
     }
 }

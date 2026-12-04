@@ -158,14 +158,18 @@ current reflected water resource and enum by name, not a compiled material-id li
 but the underlying `Queries.WaterDepth` has about 2 cm precision: these are estimates, not an exact layer decoder.
 
 `WaterOptions` carries `Actor`, `Flags`, `Transaction`, `Journal`, `Label`, `LoadTimeout` and `ColumnsPerStep`.
-The default is one column per step. Missing voxel/water chunks and spent water-read budgets wait for later ticks,
+The default is one column per step. Missing voxel/water chunks and spent read/write budgets wait for later ticks,
 up to the timeout (default 20 seconds); wrong-thread, outside-area, memory and fault refusals have plain reasons.
-The radius is bounded for the game's cubic queue allocation, not to impose a mod's selection policy.
+`Draw` cannot distinguish an inactive water chunk from a dry one: the game's Remove returns zero for both, while
+requesting an inactive chunk. A zero-volume draw therefore does not prove the water chunk was loaded.
+`Clear` does not wait for voxel tiles; the game's clear supports inactive water chunks too.
+Radius must be above zero and at most 8 metres, and sampled columns are limited to 128 cells of height per edit.
+These are bounds for the game's cubic queue and the per-step water probe budget, not mod selection policy.
 A partial operation returns its actual added/removed amounts and retains its successful patches for undo.
 
 Direct water calls bypass the game's player permission checks, so Kiln checks touched bases and requested protection
-zones itself. Without `InBases`, touching a base is refused; with `RespectZones`, the actor must pass building and
-terraforming zone checks. Missing rule data refuses rather than assuming permission. `BasePermission`, when supplied,
+zones itself, including a conservative one-cell horizontal fringe around each Fill pour. Without `InBases`, touching
+a base is refused; with `RespectZones`, the actor must pass building and terraforming zone checks. Missing rule data refuses rather than assuming permission. `BasePermission`, when supplied,
 must allow every touched base even with `InBases`; use it for an own-bases-only policy. The predicate can call
 `Bases.MayBuild` from Kiln.Blocks without making Kiln.Build depend on the higher-level blocks assembly.
 
@@ -174,11 +178,14 @@ Flame Altar trade-off. `GameSave` and `Transient` add no region. Unlike transien
 not restored by the disk voxel journal: water inside a base or an already kept box may still save. Water that flows
 outside the kept area is not guaranteed to survive a restart. Release regions with `Build.Release` as for voxels.
 
-Water patches join `BuildTransaction` through `WaterOptions.Transaction` (retain its actor). They record sampled
-before/after column arrays and count against the owner's history cell budget. Undo reverses water **before** voxels;
+Water patches join `BuildTransaction` through `WaterOptions.Transaction` (retain its actor). Await water edits
+before committing: `Commit` refuses while one is pending, and a job waits for water calls joined through its transaction.
+They record sampled before/after column arrays and count against the owner's history cell budget. A write whose
+after-sample is unavailable retains explicitly missing volume, rather than guessing a distribution to undo. Undo reverses water **before** voxels;
 redo restores voxels **before** water. Reversal changes only the available recorded volume and preserves conflicts;
 `UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water makes `Complete` false with
-“some water had flowed or drained away since”. Redo contains only the part undo actually restored. History is
+“some water had flowed or drained away since”. Recorded reversal credit is capped to the operation's actual reported
+volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
 session-only and water undo is best effort, not an exact rewind of a flowing simulation.
 
 Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.

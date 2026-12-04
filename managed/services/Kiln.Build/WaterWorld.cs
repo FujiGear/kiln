@@ -22,7 +22,7 @@ internal sealed class BuildWaterWorld : IWaterWorld
             var p = Water.Corner(new(box.X, box.Y + y, box.Z));
             // Start just above the cell's bottom, not at its centre (which would miss shallow water).
             var r = Queries.WaterDepth(new(p.X + size / 2, p.Y + size / Water.UnitsPerCell, p.Z + size / 2), size);
-            if (!r.Ok) return (null, r.Reason ?? "water could not be sampled");
+            if (!r.Ok) return (null, r.Reason == "OtherThread" ? "not on the server's water thread" : r.Reason ?? "water could not be sampled");
             result[y] = r.Wet ? (ushort)Math.Clamp(Math.Round((r.Depth / size + 1.0 / Water.UnitsPerCell) * Water.UnitsPerCell), 0, Water.UnitsPerCell) : (ushort)0;
         }
         return (result, "");
@@ -30,7 +30,7 @@ internal sealed class BuildWaterWorld : IWaterWorld
     public string Check(CellBox box, WaterOptions options)
     {
         var g = Grid;
-        if (box.X < 0 || box.Y < 0 || box.Z < 0 || box.End.X > g.CellsX || box.End.Z > g.CellsZ)
+        if (box.X < 0 || box.Y < 0 || box.Z < 0 || (long)box.X + box.SizeX > g.CellsX || (long)box.Z + box.SizeZ > g.CellsZ)
             return "outside the voxel grid";
         IReadOnlyList<PlayerBase>? bases = null;
         if ((options.Flags & BuildFlags.InBases) == 0 || options.BasePermission is not null)
@@ -87,11 +87,25 @@ internal sealed class BuildWaterWorld : IWaterWorld
     }
 }
 
-// Replaced only here when kw-native's final signatures land. The internal binding is not mod API.
+// The only adapter to kw-native's internal Kiln.Queries binding. No game ABI is duplicated in Kiln.Build.
 internal sealed class NativeWaterWrites : IWaterWrites
 {
-    public bool Available => false;
-    public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere) => (WaterStatus.Off, 0);
-    public (WaterStatus Status, int Units) Remove(WorldPosition at, int units, double radius) => (WaterStatus.Off, 0);
-    public (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max) => (WaterStatus.Off, 0);
+    public bool Available => WaterWrites.Available;
+    public int MaxUnits => WaterWrites.MaxUnits;
+    public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere) => Map(WaterWrites.Add(at, units, radius, sphere));
+    public (WaterStatus Status, int Units) Remove(WorldPosition at, int units, double radius) => Map(WaterWrites.Remove(at, units, radius));
+    public (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max) => Map(WaterWrites.ClearBox(min, max));
+    private static (WaterStatus Status, int Units) Map((WaterWriteStatus Status, int Units) result) => (result.Status switch
+    {
+        WaterWriteStatus.Ok => WaterStatus.Ok,
+        WaterWriteStatus.Off => WaterStatus.Off,
+        WaterWriteStatus.WrongThread => WaterStatus.WrongThread,
+        WaterWriteStatus.Outside => WaterStatus.OutsideArea,
+        WaterWriteStatus.NotLoaded => WaterStatus.ChunkNotLoaded,
+        WaterWriteStatus.OutOfMemory => WaterStatus.OutOfMemory,
+        WaterWriteStatus.BadArgs => WaterStatus.BadArguments,
+        WaterWriteStatus.NotReady => WaterStatus.NotReady,
+        WaterWriteStatus.Budget => WaterStatus.Budget,
+        _ => WaterStatus.Fault,
+    }, result.Units);
 }
