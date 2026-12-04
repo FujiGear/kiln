@@ -134,14 +134,15 @@ test("a failed update says why in the banner and tries again from the failed ste
   await expect(row(page, "Hollow Lab")).toContainText("0.2.0-dev.30.4");
 });
 
-test("the ··· menu: Restart, Open the console, Back up now, Update Kiln, Remove from the launcher", async ({ page }) => {
+test("the ··· menu: Restart, Open the console, Back up now, Reinstall or Update Kiln, Remove from the launcher", async ({ page }) => {
   await open(page);
   await row(page, "Ember Isles").getByRole("button", { name: "More actions for Ember Isles" }).click();
   const items = page.getByRole("menu").getByRole("menuitem");
-  await expect(items).toHaveText(["Restart", "Open the console", "Back up now", "Update Kiln", "Remove from the launcher"]);
+  await expect(items).toHaveText(["Restart", "Open the console", "Back up now", "Reinstall Kiln0.2.0-dev.30.4", "Remove from the launcher"]);
   await expect(page.getByRole("menu").getByRole("separator")).toHaveCount(2);
-  // Ember Isles has the newest Kiln and runs: no update, no remove
-  await expect(items.nth(3)).toBeDisabled();
+  // Ember Isles has the newest Kiln and runs: Reinstall puts the same version back (since 0.2.0-dev.32.17, win-deploy;
+  // before, a greyed-out Update Kiln), no remove
+  await expect(items.nth(3)).toBeEnabled();
   await expect(items.nth(4)).toBeDisabled();
   await page.getByRole("menu").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await shot(page, "6-menu");
