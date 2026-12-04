@@ -362,6 +362,12 @@ internal static class CreativeServer
                 Answer(player, Enum.IsDefined((CharacterFlightMode)req.Count) ? Creative.SetFlight(player, (CharacterFlightMode)req.Count)
                     : new CreativeResult(false, Creative.IsOn(player), "unknown flight mode"), local);
                 return;
+            case CreativeAsk.Boost:
+                var boost = CreativeNet.ValidBoostRequest(req) ? Creative.SetBoostStrength(player, req.Value)
+                    : new CreativeResult(false, Creative.IsOn(player), "Invalid glider boost strength request.");
+                if (req.Count == 1) Answer(player, boost, local);
+                else CreativeNet.SendState(player, StateOf(player), local);  // a resync: the state only
+                return;
             case CreativeAsk.Map:
                 // the player's own game's setting, for /creative status: no answer (the game asks nothing)
                 if (CreativeNet.ValidMapReport(req)) Creative.NoteMap(player, (int)req.Item, MapAllowed(player) ? req.Count : 0);

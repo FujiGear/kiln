@@ -890,7 +890,8 @@
       "holds": "mantiene la altura",
       "sinks": "desciende al {percent}%",
       "anywhere": "en cualquier lugar",
-      "building_areas": "solo zonas de construcción"
+      "building_areas": "solo zonas de construcción",
+      "strength": "fuerza x{value}"
     },
     "items": {
       "cannot_give": "La build del juego de este servidor no puede dar objetos.",
@@ -975,6 +976,15 @@
       "warning": "La niebla revelada sigue revelada: lo que descubre la revelación del mapa queda descubierto en el mapa de este personaje, también después de volver a Normal o de salir del mundo. Kiln lo pregunta una sola vez.",
       "confirm": "Revelar",
       "cancel": "Cancelar"
+    },
+    "boost": {
+      "caption": "Fuerza del impulso",
+      "cap": "hasta x{cap}",
+      "format": "x%.0f",
+      "help": "Cuánto te acelera el impulso: x1 es el impulso normal, x50 es muy rápido. Se guarda para este mundo y este personaje.",
+      "server_cap": "Este servidor permite hasta x{cap}.",
+      "held": "Elegiste x{want}, pero este servidor permite hasta x{cap}, así que el impulso usa x{cap}.",
+      "fixed": "Este servidor mantiene el impulso del planeador en su fuerza normal."
     },
     "flight": {
       "caption": "Vuelo del personaje",

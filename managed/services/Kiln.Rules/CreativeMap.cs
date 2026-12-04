@@ -9,6 +9,8 @@
 // the creative permission (an admin, a hosted world's host) or creative mode on. Without it a kept choice is not used, and
 // the player is told why. Before the first reveal ever, a one-time warning (global, as Creative Mode's "don't show
 // again"): what is uncovered stays uncovered for the character (the game saves it).
+// The same file keeps the glider boost strength the player picked (CreativeBoost; since 0.2.0-dev.32.16), in its own
+// "glider" section by world and character; it is left out while nothing is kept (an earlier Kiln drops it on a write).
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -26,22 +28,25 @@ internal readonly record struct CreativePlace(string World, Guid Character)
     public string CharacterKey => Character.ToString("N");
 }
 
-/// <summary>Bounded, cached client preferences. Disk work is serialized on a worker; callers never wait for it.
-/// A profile change invalidates the cache immediately. Writes capture their profile and are coalesced per path.</summary>
+/// <summary>Bounded, cached client preferences (the map reveal; the glider boost strength). Disk work is serialized on a
+/// worker; callers never wait for it. A profile change invalidates the cache immediately. Writes capture their profile and
+/// are coalesced per path.</summary>
 internal sealed class CreativeMapBook(Func<string?> pathOf)
 {
     public const string FileName = "creative-map.json";
     internal const int MaxBytes = 1024 * 1024, MaxEntries = 1024;
     internal Action? BeforeRead;  // tests: observe/block disk work, never the game thread
 
-    private sealed record Snapshot(bool Warned, Dictionary<string, Dictionary<string, string>> Worlds);
+    private sealed record Snapshot(bool Warned, Dictionary<string, Dictionary<string, string>> Worlds,
+        Dictionary<string, Dictionary<string, double>> Glider);
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
     private readonly object _lock = new();
     private bool _loaded, _ready, _warned, _writeQueued;
     private string? _path;
-    private int _generation, _revision, _entries;
+    private int _generation, _revision, _entries, _gliderEntries;
     private Task _io = Task.CompletedTask;
     private readonly Dictionary<string, Dictionary<string, string>> _worlds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, double>> _glider = new(StringComparer.Ordinal);  // world > character > strength
     private readonly Dictionary<string, Snapshot> _writes = new(StringComparer.Ordinal);
 
     internal Task Pending { get { lock (_lock) { Load(); return _io; } } }  // tests only: drain before inspecting disk
@@ -101,6 +106,46 @@ internal sealed class CreativeMapBook(Func<string?> pathOf)
         }
     }
 
+    /// <summary>The glider boost strength kept for this world and character: a whole number 2..50, or 1 (none kept).</summary>
+    public double GetBoost(CreativePlace place)
+    {
+        if (!place.Known) return 1;
+        lock (_lock)
+        {
+            Load();
+            return _glider.TryGetValue(place.World, out var chars) && chars.TryGetValue(place.CharacterKey, out var s) ? s : 1;
+        }
+    }
+
+    /// <summary>Keeps a glider boost strength in memory (1 removes it), then queues an atomic write for this profile.</summary>
+    public string? PutBoost(CreativePlace place, double strength)
+    {
+        if (!place.Known || !double.IsFinite(strength)) return "unknown world, character or strength";
+        var s = GlideBoostRule.CleanStrength(strength);
+        lock (_lock)
+        {
+            Load();
+            if (!_ready) return "map preferences are still loading";
+            var key = place.CharacterKey;
+            if (s == 1)
+            {
+                if (!_glider.TryGetValue(place.World, out var chars) || !chars.Remove(key)) return null;
+                _gliderEntries--;
+                if (chars.Count == 0) _glider.Remove(place.World);
+            }
+            else
+            {
+                var exists = _glider.TryGetValue(place.World, out var chars) && chars.ContainsKey(key);
+                if (!exists && _gliderEntries >= MaxEntries) return "too many kept glider boost strengths";
+                if (chars is null) _glider[place.World] = chars = new(StringComparer.Ordinal);
+                if (exists && chars[key] == s) return null;
+                chars[key] = s;
+                if (!exists) _gliderEntries++;
+            }
+            return Save();
+        }
+    }
+
     // Called under _lock. Only resolving the config path and copying bounded cache data happen on the caller.
     private void Load()
     {
@@ -111,8 +156,9 @@ internal sealed class CreativeMapBook(Func<string?> pathOf)
         _loaded = true;
         _ready = _warned = false;
         _path = path;
-        _entries = 0;
+        _entries = _gliderEntries = 0;
         _worlds.Clear();
+        _glider.Clear();
         var generation = ++_generation;
         _revision++;
         Queue(() =>
@@ -124,6 +170,8 @@ internal sealed class CreativeMapBook(Func<string?> pathOf)
                 _warned = data.Warned;
                 foreach (var (world, chars) in data.Worlds) _worlds[world] = chars;
                 _entries = _worlds.Sum(w => w.Value.Count);
+                foreach (var (world, chars) in data.Glider) _glider[world] = chars;
+                _gliderEntries = _glider.Sum(w => w.Value.Count);
                 _ready = true;
                 _revision++;
             }
@@ -135,7 +183,7 @@ internal sealed class CreativeMapBook(Func<string?> pathOf)
         try
         {
             BeforeRead?.Invoke();
-            if (path is null || !File.Exists(path)) return new(false, new(StringComparer.Ordinal));
+            if (path is null || !File.Exists(path)) return new(false, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
             using var stream = File.OpenRead(path);
             if (stream.Length > MaxBytes) throw new InvalidDataException("map preferences exceed 1 MiB");
             // Bound the read itself too: a file can grow after Length was checked.
@@ -164,12 +212,30 @@ internal sealed class CreativeMapBook(Func<string?> pathOf)
                         }
                     if (valid.Count > 0) into[world] = valid;
                 }
-            return new(warned, into);
+            // the glider boost strengths: whole numbers 2..50 (1 is not kept; anything else is dropped)
+            var glider = new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal);
+            entries = 0;
+            if (root["glider"] is JsonObject boosts)
+                foreach (var (world, node) in boosts)
+                {
+                    if (node is not JsonObject chars || !CreativePlace.ValidWorld(world)) continue;
+                    var valid = new Dictionary<string, double>(StringComparer.Ordinal);
+                    foreach (var (character, v) in chars)
+                        if (Guid.TryParseExact(character, "N", out var guid) && guid != Guid.Empty && v is JsonValue jv &&
+                            jv.TryGetValue<double>(out var strength) && double.IsFinite(strength) && strength > 1 &&
+                            strength <= GlideBoostRule.StrengthLimit && GlideBoostRule.CleanStrength(strength) == strength)
+                        {
+                            valid[guid.ToString("N")] = strength;
+                            if (++entries > MaxEntries) throw new InvalidDataException("too many kept glider boost strengths");
+                        }
+                    if (valid.Count > 0) glider[world] = valid;
+                }
+            return new(warned, into, glider);
         }
         catch (Exception e)
         {
             CreativeMap.Log(LogLevel.Warn, $"{path}: {e.Message} (map reveal starts from nothing kept)");
-            return new(false, new(StringComparer.Ordinal));  // no partial choices or warning from a corrupt file
+            return new(false, new(StringComparer.Ordinal), new(StringComparer.Ordinal));  // no partial choices or warning from a corrupt file
         }
     }
 
@@ -180,7 +246,8 @@ internal sealed class CreativeMapBook(Func<string?> pathOf)
     {
         if (_path is not { } file) return "no config folder";
         _writes[file] = new(_warned, _worlds.ToDictionary(w => w.Key,
-            w => new Dictionary<string, string>(w.Value, StringComparer.Ordinal), StringComparer.Ordinal));
+            w => new Dictionary<string, string>(w.Value, StringComparer.Ordinal), StringComparer.Ordinal),
+            _glider.ToDictionary(w => w.Key, w => new Dictionary<string, double>(w.Value, StringComparer.Ordinal), StringComparer.Ordinal));
         if (_writeQueued) return null;
         _writeQueued = true;
         Queue(() =>
@@ -213,6 +280,17 @@ internal sealed class CreativeMapBook(Func<string?> pathOf)
                 worlds[world] = o;
             }
             var root = new JsonObject { ["warned"] = data.Warned, ["worlds"] = worlds };
+            if (data.Glider.Count > 0)
+            {
+                var glider = new JsonObject();
+                foreach (var (world, chars) in data.Glider.OrderBy(w => w.Key, StringComparer.Ordinal))
+                {
+                    var o = new JsonObject();
+                    foreach (var (c, strength) in chars.OrderBy(c => c.Key, StringComparer.Ordinal)) o[c] = strength;
+                    glider[world] = o;
+                }
+                root["glider"] = glider;
+            }
             var bytes = System.Text.Encoding.UTF8.GetBytes(root.ToJsonString(Indented) + "\n");
             if (bytes.Length > MaxBytes) throw new InvalidDataException("map preferences exceed 1 MiB");
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);

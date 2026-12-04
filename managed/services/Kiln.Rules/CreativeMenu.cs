@@ -148,6 +148,7 @@ internal static partial class CreativeMenu
             Apply(null);
         }
         CreativeMap.Reset();  // the world left: the game's range until the next load puts the kept one back
+        CreativeBoost.Reset();
         _screen?.Close();
     }
 
@@ -160,6 +161,7 @@ internal static partial class CreativeMenu
         }
         // the map reveal's rule, checked with every state (a world load too): its own setting, not creative mode's
         CreativeMap.OnAccess((m.Access & (CreativeAccess.Admin | CreativeAccess.On)) != 0);
+        CreativeBoost.OnState(m);  // the glider boost strength the player picked, asked for when the server says otherwise
     }
 
     public static void OnReply(CreativeReplyMsg m)

@@ -1498,7 +1498,8 @@
       "holds": "holds its height",
       "sinks": "sinks at {percent}%",
       "anywhere": "anywhere",
-      "building_areas": "building areas only"
+      "building_areas": "building areas only",
+      "strength": "{value}x strength"
     },
     "items": {
       "cannot_give": "This server's game build cannot give items.",
@@ -1583,6 +1584,15 @@
       "warning": "Revealed fog stays revealed: what map reveal uncovers stays uncovered on this character's map, also after you set it back to Normal or leave the world. Kiln asks this once.",
       "confirm": "Reveal",
       "cancel": "Cancel"
+    },
+    "boost": {
+      "caption": "Boost strength",
+      "cap": "up to {cap}x",
+      "format": "%.0fx",
+      "help": "How much the boost speeds you up: 1x is the usual boost, 50x is very fast. Kept for this world and this character.",
+      "server_cap": "This server allows up to {cap}x.",
+      "held": "You picked {want}x, but this server allows up to {cap}x, so the boost uses {cap}x.",
+      "fixed": "This server keeps the glider boost at its usual strength."
     },
     "flight": {
       "caption": "Character flight",

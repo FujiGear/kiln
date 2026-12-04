@@ -42,6 +42,10 @@ internal static partial class CreativeMenu
     private static bool _focusOpen = true;    // the page's list takes the focus (the screen opened)
     private static bool _scrollTop;           // the item grid goes back to its top (a new search, category or page)
     private static string? _mapReply;
+    // the glider boost strength slider (render thread): its value while it is moved, and why a pick was not kept
+    private static float _boostDrag;
+    private static bool _boostEditing;
+    private static string? _boostReply;
     private static int _mapContext = -1;
     private static int _mapPending = -1;      // a reveal picked before the one-time warning was confirmed
     private static DateTime _askedState, _askedCatalog, _askedBackpack;
@@ -1229,8 +1233,11 @@ internal static partial class CreativeMenu
             var art = about ? "icons.genericIcons.dedicatedServer" : p is not null ? GroupArt(p.Group) : "icons.genericIcons.settings";
             var top = k.InspectorTop(info, art, caption, heading);
             var hasSwitch = p is not null && !about;
+            // Glider boost: its strength slider under the switch, where the server has one (since 0.2.0-dev.32.16)
+            var boost = hasSwitch && p!.Name == "glider-boost" ? CreativeBoost.Server : null;
+            var boostH = boost is not null ? k.U(16) + k.LineHeight(GameTextStyle.UiCaption, 16) + k.U(10) + ch : 0;
             var replyH = ReplyHeight(k, x1 - x0, out var reply, out var replyInk);
-            var footTop = hasSwitch ? bottom - ch : bottom;
+            var footTop = hasSwitch ? bottom - ch - boostH : bottom;
             var bodyBottom = footTop - k.U(16) - replyH;
             k.At(x0, top);
             if (ui.BeginChild("##creative.power.detail", x1 - x0 + k.U(RailCol), Math.Max(k.U(40), bodyBottom - top), UiChildFlags.NavFlattened,
@@ -1262,6 +1269,7 @@ internal static partial class CreativeMenu
                     if (p.Shared) y += Para(k, bx0, y, w, T("creative.powers.shared"), 19, UiToken.Muted) + k.U(8);
                     if (!on) y += Para(k, bx0, y, w, T("creative.powers.needs_creative"), 21, UiToken.Warn) + k.U(8);
                     if (p.Name == "character-flight") y = FlightMode(ui, k, s, bx0, bx1, y + k.U(UiKit.SectionGapUnits - 8));
+                    if (boost is { } b) y = BoostNotes(k, b, on, bx0, w, y);
                 }
                 EndRegion(ui, k, "##creative.power.end", bx0, y, c, bx1 + k.U(RailCol - 6));
             }
@@ -1275,11 +1283,64 @@ internal static partial class CreativeMenu
                     CreativeNet.Ask(EffectRequest(p.Name, value)))
                     PendingEffects[p.Name] = (value, Environment.TickCount64);
             }
+            if (boost is { } bs) BoostSlider(ui, k, bs, on, x0, x1, footTop + ch, ch);
         }
         finally
         {
             ui.EndGamePanel();
         }
+    }
+
+    // The glider boost strength under its switch: a caption (with the server's cap when it has one) and a slider from x1 (the
+    // boost as before) to the cap. The pick is the player's own (CreativeBoost: kept for this world and character, sent to the
+    // server); a drag sends once, when it ends.
+    private static void BoostSlider(UiDraw ui, UiKit k, (double Strength, double Cap) b, bool on, float x0, float x1, float y, float ch)
+    {
+        var capped = b.Cap < GlideBoostRule.StrengthLimit;
+        y = k.Divider(x0, x1, y, T("creative.boost.caption"),
+            capped ? KilnText.T("creative.boost.cap", ("cap", b.Cap.ToString("0", CultureInfo.CurrentCulture))) : null);
+        var usable = on && b.Cap > 1;
+        var max = usable ? (float)b.Cap : (float)GlideBoostRule.StrengthLimit;
+        var value = _boostEditing && usable ? _boostDrag : (float)Math.Min(CreativeBoost.Want, Math.Max(1, b.Cap));
+        ui.PlaceNextWidget(x0, y, x1, y + ch);
+        var changed = ui.ValueSlider("##creative.boost.strength", ref value, 1, max, 1, T("creative.boost.format"),
+            new UiWidgetOptions { Disabled = !usable });
+        var st = ui.LastWidget;
+        if (!usable)
+        {
+            _boostEditing = false;
+            return;
+        }
+        if (changed)
+        {
+            _boostDrag = MathF.Round(Math.Clamp(value, 1, max));
+            _boostEditing = true;
+            _boostReply = null;
+        }
+        // one pick per drag (and per key or wheel step): when the gesture ends, or a typed value is committed
+        if (_boostEditing && (st.GestureEnd || st.Submitted || !st.Active))
+        {
+            _boostEditing = false;
+            _boostReply = CreativeBoost.Set(_boostDrag);
+        }
+    }
+
+    // What the strength slider's panel says under the power's help: the strength's own help, the server's cap, a pick the cap
+    // holds, a pick kept for this session only, a pick that was not kept. Answers the bottom.
+    private static float BoostNotes(UiKit k, (double Strength, double Cap) b, bool on, float x0, float w, float y)
+    {
+        y += Para(k, x0, y, w, T("creative.boost.help"), 19, UiToken.Muted) + k.U(8);
+        if (!on) return y;
+        var cap = b.Cap.ToString("0", CultureInfo.CurrentCulture);
+        if (b.Cap <= 1) return y + Para(k, x0, y, w, T("creative.boost.fixed"), 21, UiToken.Warn) + k.U(8);
+        if (b.Cap < GlideBoostRule.StrengthLimit) y += Para(k, x0, y, w, KilnText.T("creative.boost.server_cap", ("cap", cap)), 21, UiToken.Sub) + k.U(8);
+        var want = CreativeBoost.Want;
+        if (want > b.Cap)
+            y += Para(k, x0, y, w, KilnText.T("creative.boost.held", ("want", want.ToString("0", CultureInfo.CurrentCulture)), ("cap", cap)), 21,
+                UiToken.Warn) + k.U(8);
+        if (!CreativeBoost.KeptHere) y += Para(k, x0, y, w, T("creative.map.session_only"), 19, UiToken.Muted) + k.U(8);
+        if (_boostReply is { } r) y += Para(k, x0, y, w, KilnText.T("creative.refused", ("reason", r)), 21, UiToken.Bad) + k.U(8);
+        return y;
     }
 
     // Character flight's mode (Off, Unlimited, building areas only) as chips, under the Character flight power (or alone on
