@@ -165,7 +165,7 @@ enum: Air, Terrain, Building
 ## BuildEditEvent — Posted after a Kiln edit changed the world (or was refused by the world: zone, base, not loaded; or `Build.WriteIfUnchanged` found the cells changed).
 - `Actor { get; } -> EntityId` — The player the edit was for, or none (Kiln itself).
 - `Box { get; } -> CellBox` — The cells the edit covered (props: the cell of the prop's position).
-- `Changed { get; } -> bool` — True when cells changed (`BuildResult.Changed`) or the edit placed or removed props.
+- `Changed { get; } -> bool` — True when cells changed (`BuildResult.Changed`), the edit placed or removed props, or (kind `BuildEditKind.State`...
 - `JournalId { get; } -> long` — The journal entry (0 = not journaled).
 - `Kind { get; } -> BuildEditKind` — What kind of edit it was.
 - `Label { get; } -> string?` — The label of the edit (`BuildOptions.Label`); null when it has none.
@@ -182,7 +182,7 @@ enum: Air, Terrain, Building
 - `Origin { get; } -> string` — The mod that asked for it.
 
 ## BuildEditKind — What a Kiln edit is.
-enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`, Water `upcoming`
+enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`, Water `upcoming`, State `upcoming`
 
 ## BuildException — An edit Kiln could not run at all (service unavailable, bad box, engine fault).
 - `BuildException(string message, int code = 0)`
