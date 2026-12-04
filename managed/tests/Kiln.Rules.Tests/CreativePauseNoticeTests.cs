@@ -23,7 +23,7 @@ public sealed class CreativePauseNoticeTests
         Assert.Equal(CreativeQueued.Invalid, q.Offer(Host, new(CreativeAsk.Effect, Item: 999, Count: 1), true, null, 0));
         Assert.True(q.TryDequeue(out var first));
         Assert.Equal((Host, other, true), (first.Player, first.Req, first.Local));
-        Assert.Equal(3, q.Count);
+        Assert.Equal(2, q.Count);  // the remote player's two takes: a remote player's requests never merge
     }
 
     [Fact]
