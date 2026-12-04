@@ -1162,6 +1162,7 @@ internal static partial class KilnApis
         "P:Kiln.Render.Available=kiln.ui", // via Kiln.UiNative.Available
         "P:Kiln.Render.FaceDepthAvailable=ui.world_faces.depth", // Is("ui.world_faces.depth")
         "P:Kiln.Render.FacesAvailable=ui.world_faces", // Is("ui.world_faces")
+        "P:Kiln.Render.GpuFramesAvailable=render.gpu_frames", // Is("render.gpu_frames")
         "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
         "P:Kiln.Render.WorldImagesAvailable=ui.world_image", // Is("ui.world_image")
         "P:Kiln.RuleZones.Available=rules.zones", // Is("rules.zones")
