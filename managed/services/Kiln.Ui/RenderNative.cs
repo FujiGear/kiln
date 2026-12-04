@@ -214,6 +214,54 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<TextureStatus*, int> GetTextureStatus;
     }
 
+    // ---- world faces (v7, 0.2.0-dev.32.16) ----
+    public const uint FacesHidden = 1, FacesCullBack = 2;
+
+    /// <summary>KilnRenderFaceBatch (64 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FaceBatch
+    {
+        public uint Size, Flags;
+        public double X, Y, Z;
+        public uint DepthMode;
+        public float OccludedAlpha, DepthBias, DepthBiasRel;
+        public int Priority;
+        public uint R0, R1, R2;
+    }
+
+    /// <summary>KilnRenderFaceInfo (176 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FaceInfo
+    {
+        public uint Size, State, Reason, Refusal, Faces, Drawn, WhyNot, Tested, Version, Reserved;
+        public ulong Frame;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>KilnRenderFacesStatus (312 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FacesStatus
+    {
+        public uint Size, Available, Depth, DepthLive, Batches, Faces, Drawn, Budget, DepthWidth, DepthHeight;
+        public ulong DepthFrames, Frames;
+        public fixed byte Detail[128];
+        public fixed byte DepthDetail[128];
+    }
+
+    /// <summary>v7 (0.2.0-dev.32.16): the world-face functions appended at offset 248, after v6's render textures.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV7
+    {
+        public TableV6 Base;
+        public delegate* unmanaged[Cdecl]<ulong, FaceBatch*, WorldFace*, uint, ulong*, int> FacesCreate;
+        public delegate* unmanaged[Cdecl]<ulong, WorldFace*, uint, int> FacesSet;
+        public delegate* unmanaged[Cdecl]<ulong, FaceBatch*, int> FacesOptions;
+        public delegate* unmanaged[Cdecl]<ulong, FaceInfo*, int> FacesInfo;
+        public delegate* unmanaged[Cdecl]<ulong, int> FacesRelease;
+        public delegate* unmanaged[Cdecl]<ulong, int> FacesClear;
+        public delegate* unmanaged[Cdecl]<FacesStatus*, int> GetFacesStatus;
+    }
+
     // Publish the completed lookup once; another thread must never observe "tried" before the pointer. A new Lazy (tests
     // only) looks again.
     private static Lazy<nint> _tableAddress = new(Lookup);
@@ -268,6 +316,33 @@ internal static unsafe class RenderNative
 
     /// <summary>kiln.render has the v6 tail: image_quad and render textures (since 0.2.0-dev.32.14).</summary>
     public static bool HasImageQuad => T6 != null;
+
+    /// <summary>The v7 table (world faces), or null without its complete, non-null tail. Probed apart from
+    /// <see cref="T6"/>: each tail degrades on its own.</summary>
+    public static TableV7* T7
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Version < 7 || t->Header.Size < (uint)sizeof(TableV7)) return null;
+            var t7 = (TableV7*)t;
+            return t7->FacesCreate != null && t7->FacesSet != null && t7->FacesOptions != null && t7->FacesInfo != null &&
+                t7->FacesRelease != null && t7->FacesClear != null && t7->GetFacesStatus != null ? t7 : null;
+        }
+    }
+
+    /// <summary>kiln.render has the v7 tail: world faces (since 0.2.0-dev.32.16).</summary>
+    public static bool HasFaces => T7 != null;
+
+    /// <summary>faces_status, or null without the v7 table or when it fails.</summary>
+    public static FacesStatus? ReadFacesStatus()
+    {
+        var t = T7;
+        if (t == null) return null;
+        FacesStatus s = default;
+        s.Size = (uint)sizeof(FacesStatus);
+        return t->GetFacesStatus(&s) == 0 ? s : null;
+    }
 
     /// <summary>texture_status, or null without the v6 table or when it fails.</summary>
     public static TextureStatus? ReadTextureStatus()

@@ -47,6 +47,16 @@ KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderTextureStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace rtex
+// faces.cpp is Windows glue (its logic is faces_core.h, tests/faces_test.cpp): kTable's v7 members
+namespace faces {
+KilnResult KILN_CALL create(KilnOwner, const KilnRenderFaceBatch*, const KilnRenderFace*, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL set(KilnHandle, const KilnRenderFace*, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL options(KilnHandle, const KilnRenderFaceBatch*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL info(KilnHandle, KilnRenderFaceInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderFacesStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace faces
 }
 
 int main() {
@@ -110,8 +120,9 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 248 && kTable.header.version == 6 && kTable.text_styled && kTable.outline_shape &&
-           kTable.outline_shape_status && kTable.image_quad && kTable.texture_status);
+    assert(kTable.header.size == 304 && kTable.header.version == 7 && kTable.text_styled && kTable.outline_shape &&
+           kTable.outline_shape_status && kTable.image_quad && kTable.texture_status && kTable.faces_create &&
+           kTable.faces_status);
     const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
     kui::image_ready = true;
     t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op

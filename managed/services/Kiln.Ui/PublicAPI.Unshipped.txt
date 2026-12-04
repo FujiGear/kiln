@@ -83,11 +83,136 @@ Kiln.ToolInputWheel.Mods.get -> Kiln.KeyMods
 Kiln.ToolInputWheel.Mods.init -> void
 Kiln.ToolInputWheel.ToolInputWheel() -> void
 Kiln.ToolInputWheel.ToolInputWheel(int Delta, bool Horizontal, Kiln.KeyMods Mods) -> void
+Kiln.WorldCellSide
+Kiln.WorldCellSide.Down = 2 -> Kiln.WorldCellSide
+Kiln.WorldCellSide.East = 1 -> Kiln.WorldCellSide
+Kiln.WorldCellSide.North = 5 -> Kiln.WorldCellSide
+Kiln.WorldCellSide.South = 4 -> Kiln.WorldCellSide
+Kiln.WorldCellSide.Up = 3 -> Kiln.WorldCellSide
+Kiln.WorldCellSide.West = 0 -> Kiln.WorldCellSide
+Kiln.WorldFace
+Kiln.WorldFace.Color.get -> Kiln.Color
+Kiln.WorldFace.Corner.get -> System.Numerics.Vector3
+Kiln.WorldFace.EdgeU.get -> System.Numerics.Vector3
+Kiln.WorldFace.EdgeV.get -> System.Numerics.Vector3
+Kiln.WorldFace.Equals(Kiln.WorldFace other) -> bool
+Kiln.WorldFace.WorldFace() -> void
+Kiln.WorldFace.WorldFace(System.Numerics.Vector3 corner, System.Numerics.Vector3 edgeU, System.Numerics.Vector3 edgeV, Kiln.Color color) -> void
+Kiln.WorldFaceBatch
+Kiln.WorldFaceBatch.DepthTested.get -> bool
+Kiln.WorldFaceBatch.Detail.get -> string!
+Kiln.WorldFaceBatch.DisplayName.get -> string!
+Kiln.WorldFaceBatch.Dispose() -> void
+Kiln.WorldFaceBatch.Drawn.get -> int
+Kiln.WorldFaceBatch.FaceCount.get -> int
+Kiln.WorldFaceBatch.Frame.get -> ulong
+Kiln.WorldFaceBatch.LastRefusal.get -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatch.Options.get -> Kiln.WorldFaceOptions!
+Kiln.WorldFaceBatch.Reason.get -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatch.SetFaces(System.ReadOnlySpan<Kiln.WorldFace> faces) -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatch.SetOptions(Kiln.WorldFaceOptions! options) -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatch.Shown.get -> Kiln.WorldFaceShown
+Kiln.WorldFaceBatch.State.get -> Kiln.WorldFaceBatchState
+Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.FaceLimit = 8 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.NoBackend = 1 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.None = 0 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.OverlayOff = 2 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.OwnerLimit = 6 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.OwnerUnloaded = 4 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.Released = 3 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.TotalLimit = 7 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchReason.WorldChanged = 5 -> Kiln.WorldFaceBatchReason
+Kiln.WorldFaceBatchState
+Kiln.WorldFaceBatchState.Ended = 1 -> Kiln.WorldFaceBatchState
+Kiln.WorldFaceBatchState.Failed = 2 -> Kiln.WorldFaceBatchState
+Kiln.WorldFaceBatchState.Live = 0 -> Kiln.WorldFaceBatchState
+Kiln.WorldFaceBatchState.Unavailable = 3 -> Kiln.WorldFaceBatchState
+Kiln.WorldFaceDepth
+Kiln.WorldFaceDepth.Plain = 2 -> Kiln.WorldFaceDepth
+Kiln.WorldFaceDepth.Tested = 0 -> Kiln.WorldFaceDepth
+Kiln.WorldFaceDepth.TestedOrPlain = 1 -> Kiln.WorldFaceDepth
+Kiln.WorldFaceOptions
+Kiln.WorldFaceOptions.<Clone>$() -> Kiln.WorldFaceOptions!
+Kiln.WorldFaceOptions.CullBackFaces.get -> bool
+Kiln.WorldFaceOptions.CullBackFaces.init -> void
+Kiln.WorldFaceOptions.Depth.get -> Kiln.WorldFaceDepth
+Kiln.WorldFaceOptions.Depth.init -> void
+Kiln.WorldFaceOptions.DepthBias.get -> float
+Kiln.WorldFaceOptions.DepthBias.init -> void
+Kiln.WorldFaceOptions.DepthBiasPerMetre.get -> float
+Kiln.WorldFaceOptions.DepthBiasPerMetre.init -> void
+Kiln.WorldFaceOptions.Equals(Kiln.WorldFaceOptions? other) -> bool
+Kiln.WorldFaceOptions.Hidden.get -> bool
+Kiln.WorldFaceOptions.Hidden.init -> void
+Kiln.WorldFaceOptions.OccludedAlpha.get -> float
+Kiln.WorldFaceOptions.OccludedAlpha.init -> void
+Kiln.WorldFaceOptions.Origin.get -> Kiln.WorldPosition
+Kiln.WorldFaceOptions.Origin.init -> void
+Kiln.WorldFaceOptions.Priority.get -> int
+Kiln.WorldFaceOptions.Priority.init -> void
+Kiln.WorldFaceOptions.WorldFaceOptions() -> void
+Kiln.WorldFaceShown
+Kiln.WorldFaceShown.All = 0 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.Budget = 5 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.Empty = 3 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.Ended = 8 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.Gpu = 9 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.Hidden = 2 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.NoCamera = 7 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.NoDepth = 6 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.OutOfView = 4 -> Kiln.WorldFaceShown
+Kiln.WorldFaceShown.Waiting = 1 -> Kiln.WorldFaceShown
+Kiln.WorldFaceStats
+Kiln.WorldFaceStats.Available.get -> bool
+Kiln.WorldFaceStats.Available.init -> void
+Kiln.WorldFaceStats.Batches.get -> int
+Kiln.WorldFaceStats.Batches.init -> void
+Kiln.WorldFaceStats.Budget.get -> int
+Kiln.WorldFaceStats.Budget.init -> void
+Kiln.WorldFaceStats.Deconstruct(out bool Available, out bool Depth, out bool DepthLive, out int Batches, out int Faces, out int Drawn, out int Budget, out int DepthWidth, out int DepthHeight, out long DepthFrames, out long Frames, out string! Detail, out string! DepthDetail) -> void
+Kiln.WorldFaceStats.Depth.get -> bool
+Kiln.WorldFaceStats.Depth.init -> void
+Kiln.WorldFaceStats.DepthDetail.get -> string!
+Kiln.WorldFaceStats.DepthDetail.init -> void
+Kiln.WorldFaceStats.DepthFrames.get -> long
+Kiln.WorldFaceStats.DepthFrames.init -> void
+Kiln.WorldFaceStats.DepthHeight.get -> int
+Kiln.WorldFaceStats.DepthHeight.init -> void
+Kiln.WorldFaceStats.DepthLive.get -> bool
+Kiln.WorldFaceStats.DepthLive.init -> void
+Kiln.WorldFaceStats.DepthWidth.get -> int
+Kiln.WorldFaceStats.DepthWidth.init -> void
+Kiln.WorldFaceStats.Detail.get -> string!
+Kiln.WorldFaceStats.Detail.init -> void
+Kiln.WorldFaceStats.Drawn.get -> int
+Kiln.WorldFaceStats.Drawn.init -> void
+Kiln.WorldFaceStats.Equals(Kiln.WorldFaceStats other) -> bool
+Kiln.WorldFaceStats.Faces.get -> int
+Kiln.WorldFaceStats.Faces.init -> void
+Kiln.WorldFaceStats.Frames.get -> long
+Kiln.WorldFaceStats.Frames.init -> void
+Kiln.WorldFaceStats.WorldFaceStats() -> void
+Kiln.WorldFaceStats.WorldFaceStats(bool Available, bool Depth, bool DepthLive, int Batches, int Faces, int Drawn, int Budget, int DepthWidth, int DepthHeight, long DepthFrames, long Frames, string! Detail, string! DepthDetail) -> void
+const Kiln.Render.FaceDepthCapability = "ui.world_faces.depth" -> string!
+const Kiln.Render.FacesCapability = "ui.world_faces" -> string!
+const Kiln.Render.MaxFacesPerBatch = 131072 -> int
 const Kiln.Ui.EntityScreenNavCapability = "ui.entity_screens.nav" -> string!
 override Kiln.EntityScreenNavEntry.ToString() -> string!
 override Kiln.EntityScreenSession.ToString() -> string!
 override Kiln.EntityScreenSessionResult.ToString() -> string!
 override Kiln.ToolInputWheel.GetHashCode() -> int
+override Kiln.WorldFace.Equals(object? obj) -> bool
+override Kiln.WorldFace.GetHashCode() -> int
+override Kiln.WorldFace.ToString() -> string!
+override Kiln.WorldFaceOptions.Equals(object? obj) -> bool
+override Kiln.WorldFaceOptions.GetHashCode() -> int
+override Kiln.WorldFaceOptions.ToString() -> string!
+override Kiln.WorldFaceStats.GetHashCode() -> int
+static Kiln.Render.CreateFaces(System.ReadOnlySpan<Kiln.WorldFace> faces, Kiln.WorldFaceOptions? options = null, string? displayName = null) -> Kiln.WorldFaceBatch!
+static Kiln.Render.FaceDepthAvailable.get -> bool
+static Kiln.Render.FaceStats.get -> Kiln.WorldFaceStats?
+static Kiln.Render.FacesAvailable.get -> bool
 static Kiln.ToolInput.Available.get -> bool
 static Kiln.ToolInput.Begin(Kiln.ToolInputOptions! options) -> Kiln.ToolInputSession!
 static Kiln.ToolInput.HotbarAvailable.get -> bool
@@ -96,5 +221,14 @@ static Kiln.ToolInputWheel.operator ==(Kiln.ToolInputWheel left, Kiln.ToolInputW
 static Kiln.Ui.EntityScreenNavAvailable.get -> bool
 static Kiln.Ui.EntityScreenNavUnavailableReason.get -> string!
 static Kiln.Ui.OpenEntityScreenSession(Kiln.EntityId target, Kiln.EntityScreenKind screen, System.Collections.Generic.IReadOnlyList<Kiln.EntityScreenNavEntry!>! entries, int selected = 0, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.EntityScreenSessionResult!>!
+static Kiln.WorldFace.CellSide(System.Numerics.Vector3 min, float size, Kiln.WorldCellSide side, Kiln.Color color) -> Kiln.WorldFace
+static Kiln.WorldFace.operator !=(Kiln.WorldFace a, Kiln.WorldFace b) -> bool
+static Kiln.WorldFace.operator ==(Kiln.WorldFace a, Kiln.WorldFace b) -> bool
+static Kiln.WorldFaceOptions.operator !=(Kiln.WorldFaceOptions? left, Kiln.WorldFaceOptions? right) -> bool
+static Kiln.WorldFaceOptions.operator ==(Kiln.WorldFaceOptions? left, Kiln.WorldFaceOptions? right) -> bool
+static Kiln.WorldFaceStats.operator !=(Kiln.WorldFaceStats left, Kiln.WorldFaceStats right) -> bool
+static Kiln.WorldFaceStats.operator ==(Kiln.WorldFaceStats left, Kiln.WorldFaceStats right) -> bool
 ~override Kiln.ToolInputWheel.Equals(object obj) -> bool
 ~override Kiln.ToolInputWheel.ToString() -> string
+~override Kiln.WorldFaceStats.Equals(object obj) -> bool
+~override Kiln.WorldFaceStats.ToString() -> string

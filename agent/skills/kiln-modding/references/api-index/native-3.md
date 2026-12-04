@@ -148,7 +148,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 248 bytes
+### KilnRenderApi — 304 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -179,6 +179,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.texture_release` @224 `0.2.42`
 - kiln_render.h `KilnRenderApi.texture_clear` @232 `0.2.42`
 - kiln_render.h `KilnRenderApi.texture_status` @240 `0.2.42`
+- kiln_render.h `KilnRenderApi.faces_create` @248 `upcoming` — v7 (since 0.2.0-dev.32.16; check header.size >= offsetof(KilnRenderApi, faces_status) + sizeof(void*))...
+- kiln_render.h `KilnRenderApi.faces_set` @256 `upcoming`
+- kiln_render.h `KilnRenderApi.faces_options` @264 `upcoming`
+- kiln_render.h `KilnRenderApi.faces_info` @272 `upcoming`
+- kiln_render.h `KilnRenderApi.faces_release` @280 `upcoming`
+- kiln_render.h `KilnRenderApi.faces_clear` @288 `upcoming`
+- kiln_render.h `KilnRenderApi.faces_status` @296 `upcoming`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

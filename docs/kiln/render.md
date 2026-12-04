@@ -402,3 +402,16 @@ presents (`RenderTexture.Capture`, `CaptureEvery`; the game's view with its HUD,
 the mod's unload and when the client world changes, with a per-frame and per-second capture budget. Check
 `Render.TexturesAvailable` (capability `ui.render_texture`) and `Render.WorldImagesAvailable` (`ui.world_image`). C:
 `kiln.render` v6 `image_quad` and `texture_*`. The whole guide: [services/render-textures.md](services/render-textures.md).
+
+## World faces (since 0.2.0-dev.32.16)
+`Render.CreateFaces(faces, options)` gives a mod a batch of translucent four-sided faces in the world (`WorldFace`: a
+corner and two edges in metres from the batch's origin, a colour each; `WorldFace.CellSide` for a voxel's side), drawn by
+Kiln's overlay at every frame until the batch is disposed, under Kiln's windows and `RenderDraw`'s drawings. Unlike
+`WorldDraw`'s shapes they can be tested against the game's scene depth (`WorldFaceOptions.Depth`: `Tested`,
+`TestedOrPlain`, `Plain`), so terrain, walls and characters in front hide them (or dim them: `OccludedAlpha`). The depth
+is read at the game's upscaler pass (sigdb feature `ui.world_faces.depth`): with anti-aliasing that does not upscale a
+frame has none. One GPU draw a batch, up to 131,072 faces a frame. Check `Render.FacesAvailable` (capability
+`ui.world_faces`) and `Render.FaceDepthAvailable` (`ui.world_faces.depth`). Where world faces are off, draw the shapes
+with `RenderDraw.FillPolygon` in a `RenderFrameEvent` instead (untested against the scene). Faces tested against the
+scene's depth follow GreeneyeDS' Town Portals (MIT). C: `kiln.render` v7 `faces_*`. The whole guide:
+[services/world-faces.md](services/world-faces.md).
