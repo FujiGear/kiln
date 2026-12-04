@@ -62,9 +62,9 @@
     }
   },
   "declared": {
-    "symbols": 1874,
-    "constants": 1964,
-    "features": 418
+    "symbols": 1878,
+    "constants": 1969,
+    "features": 419
   },
   "features": {
     "abilities.attributes": true,
@@ -311,6 +311,7 @@
     "quests.objects": true,
     "quests.quest_rewards": true,
     "render.camera": true,
+    "render.gpu_frames": true,
     "repl.client": true,
     "repl.filter": true,
     "repl.messages.client": true,
@@ -2699,6 +2700,11 @@
     "render/client.cpi.near": "0x54",
     "render/client.cpi.position_z": "0x30",
     "render/client.cpi.rotation": "0x38",
+    "render/device.frame_completed": "0x578",
+    "render/device.frame_next": "0x568",
+    "render/device.frame_submitted": "0x570",
+    "render/device.frames_in_flight": "0x440",
+    "render/renderer.graph_owner": "0xe30",
     "repl/ctx.player_pool": "0x8da20",
     "repl/ctx.state_map": "0x858",
     "repl/ctx.unchanged": "0x8db78",
@@ -6310,6 +6316,27 @@
       "constants": {},
       "features": {
         "items.give_equip.instance_ammo": "static"
+      }
+    },
+    "gpu-frames": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@render/BeginFrame": "static",
+        "@render/DeviceDrain": "static",
+        "@render/EndFrame": "static",
+        "@render/RenderGraphOwner.field": "static"
+      },
+      "constants": {
+        "render/device.frame_completed": "static",
+        "render/device.frame_next": "static",
+        "render/device.frame_submitted": "static",
+        "render/device.frames_in_flight": "static",
+        "render/renderer.graph_owner": "static"
+      },
+      "features": {
+        "render.gpu_frames": "static"
       }
     },
     "impact-pool": {

@@ -7711,6 +7711,7 @@
             "faces_release": 280,
             "faces_set": 256,
             "faces_status": 296,
+            "gpu_frames": 304,
             "header": 0,
             "image": 104,
             "image_quad": 176,
@@ -7740,7 +7741,7 @@
             "triangle": 72,
             "world_to_screen": 40
           },
-          "size": 304
+          "size": 312
         },
         "KilnRenderCamera": {
           "align": 8,
@@ -7839,6 +7840,20 @@
             "size": 0
           },
           "size": 312
+        },
+        "KilnRenderGpuFrames": {
+          "align": 8,
+          "fields": {
+            "available": 4,
+            "completed": 24,
+            "detail": 40,
+            "frames_in_flight": 32,
+            "next": 8,
+            "reserved": 36,
+            "size": 0,
+            "submitted": 16
+          },
+          "size": 168
         },
         "KilnRenderOutline": {
           "align": 4,
@@ -7959,7 +7974,7 @@
           "size": 168
         }
       },
-      "sha256": "d02c98b6c77157b8c1d2e2dfc7755de82d78193bc1c188b9ca906fc26ab46ea0"
+      "sha256": "a095b6f4aed1407d129cce1d4ac97abbfe63ea1c644dc22b525c514eb840c6f0"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -13491,7 +13506,7 @@
   },
   "outputs": {
     "src/bindings.rs": "3fe0fba7a8a906f56219d758365fff33d232e60dfd6a0b3e516fcad68feaaa59",
-    "src/layout.rs": "88416ea6b0c299ec798680f7a98bea23b4d4f3080d6810a0e7cc2bfb339df589",
+    "src/layout.rs": "59a1a17d047cbccbfac97606262e94b8db26ea8381294b5e821bf168c984e7c7",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -13568,7 +13583,7 @@
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "1101bc0a05919a83d96d141e2613f9c870d1d6fefefda1d3f689bf945bc52ed8",
+    "src/services/kiln_render.rs": "14ef01ec379190a6e8a9085461548b2fbd5b41a56809edc3657ff10041bdf991",
     "src/services/kiln_repl.rs": "944f080e9d7dcd2348087aaf8f46b3bba795dfd91d26e2998f7ebf027163347d",
     "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
     "src/services/kiln_rules.rs": "9ffe9a48e39e3984e2f295d41ebea7ac487a8d0a91d549a621e6904e6ddc91a3",

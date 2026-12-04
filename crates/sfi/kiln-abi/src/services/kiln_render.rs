@@ -84,7 +84,7 @@ pub const KILN_RENDER_TEXT_CENTER_Y: i32 = 8;
 pub const KILN_RENDER_TEXT_OUTLINE: i32 = 2;
 pub const KILN_RENDER_TEXT_RIGHT: i32 = 16;
 pub const KILN_RENDER_TEXT_SHADOW: i32 = 1;
-pub const KILN_RENDER_VERSION: u32 = 7;
+pub const KILN_RENDER_VERSION: u32 = 8;
 pub const KILN_TEXT_STYLE_BOSS_NAME: i32 = 5;
 pub const KILN_TEXT_STYLE_HINT: i32 = 8;
 pub const KILN_TEXT_STYLE_MAP_LABEL: i32 = 3;
@@ -314,6 +314,19 @@ pub struct KilnRenderFacesStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderGpuFrames {
+    pub size: u32,
+    pub available: u32,
+    pub next: u64,
+    pub submitted: u64,
+    pub completed: u64,
+    pub frames_in_flight: u32,
+    pub reserved: u32,
+    pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -353,4 +366,5 @@ pub struct KilnRenderApi {
     pub faces_release: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub faces_clear: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub faces_status: Option<unsafe extern "C" fn(*mut KilnRenderFacesStatus) -> KilnResult>,
+    pub gpu_frames: Option<unsafe extern "C" fn(*mut KilnRenderGpuFrames) -> KilnResult>,
 }
