@@ -22,7 +22,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -114,8 +114,8 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:491-515",
-        "native/core/src/services/client.cpp:109-138",
-        "native/core/src/services/client.cpp:169-238",
+        "native/core/src/services/client.cpp:110-139",
+        "native/core/src/services/client.cpp:170-239",
         "native/core/src/services/client_input.cpp:41-56",
         "native/core/src/services/client_building_input.cpp:169-235",
         "native/core/src/services/client_building_input.cpp:321-382"
@@ -320,7 +320,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -353,7 +353,7 @@
         "BuildingInput.Dismantle"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:122-138",
+        "native/core/src/services/client.cpp:123-139",
         "native/core/src/services/client_building_input.cpp:173-180",
         "native/core/src/services/client_building_input.cpp:368-380"
       ],
@@ -384,7 +384,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -484,7 +484,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         },
         {
           "symbol": "client/InputMessageCopy",
@@ -575,7 +575,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -639,7 +639,7 @@
         "native/core/src/services/client_game_input.cpp:454-483",
         "native/core/src/services/client_game_input.cpp:528",
         "native/core/src/services/client_game_input.cpp:545-551",
-        "native/core/src/services/client.cpp:219"
+        "native/core/src/services/client.cpp:220"
       ],
       "confidence": "checked",
       "note": "installed by kiln.client.game_input; the 13 PlayerInputType bits are read by name from kiln.types and digitalInput is bounded by the reflected ClientPlayerInput size at the first use (since a4bfe820, client 27054636); also needs kiln.items (held item kind). Reads the bow's NetworkRangedWeapon through GetComponent with client/nrw.* (a read: state, type, charge, start, item); the held item's kind comes from kiln.items (a name containing \"Bow\"), the gates from kiln.ui's screen. client/WorldTimeOf and client/input.entity, client/input.slot are capture-only"
@@ -671,7 +671,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -729,7 +729,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -783,7 +783,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [
@@ -840,9 +840,9 @@
         "BuildingInput.Dismantle"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:106-121",
-        "native/core/src/services/client.cpp:174",
-        "native/core/src/services/client.cpp:219",
+        "native/core/src/services/client.cpp:107-122",
+        "native/core/src/services/client.cpp:175",
+        "native/core/src/services/client.cpp:220",
         "native/core/src/services/client_building_input.cpp:184-235",
         "native/core/src/services/client_building_input.cpp:321-368"
       ],
@@ -866,12 +866,12 @@
         "Client.HasLocalPlayer"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:59",
-        "native/core/src/services/client.cpp:67",
-        "native/core/src/services/client.cpp:418"
+        "native/core/src/services/client.cpp:60",
+        "native/core/src/services/client.cpp:68",
+        "native/core/src/services/client.cpp:413"
       ],
       "confidence": "checked",
-      "note": "the client world's LocalPlayerData singleton read at client.local_player.entity (guarded copy) at each client Pre; IsLocalPlayer is capture-only. Also gates client.input_observation (client.cpp:170), whose writes are that row's"
+      "note": "the client world's LocalPlayerData singleton read at client.local_player.entity (guarded copy) at each client Pre; IsLocalPlayer is capture-only. Also gates client.input_observation (client.cpp:171), whose writes are that row's"
     },
     "client.open_url": {
       "kind": "managed-row",
@@ -1363,7 +1363,7 @@
           "literals": [
             "native/core/src/services/client_building_input.cpp:25-31 keen::WorldTransform 56-byte layout"
           ],
-          "at": "native/core/src/services/client.cpp:387-398",
+          "at": "native/core/src/services/client.cpp:382-393",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -1388,7 +1388,7 @@
         "Kiln.Client"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:387-434",
+        "native/core/src/services/client.cpp:382-429",
         "native/core/src/services/client_building_input.cpp:184-235"
       ],
       "confidence": "checked",
@@ -1484,7 +1484,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         },
         {
           "symbol": "client/InputMessageCopy",
@@ -1530,7 +1530,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:219"
+          "at": "native/core/src/services/client.cpp:220"
         }
       ],
       "writes": [

@@ -1525,7 +1525,7 @@
           "size": 48
         }
       },
-      "sha256": "bb42fe79f184b04de9069b1cd85eef4c7a7cdb4318fb67e4a9041290f9999b10"
+      "sha256": "b5a62a4685aff8caa838325376c121c2f908a4f6ea615a45190aa5f8008c0071"
     },
     "native/core/abi/services/kiln_client_build_cursor.h": {
       "function_macros": [],
