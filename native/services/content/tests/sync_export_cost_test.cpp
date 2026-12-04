@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // host10s (fafawanji's report, 2026-12-03): what the content sync's export costs on the world tick at the size many mods give, and
-// (once the export revision exists) that the revision moves for a change of what the export holds and for nothing else.
+// that the store's value revision (kiln.internal.registry v6 export_revision's part for the store) moves for a change of what the
+// export holds and for nothing else.
 // The export (packs.cpp export_changes_json) runs over the real store (store.cpp) on a made-up game memory: N item fields that a
 // code owner changed, as mods' changes look in the store. -O2, no sanitizers (sync_export_cost_test.sh), so the times are a
 // release build's; they are printed, not checked (the host is not the game's PC): the managed half of the cost is
@@ -98,6 +99,39 @@ void export_cost_at_mod_sizes() {
         std::printf("  %-24s %6zu fields %8.1f KiB %8.2f ms export_changes\n", s.what, static_cast<size_t>(fields), doc.size() / 1024.0, ms);
     }
 }
+// host10s: the store's value revision (content_export_revision's part for what export_changes_json reads from the store) moves
+// once per batch that changed a slot's bytes, and not for a batch that wrote nothing new, which still moves store_generation (a
+// put always marks its slot): so the generation cannot tell the content sync whether its export changed, the revision can.
+void value_revision_moves_for_changes_only() {
+    bench_world(100);
+    const auto item_at = [](size_t i) { return kBenchAt + i * 16; };
+    const auto put_stack = [&](size_t i, uint32_t v) {
+        return store_put(kMod, next_code_seq(), KILN_CONTENT_ITEMS, static_cast<uint32_t>(kBenchId + i), 0, -1, A(item_at(i)), 4,
+                         reinterpret_cast<const uint8_t*>(&v), "bench");
+    };
+    std::string err;
+    const std::string doc0 = export_changes_json(0, nullptr);
+    const uint64_t r0 = store_value_revision(), g0 = store_generation();
+    for (size_t i = 0; i < 100; ++i) put_stack(i, 999);  // the values every item has already
+    store_flush(&err);
+    check(err.empty() && store_generation() != g0, "the same values put again: the store's generation moves (" + err + ")");
+    check(store_value_revision() == r0 && export_changes_json(0, nullptr) == doc0, "  ... the value revision does not, nor does the export");
+    store_flush(&err);
+    check(store_value_revision() == r0, "a flush with nothing to write: the revision stays");
+    check(put_stack(7, 500), "item 7's stack size 500 put");
+    store_flush(&err);
+    check(err.empty() && store_value_revision() == r0 + 1 && export_changes_json(0, nullptr) != doc0, "a changed value: the revision moves, once");
+    put_stack(8, 501), put_stack(9, 502);
+    store_flush(&err);
+    check(store_value_revision() == r0 + 2, "two changed values in one batch: once");
+    check(store_drop_owner(kMod) > 0, "the mod's layers taken off");
+    store_flush(&err);
+    check(store_value_revision() == r0 + 3 && at<uint32_t>(item_at(7)) == 20, "the values back to the game's: it moves");
+    bench_world(10);
+    const uint64_t r1 = store_value_revision();
+    store_reset(false, &err);
+    check(store_value_revision() == r1 + 1, "a store reset: it moves");
+}
 }  // namespace
 
 int main() {
@@ -105,6 +139,7 @@ int main() {
     g_regmap = std::make_shared<registry::map::RegMap>();
     if (!registry::map::load_dir(KILN_REGMAP_DIR, "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", g_regmap.get(), &errors)) return 1;
     try {
+        value_revision_moves_for_changes_only();
         export_cost_at_mod_sizes();
         std::printf("sync-export-cost-test: %d checks passed\n", checks);
         return 0;

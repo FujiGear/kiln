@@ -59,7 +59,27 @@
 
 namespace kc {
 bool eml_live_generation(std::string* hex, std::string* why);  // gamedata_bootview_eml.cpp
+#if KC_GAMEDATA
+namespace gd {
+uint64_t clones_export_fingerprint();  // gamedata.h (gamedata_clones.cpp)
 }
+#endif
+
+// host10s (0.2.0-dev.32.17): content.h. Here, next to the table that publishes it, so the host tests that compile content.cpp
+// over a model of the definitions need nothing more. The parts are mixed, not added: two moves never cancel out.
+uint64_t content_export_revision() {
+    uint64_t h = 1469598103934665603ull;
+    const auto mix = [&](uint64_t v) {
+        for (int i = 0; i < 8; ++i) h = (h ^ ((v >> (i * 8)) & 0xff)) * 1099511628211ull;
+    };
+    mix(store_value_revision());
+    mix(nc_export_fingerprint());
+#if KC_GAMEDATA
+    mix(gd::clones_export_fingerprint());
+#endif
+    return h;
+}
+}  // namespace kc
 // This DLL's Kiln build (native/cmake/kiln_build_stamp.cpp, compiled into every kiln_service DLL): version + "+<date>.<git>".
 extern "C" const char* KILN_CALL kiln_build_stamp(void);
 
@@ -1004,9 +1024,10 @@ KilnResult KILN_CALL h_install(uint64_t ticket, uint32_t flags, KilnRegistryLive
 KilnResult KILN_CALL h_discard(uint64_t ticket) { registry_live_discard(ticket); return KILN_OK; }
 KilnResult KILN_CALL h_build_report() { return registry_live_build_report() ? KILN_OK : KILN_ERR_UNAVAILABLE; }
 uint64_t KILN_CALL h_balance_revision() { return store_balance_revision(); }  // v5, live-balance 4d: content sync's per-step read
+uint64_t KILN_CALL h_export_revision() { return content_export_revision(); }  // v6, host10s: content sync builds only after it moved
 const KilnRegistryHostApi kHostTable = {{sizeof(KilnRegistryHostApi), KILN_REGISTRY_HOST_VERSION}, &h_set_order, &h_set_mode, &h_read_pass,
                                         &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report, &h_gate_reload,
-                                        &h_balance_revision};
+                                        &h_balance_revision, &h_export_revision};
 
 // ---- the limits registry's hooks (limits.h): installed only when a registry value is not the game's ----
 kiln::RawHook g_altar_hook, g_gift_hook;

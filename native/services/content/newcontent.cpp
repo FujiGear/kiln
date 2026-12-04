@@ -5353,6 +5353,21 @@ struct Fingerprint {
 };
 }  // namespace
 
+uint64_t nc_export_fingerprint() {
+    std::lock_guard lock(store_mutex());
+    Fingerprint f;
+    f.add(g_defs.size());
+    for (const DefPtr& d : g_defs) {
+        f.add(d->kind), f.add(d->guid), f.add(d->version), f.add(d->orphan), f.add(d->placeholder), f.add(d->internal), f.add(d->mod);
+        for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k) {
+            const WorldState& ws = g_ws[k];
+            const bool in = ws.world && (d->kind == KILN_CONTENT_ITEMS ? ws.items.count(d->id) != 0 : ws.recipes.count(d->id) != 0);
+            f.add(in);
+        }
+    }
+    return f.h;
+}
+
 std::string nc_definitions_json() {
     PhaseTimer pt(PH_LISTING);
     std::lock_guard lock(store_mutex());

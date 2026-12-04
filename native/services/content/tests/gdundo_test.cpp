@@ -478,10 +478,33 @@ void item_path_flush() {
     items.type = was;
 }
 
+// host10s (0.2.0-dev.32.17): clones_export_fingerprint, content_export_revision's part for the clones the content sync sends,
+// moves for a clone defined or redefined (a new version) and stays while nothing changed; with journal_cost's 8,000 clones it
+// costs a fraction of a millisecond.
+void export_fingerprint() {
+    constexpr const char* kT4 = "22222222-0000-4000-8000-000000000004";
+    const uint64_t f0 = kc::gd::clones_export_fingerprint();
+    check(kc::gd::clones_export_fingerprint() == f0, "fingerprint: the same while nothing changed");
+    check(define(kA, clone(kT4, "TplFour", 4)), "fingerprint: a's pack clones T4");
+    const uint64_t f1 = kc::gd::clones_export_fingerprint();
+    check(f1 != f0, "fingerprint: a new clone moves it");
+    check(define(kA, clone(kT4, "TplFour", 44)), "fingerprint: T4 redefined (x 44)");
+    const uint64_t f2 = kc::gd::clones_export_fingerprint();
+    check(f2 != f1 && kc::gd::clones_export_fingerprint() == f2, "fingerprint: a redefinition (a new version) moves it, once");
+    const auto t0 = std::chrono::steady_clock::now();
+    constexpr int kReps = 20;
+    uint64_t sink = 0;
+    for (int i = 0; i < kReps; ++i) sink ^= kc::gd::clones_export_fingerprint();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kReps;
+    std::printf("  clones_export_fingerprint over %zu clones: %.3f ms (sanitized -O1 build)\n", kc::gd::g_defs.size(), ms);
+    check(sink != 1 && ms < 5.0, "fingerprint: one look over every clone costs under 5 ms even sanitized");
+}
+
 int main() {
     run();
     item_path_flush();
     journal_cost();
+    export_fingerprint();
     value_slot_absent();
     registry_slot_refusals();
     if (failures) std::printf("gdundo-test: %d check(s) FAILED\n", failures);

@@ -350,6 +350,9 @@ KilnResult clones_define(KilnOwner owner, uint32_t section, const std::string& j
 std::string clones_json();
 gjson clones_status();  // {"buffCopy": {...}, "perkMaps": n, "texts": bool} for status_json
 gjson clones_export(uint32_t section);  // registered definitions (the content sync's "add" list)
+// host10s: a fingerprint of what clones_export gives (each definition's section, version, state, data flag and GUID): another value
+// when any of it changed. O(definitions), takes store_mutex and then g_mu.
+uint64_t clones_export_fingerprint();
 void clones_packs_begin();
 void clones_packs_end();
 void clones_pack_mark(KilnOwner owner);         // gd_pack_mark's part for the clones

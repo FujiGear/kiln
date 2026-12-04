@@ -384,11 +384,44 @@ void journal_cost() {
     kc::nc_packs_end();
 }
 
+// host10s (0.2.0-dev.32.17): nc_export_fingerprint, content_export_revision's part for the definitions the content sync sends, moves
+// for a definition added, redefined (a new version), orphaned or adopted, and stays while nothing changed; with 8,000 definitions
+// (journal_cost's) it costs a fraction of a millisecond.
+void export_fingerprint() {
+    constexpr const char* kF = "11111111-0000-4000-8000-000000000008";
+    const uint64_t f0 = kc::nc_export_fingerprint();
+    check(kc::nc_export_fingerprint() == f0, "fingerprint: the same while nothing changed");
+    kc::nc_packs_begin();
+    check(define(kA, item(kF, "Fir", "Fir Plank")), "fingerprint: a's pack defines F");
+    const uint64_t f1 = kc::nc_export_fingerprint();
+    check(f1 != f0, "fingerprint: a new definition moves it");
+    check(define(kA, item(kF, "Fir", "Fir Board")), "fingerprint: a's pack redefines F");
+    const uint64_t f2 = kc::nc_export_fingerprint();
+    check(f2 != f1 && kc::nc_export_fingerprint() == f2, "fingerprint: a redefinition (a new version) moves it, once");
+    kc::nc_packs_end();
+    kc::nc_packs_begin();
+    kc::nc_packs_end();
+    check(def(kF)->orphan && kc::nc_export_fingerprint() != f2, "fingerprint: F in no pack (an orphan) moves it");
+    const uint64_t f3 = kc::nc_export_fingerprint();
+    kc::nc_packs_begin();
+    define(kA, item(kF, "Fir", "Fir Board"));
+    kc::nc_packs_end();
+    check(!def(kF)->orphan && kc::nc_export_fingerprint() != f3, "fingerprint: F adopted again moves it");
+    const auto t0 = std::chrono::steady_clock::now();
+    constexpr int kReps = 20;
+    uint64_t sink = 0;
+    for (int i = 0; i < kReps; ++i) sink ^= kc::nc_export_fingerprint();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kReps;
+    std::printf("  nc_export_fingerprint over %zu definitions: %.3f ms (sanitized -O1 build)\n", kc::g_defs.size(), ms);
+    check(sink != 1 && ms < 5.0, "fingerprint: one look over every definition costs under 5 ms even sanitized");
+}
+
 }  // namespace
 
 int main() {
     run();
     journal_cost();
+    export_fingerprint();
     if (failures) std::printf("packundo-test: %d check(s) FAILED\n", failures);
     else std::printf("packundo-test: all checks passed\n");
     return failures ? 1 : 0;

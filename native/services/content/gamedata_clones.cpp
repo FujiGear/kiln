@@ -2766,6 +2766,25 @@ gjson clones_export(uint32_t section) {
     return a;
 }
 
+// host10s (0.2.0-dev.32.17): what clones_export gives, as a number for content_export_revision. A definition's body changes only
+// with its version (a redefinition, a rolled-back pack), so the body itself is not read.
+uint64_t clones_export_fingerprint() {
+    std::lock_guard l1(store_mutex());  // before g_mu, as everywhere
+    std::lock_guard lock(g_mu);
+    uint64_t h = 1469598103934665603ull;
+    const auto add = [&](const void* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull;
+    };
+    const size_t n = g_defs.size();
+    add(&n, sizeof n);
+    for (const Def& d : g_defs) {
+        const bool registered = d.state == "registered", has_data = d.data != 0;
+        add(&d.section, sizeof d.section), add(d.guid, sizeof d.guid), add(&d.version, sizeof d.version);
+        add(&registered, 1), add(&has_data, 1), add(&d.orphan, 1), add(&d.placeholder, 1);
+    }
+    return h;
+}
+
 void clones_packs_begin() {
     std::lock_guard lock(g_mu);
     g_seen_pack.clear();
