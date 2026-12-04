@@ -27,6 +27,8 @@
 //    most at kDiveFactor x MaxSpeed (Coast 0: the game's drag);
 //  - while sprint is held the climb rate stays at most at max(Climb, the game's own climb rate);
 //  - Lift is not used; Kiln never makes the glider slower than the game's step does.
+// MaxSpeed above kSpeedLimit (a Creative boost strength over 1, since 0.2.0-dev.32.16) is held at kBoostSpeedLimit and
+// dives no faster than itself (dive_limit); at or below kSpeedLimit the step is exactly as before.
 #pragma once
 
 #include <cstdint>
@@ -81,8 +83,8 @@ inline bool steer_boost(const Step& s, const Params& p, float out[3]) {
     const float dt = std::min(s.dt, kMaxStep);
     const float a0 = s.v0[0] * F[0] + s.v0[1] * F[1] + s.v0[2] * F[2];  // along the nose at the step's start
     const float ag = s.v[0] * F[0] + s.v[1] * F[1] + s.v[2] * F[2];     // and after the game's step
-    const float cap = std::isfinite(p.max_speed) ? std::clamp(p.max_speed, 0.0f, kSpeedLimit) : 0.0f;
-    const float top = std::min(kSpeedLimit, std::max(cap, kDiveFactor * cap));
+    const float cap = std::isfinite(p.max_speed) ? std::clamp(p.max_speed, 0.0f, kBoostSpeedLimit) : 0.0f;
+    const float top = dive_limit(cap);
     float want = ag;
     if (p.coast > 0.0f && std::isfinite(p.coast) && a0 > ag) want = std::max(want, std::min(a0 - p.coast * dt, top));
     if (s.boost && p.thrust > 0.0f && std::isfinite(p.thrust) && cap > 0.0f)

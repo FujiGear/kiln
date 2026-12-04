@@ -97,11 +97,27 @@ int main() {
     input.glide_thrust = INFINITY;
     input.glide_max_speed = 10000;
     input.glide_lift = 10000;
+    input.glide_coast = 10000;
     input.glide_climb = 10000;
     store(g_local, &input);
     load(g_local, &out);
-    check(out.glide_sink == 1 && out.glide_thrust == 0 && out.glide_max_speed == 120 && out.glide_lift == 100 && out.glide_climb == 120,
-          "native input rejects non-finite and bounds glide values");
+    // since 0.2.0-dev.32.16: x50 the earlier bounds (120 m/s, 100 m/s²), the top of a Creative player's boost strength
+    check(out.glide_sink == 1 && out.glide_thrust == 0 && out.glide_max_speed == 1750 && out.glide_lift == 5000 &&
+              out.glide_coast == 5000 && out.glide_climb == 1750,
+          "native input rejects non-finite and bounds glide values (x50 the strength-1 bounds)");
+    {  // a boost at the top strength (x50 Creative's 15/35/0/8/15) and today's boost pass unchanged
+        KilnRulesPlayer top = input;
+        top.glide_sink = 0, top.glide_thrust = 750, top.glide_max_speed = 1750, top.glide_lift = 0, top.glide_coast = 400,
+        top.glide_climb = 750;
+        store(g_local, &top);
+        load(g_local, &out);
+        const bool kept_top = out.glide_thrust == 750 && out.glide_max_speed == 1750 && out.glide_coast == 400 && out.glide_climb == 750;
+        top.glide_thrust = 15, top.glide_max_speed = 35, top.glide_coast = 8, top.glide_climb = 15;
+        store(g_local, &top);
+        load(g_local, &out);
+        check(kept_top && out.glide_thrust == 15 && out.glide_max_speed == 35 && out.glide_coast == 8 && out.glide_climb == 15,
+              "the top strength's boost and today's boost are stored as given");
+    }
     input.glide_steer_limit = 120;
     store(g_local, &input);
     load(g_local, &out);

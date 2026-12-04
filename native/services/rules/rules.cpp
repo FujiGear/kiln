@@ -118,8 +118,10 @@ std::atomic<uint32_t> g_fall_slots{0};
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
 
 constexpr float kMaxGlideSink = 10.0f;
-constexpr float kMaxGlideAccel = 100.0f;
-constexpr float kMaxGlideSpeed = 120.0f;
+// since 0.2.0-dev.32.16 the boost's values may be up to 50 times the earlier bounds (100 m/s², 120 m/s): a Creative
+// player's boost strength multiplies them (Kiln.Rules); the speeds stop at kiln_glide::kBoostSpeedLimit
+constexpr float kMaxGlideAccel = 5000.0f;
+constexpr float kMaxGlideSpeed = kiln_glide::kBoostSpeedLimit;
 constexpr float kMaxKilnSpeed = 150.0f;
 
 bool is_default(const KilnRulesPlayer& r) {
@@ -471,12 +473,14 @@ bool glide_pre(uint8_t* it, GlidePre* g) {
     return true;
 }
 
-// The guard on every velocity a glider hook writes: finite, and no faster than kMaxKilnSpeed (or the game's own speed
-// in this step, when that was faster: a dive keeps its speed, Kiln only never adds to it). A result that fails is
-// scaled down; one that cannot be (non-finite) is dropped and the game's velocity stands.
-bool safe_velocity(float* v, const float* game) {
+// The guard on every velocity a glider hook writes: finite, and no faster than kMaxKilnSpeed, the boost's own cap
+// (`boost`: glide_max_speed with GLIDE_BOOST, above kMaxKilnSpeed only with a boost strength over 1) or the game's own
+// speed in this step, whichever is fastest (a dive keeps its speed, Kiln only never adds to it). A result that fails
+// is scaled down; one that cannot be (non-finite) is dropped and the game's velocity stands.
+bool safe_velocity(float* v, const float* game, float boost = 0.0f) {
     if (!finite3(v)) return false;
-    const float cap = std::max(kMaxKilnSpeed, finite3(game) ? length3(game) : 0.0f);
+    const float cap = std::max({kMaxKilnSpeed, std::isfinite(boost) ? std::min(boost, kMaxGlideSpeed) : 0.0f,
+                                finite3(game) ? length3(game) : 0.0f});
     const float n = length3(v);
     if (!std::isfinite(n)) return false;
     if (n > cap) {
@@ -560,7 +564,7 @@ void glide_post(uint8_t* it, const GlidePre& g) {
         next[1] = 0.0f;
     }
     if (next[0] == v[0] && next[1] == v[1] && next[2] == v[2]) return;
-    if (!safe_velocity(next, out)) return;
+    if (!safe_velocity(next, out, (flags & KILN_RULES_GLIDE_BOOST) ? s.glide_max_speed : 0.0f)) return;
     out[0] = next[0];
     out[1] = next[1];
     out[2] = next[2];
