@@ -119,6 +119,7 @@ pub mod blocked;
 pub mod archive;
 pub mod library;
 pub mod manifest;
+pub mod mod_age;
 pub mod mod_icons;
 pub mod playonce;
 pub mod prestart;

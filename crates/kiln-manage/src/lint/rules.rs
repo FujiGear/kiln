@@ -1507,7 +1507,7 @@ fn manifest_reader(out: &mut Out, m: &LMod, schema_errors: &HashSet<String>) {
     let known: Vec<&str> = vec![
         "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side", "clients",
         "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports", "advanced", "native", "tests",
-        "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "views", "gate", "icon",
+        "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "views", "gate", "icon", "built",
     ];
     for mem in root.as_object().into_iter().flatten().filter(|x| !known.contains(&x.key.as_str())) {
         let key = mem.key.as_str();
@@ -1527,6 +1527,17 @@ fn manifest_reader(out: &mut Out, m: &LMod, schema_errors: &HashSet<String>) {
             Diagnostic::new(&mf.display, codes::UNKNOWN_KEY, mem.key_span,
                 "\"kilnBuild\": Kiln.Host ignores it: it is {\"version\", \"created\"} as Kiln.Sdk writes it; leave it out of a hand-written manifest")
                 .pointer("/kilnBuild"),
+        );
+    }
+    // a "built" Kiln.Host can't read (0.2.0-dev.32.17): the same (the mod loads; the launcher does not date it)
+    if let Ok(parsed) = crate::manifest::parse_kiln(text)
+        && parsed.warnings.iter().any(|w| w == crate::manifest::BUILT_WARNING)
+        && let Some(mem) = root.as_object().into_iter().flatten().rfind(|x| x.key == "built")
+    {
+        out.push(
+            Diagnostic::new(&mf.display, codes::UNKNOWN_KEY, mem.key_span,
+                "\"built\": Kiln ignores it: it is the UTC time Kiln.Sdk built the mod (yyyy-MM-ddTHH:mm:ssZ); leave it out of a hand-written manifest")
+                .pointer("/built"),
         );
     }
     // an "updates" Kiln.Host can't read: the same (the mod loads; update checks do not know where to look)

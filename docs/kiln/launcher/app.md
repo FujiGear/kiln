@@ -105,6 +105,13 @@ text is about Kiln's own kind it says "Kiln mods".
   folder"), "Does not run yet" (Ember),
   "Needs XHL-Core" (when `engine_status` found none), "Failed at the last start" (mods.json/native.json of the run that
   wrote boot.json), "Left in the game folder" (an off mod whose placed copy the last activation kept: `Activation.retained`).
+- **Made before the game update** (0.2.0-dev.32.17, `mod_age`, `shell/mods.ts` `ageNote`): "Built before the game update",
+  or "Likely built before the game update" when only the mod's file dates say so, on the row of a mod (on or off, the
+  version the row uses) made before the game's current update; on hover the whole sentence ("Built before the current game
+  update. It may not work until its author updates it."), when it was made and the game update's date and build. A row
+  with another note shows both; a game-folder mod shows it beside its state; the Deck's Mods screen adds it to the row's
+  line. A warning only: the mod stays on, the count does not name it, Play does not stop. What counts as made before the
+  update, per kind, and what never does: [../modding/manifest.md](../modding/manifest.md#built).
 - **Two other mods on the same game code** (0.2.0-dev.32.12, `components/ForeignClashNotice.tsx` above the list
   and on the Deck's Mods screen,
   `foreign_clashes`): a warning banner for each pair of non-Kiln mods whose patches met at the last start, both named as

@@ -531,6 +531,12 @@ pub struct KilnManifest {
     /// The Kiln build the mod was compiled against (`"kilnBuild"`); None when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kiln_build: Option<KilnBuild>,
+    /// `"built"` (0.2.0-dev.32.17): the UTC time Kiln.Sdk built the mod (`2026-12-01T08:25:00Z`); None when absent or not
+    /// a UTC time (a warning says why). Only the launcher reads it: a mod with its own signatures (`sigdb/<side>.json`)
+    /// built before the game's exe was linked is named as made before the game update (crate::mod_age). Never decides
+    /// whether the mod loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built: Option<String>,
     /// `"boot": true` or `"boot": "required"`: the mod runs in Mod.OnBoot's definition phase (kiln.boot reads it the
     /// same way: native/core/src/services/boot_service.cpp manifest_boot); anything else is no boot mod.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -556,11 +562,15 @@ const RESERVED: [&str; 6] = ["kiln", "kiln.api", "game", "enshrouded", "native",
 /// Manifest.NativeNamespacePrefix: kiln.mod-values gives every native owner "native." plus a hash of its name as its
 /// namespace, and a mod's manifest id is its namespace, so ids starting with it are refused.
 const NATIVE_NAMESPACE_PREFIX: &str = "native.";
-const KNOWN: [&str; 32] = [
+const KNOWN: [&str; 33] = [
     "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
     "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
     "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "gate", "views", "icon",
+    "built",
 ];
+
+/// The warning for a `"built"` that is not a UTC time (Manifest.cs has the same text); the mod loads.
+pub const BUILT_WARNING: &str = "built must be the UTC time Kiln.Sdk built the mod (yyyy-MM-ddTHH:mm:ssZ) (ignored)";
 
 fn id_rule(s: &str) -> bool {
     let b = s.as_bytes();
@@ -833,6 +843,17 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
             }
         }
     }
+    // "built" (0.2.0-dev.32.17): when Kiln.Sdk built the mod, never a reason to refuse a mod (Manifest.cs, the same text)
+    let built = match root.get("built").filter(|n| !n.is_null()) {
+        None => None,
+        Some(n) => {
+            let t = n.as_str().map(str::trim).filter(|t| is_utc_time(t)).map(str::to_string);
+            if t.is_none() {
+                warnings.push(BUILT_WARNING.to_string());
+            }
+            t
+        }
+    };
     // the Gate (0.2.0-dev.32 round 3): "gate": 0 or 1, never a reason to refuse a mod (Manifest.cs, the same text)
     if root.get("gate").is_some_and(|g| !g.is_null()) && gate_member(&root).is_none() {
         warnings.push("gate must be 0 (built before the Gate) or 1 (built for it) (ignored)".to_string());
@@ -907,6 +928,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         views_advanced,
         tests,
         kiln_build,
+        built,
         boot,
         updates,
         icon,
@@ -1447,6 +1469,22 @@ mod tests {
         assert_eq!(gate_generation(r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "gate": "yes"}"#).unwrap(), 0);
         assert_eq!(gate_floor("0.2.20 - 0.2.24 || >=0.2.29"), gate_ver("0.2.20"));
         assert_eq!(gate_floor("<0.3"), Some((0, 0, 0, true)));
+    }
+
+    /// `"built"` (0.2.0-dev.32.17): the UTC time Kiln.Sdk built the mod; a value that is not one is ignored with a
+    /// warning (Manifest.cs has the same text), never a reason to refuse the mod.
+    #[test]
+    fn built_is_read_and_a_bad_one_only_warns() {
+        let m = parse_kiln(r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "built": "2026-12-01T08:25:00Z"}"#).unwrap();
+        assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+        assert_eq!(m.built.as_deref(), Some("2026-12-01T08:25:00Z"));
+        let none = parse_kiln(r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll"}"#).unwrap();
+        assert_eq!(none.built, None);
+        for bad in [r#""yesterday""#, r#""2026-12-01 08:25:00""#, "17", "{}"] {
+            let m = parse_kiln(&format!(r#"{{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "built": {bad}}}"#)).unwrap();
+            assert_eq!(m.built, None, "{bad}");
+            assert_eq!(m.warnings, vec![BUILT_WARNING.to_string()], "{bad}");
+        }
     }
 
     fn b(v: &str, c: Option<&str>) -> KilnBuild {

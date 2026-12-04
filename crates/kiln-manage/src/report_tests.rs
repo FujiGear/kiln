@@ -2847,3 +2847,48 @@ fn an_auto_loot_plus_log_from_the_run_before_a_quick_restart_does_not_count() {
     set_mtime(&f.game.join("kiln/logs/proxy.log"), SystemTime::UNIX_EPOCH + std::time::Duration::from_secs((t0 + 1200 + 450) as u64));
     assert_eq!(proxy_start(&f.game.join("kiln/logs/proxy.log")), None);
 }
+
+/// mod-built-for-older-game (0.2.0-dev.32.17): the active profile's enabled mods made before the game's exe was linked
+/// (mod_age), by id, with what says so; a mod switched off, or one that uses only Kiln's API, is not named.
+#[test]
+fn mods_made_before_the_game_update_are_named() {
+    let f = Fx::healthy("mod-age");
+    let dirs = DataDirs::at(f.root.join("data"));
+    let day = |s: &str| crate::util::parse_rfc3339(s).unwrap() as u32;
+    // the game's exe, linked 2025-06-02 (a dated header: no reproducible-build entry)
+    let mut exe = crate::pe::build_test_dll(&[], b"");
+    exe[0x88..0x8c].copy_from_slice(&day("2025-06-02T16:15:09Z").to_le_bytes());
+    f.w("enshrouded.exe", exe);
+    let named = |id: &str, built: &str, fragment: bool| {
+        let d = f.root.join("src").join(id);
+        std::fs::create_dir_all(d.join("sigdb")).unwrap();
+        std::fs::write(d.join("kiln.mod.json"), format!(
+            r#"{{"id": "{id}", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both", "built": "{built}"}}"#)).unwrap();
+        std::fs::write(d.join("M.dll"), id).unwrap();
+        if fragment {
+            std::fs::write(d.join("sigdb/client.json"), "{}").unwrap();
+        }
+        d
+    };
+    let srcs = [named("altars", "2025-05-01T08:00:00Z", true), named("api-only", "2025-05-01T08:00:00Z", false),
+        named("fresh", "2025-07-01T08:00:00Z", true), named("off", "2025-05-01T08:00:00Z", true)];
+    let r = crate::library::import(&dirs, &srcs, &mut crate::task::NoProgress).unwrap();
+    let mut p = crate::profile::create(&dirs, "My mods", None).unwrap();
+    for id in ["altars", "api-only", "fresh", "off"] {
+        let e = r.imported.iter().find(|x| x.id == id).unwrap();
+        p.mods.kiln.push(crate::profile::ProfileMod { id: e.id.clone(), version: e.version.clone(), hash: e.hash.clone(), enabled: id != "off" });
+    }
+    let p = crate::profile::save(&dirs, &p).unwrap();
+    f.w("kiln/profile.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "id": p.id, "name": "My mods", "generation": 3, "dropins": false,
+        "configDir": r"Z:\var\home\frostling\.local\share\kiln\profiles\my-mods\config", "mods": {"kiln": []},
+    })).unwrap());
+    let report = build(&f.input());
+    let x = finding(&report, crate::mod_age::FINDING);
+    assert_eq!(x.level, Level::Warning);
+    assert!(x.text.starts_with("altars 1.0.0 (built 2025-05-01) was made before the current game update (build 26430253, 2025-06-02)"), "{}", x.text);
+    assert!(!x.text.contains("api-only") && !x.text.contains("fresh") && !x.text.contains("off "), "{}", x.text);
+    // an exe without a date: nothing is named
+    f.w("enshrouded.exe", b"MZ not really the game");
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == crate::mod_age::FINDING));
+}

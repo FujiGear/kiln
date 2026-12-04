@@ -894,7 +894,8 @@ pub enum Level {
 pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
-    /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `no-game`, `sf-startup-failed`, `sf-startup-skipped`,
+    /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
+/// `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
     /// `optiscaler`, `install-blocked`; from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`.
     pub id: String,
@@ -2290,6 +2291,15 @@ pub fn build(input: &ReportInput) -> Report {
                     newer.iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(", "), if newer.len() == 1 { "needs" } else { "need" }));
             }
         }
+    }
+
+    // the profile's mods made before the current game update (mod_age, as the Mods list's note); a note, never a refusal
+    if let (Some(d), Some(i), Some(p)) = (dirs.as_ref(), install.as_ref(), profile.as_ref())
+        && let Ok(full) = crate::profile::get(d, &p.id)
+        && let (Some(g), named) = crate::mod_age::in_profile(d, i, &full)
+        && !named.is_empty()
+    {
+        cx.find(crate::mod_age::FINDING, Level::Warning, crate::mod_age::sentence(&g, &named));
     }
 
     check_sf_mod_bundled_newer(&mut cx, game);

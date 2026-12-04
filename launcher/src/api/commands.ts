@@ -2224,6 +2224,34 @@ export interface ForeignClashes {
 }
 export const foreignClashes = (profileId: ProfileId, gameId: GameId) => call<ForeignClashes>("foreign_clashes", { profileId, gameId });
 
+// mod_age.rs (kiln_manage::mod_age, 0.2.0-dev.32.17): mods made before the current game update (a note, never a block)
+/** What says a mod was made for an older game: a Kiln mod's "built" (it has its own signatures), a native.json's builds,
+ *  a Flame mod's sigs, or its DLLs' link times (`files`: a date only, so `soft`). */
+export type AgeSignal = "built" | "builds" | "sigs" | "files";
+export interface ModAge {
+  /** null: a loose mod in the game folder that is no mod kind. */
+  kind: ModKind | null;
+  /** The Library id; a found mod's path in the game folder. */
+  id: string;
+  version?: string;
+  hash?: string;
+  /** A mod found in the game folder: its path there (FoundMod.path). */
+  path?: string;
+  signal: AgeSignal;
+  /** Only a date says so: the note says "likely". */
+  soft: boolean;
+  /** When it was made (UTC), or the newest game build it has signatures for; absent for `builds`. */
+  made?: string;
+}
+export interface ModAgeView {
+  /** The game's exe: when it was linked (the current game update) and Steam's build; null: no usable date, nothing named. */
+  game: { linked: string; build?: string } | null;
+  mods: ModAge[];
+}
+/** The Library versions and the found mods (`found`: their kind and path) made before the game's current update. Read only. */
+export const modAge = (gameId: GameId, found?: { kind: ModKind | null; path: string }[]) =>
+  call<ModAgeView>("mod_age", { gameId, found: found ?? null });
+
 // found.rs (kiln_manage::found): mods in the game folder that Kiln did not put there
 /** loads: at the next start with this profile (`via`); off: not with this profile (`reason`, `fix`); inProfile: the
  *  profile has the same mod and its copy wins; cannotRun: nothing Kiln can run. */
@@ -2874,7 +2902,7 @@ export const COMMANDS = [
   "deck_browse", "deck_gamepad", "deck_fullscreen", "deck_quit",
   "nexus_account", "nexus_sign_in", "nexus_sign_out", "nexus_search", "nexus_mod", "nexus_installed", "nexus_download", "nexus_links", "nexus_link_install", "nexus_link_dismiss", "nexus_handler_status", "nexus_handler_set",
   "engine_settings_get", "engine_settings_set", "engine_status", "engine_own_folders", "engine_adopt_folder", "engine_config_default", "engine_config_restore", "eml_backup", "eml_restore", "eml_data_plan", "eml_data_apply", "eml_data_undo", "eml_data_latest",
-  "chain_view", "chain_set_late", "shroudlink_notice", "foreign_clashes",
+  "chain_view", "chain_set_late", "shroudlink_notice", "foreign_clashes", "mod_age",
   "found_scan", "found_add",
   "cook_plan", "cook_run", "boot_snapshot_run",
   "report_save", "report_summary", "report_preview", "report_note",

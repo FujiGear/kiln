@@ -1011,6 +1011,7 @@ fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
         views_advanced: false,
         tests: None,
         kiln_build: None,
+        built: None,
         boot: false,
         updates: n.updates.clone(),
         icon: None,

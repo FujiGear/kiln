@@ -156,7 +156,8 @@ export default function Mods() {
     if (cooking === r.key) return <Word tone="ember">{t("deck.mods.cooking")}</Word>;
     return <Word tone={r.on ? "ember" : "idle"}>{r.on ? t("deck.shared.on") : t("deck.shared.off")}</Word>;
   };
-  const sub = (r: ModRow) => [r.found ? t("deck.mods.gameFolder") : r.kind ? KIND_WORD[r.kind] : "", r.version, !r.found && r.note ? r.note.text : ""].filter(Boolean).join(" · ");
+  const sub = (r: ModRow) => [r.found ? t("deck.mods.gameFolder") : r.kind ? KIND_WORD[r.kind] : "", r.version, !r.found && r.note ? r.note.text : "",
+    r.age && r.age !== r.note ? r.age.text : ""].filter(Boolean).join(" · ");
 
   return (
     <Screen name="mods" title={t("deck.app.tabs.mods")} say={say} actions={actions}>

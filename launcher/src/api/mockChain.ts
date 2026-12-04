@@ -4,7 +4,7 @@
 // The "last session" saw XHL-Core hook ChatLogAdd before Kiln, ReShade hook over a ShroudForge target, and
 // ShroudForge refuse SpawnNpc because FPS Unlock patched it first. Rules: the shipped "xhl-after-sf" (fires when the
 // profile runs ShroudForge mods) and a warn on the chat overlap.
-import type { ChainOverlap, ChainView, ChainViewEntry, CompatRuleResult, ForeignClashes, KilnError, LibraryEntry, Profile } from "./commands";
+import type { AgeSignal, ChainOverlap, ChainView, ChainViewEntry, CompatRuleResult, ForeignClashes, KilnError, LibraryEntry, ModAge, ModAgeView, ModKind, Profile } from "./commands";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 interface Deps {
@@ -99,11 +99,27 @@ function clashes(p: Profile, library: LibraryEntry[]): ForeignClashes {
   ] }] };
 }
 
+/** `?modage`: Night Sky (a Kiln mod with its own signatures, built 2026-11-28), Zoom Out (its DLLs linked 2026-11-20) and
+ *  the Greeneye Better Map found in the game folder (linked 2026-10-02) were made before the current game update (mod_age;
+ *  the Mods list's note). Without it: none. */
+const AGE_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("modage");
+
+function modAge(library: LibraryEntry[], found: unknown): ModAgeView {
+  const game = { linked: "2026-12-02T16:15:09Z", build: "27093864" };
+  if (!AGE_SEED) return { game, mods: [] };
+  const lib = (kind: ModKind, id: string, signal: AgeSignal, made: string): ModAge[] =>
+    (library.find((l) => l.kind === kind && l.id === id)?.versions ?? []).map((v) => ({ kind, id, version: v.version, hash: v.hash, signal, soft: signal === "files", made }));
+  const loose = (Array.isArray(found) ? found as { kind: ModKind | null; path: string }[] : []).filter((f) => f.path === "greeneye/better-map")
+    .map((f): ModAge => ({ kind: f.kind, id: f.path, path: f.path, signal: "files", soft: true, made: "2026-10-02T12:00:00Z" }));
+  return { game, mods: [...lib("kiln", "night-sky", "built", "2026-11-28T10:00:00Z"), ...lib("greeneye", "zoom-out", "files", "2026-11-20T09:30:00Z"), ...loose] };
+}
+
 export function chainMockHandlers({ profiles, library, reject }: Deps): Record<string, Handler> {
   const get = (id: unknown) => profiles.get(String(id ?? "")) ?? reject("not_found", "No such profile.");
   return {
     chain_view: (a) => view(get(a.profileId), library),
     foreign_clashes: (a) => clashes(get(a.profileId), library),
+    mod_age: (a) => modAge(library, a.found),
     chain_set_late: (a) => {
       const p = get(a.profileId);
       const path = String(a.path ?? "");

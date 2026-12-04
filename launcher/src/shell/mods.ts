@@ -4,9 +4,9 @@ import { stopIds } from "./stoppedStart";
 // folder that the launcher did not place (kiln_manage::found). A row is on when its mod is in the loaded profile and
 // enabled; a game-folder row has no switch (only its state and fix). One short note per row, only when there is
 // something to say. Pure: shell/useMods.ts reads the queries and the edits.
-import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModKind, ModSet, NativePlanEntry, Profile, ProfileMod, ResolvePreview, RetainedPlacement } from "../api/commands";
+import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModAge, ModAgeView, ModKind, ModSet, NativePlanEntry, Profile, ProfileMod, ResolvePreview, RetainedPlacement } from "../api/commands";
 import { MOD_KINDS, NOT_RUNNING_KINDS } from "../api/kinds";
-import { t } from "../i18n";
+import { formatLocale, t } from "../i18n";
 
 export type NoteTone = "info" | "warn" | "err" | "idle";
 export interface ModNote {
@@ -45,6 +45,9 @@ export interface ModRow {
   withWorld: boolean;
   /** On, and it stays off in this game (the game's kiln.json turns off mods that start with your world). */
   staysOff: boolean;
+  /** (0.2.0-dev.32.17) Made before the current game update (mod_age): a warning only, never a block. It is the row's
+   *  `note` when the row has nothing else to say; else the row shows it beside that note. */
+  age?: ModNote | null;
 }
 
 export interface ModInputs {
@@ -63,6 +66,8 @@ export interface ModInputs {
   xhlHost: boolean | null;
   /** kiln/state/emf.json of this game (engine_status): what kiln-emf decided at the last start; null: not read. */
   emfState?: Json | null;
+  /** mod_age of this game: the Library versions and game-folder mods made before its current update; null: not read. */
+  age?: ModAgeView | null;
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -184,6 +189,31 @@ function lastEmfStart(state: Json | null | undefined, st: BootState | null): Map
 const notYet = (kind: ModKind): string | undefined => (kind === "ember" ? t("shell.mods.emberNoAbi") : undefined);
 
 /** The rows, Library and profile entries first (by name), then the game folder's (by name). */
+/** A day as the age note says it ("2 Dec 2026", in the launcher's language; UTC). */
+function ageDay(at: string | undefined): string | null {
+  if (!at) return null;
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(formatLocale() ?? "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** mod_age's note (0.2.0-dev.32.17): a mod made before the current game update, in plain words on the row; its title has
+ *  the whole sentence, what says so and the game update's date. "Likely" when only its files' dates say so. Never a block. */
+export function ageNote(a: ModAge, game: ModAgeView["game"]): ModNote {
+  const made = ageDay(a.made);
+  const update = ageDay(game?.linked);
+  const facts = a.signal === "builds" ? t("shell.mods.olderGameBuilds")
+    : !made ? ""
+    : a.signal === "sigs" ? t("shell.mods.olderGameSigs", { date: made })
+    : a.signal === "files" ? t("shell.mods.olderGameFiles", { date: made })
+    : t("shell.mods.olderGameBuilt", { date: made });
+  const when = !update ? "" : game?.build ? t("shell.mods.olderGameUpdateBuild", { date: update, build: game.build }) : t("shell.mods.olderGameUpdate", { date: update });
+  return {
+    text: t(a.soft ? "shell.mods.olderGameLikely" : "shell.mods.olderGame"),
+    tone: "warn",
+    title: [t(a.soft ? "shell.mods.olderGameLikelyTip" : "shell.mods.olderGameTip"), facts, when].filter(Boolean).join(" "),
+  };
+}
+
 export function buildRows(x: ModInputs): ModRow[] {
   const p = x.profile;
   const rejected = new Map((x.preview?.kiln.rejected ?? []).map((r) => [r.id, r]));
@@ -195,6 +225,7 @@ export function buildRows(x: ModInputs): ModRow[] {
   const retained = x.retained.map((r) => ({ base: lower(r.path.split(/[\\/]/).filter(Boolean).pop() ?? ""), r }));
   const rows: ModRow[] = [];
   const seen = new Set<string>();
+  const ages = x.age?.mods ?? [];
 
   const add = (kind: ModKind, id: string, lib: LibraryEntry | null, entry: ProfileMod | null) => {
     const key = `${kind}/${id}`;
@@ -265,6 +296,12 @@ export function buildRows(x: ModInputs): ModRow[] {
       row.changed = { kind, id, version: used.version, hash: used.hash };
       row.note = { text: t("shell.mods.changed"), tone: "warn", title: t("shell.mods.changedTip") };
     }
+    // made before the current game update (mod_age): the version this row uses; on or off, it says so before Play
+    const age = used && ages.find((a) => !a.path && a.kind === kind && a.id === id && a.hash === used.hash);
+    if (age) {
+      row.age = ageNote(age, x.age?.game ?? null);
+      row.note ??= row.age;
+    }
     rows.push(row);
   };
 
@@ -275,10 +312,14 @@ export function buildRows(x: ModInputs): ModRow[] {
   }
   rows.sort(byName);
 
-  const folder: ModRow[] = x.found.map((f) => ({
-    key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f,
-    note: foundNote(f), wontRun: null, withWorld: false, staysOff: false, changed: null,
-  }));
+  const folder: ModRow[] = x.found.map((f) => {
+    // a game-folder row's note is its state; the age note goes beside it
+    const age = ages.find((a) => a.path === f.path);
+    return {
+      key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f,
+      note: foundNote(f), wontRun: null, withWorld: false, staysOff: false, changed: null, age: age ? ageNote(age, x.age?.game ?? null) : null,
+    };
+  });
   folder.sort(byName);
   return [...rows, ...folder];
 }
