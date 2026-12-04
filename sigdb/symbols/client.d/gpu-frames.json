@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.render v8's GPU frame clock (0.2.0-dev.32.17, kiln#184; native/services/ui/gpu_frames.cpp, docs/kiln/render.md \"GPU frame clock\"): the game's own frame counters on its graphics device, read, never written, hooked or called. The device is the render-graph owner's (preview/owner.device), whose renderer is [application + preview/app.target_renderer]; the application is the one the character preview's RecordFrame entry link sees in rcx (no link of its own). BeginFrame (the device in rsi) waits for the frame slot it takes, then raises the device's completed frame to that slot's old frame and stamps the slot with the next frame; EndFrame (the device in rdi) stores the next frame as the submitted one and counts the next frame on; the device's teardown takes and drains a slot 2 x frames-in-flight times. Field offsets are captured from those instructions, per build: 26430625 has next/submitted/completed at +0x568/+0x570/+0x578, the later builds at +0x570/+0x578/+0x580; frames in flight is +0x440 on all four. Every name here is an input of render.gpu_frames only. Found on clients 26430625, 27054636, 27063612 and 27093864 (research-184, static reads).",
+  "symbols": {
+    "@render/BeginFrame": {
+      "comment": "BeginFrame +0x316 (r14 = the slot it took, rsi = the device): completed = max(completed, slot.frame), then rax = next, the current slot stored, and slot.frame = next (mov [r14+0x18], rax). The stack slot and the current-slot field Kiln does not read are ??",
+      "find": [
+        {
+          "pattern": "49 8B 46 18 48 3B 86 {render/device.frame_completed:d32} 76 07 48 89 86 {render/device.frame_completed:d32} 48 8B 86 {render/device.frame_next:d32} 4C 8B A4 24 ?? ?? ?? ?? 4C 89 B6 ?? ?? ?? ?? 49 89 7E 50 48 8B BC 24 ?? ?? ?? ?? 49 89 46 18"
+        }
+      ]
+    },
+    "@render/EndFrame": {
+      "comment": "EndFrame +0x123 (rdi = the device): rax = next, submitted = rax, two bit-array clears, then inc next and the current slot cleared (rbx = 0). The clears' fields and calls Kiln does not read are ??",
+      "find": [
+        {
+          "pattern": "48 8B 87 {render/device.frame_next:d32} 48 BD F8 FF FF FF FF FF FF 1F 48 89 87 {render/device.frame_submitted:d32} 33 D2 4C 8B 87 ?? ?? ?? ?? 48 8B 8F ?? ?? ?? ?? 49 83 C0 3F 49 C1 E8 03 4C 23 C5 E8 ?? ?? ?? ?? 89 9F ?? ?? ?? ?? 33 D2 4C 8B 87 ?? ?? ?? ?? 48 8B 8F ?? ?? ?? ?? 49 83 C0 3F 49 C1 E8 03 4C 23 C5 E8 ?? ?? ?? ?? 89 9F ?? ?? ?? ?? 48 FF 87 {render/device.frame_next:d32} 48 89 9F ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@render/DeviceDrain": {
+      "comment": "the graphics device's teardown, the end of its drain loop (rdi = the device, whose backend is at +0x278): eax = frames in flight, ++r15, eax += eax, loop while r15 < eax, then rsi = &device.backend. The jump back and the next field are ??",
+      "find": [
+        {
+          "pattern": "8B 87 {render/device.frames_in_flight:d32} 49 FF C7 03 C0 4C 3B F8 0F 82 ?? ?? ?? ?? 48 8D B7 78 02 00 00 4C 8D A7"
+        }
+      ]
+    },
+    "@render/RenderGraphOwner.field": {
+      "comment": "the render-graph owner's getter (preview/RenderGraphOwner): mov rax, [rcx + field]; ret. Kiln reads the field, it never calls the getter",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RenderGraphOwner",
+            "size": 8
+          },
+          "pattern": "48 8B 81 {render/renderer.graph_owner:d32} C3"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "render/device.frame_next": {
+      "min_votes": 2
+    },
+    "render/device.frame_submitted": {
+      "min_votes": 1
+    },
+    "render/device.frame_completed": {
+      "min_votes": 1
+    },
+    "render/device.frames_in_flight": {
+      "min_votes": 1
+    },
+    "render/renderer.graph_owner": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "render.gpu_frames": {
+      "symbols": [
+        "preview/RecordFrame",
+        "preview/RenderGraphOwner",
+        "preview/VulkanBackendVtable",
+        "@render/BeginFrame",
+        "@render/EndFrame",
+        "@render/DeviceDrain",
+        "@render/RenderGraphOwner.field"
+      ],
+      "constants": [
+        "preview/app.target_renderer",
+        "preview/owner.device",
+        "preview/device.backend",
+        "render/renderer.graph_owner",
+        "render/device.frame_next",
+        "render/device.frame_submitted",
+        "render/device.frame_completed",
+        "render/device.frames_in_flight"
+      ]
+    }
+  }
+}
