@@ -250,7 +250,7 @@ Kiln follows reads the water's direction or speed, so Kiln reports none.
 |---|---|
 | `WorldNotReady` | no server world, or the game has not updated its water yet in this world |
 | `OtherThread` | the game updates its water on another thread than the tick thread, so a read could race it (kiln.log says so once). The water is read only on the thread the game updates it on, between two updates |
-| `BudgetExceeded` | the step's in-water tests are used up: every mod shares 4,096 a server step (a `WaterDepth` with a 4 m rise is at most 21, with 16 m at most 69); ask next step |
+| `BudgetExceeded` | no longer answered since 0.2.0-dev.32.17: Kiln counts no in-water tests a step (before, every mod shared 4,096 a server step). Kept here for mods that also run on an older Kiln: ask next step |
 | `FrameBudget` | the mod's strict frame-read budget (the Gate, [gate.md](gate.md)) is spent |
 
 Bad numbers (not finite, past 2^31 m, a rise out of range, a spacing of 0 or a grid over 1024 points) throw
@@ -282,7 +282,7 @@ Since 0.2.0-dev.32.17 Kiln writes water another way: through the game's own Add,
 
 **Checked** on a lab server (0.2.0-dev.32.14): the reads ran on the tick thread there (no `OtherThread`), dry points
 answered dry, and one step answered 4,096 in-water tests (about 0.2 µs each) and refused the rest with
-`BudgetExceeded`. **Not checked:** a wet answer, the depth and the surface (the lab world had no water near its spawn),
+`BudgetExceeded` (that step budget is gone since 0.2.0-dev.32.17). **Not checked:** a wet answer, the depth and the surface (the lab world had no water near its spawn),
 and a hosted game, where the game's update may run on another thread ([evidence](../../re/world.md#water-kilnqueries-since-020-dev3214)).
 
 ## Water writes (since 0.2.0-dev.32.17)
@@ -302,14 +302,16 @@ native plugins can call the table:
 **Units.** 256 units fill one 0.5 m cell (0.125 m³): `KILN_QUERY_WATER_UNITS_PER_CELL`. The Watering Can pours half a
 cell a pass.
 
-**Limits** (Kiln's, for safety only):
+**No caps.** Kiln puts no limit on the radius, the amount or the box, and counts no calls a step: a plugin that asks
+for a huge radius or many writes gets them, and the cost is the game's (its fill queue grows with the radius cubed; when
+the game runs out of room, Add answers `OutOfMemory`). Kiln checks only what the game's own types need:
 
-- `radius` above 0 and at most 8 m (`KILN_QUERY_WATER_MAX_RADIUS`): the game's fill queue grows with the radius cubed;
-- `units` 1 to 262,144, that is 1,024 cells (`KILN_QUERY_WATER_MAX_UNITS`);
-- a box at most 128 m along X and along Z (`KILN_QUERY_WATER_MAX_BOX`), any height;
-- 256 write calls a server step, shared by every caller (`KILN_QUERY_WATER_WRITES_PER_STEP`).
+- `radius` above 0 and finite as a 32-bit float (the game takes a float);
+- `units` at least 1, and for `water_add` at most 2,147,483,647 (the game reports what it added as a signed 32-bit count);
+- coordinates finite and within the game's range (2^31 m, its 32.32 fixed point);
+- a box's `min` at most its `max` on each axis; any size, clamped to the simulated area (see **How**).
 
-Numbers outside them, a NaN, or a box whose `min` is above its `max` are `KILN_ERR_INVALID_ARGUMENT`.
+Numbers outside these, a NaN, or a box whose `min` is above its `max` are `KILN_ERR_INVALID_ARGUMENT`.
 
 **When.** As the reads: on the tick thread, between two of the game's updates. Off the tick thread,
 `KILN_ERR_WRONG_THREAD`; inside a world program or the game's update, `KILN_ERR_WRONG_THREAD` with the reason
@@ -325,7 +327,7 @@ Numbers outside them, a NaN, or a box whose `min` is above its `max` are `KILN_E
 | `..._NOT_LOADED` (2) | `NotLoaded` | Add: the water there is not active; the game has asked for it, so try again a step later. The game answers the same while its water is not running at all, so stop after a while |
 | `..._NO_MEMORY` (3) | `OutOfMemory` | Add: the game's water ran out of room |
 | `..._NOT_READY` (4) | `WorldNotReady` | no server world, or the game has not updated its water yet in this world |
-| `..._BUDGET` (5) | `BudgetExceeded` | the step's 256 calls are used up; ask next step |
+| `..._BUDGET` (5) | — | reserved, never answered: Kiln counts no calls a step. The number stays so the codes after it keep theirs |
 | `..._FAULT` (6) | `Faulted` | the game's call faulted or answered what Kiln does not know. The water may have changed in part, and `queries.water_write` is off for the process (`kiln.log` says why) |
 
 Remove answers `DONE` with 0 units both where there is no water and where the water is not active (the game then asks

@@ -1,5 +1,4 @@
 #nullable enable
-const Kiln.Water.MaxRadius = 8 -> double
 const Kiln.Water.UnitsPerCell = 256 -> int
 Kiln.BuildEditKind.Water = 14 -> Kiln.BuildEditKind
 Kiln.UndoResult.WaterMissing.get -> double

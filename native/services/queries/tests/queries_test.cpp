@@ -1097,16 +1097,16 @@ static void test_water() {
     water_reenter = true;
     update_once();
     water_reenter = false;
-    // the step's tests: 4096, a deep question takes at most 69; the refusal takes none; the next step has room again
+    // no step budget (the old 4096 tests a step is gone): 1000 deep questions in one step, 65,000 tests, all answered
     int answered = 0;
-    for (;;) {
+    uint64_t probes = 0;
+    const int tests_before = water_calls;
+    for (int i = 0; i < 1000; ++i) {
         r = water(10, KILN_QUERY_WATER_MAX_RISE, KILN_OK);
         if (!r.ok) break;
-        ++answered;
+        ++answered, probes += r.probes;
     }
-    CHECK(why(r) == "BudgetExceeded" && answered >= 4096 / 69 - 1);
-    ++service_step;
-    CHECK(water(10, KILN_QUERY_WATER_MAX_RISE, KILN_OK).ok);
+    CHECK(answered == 1000 && probes == 1000u * 65u && water_calls - tests_before == 65000);
     // the owner's strict frame budget: refused before the game is asked
     gate_answer = KILN_ERR_UNAVAILABLE;
     const int calls = water_calls;
@@ -1245,18 +1245,18 @@ static void test_water_writes() {
 
     // ---- on --------------------------------------------------------------------------------------------------------------
     write_start(true);
-    // the numbers first: the radius cap, the units, the flags, the box; nothing reaches the game
+    // the numbers first (safety only, no caps): a radius not above 0 or without a float value, a NaN, no units, Add's
+    // units past the i32 the game reports them in, the flags, a box's min above its max; nothing reaches the game
     add(10, 20, 30, 0, 256, KILN_ERR_INVALID_ARGUMENT);
-    add(10, 20, 30, KILN_QUERY_WATER_MAX_RADIUS + 0.001, 256, KILN_ERR_INVALID_ARGUMENT);
+    add(10, 20, 30, 1e300, 256, KILN_ERR_INVALID_ARGUMENT);
     add(10, 20, 30, NAN, 256, KILN_ERR_INVALID_ARGUMENT);
     add(10, 20, 30, 1, 0, KILN_ERR_INVALID_ARGUMENT);
-    add(10, 20, 30, 1, KILN_QUERY_WATER_MAX_UNITS + 1, KILN_ERR_INVALID_ARGUMENT);
+    add(10, 20, 30, 1, static_cast<uint32_t>(INT32_MAX) + 1u, KILN_ERR_INVALID_ARGUMENT);
     add(NAN, 20, 30, 1, 256, KILN_ERR_INVALID_ARGUMENT);
     add(10, 20, 30, 1, 256, KILN_ERR_INVALID_ARGUMENT, 2);
     remove_water(1, 256, KILN_ERR_INVALID_ARGUMENT, KILN_QUERY_WATER_F_SPHERE);
-    remove_water(9, 256, KILN_ERR_INVALID_ARGUMENT);
+    remove_water(INFINITY, 256, KILN_ERR_INVALID_ARGUMENT);
     clear({5, 20, 0}, {4, 30, 10}, KILN_ERR_INVALID_ARGUMENT);
-    clear({0, 20, 0}, {KILN_QUERY_WATER_MAX_BOX + 1, 30, 10}, KILN_ERR_INVALID_ARGUMENT);
     {
         KilnQueryWaterWriteRequest q{sizeof q, 0, {10, 20, 30}, 1, 256, 0};
         KilnQueryWaterWriteResult small{};
@@ -1294,8 +1294,13 @@ static void test_water_writes() {
     CHECK(r.ok && r.status == KILN_QUERY_WATER_WRITE_DONE && r.units == 300 && r.reason.len == 0 && in_area_calls == 1 && add_calls == 1);
     CHECK(last_position[0] == kq::water_fixed(10.5) && last_position[1] == kq::water_fixed(20.25) && last_position[2] == kq::water_fixed(-3));
     CHECK(last_units == 512 && last_radius == 2.5f && last_sphere == 1);
-    r = add(10, 20, 30, KILN_QUERY_WATER_MAX_RADIUS, 256, KILN_OK);
+    r = add(10, 20, 30, 8, 256, KILN_OK);
     CHECK(r.ok && last_sphere == 0 && last_radius == 8.0f);
+    // no cap: a large radius and amount reach the game as asked (the old 8 m and 262,144-unit caps are gone)
+    r = add(10, 20, 30, 500, 10000000, KILN_OK);
+    CHECK(r.ok && last_radius == 500.0f && last_units == 10000000u);
+    r = add(10, 20, 30, 1, static_cast<uint32_t>(INT32_MAX), KILN_OK);
+    CHECK(r.ok && last_units == static_cast<uint32_t>(INT32_MAX));
     add_error = 3, add_added = 0;  // the chunk is not active: the game asked for it
     r = add(10, 20, 30, 1, 256, KILN_OK);
     CHECK(!r.ok && r.status == KILN_QUERY_WATER_WRITE_NOT_LOADED && why(r) == "NotLoaded" && r.units == 0);
@@ -1317,6 +1322,8 @@ static void test_water_writes() {
     remove_answer = 0;
     r = remove_water(0.25, 1024, KILN_OK);
     CHECK(r.ok && r.units == 0);
+    r = remove_water(9, UINT32_MAX, KILN_OK);  // past the old caps: the game gets it as asked
+    CHECK(r.ok && last_radius == 9.0f && last_units == UINT32_MAX);
     // ClearBox: clamped to the area, what was cleared in the result
     r = clear({-50, 0, -40}, {10, 70, 30}, KILN_OK);
     CHECK(r.ok && clear_calls == 1 && r.min.x == -20 && r.min.y == 10 && r.min.z == -30 && r.max.x == 10 && r.max.y == 60 && r.max.z == 30);
@@ -1324,22 +1331,21 @@ static void test_water_writes() {
           last_box[6] == 30 && last_box[7] == 0);
     r = clear({90, 20, 0}, {100, 30, 10}, KILN_OK);  // wholly past the area's end: the game would wrap its count
     CHECK(!r.ok && r.status == KILN_QUERY_WATER_WRITE_OUTSIDE && clear_calls == 1);
+    // no cap on the box (the old 128 m one is gone): a huge box is the whole area, clamped
+    r = clear({-1e6, -1e6, -1e6}, {1e6, 1e6, 1e6}, KILN_OK);
+    CHECK(r.ok && clear_calls == 2 && r.min.x == -20 && r.max.x == 80 && r.min.y == 10 && r.max.y == 60);
     poke<uint32_t>(kSim, 0x68, 0);  // no area yet
-    CHECK(clear({0, 20, 0}, {10, 30, 10}, KILN_OK).status == KILN_QUERY_WATER_WRITE_NOT_READY && clear_calls == 1);
+    CHECK(clear({0, 20, 0}, {10, 30, 10}, KILN_OK).status == KILN_QUERY_WATER_WRITE_NOT_READY && clear_calls == 2);
     poke<uint32_t>(kSim, 0x68, 300);
-    // the step's budget: every write call counts, the refusal makes none; the next step has room again
+    // no step budget (the old 256 calls a step is gone): 2000 writes in one step all reach the game, none is BUDGET
+    const int adds0 = add_calls, removes0 = remove_calls, clears0 = clear_calls;
     int admitted = 0;
-    for (;;) {
-        r = remove_water(1, 256, KILN_OK);
-        if (!r.ok) break;
+    for (int i = 0; i < 2000; ++i) {
+        r = (i % 3 == 0) ? remove_water(1, 256, KILN_OK) : (i % 3 == 1) ? add(10, 20, 30, 1, 256, KILN_OK) : clear({0, 20, 0}, {10, 30, 10}, KILN_OK);
+        if (!r.ok || r.status == KILN_QUERY_WATER_WRITE_BUDGET) break;
         ++admitted;
     }
-    CHECK(r.status == KILN_QUERY_WATER_WRITE_BUDGET && why(r) == "BudgetExceeded" && admitted > 0 &&
-          admitted < static_cast<int>(KILN_QUERY_WATER_WRITES_PER_STEP));
-    const int calls = game_writes();
-    CHECK(clear({0, 20, 0}, {10, 30, 10}, KILN_OK).status == KILN_QUERY_WATER_WRITE_BUDGET && game_writes() == calls);
-    ++service_step;
-    CHECK(add(10, 20, 30, 1, 256, KILN_OK).ok);
+    CHECK(admitted == 2000 && remove_calls - removes0 == 667 && add_calls - adds0 == 667 && clear_calls - clears0 == 666);
     // the world stops: not ready until the next world's update
     KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_SERVER, service_session, 0x700000};
     on_world(&stop, nullptr);

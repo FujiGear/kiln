@@ -23,10 +23,6 @@ public sealed unsafe class WaterWritesTests
         Assert.Equal(80, sizeof(QueriesNative.WaterWriteResult));
         Assert.Equal(104, sizeof(QueriesNative.TableWaterWrites));
         Assert.Equal(256, WaterWrites.UnitsPerCell);
-        Assert.Equal(8, WaterWrites.MaxRadius);
-        Assert.Equal(262144, WaterWrites.MaxUnits);
-        Assert.Equal(128, WaterWrites.MaxBoxSide);
-        Assert.Equal(256, WaterWrites.CallsPerStep);
         Assert.Equal("queries.water_write", QueriesCaps.WaterWrite);
     }
 
@@ -36,7 +32,7 @@ public sealed unsafe class WaterWritesTests
     [InlineData(0, 2u, (int)WaterWriteStatus.NotLoaded)]
     [InlineData(0, 3u, (int)WaterWriteStatus.OutOfMemory)]
     [InlineData(0, 4u, (int)WaterWriteStatus.NotReady)]
-    [InlineData(0, 5u, (int)WaterWriteStatus.Budget)]
+    [InlineData(0, 5u, (int)WaterWriteStatus.Fault)]    // BUDGET: reserved, never answered (no step budget)
     [InlineData(0, 6u, (int)WaterWriteStatus.Fault)]
     [InlineData(0, 99u, (int)WaterWriteStatus.Fault)]   // a status this Kiln does not know: never Ok
     [InlineData(1, 0u, (int)WaterWriteStatus.BadArgs)]  // KILN_ERR_INVALID_ARGUMENT
@@ -52,24 +48,26 @@ public sealed unsafe class WaterWritesTests
         var t = FakeTable.Make();
         FakeTable.Reset();
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, A, 256, 0, false));
-        Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, A, 256, WaterWrites.MaxRadius + 0.001, false));
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, A, 256, double.NaN, false));
+        Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, A, 256, double.PositiveInfinity, false));
+        Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, A, 256, 1e300, false));  // no float value: the game takes an f32
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, A, 0, 1, false));
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, A, -5, 1, false));
-        Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, A, WaterWrites.MaxUnits + 1, 1, false));
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Add(t, new WorldPosition(double.PositiveInfinity, 0, 0), 256, 1, false));
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Remove(t, new WorldPosition(0, 3e9, 0), 256, 1));
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.Remove(t, A, 256, -1));
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.ClearBox(t, new(5, 0, 0), new(4, 1, 1), out _, out _));
-        Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.ClearBox(t, new(0, 0, 0), new(WaterWrites.MaxBoxSide + 1, 1, 1), out _, out _));
-        Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.ClearBox(t, new(0, 0, 0), new(1, 1, WaterWrites.MaxBoxSide + 1), out _, out _));
         Assert.Equal((WaterWriteStatus.BadArgs, 0), WaterWrites.ClearBox(t, new(0, double.NaN, 0), new(1, 1, 1), out _, out _));
         Assert.Equal(0, FakeTable.Calls);
-        // the edges are allowed: the radius cap, the units cap, a box of the largest side, a point box
-        Assert.Equal(WaterWriteStatus.Ok, WaterWrites.Add(t, A, WaterWrites.MaxUnits, WaterWrites.MaxRadius, false).Status);
-        Assert.Equal(WaterWriteStatus.Ok, WaterWrites.ClearBox(t, new(0, -9000, 0), new(WaterWrites.MaxBoxSide, 9000, WaterWrites.MaxBoxSide), out _, out _).Status);
-        Assert.Equal(WaterWriteStatus.Ok, WaterWrites.ClearBox(t, A, A, out _, out _).Status);
-        Assert.Equal(3, FakeTable.Calls);
+        // no caps (the old 8 m radius, 262,144 units and 128 m box are gone): large requests reach the table as asked
+        Assert.Equal(WaterWriteStatus.Ok, WaterWrites.Add(t, A, int.MaxValue, 500, false).Status);
+        Assert.Equal((int.MaxValue, 500.0), ((int)FakeTable.Request.Units, FakeTable.Request.Radius));
+        Assert.Equal(WaterWriteStatus.Ok, WaterWrites.Remove(t, A, 10_000_000, float.MaxValue).Status);
+        Assert.Equal((10_000_000u, (double)float.MaxValue), (FakeTable.Request.Units, FakeTable.Request.Radius));
+        Assert.Equal(WaterWriteStatus.Ok, WaterWrites.ClearBox(t, new(-1e6, -9000, -1e6), new(1e6, 9000, 1e6), out _, out _).Status);
+        Assert.Equal(new WorldPosition(1e6, 9000, 1e6), FakeTable.Box.Max.Position);
+        Assert.Equal(WaterWriteStatus.Ok, WaterWrites.ClearBox(t, A, A, out _, out _).Status);  // a point box
+        Assert.Equal(4, FakeTable.Calls);
         // no table: off, and nothing asked
         Assert.Equal((WaterWriteStatus.Off, 0), WaterWrites.Add(null, A, 256, 1, false));
         Assert.Equal((WaterWriteStatus.Off, 0), WaterWrites.ClearBox(null, A, A, out _, out _));
@@ -127,7 +125,8 @@ public sealed unsafe class WaterWritesTests
         Assert.Equal((WaterWriteStatus.Off, 0), kiln.Run(() => WaterWrites.Remove(A, 256, 1)));
         Assert.Equal((WaterWriteStatus.Off, 0), kiln.Run(() => WaterWrites.ClearBox(A, A)));
         // bad numbers say so first, off the tick thread says so before the table is looked at
-        Assert.Equal((WaterWriteStatus.BadArgs, 0), kiln.Run(() => WaterWrites.Add(A, 256, 9)));
+        Assert.Equal((WaterWriteStatus.BadArgs, 0), kiln.Run(() => WaterWrites.Add(A, 256, double.NaN)));
+        Assert.Equal((WaterWriteStatus.Off, 0), kiln.Run(() => WaterWrites.Add(A, 256, 9)));  // past the old 8 m cap: not a bad number
         Assert.Equal((WaterWriteStatus.WrongThread, 0), WaterWrites.Add(A, 256, 1));
         Assert.Equal((WaterWriteStatus.WrongThread, 0), WaterWrites.ClearBox(A, A));
     }

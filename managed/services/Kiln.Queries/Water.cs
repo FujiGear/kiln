@@ -8,8 +8,9 @@ namespace Kiln;
 
 /// <summary>The server's water at one point. Not <see cref="Ok"/>: nothing is known, and <see cref="Reason"/> says why:
 /// <c>WorldNotReady</c> (no server world, or the game has not updated its water yet), <c>OtherThread</c> (the game updates
-/// its water on another thread than the tick thread, so a read could race it), <c>BudgetExceeded</c> (the step's
-/// in-water tests are used up: ask next step), <c>FrameBudget</c> (the mod's strict frame-read budget is spent).</summary>
+/// its water on another thread than the tick thread, so a read could race it), <c>FrameBudget</c> (the mod's strict
+/// frame-read budget is spent). <c>BudgetExceeded</c> is no longer answered (since 0.2.0-dev.32.17 Kiln counts no
+/// in-water tests a step).</summary>
 /// <param name="Ok">True when the water was read.</param>
 /// <param name="Reason">Why nothing is known; null when <see cref="Ok"/>.</param>
 /// <param name="At">The point asked about.</param>
@@ -49,7 +50,7 @@ public static unsafe partial class Queries
 
     /// <summary>Whether <paramref name="at"/> is under the server's water and how far the water reaches above it, looked
     /// up to <paramref name="maxRise"/> metres (0.25 m steps, the last halved four times: about 2 cm). Up to 69 in-water
-    /// tests of the step's 4096 shared by every mod.</summary>
+    /// tests; Kiln counts none against a step budget (since 0.2.0-dev.32.17).</summary>
     /// <exception cref="ArgumentException">A coordinate is not finite or is out of range, or <paramref name="maxRise"/> is
     /// not 0 to <see cref="MaxWaterRise"/>.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.water</c> is off.</exception>
@@ -61,7 +62,7 @@ public static unsafe partial class Queries
     /// <summary>The server's water over the square of half side <paramref name="halfExtent"/> round
     /// <paramref name="center"/>, every <paramref name="spacing"/> metres along X and Z at the centre's height (each point as
     /// <see cref="WaterDepth"/> with <paramref name="maxRise"/>). At most <see cref="MaxWaterPoints"/> points; it stops at
-    /// the first refusal (the step's budget: ask for the rest next step).</summary>
+    /// the first refusal (such as the mod's strict frame-read budget: ask for the rest next step).</summary>
     /// <exception cref="ArgumentException">A number is not finite or out of range, <paramref name="spacing"/> is not above
     /// 0, or the grid has more than <see cref="MaxWaterPoints"/> points.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.water</c> is off.</exception>

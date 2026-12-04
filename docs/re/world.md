@@ -809,7 +809,7 @@ system, which his code does not use).
 `queries/WaterInside(resource, const i64 fixed[3])` answers true under the surface. Town Portals calls it right after
 the update, on the update's thread; Kiln does the same (an observer on the update records the server and its thread;
 a read on another thread answers `OtherThread`). The depth search is his `LevelAt` (0.25 m steps, then four halvings),
-with Kiln's own rise limit and per-step budget. **[lab]** (same lab): the update's hook went in at on_ready; the reads ran on the
+with Kiln's own rise limit (and, until 0.2.0-dev.32.17, a per-step budget). **[lab]** (same lab): the update's hook went in at on_ready; the reads ran on the
 tick thread (never `OtherThread` on this dedicated server), dry in the air; one step answered 4096 in-water tests and
 refused the next 104 with `BudgetExceeded` (4096 tests in 0.9 ms, about 0.2 µs a test, on dry points). No water was found
 within 480 m of the spawn or of the far point between 60 m below and 10 m above them (about 144,000 points), so a wet
@@ -830,7 +830,8 @@ server 27054986, the calls between them checked on four builds; **[dis]** every 
   AddCore, whose `Result` is copied to the caller's: `u8 error` at +0, `i32 added` at `queries/water.add_added` (+8).
   Error 0 done (also outside the area, with 0 added), 2 out of memory, 3 the chunk is not active (AddCore asks for it,
   RequestChunk at priority 4) or the simulation is not running. AddCore queues the cells within the radius, about
-  r³ × 16 bytes: Kiln caps the radius at 8 m. Kiln reads any other error as a fault (fail closed).
+  r³ × 16 bytes: Kiln does not cap the radius (a large one is the game's work; it answers error 2 when it has no room).
+  Kiln reads any other error as a fault (fail closed).
 - **Remove** `u32 (Handle*, const i64 position[3], u32 units, f32 radius)`: the can's and the pump's fill at open water.
   The units removed; 0 also when the chunk is not active (it asks for it then too), so 0 does not tell "dry" from
   "not loaded".

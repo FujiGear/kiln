@@ -10,10 +10,11 @@
 // Otherwise the answer is "OtherThread": nothing here reads water while the game may be changing it.
 // Water writes (kiln_queries.h "water writes", since 0.2.0-dev.32.17; sigdb/symbols/server.d/water-write.json): the
 // game's own Add, Remove and ClearBox on the same resource, under the same gate (the update's thread, between two
-// updates; else KILN_ERR_WRONG_THREAD), for Kiln.Build's water edits. The radius is capped (the game's fill queue grows
-// with its cube), a box is clamped to the simulation's area first (ClearBox clamps each side once only), the calls per
-// step are counted, and a fault or an answer Kiln does not know turns the writes off for the process
-// (docs/re/world.md "Water writes"; docs/kiln/services/queries.md "Water writes").
+// updates; else KILN_ERR_WRONG_THREAD), for Kiln.Build's water edits. Kiln puts no cap on a radius, an amount or a box
+// and counts no reads or writes a step (since 0.2.0-dev.32.17: a large request is the game's work). What stays is
+// safety: the thread gate, a box clamped to the simulation's area first (ClearBox clamps each side once only), every
+// game call under SEH, the game's answers mapped to a status, and a fault or an answer Kiln does not know turning the
+// writes off for the process (docs/re/world.md "Water writes"; docs/kiln/services/queries.md "Water writes").
 #include <windows.h>
 
 #include <atomic>
@@ -47,7 +48,6 @@ std::atomic<bool> g_told_thread{false};
 uintptr_t g_inside = 0;
 const char* g_off_why = nullptr;     // why it is off from the start (boot, on_ready)
 std::atomic<bool> g_on{false};       // latched off: never back on in this process
-WaterBudget g_budget;                // tick thread
 
 // the writes
 uintptr_t g_add = 0, g_remove = 0, g_clear = 0, g_in_area = 0, g_cell_at = 0;
@@ -55,7 +55,6 @@ int64_t g_origin = -1, g_origin_z = -1, g_size = -1, g_size_z = -1, g_add_added 
 float g_cell = 0;
 const char* g_write_off_why = nullptr;
 std::atomic<bool> g_write_on{false};  // latched off: never back on in this process
-WaterBudget g_write_budget{KILN_QUERY_WATER_WRITES_PER_STEP};  // tick thread
 
 void report(const char* feature, uint32_t state, uint32_t reason, const char* why) {
     if (!g_caps || !g_caps->report) return;
@@ -93,7 +92,8 @@ KilnResult refuse(KilnQueryWaterResult* out, KilnStr reason) {
 
 enum class Gate { Open, NotTick, InsideProgram, NotReady, OtherThread, Faulted };
 
-// The tick thread, and not mid-step: inside a world program or the update itself the world is changing.
+// The tick thread, and not mid-step: inside a world program or the update itself the world is changing. Safety: the game
+// reads and writes its water only on its update's thread, so a call anywhere else could race it.
 Gate gate_thread() {
     if (!g_api->on_tick_thread()) return Gate::NotTick;
     if (in_program() || t_in_update) return Gate::InsideProgram;
@@ -144,7 +144,8 @@ KilnResult write_status(KilnQueryWaterWriteResult* out, uint32_t status) {
 }
 
 // A game call faulted or answered what Kiln does not know: the water may have changed in part. This call says FAULT,
-// every later one is KILN_ERR_UNAVAILABLE.
+// every later one is KILN_ERR_UNAVAILABLE. Safety: every game call here goes through seh.cpp's guards (a fault is caught,
+// never a crash of Kiln's own code), and this is where each guarded fault ends.
 KilnResult write_fault(KilnQueryWaterWriteResult* out, KilnOwner owner, const char* what, unsigned long code) {
     char why[128];
     std::snprintf(why, sizeof why, "%s (0x%08lx)", what, code);
@@ -163,8 +164,8 @@ bool begin_write(KilnQueryWaterWriteResult* out) {
     return true;
 }
 
-// The gate for a write. KILN_OK with *handle set: go on (one call of the step's budget taken). KILN_OK with *handle
-// NULL: out holds a refusal (NOT_READY, BUDGET). Anything else is the call's result.
+// The gate for a write. KILN_OK with *handle set: go on. KILN_OK with *handle NULL: out holds a refusal (NOT_READY).
+// Anything else is the call's result. No calls are counted: every write the gate lets through goes to the game.
 KilnResult open_write(KilnOwner owner, KilnQueryWaterWriteResult* out, void** handle) {
     *handle = nullptr;
     switch (gate_thread()) {
@@ -181,8 +182,6 @@ KilnResult open_write(KilnOwner owner, KilnQueryWaterWriteResult* out, void** ha
         case Gate::Faulted: return write_fault(out, owner, "reading the server's water simulation faulted", 0);
         default: break;
     }
-    if (!g_write_budget.admit(c.session, c.step, 1)) return write_status(out, KILN_QUERY_WATER_WRITE_BUDGET);
-    g_write_budget.charge(1);
     *handle = resource;
     return KILN_OK;
 }
@@ -275,8 +274,8 @@ void water_ready() {
     }
     g_cell = probe.cell;
     g_write_on.store(true, std::memory_order_release);
-    logf(KILN_LOG_INFO, "queries: water writes on (Add, Remove, ClearBox between the server's updates; cell %.3f m; at most %u calls a step, radius %.0f m)",
-         static_cast<double>(g_cell), KILN_QUERY_WATER_WRITES_PER_STEP, KILN_QUERY_WATER_MAX_RADIUS);
+    logf(KILN_LOG_INFO, "queries: water writes on (Add, Remove, ClearBox between the server's updates; cell %.3f m)",
+         static_cast<double>(g_cell));
 }
 
 void water_world_closed() { g_server.store(nullptr, std::memory_order_release); }
@@ -302,7 +301,6 @@ KilnResult KILN_CALL t_water(KilnOwner owner, const KilnQueryWaterRequest* req, 
         case Gate::Faulted: water_off("reading the server's water simulation faulted"); return KILN_ERR_UNAVAILABLE;
         default: break;
     }
-    if (!g_budget.admit(c.session, c.step, water_probes_max(req->max_rise))) return refuse(out, KQW_STR("BudgetExceeded"));
     if (!frame_charge(owner, 1)) return refuse(out, KQW_STR("FrameBudget"));
     const int64_t x = water_fixed(req->at.x), z = water_fixed(req->at.z);
     unsigned long code = 0;
@@ -311,7 +309,6 @@ KilnResult KILN_CALL t_water(KilnOwner owner, const KilnQueryWaterRequest* req, 
         uint8_t inside = 0;
         return seh_water(g_inside, resource, position, &inside, &code) ? inside != 0 : -1;
     });
-    g_budget.charge(level.probes);
     if (level.fault) {
         char why[96];
         std::snprintf(why, sizeof why, "the game's in-water test faulted (0x%08lx)", code);

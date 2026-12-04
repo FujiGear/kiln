@@ -174,7 +174,9 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
  * its level search), asked at `at` and, with max_rise above 0, up from there in 0.25 m steps to at.y + max_rise, the
  * last step halved four times (about 2 cm). The water writes are below (since 0.2.0-dev.32.17). */
 #define KILN_QUERY_WATER_MAX_RISE 16.0        /* metres */
-#define KILN_QUERY_WATER_PROBES_PER_STEP 4096u /* in-water tests per server step, every caller together */
+#define KILN_QUERY_WATER_PROBES_PER_STEP 4096u /* no longer a limit: until 0.2.0-dev.32.17 the in-water tests per server
+                                                  step, every caller together; Kiln counts none now (kept so code that
+                                                  names it still builds) */
 
 typedef struct KilnQueryWaterRequest { /* 40 bytes */
     uint32_t size;     /* sizeof(KilnQueryWaterRequest) */
@@ -191,7 +193,7 @@ typedef struct KilnQueryWaterResult { /* 48 bytes */
     uint32_t surface;  /* 1: the surface is within max_rise above `at` (depth is its height); 0 with wet and max_rise:
                           the water goes on above at.y + max_rise (depth = max_rise) */
     double depth;      /* metres from `at` up to the surface; 0 when dry or when max_rise is 0 */
-    uint32_t probes;   /* in-water tests this answer took (of the step's KILN_QUERY_WATER_PROBES_PER_STEP) */
+    uint32_t probes;   /* in-water tests this answer took */
     uint32_t reserved;
 } KilnQueryWaterResult;
 
@@ -201,12 +203,10 @@ typedef struct KilnQueryWaterResult { /* 48 bytes */
  * own: Kiln.Build's water edits call them after their base and zone rules; these calls apply no such rule and skip
  * the game's own protected-area and permission checks. Amounts are units of 1/256 of a 0.5 m cell (0.125 m3). Water
  * written here is the game's: it flows, drains into soil and is saved only where the game saves water (bases and Kiln's
- * save regions). Capability "queries.water_write" (a sigdb feature). */
+ * save regions). Kiln puts no cap on a radius, an amount or a box and counts no calls a step: a large write is the
+ * game's work (its fill grows with the radius cubed; when the game runs out of room, Add answers NO_MEMORY). Capability
+ * "queries.water_write" (a sigdb feature). */
 #define KILN_QUERY_WATER_UNITS_PER_CELL 256u
-#define KILN_QUERY_WATER_MAX_RADIUS 8.0        /* metres: the game's fill queue grows with the radius cubed */
-#define KILN_QUERY_WATER_MAX_UNITS 262144u     /* one call: 1024 cells (128 m3) */
-#define KILN_QUERY_WATER_MAX_BOX 128.0         /* metres: clear_box's X and Z sides, as asked */
-#define KILN_QUERY_WATER_WRITES_PER_STEP 256u  /* write calls per server step, every caller together */
 #define KILN_QUERY_WATER_F_SPHERE 1u           /* water_add: the game's sphere pour (the radius at most a sphere's that holds the units) */
 
 /* KilnQueryWaterWriteResult.status */
@@ -216,7 +216,8 @@ typedef struct KilnQueryWaterResult { /* 48 bytes */
                                                 or the game's water is not running */
 #define KILN_QUERY_WATER_WRITE_NO_MEMORY 3u  /* water_add: the game had no memory for the fill */
 #define KILN_QUERY_WATER_WRITE_NOT_READY 4u  /* no server world, or the game has not updated its water in it yet */
-#define KILN_QUERY_WATER_WRITE_BUDGET 5u     /* the step's KILN_QUERY_WATER_WRITES_PER_STEP calls are used up */
+#define KILN_QUERY_WATER_WRITE_BUDGET 5u     /* reserved, never returned: Kiln counts no write calls a step (the number
+                                                stays so the codes after it keep theirs) */
 #define KILN_QUERY_WATER_WRITE_FAULT 6u      /* the game's call faulted or answered a code Kiln does not know: the water
                                                 may have changed in part; queries.water_write is off for the process */
 
@@ -224,15 +225,16 @@ typedef struct KilnQueryWaterWriteRequest { /* 48 bytes */
     uint32_t size;     /* sizeof(KilnQueryWaterWriteRequest) */
     uint32_t flags;    /* water_add: 0 or KILN_QUERY_WATER_F_SPHERE; water_remove: 0 */
     KilnVec3 at;       /* metres, finite and within the game's coordinate range (2^31 m) */
-    double radius;     /* metres: above 0, at most KILN_QUERY_WATER_MAX_RADIUS */
-    uint32_t units;    /* 1..KILN_QUERY_WATER_MAX_UNITS */
+    double radius;     /* metres: above 0 and finite as a float (the game takes an f32) */
+    uint32_t units;    /* at least 1; water_add at most INT32_MAX (the game reports what it added as an i32) */
     uint32_t reserved; /* 0 */
 } KilnQueryWaterWriteRequest;
 
 typedef struct KilnQueryWaterBoxRequest { /* 56 bytes */
     uint32_t size;     /* sizeof(KilnQueryWaterBoxRequest) */
     uint32_t reserved; /* 0 */
-    KilnVec3 min, max; /* metres, finite; min <= max on each axis; X and Z sides at most KILN_QUERY_WATER_MAX_BOX */
+    KilnVec3 min, max; /* metres, finite and within the game's coordinate range; min <= max on each axis; any size
+                          (clamped to the simulation's area) */
 } KilnQueryWaterBoxRequest;
 
 typedef struct KilnQueryWaterWriteResult { /* 80 bytes */
@@ -240,7 +242,7 @@ typedef struct KilnQueryWaterWriteResult { /* 80 bytes */
     uint32_t ok;       /* 1: status is KILN_QUERY_WATER_WRITE_DONE */
     uint32_t status;   /* KILN_QUERY_WATER_WRITE_* */
     uint32_t units;    /* water_add: units the game added; water_remove: units it removed; else 0 */
-    KilnStr reason;    /* empty when ok, else "Outside", "NotLoaded", "OutOfMemory", "WorldNotReady", "BudgetExceeded", "Faulted" */
+    KilnStr reason;    /* empty when ok, else "Outside", "NotLoaded", "OutOfMemory", "WorldNotReady", "Faulted" */
     KilnVec3 min, max; /* water_clear_box with DONE: the box clamped to the simulation's area, what the game cleared */
 } KilnQueryWaterWriteResult;
 
@@ -269,10 +271,11 @@ typedef struct KilnQueriesApi {
      * water: tick thread. KILN_OK with ok = 1: wet, surface and depth are the answer. KILN_OK with ok = 0 and a reason:
      * nothing is known. "WorldNotReady": no server world, or the game has not updated its water in it yet.
      * "OtherThread": the game updates its water on another thread than this one, so a read here could race it (a
-     * hosting game client may; ask from the server's own thread). "BudgetExceeded": the step's in-water tests are used
-     * up (a refused call takes none): ask next step. "FrameBudget": over `owner`'s strict frame-read budget (one read a
-     * call, as ray_voxels_by; owner 0 counts for nobody). KILN_ERR_INVALID_ARGUMENT: a request or result NULL or short,
-     * `at` not finite or out of range, max_rise outside 0..KILN_QUERY_WATER_MAX_RISE, reserved not 0.
+     * hosting game client may; ask from the server's own thread). "BudgetExceeded": no longer answered since
+     * 0.2.0-dev.32.17 (Kiln counts no in-water tests; an older Kiln meant "ask next step"). "FrameBudget": over
+     * `owner`'s strict frame-read budget (one read a call, as ray_voxels_by; owner 0 counts for nobody).
+     * KILN_ERR_INVALID_ARGUMENT: a request or result NULL or short, `at` not finite or out of range, max_rise outside
+     * 0..KILN_QUERY_WATER_MAX_RISE, reserved not 0.
      * KILN_ERR_WRONG_THREAD: not the tick thread; with reason "InsideProgram" inside a Kiln world program's update, a
      * wrap stage or a system hook (the world is mid-step). KILN_ERR_UNAVAILABLE: "queries.water" is off (not on this
      * build, or the game's test faulted: off for the process). */
@@ -280,9 +283,9 @@ typedef struct KilnQueriesApi {
     /* ---- since 0.2.0-dev.32.17. Check header.size before calling them. ----
      * Water writes (above): tick thread, under the same gate as water (the tick thread must be the thread the game
      * updates its water on, between two updates). KILN_OK: status says what happened (ok = 1 only for DONE); the
-     * refusals NOT_READY, BUDGET and OUTSIDE make no game call. KILN_ERR_INVALID_ARGUMENT: a request or result NULL or
-     * short, a number not finite or out of range, reserved or an unknown flag set, a box's min above its max or a side
-     * over KILN_QUERY_WATER_MAX_BOX. KILN_ERR_WRONG_THREAD: not the tick thread; reason "InsideProgram" inside a Kiln
+     * refusals NOT_READY and OUTSIDE make no game call. KILN_ERR_INVALID_ARGUMENT: a request or result NULL or short, a
+     * number not finite or out of range (above), reserved or an unknown flag set, a box's min above its max.
+     * KILN_ERR_WRONG_THREAD: not the tick thread; reason "InsideProgram" inside a Kiln
      * world program's update, a wrap stage, a system hook or the game's update; reason "OtherThread" when the game
      * updates its water on another thread. KILN_ERR_UNAVAILABLE: "queries.water_write" is off (not on this build, or a
      * write faulted earlier in this process).

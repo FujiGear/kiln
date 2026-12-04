@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 // kiln.queries water's logic on the host (water_core.h): the request's checks, the level search over a fake water
-// surface (Town Portals 2.0.4's 0.25 m steps and four halvings), a fault mid-search, and the per-step test budget.
-// Water writes (since 0.2.0-dev.32.17): the requests' checks (the radius cap, the units, the box), the box clamped to
-// the simulation's area checked against the game's own clamp (ClearBox, decompiled), and Add's answers mapped.
+// surface (Town Portals 2.0.4's 0.25 m steps and four halvings) and a fault mid-search.
+// Water writes (since 0.2.0-dev.32.17): the requests' checks (no cap on the radius, the units or the box: only what the
+// game's types need), the box clamped to the simulation's area checked against the game's own clamp (ClearBox,
+// decompiled), and Add's answers mapped.
+#include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <initializer_list>
 #include <string>
@@ -50,10 +53,6 @@ void requests() {
     CHECK(!kq::valid_water_request(&b));
     b = r, b.max_rise = 0;
     CHECK(kq::valid_water_request(&b));
-    CHECK(kq::water_probes_max(0) == 1);
-    CHECK(kq::water_probes_max(1) == 1 + 4 + 4);
-    CHECK(kq::water_probes_max(KILN_QUERY_WATER_MAX_RISE) == 1 + 64 + 4);
-    CHECK(kq::water_probes_max(0.1) == 1 + 1 + 4);
     CHECK(kq::water_fixed(1.5) == (int64_t(3) << 31) && kq::water_fixed(-2.0) == -(int64_t(2) << 32));
 }
 
@@ -65,7 +64,15 @@ auto surface(double s, int* calls = nullptr) {
     };
 }
 
+// The most in-water tests one search can take: `at`, the steps up to max_rise, the halvings. (The result's `probes`; no
+// longer a budget's admission since 0.2.0-dev.32.17.)
+uint32_t worst_probes(double max_rise) {
+    if (!(max_rise > 0)) return 1;
+    return 1 + static_cast<uint32_t>(std::ceil(max_rise / kq::kWaterStep)) + kq::kWaterHalvings;
+}
+
 void levels() {
+    CHECK(worst_probes(0) == 1 && worst_probes(1) == 1 + 4 + 4 && worst_probes(KILN_QUERY_WATER_MAX_RISE) == 1 + 64 + 4);
     // dry at `at`
     auto l = kq::water_level(4, surface(-1));
     CHECK(!l.wet && !l.surface && l.depth == 0 && l.probes == 1 && !l.fault);
@@ -83,12 +90,12 @@ void levels() {
     // a reach that is no whole number of steps: the last step stops at max_rise
     l = kq::water_level(0.6, surface(0.55));
     CHECK(l.wet && l.surface && l.depth <= 0.55 && 0.55 - l.depth < 0.1 / 16 + 1e-9);
-    CHECK(l.probes <= kq::water_probes_max(0.6));
-    // the worst case is what water_probes_max says
+    CHECK(l.probes <= worst_probes(0.6));
+    // the worst case is what worst_probes says
     for (double s : {0.01, 0.24, 0.26, 3.33, 15.99, 16.0, 40.0}) {
         int calls = 0;
         l = kq::water_level(KILN_QUERY_WATER_MAX_RISE, surface(s, &calls));
-        CHECK(int(l.probes) == calls && l.probes <= kq::water_probes_max(KILN_QUERY_WATER_MAX_RISE));
+        CHECK(int(l.probes) == calls && l.probes <= worst_probes(KILN_QUERY_WATER_MAX_RISE));
     }
     // a fault: the search stops at once
     int n = 0;
@@ -96,20 +103,6 @@ void levels() {
     CHECK(l.fault && l.probes == 3);
     l = kq::water_level(4, [](double) { return -1; });
     CHECK(l.fault && !l.wet && l.probes == 1);
-}
-
-void budget() {
-    kq::WaterBudget b(100);
-    CHECK(b.admit(1, 10, 69));
-    b.charge(69);
-    CHECK(!b.admit(1, 10, 69));  // 69 + 69 > 100
-    CHECK(b.admit(1, 10, 31));
-    b.charge(5);
-    CHECK(b.used() == 74);
-    CHECK(b.admit(1, 11, 69) && b.used() == 0);  // a new step
-    b.charge(69);
-    CHECK(b.admit(2, 11, 69) && b.used() == 0);  // a new world
-    CHECK(!b.admit(2, 12, 101));                 // never fits
 }
 
 // ---- water writes (since 0.2.0-dev.32.17) ----------------------------------------------------------------------------
@@ -135,24 +128,32 @@ void write_requests() {
     CHECK(!kq::valid_water_write(&b, true));
     b = r, b.reserved = 1;
     CHECK(!kq::valid_water_write(&b, true));
-    // the radius: above 0, at most the cap (the game's queue grows with its cube)
-    b = r, b.radius = KILN_QUERY_WATER_MAX_RADIUS;
-    CHECK(kq::valid_water_write(&b, true));
-    b = r, b.radius = KILN_QUERY_WATER_MAX_RADIUS + 0.001;
+    // the radius: above 0, no cap (the old 8 m one is gone: a large radius is the game's work); only a float value
+    for (double big : {8.001, 64.0, 1000.0, 1e6, static_cast<double>(FLT_MAX)}) {
+        b = r, b.radius = big;
+        CHECK(kq::valid_water_write(&b, true) && kq::valid_water_write(&b, false));
+    }
+    b = r, b.radius = static_cast<double>(FLT_MAX) * 2;  // no float value: converting it to the game's f32 is undefined
     CHECK(!kq::valid_water_write(&b, true) && !kq::valid_water_write(&b, false));
+    b = r, b.radius = INFINITY;
+    CHECK(!kq::valid_water_write(&b, true));
     b = r, b.radius = 0;
     CHECK(!kq::valid_water_write(&b, true));
     b = r, b.radius = -1;
     CHECK(!kq::valid_water_write(&b, false));
     b = r, b.radius = NAN;
     CHECK(!kq::valid_water_write(&b, true));
-    // the units: 1..the cap
+    // the units: at least 1, no cap (the old 262,144 one is gone); Add's fit the i32 the game reports them in
     b = r, b.units = 0;
     CHECK(!kq::valid_water_write(&b, true));
-    b = r, b.units = KILN_QUERY_WATER_MAX_UNITS;
-    CHECK(kq::valid_water_write(&b, true));
-    b = r, b.units = KILN_QUERY_WATER_MAX_UNITS + 1;
-    CHECK(!kq::valid_water_write(&b, false));
+    b = r, b.units = 262145;
+    CHECK(kq::valid_water_write(&b, true) && kq::valid_water_write(&b, false));
+    b = r, b.units = static_cast<uint32_t>(INT32_MAX);
+    CHECK(kq::valid_water_write(&b, true) && kq::valid_water_write(&b, false));
+    b = r, b.units = static_cast<uint32_t>(INT32_MAX) + 1u;
+    CHECK(!kq::valid_water_write(&b, true) && kq::valid_water_write(&b, false));
+    b = r, b.units = UINT32_MAX;
+    CHECK(kq::valid_water_write(&b, false));
     // the sphere flag is Add's only; no other flag
     b = r, b.flags = KILN_QUERY_WATER_F_SPHERE;
     CHECK(kq::valid_water_write(&b, true) && !kq::valid_water_write(&b, false));
@@ -190,13 +191,13 @@ void box_requests() {
     CHECK(!kq::valid_water_box(&b));
     b = breq({1, 1, 1}, {1, 1, 1});  // a point is a box
     CHECK(kq::valid_water_box(&b));
-    // X and Z sides at most the cap; Y is the area's
-    b = breq({0, -5000, 0}, {KILN_QUERY_WATER_MAX_BOX, 5000, KILN_QUERY_WATER_MAX_BOX});
+    // any size (the old 128 m cap on X and Z is gone): the clamp to the area keeps the game's walk inside it
+    b = breq({0, -5000, 0}, {128.5, 5000, 1});
     CHECK(kq::valid_water_box(&b));
-    b = breq({0, 0, 0}, {KILN_QUERY_WATER_MAX_BOX + 0.5, 1, 1});
-    CHECK(!kq::valid_water_box(&b));
-    b = breq({0, 0, 0}, {1, 1, KILN_QUERY_WATER_MAX_BOX + 0.5});
-    CHECK(!kq::valid_water_box(&b));
+    b = breq({0, 0, 0}, {1, 1, 128.5});
+    CHECK(kq::valid_water_box(&b));
+    b = breq({-2e9, -2e9, -2e9}, {2e9, 2e9, 2e9});  // the whole coordinate range
+    CHECK(kq::valid_water_box(&b));
     b = breq({0, NAN, 0}, {1, 1, 1});
     CHECK(!kq::valid_water_box(&b));
     b = breq({0, 0, 0}, {1, 1, INFINITY});
@@ -306,7 +307,8 @@ void add_answers() {
     CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_NOT_LOADED)) == "NotLoaded");
     CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_NO_MEMORY)) == "OutOfMemory");
     CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_NOT_READY)) == "WorldNotReady");
-    CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_BUDGET)) == "BudgetExceeded");
+    // BUDGET (5) is reserved and never answered: no reason string of its own
+    CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_BUDGET)) == "Faulted");
     CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_FAULT)) == "Faulted");
 }
 
@@ -315,7 +317,6 @@ void add_answers() {
 int main() {
     requests();
     levels();
-    budget();
     write_requests();
     box_requests();
     clamps();
