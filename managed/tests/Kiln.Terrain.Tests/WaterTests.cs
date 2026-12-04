@@ -263,6 +263,33 @@ public sealed class WaterTests
     }
 
     [Fact]
+    public async Task A_failed_job_waits_for_joined_water_patches_before_constructing_rollback()
+    {
+        using var kiln = Start(out var f);
+        var due = new TaskCompletionSource(); f.WaitTask = due.Task;
+        BuildJob job = null!;
+        Task<WaterResult>? water = null;
+        using var handler = kiln.Run(() => Events.On<BuildEditingEvent>(e =>
+        {
+            if (e.Kind != BuildEditKind.Write || e.Label != "water rollback") return;
+            water = Water.Fill(Box with { SizeX = 2 }, new() { Actor = job.Options.Actor, Transaction = job.Options.Transaction });
+            e.Cancel();
+        }));
+        kiln.Run(() =>
+        {
+            Build.ConfigureJobs(new() { CellsPerTick = 2, MinimumTicksPerSecond = 0 });
+            job = Build.StartJob(Box with { SizeY = 1 }, (_, _) => Voxel.Of(3), new() { Actor = new(94012), Label = "water rollback" });
+        });
+        kiln.Step();
+        Assert.NotNull(water); Assert.False(water.IsCompleted);
+        kiln.Run(() => due.SetResult());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => water);
+        kiln.StepUntil(() => job.Completed.IsCompleted, 30);
+        Assert.True(job.Completed.Result.RollbackComplete, job.Completed.Result.Reason);
+        Assert.True(f.Wet.Values.Sum(x => (int)x) == 0, "error rollback omitted the water appended after its construction");
+    }
+
+    [Fact]
     public async Task A_transaction_cannot_commit_while_a_water_edit_is_waiting()
     {
         using var kiln = Start(out var f);
