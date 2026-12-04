@@ -90,7 +90,7 @@ namespace DocSnippets.docs_services_map_5
     {
         public async Task Run()
         {
-#line 250 "docs/kiln/services/map.md"
+#line 254 "docs/kiln/services/map.md"
 // a server-only mod (side "server")
 MapActions.Handle("place-altar", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.place")),
     r => MapActionResult.Done("A Flame Altar was placed"));
@@ -116,7 +116,7 @@ namespace DocSnippets.docs_services_map_6
     {
         public async Task Run()
         {
-#line 320 "docs/kiln/services/map.md"
+#line 324 "docs/kiln/services/map.md"
 var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
 [
     new MapMenuEntry("Teleport here")
@@ -147,7 +147,7 @@ namespace DocSnippets.docs_services_map_7
     {
         public async Task Run()
         {
-#line 366 "docs/kiln/services/map.md"
+#line 370 "docs/kiln/services/map.md"
 var opened = await Map.Open();
 if (opened.Ok)
 {
@@ -171,7 +171,7 @@ namespace DocSnippets.docs_services_map_8
     {
         public async Task Run()
         {
-#line 400 "docs/kiln/services/map.md"
+#line 404 "docs/kiln/services/map.md"
 if (MapFog.CanRead && MapFog.Read(here, 256) is { } near)   // on the game's main thread
     Log.Info($"explored round you: {near.ExploredFraction():P0}");
 
@@ -189,7 +189,7 @@ namespace DocSnippets.docs_services_map_9
     {
         public async Task Run()
         {
-#line 442 "docs/kiln/services/map.md"
+#line 446 "docs/kiln/services/map.md"
 if (!Map.CanSetZoomSteps) return;
 var steps = Map.SetZoomSteps(0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f);   // farther out and closer in than the game's
 // keep it while the mod wants them: steps.Dispose() (or the mod's unload) gives the game's own steps back
@@ -211,7 +211,7 @@ namespace DocSnippets.docs_services_map_10
     {
         public async Task Run()
         {
-#line 462 "docs/kiln/services/map.md"
+#line 466 "docs/kiln/services/map.md"
 if (!MapGameMarkers.RulesAvailable) return; // MapGameMarkers.RulesUnavailableReason says why (also guards the rows)
 var rules = MapGameMarkers.SetRules(
     MapGameMarkerRule.Hide(chestType),                              // types of the game's icon catalog (Markers.Icons)
