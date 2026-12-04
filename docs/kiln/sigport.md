@@ -138,7 +138,9 @@ a clear warning line (`warning: must-port ... (warning only)`): the check passes
 build can still be verified. The first three are kiln.build's save-region callers: `build/RetSaveRegionsWorldSave`
 (fail: without it every caller gets Kiln's save boxes, [build.md](services/build.md#limits)), and
 `build/RetSaveRegionsBaseZones` and `build/RetSaveRegionsBaseQuery` (warn: without them kiln.build warns at every
-start, and the world save alone still gets the boxes; since 0.2.0-dev.30.9).
+start, and the world save alone still gets the boxes; since 0.2.0-dev.30.9). `build/WaterSaveRecord` (warn: the
+world save's water save of one record; without it the water inside Kiln's save boxes is lost at every restart, their
+terrain kept; since 0.2.0-dev.32.18).
 
 | Where | What fails (a `fail` name) | A `warn` name |
 |---|---|---|

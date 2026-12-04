@@ -540,6 +540,27 @@ the build-zone publisher: until BuildZoneSystem's own step publishes again, ever
 build zone. Water per record: a record outside the water simulation area is skipped with a debug line; an allocation
 failure fails the whole save ("[server] Serialization of 'Water' failed", result 0x11).
 
+**Water per record** (server 27054986 `d6037fd6…`; capstone, Ghidra; lab 2026-12-04, kw-lab) **[dis, lab]**. The world
+save calls the record water save (`0x8f6900`, sigdb `build/WaterSaveRecord`; `0x8e69f0` / `0x8f6e90` on the other
+servers, C `0x1160b60` / `0x118e4c0` / `0x118efa0` / `0x118e520`) once per entry, after its voxel blob, with
+`(blob, &count, box, sim)`, `box` the entry's float bounds copied to a 16-byte aligned stack slot. It moves the box by the
+simulation's origin and saves (`0x8f8f40`) the columns from `floor(2 min)`, `trunc(2 (max - min))` of them a side, under a
+12-byte header {width, height, depth}. The record itself keeps its bounds as six i32 half metres: `0x6fccd0` writes
+`trunc(2 v ± 0.5)` (rounded half away from zero), `0x6fcec0` reads them back as `i * 0.5`. The load (`0x7ca9a0` ->
+`0x8d0540` -> `0x8d0240`, version 4: `0x8d4110` -> `0x8a4050`) counts the columns from those read-back bounds the same
+way, and a header whose width x depth differs logs "[Water] Water savegame size does not mach column count." (with
+"Savegame size" = the header's, "Column count" = the load's) and fails the record ("Failed to load water from savegame.
+( corrupt data )"); the voxel blob, read with no bounds, still loads. So:
+- a Kiln box (bounds 0.05 m inside its chunks) saved 31 columns a chunk side and its load wanted 32 (lab: 961/1024,
+  1953/2048, 2945/3072, 3969/4096): its water was dropped at every load, its terrain kept. Since kw-lab kiln.build's
+  hook on `build/WaterSaveRecord` hands the save of exactly a Kiln box's bounds the box's chunk bounds, which are what
+  the load reads back;
+- a base whose bounds lie on a half cell (a Flame Altar's zone centre sits 0.25 m off the grid: lab altar placed at
+  3640, 1171, centre 3640.25, 1171.25, zone 3620.25..3660.25) saves its columns from `floor(7240.5)` = 7240 and loads them
+  from 7241: the same count, so no error, but the water comes back one column (0.5 m) further along each such axis. A
+  6 x 6 stone basin in it kept 25 of 36 columns' water (lab 69.3% and 70.0%, then level). That is the game's own save,
+  Kiln or not.
+
 **Flame Altars in the world list.** The world-selection / base-sharing loca record has `flameAltars` (`+0x40`) and
 `noFlameAltarSavegameHeader`; the count shown follows the save's records (kiln#136: 1 altar + 20 Kiln boxes showed 21;
 2 + 39 showed 41) [player]. The code that counts them was not traced; no record kind or flag that saves terrain without

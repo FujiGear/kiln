@@ -345,9 +345,12 @@ gets it, because the game clamps each side of a box only once, and a box wholly 
 clients 26430625, 27054636, 27063612 and 27093864 (a hosted game; the client uses the same file)
 ([evidence](../../re/world.md#water-writes-kilnqueries-since-020-dev3218)).
 
-**Not checked** in a game yet: every write (static analysis of the game and host tests only), the sphere pour
-(`KILN_QUERY_WATER_F_SPHERE`: the game's own sphere pours take another route to the same fill code), and how soon
-players see the change.
+**Checked in a lab** (dedicated server 27054986, through Kiln.Build): Add, Remove and ClearBox read back through
+`water` as reported (a large Add on a dry floor stacks in one column and loses some as the pile falls: 20 cells at
+0.5 m read back 11.4); a radius under 0.25 m reaches no column (Add and Remove change nothing and answer OK, so Kiln.Build
+raises it to 0.25 m); the sphere pour (`KILN_QUERY_WATER_F_SPHERE`) added only 2 or 3 of 10 cells and once left them
+unsimulated, so Kiln.Build does not use it. **Not checked:** `NotLoaded` (the dedicated server kept every chunk the lab
+reached active) and how soon players see the change.
 
 ## What the hit does not say
 
