@@ -205,7 +205,7 @@ void box_requests() {
 
 // The game's ClearBox (server 27054986 0x8f1a20 and its core 0x8f10e0, decompiled): the box made relative to the area
 // in floats, each side clamped once (min up to 0, max down to size * cell), then cells floor(min / cell) up to
-// ceil(max / cell) walked with an unsigned count. Returns that count's sign per axis: false when a count would wrap.
+// ceil(max / cell) walked with an unsigned count. False when the clamped box is inverted or a count would wrap.
 bool game_walk_ok(const kq::WaterArea& a, const float box[8]) {
     for (int i = 0; i < 3; ++i) {
         const float o = static_cast<float>(a.origin[i]) * a.cell;
@@ -216,6 +216,7 @@ bool game_walk_ok(const kq::WaterArea& a, const float box[8]) {
         const float s = static_cast<float>(a.size[i]) * a.cell;
         if (lo <= 0.0f) lo = 0.0f;
         if (s <= hi) hi = s;
+        if (lo > hi) return false;  // the clamped box inverted: what the count is made from
         const double first = std::floor(static_cast<double>(lo) / a.cell), last = std::ceil(static_cast<double>(hi) / a.cell);
         if (last < first) return false;
     }
@@ -269,6 +270,22 @@ void clamps() {
                     }
                 }
     CHECK(accepted > 0 && refused > 0);
+    // a cell size whose products round (no build has one; the guard holds for any): slivers a hair inside an edge,
+    // where the game's float sums can put the clamped min past the max
+    int slivers = 0;
+    for (float cell : {0.3f, 0.1f, 0.7f, 0.33f})
+        for (int32_t o : {-10239, 12345, 20479, -77})
+            for (uint32_t size : {20480u, 1000u, 7777u}) {
+                const kq::WaterArea odd{{o, o, o}, {size, size, size}, cell};
+                const double start = -static_cast<double>(o) * cell, end = (static_cast<double>(size) - o) * cell;
+                for (double edge : {start, end})
+                    for (double d = -0.01; d <= 0.01; d += 0.00037)
+                        if (kq::water_clamp_box(odd, {edge + d, start + 1, start + 1}, {edge + d + 1e-6, start + 2, start + 2}, &c)) {
+                            ++slivers;
+                            CHECK(game_walk_ok(odd, c.box));
+                        }
+            }
+    CHECK(slivers > 0);
     // an area that cannot be one: off
     CHECK(!kq::water_area_ok({{0, 0, 0}, {0, 10, 10}, 0.5f}));
     CHECK(!kq::water_area_ok({{0, 0, 0}, {10, 10, 10}, 0.0f}));
