@@ -169,7 +169,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_boot.h `KilnBootApiV1.stop_start` @96 `0.2.4` — Appended (0.2.0-dev.29); check header.size before calling.
 
 ## services/kiln_build.h — service `kiln.build`
-### KilnBuildApi — 224 bytes
+### KilnBuildApi — 232 bytes
 - kiln_build.h `KilnBuildApi.status` @8 — any thread
 - kiln_build.h `KilnBuildApi.grid` @16 — Grid geometry.
 - kiln_build.h `KilnBuildApi.ready` @24 — KILN_OK when every streaming tile under the box is loaded.
@@ -197,7 +197,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.prop_place_by` @200 `0.2.33`
 - kiln_build.h `KilnBuildApi.prop_remove_by` @208 `0.2.33`
 - kiln_build.h `KilnBuildApi.break_box_by` @216 `0.2.33`
-- kiln_build.h `KilnBuildApi.zone_query` `upcoming` — since 0.2.0-dev.32.17 at offset 224 (check header.size; feature build.placement): the game's own...
+- kiln_build.h `KilnBuildApi.zone_query` @224 `upcoming` — since 0.2.0-dev.32.17 at offset 224 (check header.size; feature build.placement): the game's own...
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes
