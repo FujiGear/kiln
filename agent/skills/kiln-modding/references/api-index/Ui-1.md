@@ -38,6 +38,31 @@ enum: Append, Replace
 - `Count { get; init; } -> int` — The number shown next to it, a picture, not inventory; a negative count shows as 0.
 - `Item { get; init; } -> ItemId` — The item the row shows.
 
+## BuildCursor `upcoming` — A mod's target for the game's own building cursor: while a session has one, the hammer's shapes and a held prop are placed at that world position and surface normal...
+- `static Available { get; } -> bool` — Sessions can begin here (capability `client.build_cursor`).
+- `static Begin(BuildCursorOptions? options = null) -> BuildCursorSession` — Begins a building cursor session for the calling mod, without a target yet (the game's own hit is used until...
+- `const Capability = "client.build_cursor" -> string` — The capability row: available on a game client whose build has the game's cursor query verified (hooked at the first...
+
+## BuildCursorEnd `upcoming` — Why a building cursor session ended (`BuildCursorSession.Ended`).
+enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
+
+## BuildCursorOptions `upcoming` — How `BuildCursor.Begin` begins a session.
+- `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
+- `OnEnd { get; init; } -> Action<BuildCursorEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
+
+## BuildCursorSession `upcoming` — A building cursor session (`BuildCursor.Begin`): while it has a target, the game's building cursor aims there.
+- `Active { get; } -> bool` — It began and has not ended.
+- `Applied { get; } -> ulong` — The game's cursor steps that took this session's target so far (0 when it never began).
+- `ClearTarget() -> void` — Takes the target away: the game's own hit under the crosshair is used again; the session stays.
+- `DisplayName { get; } -> string` — Its name: `BuildCursorOptions.DisplayName`, else the mod's id.
+- `Dispose() -> void` — Ends the session (`BuildCursorEnd.Closed`); the game's own hit is used again.
+- `Ended { get; } -> BuildCursorEnd` — Why it ended; `BuildCursorEnd.None` while active or when it never began.
+- `Ok { get; } -> bool` — The session began.
+- `Reason { get; } -> string?` — Why it did not begin; null when `BuildCursorSession.Ok`.
+- `SetTarget(WorldPosition position, Vector3 normal) -> bool` — Aims the game's building cursor at `position`, standing on a surface facing `normal` (any length but zero; Kiln...
+- `Target { get; } -> WorldPosition?` — The target's world position while one is set; null otherwise (the game's own hit is used).
+- `TargetNormal { get; } -> Vector3?` — The target's surface normal (unit length) while one is set; null otherwise.
+
 ## Color — An RGBA colour.
 - `Color()`
 - `Color(byte R, byte G, byte B, byte A = 255)`

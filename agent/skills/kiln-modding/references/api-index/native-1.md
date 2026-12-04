@@ -244,6 +244,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client.h `KilnClientApi.building_input_status` @64 `0.2.12`
 - kiln_client.h `KilnClientApi.building_input_cancel` @72 `0.2.12`
 
+## services/kiln_client_build_cursor.h — service `kiln.client.build_cursor`
+### KilnClientBuildCursorApi — 40 bytes
+- kiln_client_build_cursor.h `KilnClientBuildCursorApi.begin` @8 `upcoming` — Begins the client's session for 'owner' in the live client world: *out_session (never 0).
+- kiln_client_build_cursor.h `KilnClientBuildCursorApi.set` @16 `upcoming` — Sets or clears the target of the caller's active session.
+- kiln_client_build_cursor.h `KilnClientBuildCursorApi.end` @24 `upcoming` — Ends the caller's active session with 'reason' (CLOSED, GAME_MENU or DEATH; another value is CLOSED).
+- kiln_client_build_cursor.h `KilnClientBuildCursorApi.status` @32 `upcoming` — The caller's session, active or ended (the newest ended one is kept): a copy.
+
 ## services/kiln_client_crosshair.h — service `kiln.client.crosshair`
 ### KilnClientCrosshairApi — 16 bytes
 - kiln_client_crosshair.h `KilnClientCrosshairApi.get` @8 `0.2.22` — The newest sample, copied into *out (out->size >= sizeof(KilnCrosshairHit)); *out_reason (may be NULL)...
@@ -463,24 +470,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_eml.h `KilnEmlApi.phase` @16 `0.2.0` — KILN_EML_*
 - kiln_eml.h `KilnEmlApi.state_json` @24 `0.2.0` — The run's result as JSON, the same text as \<game>/kiln/state/eml.json (format 1: mods[] with id, version...
 - kiln_eml.h `KilnEmlApi.stand_aside` @32 `0.2.0` — v2: reserve the startup data writer for a runtime that runs EML itself.
-
-## services/kiln_eml_archive.h — service `kiln.eml.archive`
-### KilnEmlArchiveApiV1 — 152 bytes
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.acquire` @8 `0.2.12` — Four-slot OFFSETS remain 8/16/24/32 (40-byte extent), NOT old call ABI.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.identity` @16 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.resource_json` @24 `0.2.12` — kiln.boot query grammar (boot_service.cpp:210-251): resource:\<lowercase canonical GUID>/\<8 hex qualified...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.release` @32 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.registry_metadata` @40 `0.2.12` — since sfi -- immutable read subset. limit=0: header only (types=[]). first/limit are ordered registry...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.find_resource` @48 `0.2.12` — since sfi -- find/read include finalized staged entries in this generation; list is reference-catalog...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.list_resources` @56 `0.2.12` — capacity/required in ELEMENTS; fixed sizeof(KilnAssetKey) stride.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.read_resource` @64 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.content_read_range` @72 `0.2.12` — Game-reference contents only, never new staged content or arbitrary files.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.list_contents` @80 `0.2.12` — Entire reference-catalog suffix from first, capacity/required in ELEMENTS, fixed sizeof(KilnContentHash)...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.value_decode` @88 `0.2.12` — since sfi -- stateless neutral-tree codecs; registry is an issued view.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.value_encode` @96 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.loaded_field` @104 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.attribute_catalog` @112 `0.2.12` — since sfi -- immutable metadata/calculation over caller-owned scalar bits. selector_json has its OWN...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.attribute_resolve` @120 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.attribute_evaluate` @128 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.error_copy` @136 `0.2.12` — since sfi -- pure immutable error transport, never IO/codec replay.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.error_release` @144 `0.2.12`

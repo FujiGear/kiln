@@ -63,6 +63,10 @@ public static unsafe partial class Gameplay
             ServiceCaps.LowerFeatures(Caps.Service, Caps.Features);
         }
         ReportProtect();
+        // gameplay.hammer_material is kiln-gameplay's own row while kiln.gameplay.hammer is here; without it, this one
+        if (HammerNative.T == null)
+            ServiceCaps.Static(HammerMaterials.Capability, false, CapabilityReason.ServiceOlder,
+                "kiln.gameplay.hammer is not loaded (a kiln-gameplay older than 0.2.0-dev.32.16)", Caps.Service);
         if (GameplayNative.RequestHooks(t) != null) return; // Native owns the live group rows and legacy aliases.
         ServiceCaps.Static(Caps.EntityEvents, EntityEventsAvailable, CapabilityReason.Faulted,
             "the entity hooks are off on this build (see kiln.log), or this kiln.gameplay has no entity events", Caps.Service, "gameplay.entities");

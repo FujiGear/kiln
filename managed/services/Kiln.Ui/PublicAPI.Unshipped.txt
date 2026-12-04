@@ -1,4 +1,31 @@
 #nullable enable
+Kiln.BuildCursor
+Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.Closed = 1 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.Death = 3 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.Fault = 6 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.GameMenu = 2 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.None = 0 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.Unloaded = 5 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.World = 4 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorOptions
+Kiln.BuildCursorOptions.BuildCursorOptions() -> void
+Kiln.BuildCursorOptions.DisplayName.get -> string?
+Kiln.BuildCursorOptions.DisplayName.init -> void
+Kiln.BuildCursorOptions.OnEnd.get -> System.Action<Kiln.BuildCursorEnd>?
+Kiln.BuildCursorOptions.OnEnd.init -> void
+Kiln.BuildCursorSession
+Kiln.BuildCursorSession.Active.get -> bool
+Kiln.BuildCursorSession.Applied.get -> ulong
+Kiln.BuildCursorSession.ClearTarget() -> void
+Kiln.BuildCursorSession.DisplayName.get -> string!
+Kiln.BuildCursorSession.Dispose() -> void
+Kiln.BuildCursorSession.Ended.get -> Kiln.BuildCursorEnd
+Kiln.BuildCursorSession.Ok.get -> bool
+Kiln.BuildCursorSession.Reason.get -> string?
+Kiln.BuildCursorSession.SetTarget(Kiln.WorldPosition position, System.Numerics.Vector3 normal) -> bool
+Kiln.BuildCursorSession.Target.get -> Kiln.WorldPosition?
+Kiln.BuildCursorSession.TargetNormal.get -> System.Numerics.Vector3?
 Kiln.EntityScreenNavEnd
 Kiln.EntityScreenNavEnd.ByMod = 4 -> Kiln.EntityScreenNavEnd
 Kiln.EntityScreenNavEnd.Closed = 1 -> Kiln.EntityScreenNavEnd
@@ -194,6 +221,7 @@ Kiln.WorldFaceStats.Frames.get -> long
 Kiln.WorldFaceStats.Frames.init -> void
 Kiln.WorldFaceStats.WorldFaceStats() -> void
 Kiln.WorldFaceStats.WorldFaceStats(bool Available, bool Depth, bool DepthLive, int Batches, int Faces, int Drawn, int Budget, int DepthWidth, int DepthHeight, long DepthFrames, long Frames, string! Detail, string! DepthDetail) -> void
+const Kiln.BuildCursor.Capability = "client.build_cursor" -> string!
 const Kiln.Render.FaceDepthCapability = "ui.world_faces.depth" -> string!
 const Kiln.Render.FacesCapability = "ui.world_faces" -> string!
 const Kiln.Render.MaxFacesPerBatch = 131072 -> int
@@ -209,6 +237,8 @@ override Kiln.WorldFaceOptions.Equals(object? obj) -> bool
 override Kiln.WorldFaceOptions.GetHashCode() -> int
 override Kiln.WorldFaceOptions.ToString() -> string!
 override Kiln.WorldFaceStats.GetHashCode() -> int
+static Kiln.BuildCursor.Available.get -> bool
+static Kiln.BuildCursor.Begin(Kiln.BuildCursorOptions? options = null) -> Kiln.BuildCursorSession!
 static Kiln.Render.CreateFaces(System.ReadOnlySpan<Kiln.WorldFace> faces, Kiln.WorldFaceOptions? options = null, string? displayName = null) -> Kiln.WorldFaceBatch!
 static Kiln.Render.FaceDepthAvailable.get -> bool
 static Kiln.Render.FaceStats.get -> Kiln.WorldFaceStats?

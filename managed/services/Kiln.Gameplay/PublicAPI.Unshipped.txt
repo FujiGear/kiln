@@ -1,1 +1,21 @@
 #nullable enable
+Kiln.HammerMaterialResult
+Kiln.HammerMaterialResult.<Clone>$() -> Kiln.HammerMaterialResult!
+Kiln.HammerMaterialResult.Deconstruct(out bool Ok, out string? Reason) -> void
+Kiln.HammerMaterialResult.Equals(Kiln.HammerMaterialResult? other) -> bool
+Kiln.HammerMaterialResult.HammerMaterialResult(bool Ok, string? Reason) -> void
+Kiln.HammerMaterialResult.Ok.get -> bool
+Kiln.HammerMaterialResult.Ok.init -> void
+Kiln.HammerMaterialResult.Reason.get -> string?
+Kiln.HammerMaterialResult.Reason.init -> void
+Kiln.HammerMaterials
+const Kiln.HammerMaterials.Capability = "gameplay.hammer_material" -> string!
+override Kiln.HammerMaterialResult.Equals(object? obj) -> bool
+override Kiln.HammerMaterialResult.GetHashCode() -> int
+override Kiln.HammerMaterialResult.ToString() -> string!
+static Kiln.HammerMaterialResult.operator !=(Kiln.HammerMaterialResult? left, Kiln.HammerMaterialResult? right) -> bool
+static Kiln.HammerMaterialResult.operator ==(Kiln.HammerMaterialResult? left, Kiln.HammerMaterialResult? right) -> bool
+static Kiln.HammerMaterials.Available.get -> bool
+static Kiln.HammerMaterials.Clear(Kiln.EntityId player) -> bool
+static Kiln.HammerMaterials.MaterialOf(Kiln.EntityId player) -> int?
+static Kiln.HammerMaterials.Set(Kiln.EntityId player, int cellId) -> Kiln.HammerMaterialResult!

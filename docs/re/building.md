@@ -784,3 +784,32 @@ through the boot back-end (applies `restart`: written into the bytes before the 
 resident resource would make them `now`. kiln.worldtables' own writers run after kiln.content's apply (kiln-content.dll loads and
 registers for resources-ready first), so a MaterialTweakBlock leaves out the fields a registry edit wrote
 (docs/kiln/services/worldtables.md "The materials registries"). The loot item is read-only: the boot back-end writes no references.
+
+## 9. The hammer's material (kiln.gameplay.hammer, since 0.2.0-dev.32.16) **[dis]**
+Where the cells of a hammer shape get their material, for `kiln.gameplay.hammer`
+([services/gameplay-hammer.md](../kiln/services/gameplay-hammer.md)). Static only (python capstone on read-only copies
+of servers 26430253, 27054986, 27094742 and clients 26430625, 27054636, 27063612, 27093864; the sigdb feature
+`gameplay.blueprint_material`, `sigdb/symbols/server.d/gameplay-hammer.json`, in both compositions: a host's server world
+runs the same code; checked by `tools/sigport/tests/test_gameplay_hammer.py` on each). Not yet observed in a running game.
+
+- **The placement:** `gameplay/PlaceBlueprint` (the building core's placement of a hammer shape; `gameplay.json`):
+  `rcx` = the building op, `rdx` = the placement record (the material item at `+0x1c`), `r8d` = the shape item. Its
+  prologue moves the op into `rsi` (`mov rsi, rcx`, pinned by `@gameplay/PlaceBlueprint.op`), and nothing writes `rsi`
+  again before the material load. The op's player is at `+gameplay/op.player` (`0x14c` on 26430625/26430253, `0x13c`
+  on the later builds).
+- **The material:** it finds the selected material item's `ItemInfo` (`r14`) and loads its voxel material
+  (`movzx eax, byte [r14 + gameplay/blueprint.material_id]`: `+0x454` on 26430625/26430253, `+0x458` on the later
+  builds), then keeps it in a local (`xor edi, edi; mov [rbp + disp32], al`, 8 bytes). The local is read once more, into
+  the voxel edit's stack argument just before its call (27054636: the read at `0x4945de`, stored at `[rsp + 0x30]`,
+  `call 0xa98980`): the material of the shape's cells.
+- **The other two reads** of the same item byte in `PlaceBlueprint`: `movzx edx, ...` into the lookup of the placement's
+  feedback (27054636: `call 0xeae040`, its record kept in the op's output: sound and particles), and `movzx eax, ...;
+  dec al; cmp al, 0x7e` (terrain id or not). Both stay the item's own.
+- **Where Kiln writes:** the link is the instruction after the load (`gameplay/PlaceBlueprintMaterial`: server
+  `0x225f75` on 26430253, `0x2297f5` on 27054986 and 27094742; client `0x48ea55` on 26430625, `0x494335` on 27054636
+  and 27063612, `0x494465` on 27093864): `xor edi, edi; mov [rbp + disp32], al`, relocatable, no branch into it. There
+  `eax` holds the material; Kiln replaces it with the placing player's (op + `gameplay/op.player`) material when a mod
+  set one, and only when the byte at `r14 + material_id` equals `eax` (it is that load). The cost was taken before from
+  the selected item, as Advanced Terrain Edit's Material Overlay does at the same instruction.
+- **Not verified without a live game:** how a shape of a terrain material (1..127) looks and behaves once placed
+  (digging it, its drops, its edges in a base); the feedback of a placement whose cells differ from the item.

@@ -40,6 +40,7 @@ GUIDES = {
     "Kiln.CreatureControl": ["docs/kiln/services/creature-control.md"],
     "Kiln.Eml": ["docs/kiln/services/eml-archive.md", "docs/kiln/services/eml-startup.md", "docs/kiln/services/eml-values.md"],
     "Kiln.Game": ["docs/kiln/typegen.md"],
+    "Kiln.Gameplay": ["docs/kiln/services/gameplay-hammer.md"],
     "Kiln.Items": ["docs/kiln/modding/item-costs.md", "docs/kiln/services/item-costs.md"],
     "Kiln.Network": ["docs/kiln/services/net-steam-messages.md"],
     "Kiln.PlayerAnim": ["docs/kiln/services/playeranim.md"],
@@ -47,6 +48,7 @@ GUIDES = {
     "Kiln.Terrain": ["docs/kiln/modding/terrain-tiles.md"],
     "Kiln.Testing": ["docs/kiln/modding/testing.md"],
     "Kiln.TestKit": ["docs/kiln/modding/unit-tests.md"],
+    "Kiln.Ui": ["docs/kiln/services/client-build-cursor.md"],
 }
 ATTRIBUTE = re.compile(r"\bRequiresCapability\s*\(\s*([^()]*?)\s*\)")
 CONSTANT = re.compile(r"\bconst\s+string\s+(\w+)\s*=\s*(\"(?:\\.|[^\"\\])*\")")

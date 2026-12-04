@@ -42,3 +42,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/gate_fields_test.cpp" -o "$out/gate_fields_test"
 "$out/gate_fields_test"
+# kiln.gameplay.hammer (since 0.2.0-dev.32.16): the per-player table, refusals, the lazy install, the link's lookup;
+# ASan/UBSan, then TSan for the link's lock-free reads
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$here/.." "$here/hammer_test.cpp" "$here/../hammer_core.cpp" -o "$out/hammer_test"
+"$out/hammer_test"
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread \
+    -I"$here/../../../core/abi" -I"$here/.." "$here/hammer_test.cpp" "$here/../hammer_core.cpp" -o "$out/hammer_test-tsan"
+"$out/hammer_test-tsan"

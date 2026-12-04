@@ -58,10 +58,12 @@
 #include "services/kiln_profile.h"
 #include "services/kiln_progress.h"
 #include "../../../plugins/compat/original_code_service.h"
+#include "client_build_cursor.h"
 #include "client_building_input.h"
 #include "client_crosshair.h"
 #include "client_game_input.h"
 #include "client_skill_input.h"
+#include "services/kiln_client_build_cursor.h"
 #include "services/kiln_client_crosshair.h"
 #include "services/kiln_client_game_input.h"
 #include "services/kiln_client_skill_input.h"
@@ -154,6 +156,8 @@ std::atomic<bool> g_game_input_service{false};  // kiln.client.game_input was av
 std::atomic<uint64_t> g_game_input_seen{0};     // game_input::generation() the row was last built from
 std::atomic<bool> g_skill_input_service{false};  // kiln.client.skill_input was available when the rows were built
 std::atomic<uint64_t> g_skill_input_seen{0};     // skill_input::generation() the row was last built from
+std::atomic<bool> g_build_cursor_service{false};  // kiln.client.build_cursor was available when the rows were built
+std::atomic<uint64_t> g_build_cursor_seen{0};     // build_cursor::generation() the row was last built from
 
 // ---- small helpers ----
 bool name_ok(std::string_view n) {
@@ -652,6 +656,38 @@ void refresh_skill_input() {
     });
 }
 
+// kiln.client.build_cursor (docs/kiln/services/client-build-cursor.md, since 0.2.0-dev.32.16): the game client only,
+// with the service running and its producer ready (hooked at the first begin) or hooked. Followed lock-free at every
+// registry call, as the crosshair row is, so a first begin's install, or its final failure (faulted), reaches the row.
+void set_build_cursor_locked(std::vector<Event>& ev) {
+    g_build_cursor_seen.store(build_cursor::generation(), std::memory_order_release);  // before the state it describes
+    const char* why = nullptr;
+    bool installed = false;
+    const bool producer = build_cursor::usable(&why, &installed);
+    const Verdict v =
+        !g_hooks ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "not started in safe idle: " + g_safe_idle}
+        : image().side != KILN_SIDE_CLIENT
+            ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "the building cursor belongs to a game client"}
+        : !g_build_cursor_service.load(std::memory_order_acquire)
+            ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.client.build_cursor did not start"}
+        : !producer ? Verdict{KILN_CAP_UNAVAILABLE,
+                              static_cast<uint32_t>(build_cursor::install_failed() ? KILN_CAP_REASON_FAULTED
+                                                                                   : KILN_CAP_REASON_SYMBOL_MISSING),
+                              why ? why : ""}
+        : installed ? Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "the building cursor's query is hooked"}
+                    : Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                              "the building cursor's query is ready on this build; it is hooked at the first begin"};
+    set_core_locked("client.build_cursor", kService, v.state, v.reason, v.text, "core", 0, ev);
+}
+void refresh_build_cursor() {
+    if (!g_rows_built.load(std::memory_order_acquire)) return;
+    if (build_cursor::generation() == g_build_cursor_seen.load(std::memory_order_acquire)) return;
+    op([&](std::vector<Event>& ev) {
+        set_build_cursor_locked(ev);
+        return 0;
+    });
+}
+
 // The tick hook faulted (or came back) since the rows were built: its rows follow.
 void refresh_tick() {
     refresh_tasks_pool();
@@ -659,6 +695,7 @@ void refresh_tick() {
     refresh_crosshair();
     refresh_game_input();
     refresh_skill_input();
+    refresh_build_cursor();
     if (!g_rows_built.load(std::memory_order_acquire) || !g_hooks) return;
     const uint8_t bits = tick_bits();
     if (bits == g_tick_seen.load(std::memory_order_acquire)) return;
@@ -1113,6 +1150,11 @@ void core_rows(bool hooks, bool verified, const std::string& safe_idle) {
             return s.name == KILN_CLIENT_SKILL_INPUT_SERVICE && s.available;
         }), std::memory_order_release);
         set_skill_input_locked(ev);
+        // kiln.client.build_cursor (set_build_cursor_locked; refresh_build_cursor follows the producer)
+        g_build_cursor_service.store(std::any_of(services.begin(), services.end(), [](const Svc& s) {
+            return s.name == KILN_CLIENT_BUILD_CURSOR_SERVICE && s.available;
+        }), std::memory_order_release);
+        set_build_cursor_locked(ev);
         // kiln.net's Steam peer-to-peer messages (docs/kiln/services/net-steam-messages.md). kiln-net.dll
         // reports the row itself (pending, available, or why Steam is missing); in safe idle it does not load, so the
         // core says why. Its "did not start" is service_dll's.
