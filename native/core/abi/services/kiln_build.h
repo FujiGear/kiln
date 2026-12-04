@@ -167,14 +167,15 @@ typedef struct KilnBuildProp {
     KilnEntity actor;
     KilnStr origin_mod;
     /* Since 0.2.0-dev.32.17, read when size covers it (a request of offsetof(KilnBuildProp, scale) bytes is the older
-     * record and places at the template's own size). One uniform factor for the prop's CurrentTransform scale; 0 = 1.
-     * Uniform because the game builds a prop's collider once, when the prop is made, from the scale's x alone (its INIT
-     * programs static_collider / static_collider_client), and its own scale_init sets x, y and z from one float
-     * (ScaleComponent.uniformScale, which Kiln sets too when the prop has one). Finite and above 0, else
-     * KILN_ERR_INVALID_ARGUMENT; a factor other than 1 needs the kiln.caps row build.prop_scale (else
-     * KILN_ERR_UNAVAILABLE). The game's save keeps no scale: the prop loads at its template's size after a restart. */
+     * record). The prop's absolute uniform scale, the one prop_info reads back; 0 = the template's own scale, untouched
+     * (a template may have its own, as 1.4). Uniform because the game builds a prop's collider once, when the prop is
+     * made, from the scale's x alone (its INIT programs static_collider / static_collider_client), and its own
+     * scale_init sets x, y and z from one float (ScaleComponent.uniformScale, which Kiln sets too when the prop has
+     * one). Finite and above 0, else KILN_ERR_INVALID_ARGUMENT (no upper limit: a huge scale is the caller's to judge);
+     * a value needs the kiln.caps row build.prop_scale (else KILN_ERR_UNAVAILABLE). The game's save keeps no scale:
+     * the prop loads at its template's own after a restart. */
     float scale;
-    uint32_t reserved;      /* 0 */
+    uint32_t reserved;      /* 0, else KILN_ERR_INVALID_ARGUMENT */
 } KilnBuildProp;
 
 typedef struct KilnBuildPropInfo {
@@ -348,7 +349,7 @@ typedef struct KilnBuildApi {
     KilnResult(KILN_CALL* shape)(const KilnBuildShape* shape, KilnBuildResult* result);
 
     /* ---- props (tick) ---- */
-    /* Places a prop. Since 0.2.0-dev.32.17 at KilnBuildProp.scale (one uniform factor; the caps row build.prop_scale). */
+    /* Places a prop. Since 0.2.0-dev.32.17 at KilnBuildProp.scale when it is not 0 (absolute; row build.prop_scale). */
     KilnResult(KILN_CALL* prop_place)(const KilnBuildProp* prop, KilnEntity* out);
     /* Destroys a prop (any non-player entity that is not a creature or villager). */
     KilnResult(KILN_CALL* prop_remove)(KilnEntity entity);
@@ -432,6 +433,7 @@ _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnB
                    sizeof(KilnBuildApi) == 224,
                "grid_for_session stays at 152; the owner members append at 184 (table 224 bytes, x64)");
 _Static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, maximum) == 72, "KilnBuildGridSpec layout");
-_Static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112, "KilnBuildProp: the scale appends at 104");
+_Static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112,
+               "KilnBuildProp: the scale appends at 104");
 #endif
 #endif

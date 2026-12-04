@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (kiln.build's prop scale: the layouts it reads from the build's reflection)
 // Props placed at a scale (since 0.2.0-dev.32.17, KilnBuildProp.scale, the kiln.caps row build.prop_scale).
-//   - The factor a place request asks for: one uniform float; the older 104-byte record and 0 mean the template's own
-//     size (1); anything not finite or not above 0 is refused.
+//   - The scale a place request asks for: one uniform float, absolute (the scale prop_info reads back); the older
+//     104-byte record and 0 leave the template's own scale untouched (a template may have its own, as 1.4); anything
+//     not finite or not above 0 is refused, and so is a reserved field that is not 0. No upper limit: mechanism, not
+//     policy (what a huge scale does is the calling mod's to judge).
 //   - Kiln's view of keen::WorldTransform (the CurrentTransform a prop is spawned with: props.cpp) and the place of
 //     keen::ecs::ScaleComponent.uniformScale, both checked against the build's reflection (kiln.types) by name. A view
 //     that differs, or a name the build lacks, turns off only build.prop_scale with the reason; nothing falls back to a
@@ -25,11 +27,13 @@
 
 namespace kb {
 
-// The factor `p` asks for in *out (1 = the template's own size). KILN_ERR_INVALID_ARGUMENT when it is not finite or
-// not above 0 (0 itself, a zeroed record, means 1).
+// The absolute scale `p` asks for in *out; 0 = the template's own, untouched (also a zeroed record and the older one).
+// KILN_ERR_INVALID_ARGUMENT when it is not finite or not above 0, or `reserved` is not 0.
 inline KilnResult prop_scale_arg(const KilnBuildProp* p, float* out) {
-    *out = 1.f;
+    *out = 0.f;
     if (p->size < offsetof(KilnBuildProp, scale) + sizeof(float)) return KILN_OK;
+    if (p->size >= offsetof(KilnBuildProp, reserved) + sizeof(uint32_t) && p->reserved != 0)
+        return KILN_ERR_INVALID_ARGUMENT;
     const float s = p->scale;
     if (s == 0.f) return KILN_OK;
     if (!std::isfinite(s) || !(s > 0.f)) return KILN_ERR_INVALID_ARGUMENT;

@@ -309,7 +309,11 @@ internal static class TransformScale
         var r = await write;
         var result = Of(entity, requested, r);
         // kept beside the save (the game's save does not keep the scale): the answer says whether it comes back
-        if (result.Ok && result.Now is { } now) result = result with { Persisted = TransformScaleKeeper.Record(entity, result.Before, now, modId) };
+        if (result.Ok && result.Now is { } now)
+        {
+            TransformScaleKeeper.Touched(entity);
+            result = result with { Persisted = TransformScaleKeeper.Record(entity, result.Before, now, modId) };
+        }
         if (result.Changed && Events.HasSubscribers<EntityScaleChangedEvent>()) Events.Enqueue(new EntityScaleChangedEvent(result, modId));
         return result;
     }

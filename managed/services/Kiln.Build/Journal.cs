@@ -26,8 +26,8 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     bool Complete)
 {
     /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
-    /// back without its scale: since 0.2.0-dev.32.17 only one that is not uniform, or while <c>build.prop_scale</c> is
-    /// off); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
+    /// back without the scale Kiln gave it: since 0.2.0-dev.32.17 only one that is not uniform, or while
+    /// <c>build.prop_scale</c> is off); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
     public string Reason { get; init; } = "";
 }
 
@@ -250,16 +250,16 @@ internal sealed class JournalReversal(JournalEntry entry)
             }
             foreach (var p in entry.Removed)
             {
-                // Never duplicate a still-existing identity. Since 0.2.0-dev.32.17 a prop comes back at its scale (one
-                // uniform factor, BuildOptions.Scale); a scale a placement cannot set is put back at the template's size,
-                // and the result says so rather than dropping the prop or hiding the loss.
+                // Never duplicate a still-existing identity. Since 0.2.0-dev.32.17 a prop Kiln scaled comes back at that
+                // scale (BuildOptions.Scale); any other comes back at its template's own, untouched. A scale a placement
+                // cannot set is put back at the template's own, and the result says so rather than hiding the loss.
                 if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
-                var (scale, lost) = Build.PutBackScale(p.Scale);
+                var (scale, lost) = Build.PutBackScale(p);
                 var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
                     new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
-                if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at the template's size: {lost}");
+                if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
             _props = true;
         }
@@ -269,15 +269,18 @@ internal sealed class JournalReversal(JournalEntry entry)
 
 public static partial class Build
 {
-    // The factor undo/redo puts a removed prop back at (since 0.2.0-dev.32.17), and why its scale is lost when it is: a
-    // placement sets one uniform factor, and only while build.prop_scale is on.
-    internal static (float Scale, string? Lost) PutBackScale(System.Numerics.Vector3 s)
+    // The scale undo/redo puts a removed prop back at (since 0.2.0-dev.32.17), and why it is lost when it is. Null: the
+    // template's own, untouched (no build.prop_scale, nothing kept beside the save). Kiln restores the scales Kiln set
+    // (BuildOptions.Scale, World.SetTransformScale, a kept scale set again after a restart): any other uniform scale is
+    // the template's own. A placement sets one uniform scale, and only while build.prop_scale is on.
+    internal static (float? Scale, string? Lost) PutBackScale(PlacedProp p)
     {
-        if (s == System.Numerics.Vector3.One) return (1f, null);
-        if (s.X != s.Y || s.Y != s.Z || !float.IsFinite(s.X) || !(s.X > 0f))
-            return (1f, $"its scale {s.X:0.###}x{s.Y:0.###}x{s.Z:0.###} is not uniform (a placement sets one factor)");
+        var s = p.Scale;
+        var uniform = s.X == s.Y && s.Y == s.Z && float.IsFinite(s.X) && s.X > 0f;
+        if (!uniform) return (null, $"its scale {s.X:0.###}x{s.Y:0.###}x{s.Z:0.###} is not uniform (a placement sets one)");
+        if (!TransformScaleKeeper.SetByKiln(p.Entity)) return (null, null);
         if (!PropScaleAvailable)
-            return (1f, $"its scale {s.X:0.###} needs {Caps.PropScale}, which is off ({Capabilities.Why(Caps.PropScale)})");
+            return (null, $"its scale {s.X:0.###} needs {Caps.PropScale}, which is off ({Capabilities.Why(Caps.PropScale)})");
         return (s.X, null);
     }
 

@@ -89,9 +89,11 @@ void request_factor() {
     CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 2.5f);
     p.scale = 1e-3f;
     CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 1e-3f);
-    p.scale = kb::kMaxPropScale;  // the safety cap itself is allowed
-    CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 100.f);
-    for (float bad : {-1.f, -0.f, 100.5f, 1e9f, std::numeric_limits<float>::quiet_NaN(),
+    p.scale = 1e9f;  // no upper limit: a huge scale is the calling mod's to judge
+    CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 1e9f);
+    p.scale = std::numeric_limits<float>::max();
+    CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == std::numeric_limits<float>::max());
+    for (float bad : {-1.f, -0.f, std::numeric_limits<float>::quiet_NaN(),
                       std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()}) {
         p.scale = bad;
         s = 9.f;

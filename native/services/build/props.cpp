@@ -209,9 +209,9 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     if (!p || p->size < offsetof(KilnBuildProp, scale)) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!F.props) return KILN_ERR_UNAVAILABLE;
-    float scale = 1.f;
+    float scale = 0.f;  // 0: the template's own, untouched
     if (prop_scale_arg(p, &scale) != KILN_OK) return KILN_ERR_INVALID_ARGUMENT;
-    if (scale != 1.f && !g_scale_view.ok) return KILN_ERR_UNAVAILABLE;
+    if (scale != 0.f && !g_scale_view.ok) return KILN_ERR_UNAVAILABLE;
     const uintptr_t w = server_world();
     if (!w || !world_running()) return KILN_ERR_UNAVAILABLE;
     if (!std::isfinite(p->position.x) || !std::isfinite(p->position.y) || !std::isfinite(p->position.z))
@@ -268,7 +268,7 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     if (!(len > 1e-6f) || !std::isfinite(len)) q[0] = q[1] = q[2] = 0, q[3] = 1;
     else for (float& c : q) c /= len;
     std::memcpy(xf.rot, q, sizeof q);
-    xf.scale[0] = xf.scale[1] = xf.scale[2] = scale;
+    xf.scale[0] = xf.scale[1] = xf.scale[2] = scale != 0.f ? scale : 1.f;
     uint8_t disable = 0;
     SpawnComponent comps[3] = {{kCurrentTransform, 0, &xf, sizeof xf}, {kDisableLoot, 0, &disable, 1},
                                {kUsedItem, 0, &item, 4}};
@@ -291,10 +291,11 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
         S.refused.fetch_add(1, std::memory_order_relaxed);
         return KILN_ERR_REVOKED;
     }
-    // The game's scale_init (an INIT program: it runs on the new entity in the next step, before static_collider builds
-    // the collider) sets the transform's scale from ScaleComponent.uniformScale when the prop has one: give it the same
-    // factor, so the INIT keeps it. Its first replication carries both. No program ran since the create.
-    if (scale != 1.f) {
+    // The game's scale_init (an INIT program on the new entity) sets the transform's scale from
+    // ScaleComponent.uniformScale when the prop has one; its order against static_collider was not read (RE
+    // docs/re/build.md §15). Kiln sets both to the requested scale, so either order gives it. No program ran since
+    // the create; the first replication carries both. Without a requested scale both stay the template's.
+    if (scale != 0.f) {
         uint32_t csz = 0;
         if (const void* c = g_world->component(id, g_scale_hash, &csz)) {
             if (csz != g_scale_view.scale_component_size ||
@@ -308,8 +309,8 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     }
     S.props_placed.fetch_add(1, std::memory_order_relaxed);
     if (out) *out = id;
-    KB_D("prop %s placed as %u at (%.2f, %.2f, %.2f), item %u, scale %g", ti.name, id, p->position.x, p->position.y,
-         p->position.z, item, static_cast<double>(scale));
+    KB_D("prop %s placed as %u at (%.2f, %.2f, %.2f), item %u, scale %g (0: the template's)", ti.name, id,
+         p->position.x, p->position.y, p->position.z, item, static_cast<double>(scale));
     return KILN_OK;
 }
 

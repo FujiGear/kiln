@@ -52,18 +52,17 @@ public sealed class BuildPropScaleTests
         var one = kiln.Run(() => Build.PlaceProp(template, At, options: Options(93171, 1f)));  // absolute, not "template size"
         Assert.Equal(1f, FakeBuildTable.LastPlaceScale);
         Assert.Equal(Vector3.One, kiln.Run(() => Build.Prop(one))!.Scale);
-        var capped = kiln.Run(() => Build.PlaceProp(template, At, options: Options(93171, Build.MaxPropScale)));
-        Assert.Equal(new Vector3(100f), kiln.Run(() => Build.Prop(capped))!.Scale);
+        var huge = kiln.Run(() => Build.PlaceProp(template, At, options: Options(93171, 1e6f)));  // no upper limit
+        Assert.Equal(new Vector3(1e6f), kiln.Run(() => Build.Prop(huge))!.Scale);
         Assert.True(kiln.Run(() => Build.PropScaleAvailable));
     }
 
     [Theory]
     [InlineData(0f)]
     [InlineData(-1f)]
-    [InlineData(100.5f)]
     [InlineData(float.NaN)]
     [InlineData(float.PositiveInfinity)]
-    public void A_scale_that_is_not_finite_above_zero_and_at_most_100_throws_and_places_nothing(float scale)
+    public void A_scale_that_is_not_finite_and_above_zero_throws_and_places_nothing(float scale)
     {
         using var kiln = Start();
         var before = FakeBuildTable.LastPlaced;
