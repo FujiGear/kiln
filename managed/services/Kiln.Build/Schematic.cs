@@ -59,6 +59,11 @@ public sealed class PasteOptions
     /// <summary>Remove building props (UsedItem) already inside the target box first.</summary>
     public bool ClearProps { get; init; }
 
+    /// <summary>With <see cref="ClearProps"/>: never destroy items. A building prop in the box whose inventory holds items,
+    /// or cannot be read, is left where it is and counted in <see cref="PasteResult.PropsKept"/>; the rest of the paste goes
+    /// ahead. The same check as <see cref="BuildOptions.KeepFilledContainers"/>. Default false. Since 0.2.0-dev.32.18.</summary>
+    public bool KeepFilledContainers { get; init; }
+
     /// <summary>How the paste may act (<see cref="BuildFlags"/>), as for <see cref="BuildOptions.Flags"/>. Default none.</summary>
     public BuildFlags Flags { get; init; }
 
@@ -98,6 +103,11 @@ public sealed record PasteResult(CellBox Box, BuildResult Cells, int PropsPlaced
     /// <summary>Why the paste is not ok: the cells' refusal (<see cref="BuildResult.Reason"/>), else how many props
     /// could not be placed; null when <see cref="Ok"/>. Since 0.2.0-dev.27.</summary>
     public string? Reason => Ok ? null : Cells.Refused ? Cells.Reason : $"{PropsFailed} of {PropsPlaced + PropsFailed} props could not be placed";
+
+    /// <summary>How many building props <see cref="PasteOptions.ClearProps"/> left in the box because
+    /// <see cref="PasteOptions.KeepFilledContainers"/> was set and they held items (or their items could not be read).
+    /// They are not a failure: <see cref="Ok"/> does not count them. Since 0.2.0-dev.32.18.</summary>
+    public int PropsKept { get; init; }
 }
 
 /// <summary>Capture settings.</summary>
@@ -480,16 +490,21 @@ public sealed class Schematic
         }
         var cells = Build.WriteCore(box, _cells, mask, bo, entry);
         var placed = new List<EntityId>();
-        int failed = 0, cleared = 0;
+        int failed = 0, cleared = 0, kept = 0;
         if (!cells.Refused && o.Props)
         {
             if (o.ClearProps)
                 foreach (var p in Build.Props(box, PropFilter.Placed))
-                    if ((p.Flags & PropFlags.Altar) == 0 && Build.RemovePropCore(p, entry))
+                {
+                    if ((p.Flags & PropFlags.Altar) != 0) continue;
+                    // never destroy items (since 0.2.0-dev.32.18): checked right before the removal, as RemoveProp does
+                    if (o.KeepFilledContainers && Build.KeptFilled(p) is not null) { kept++; continue; }
+                    if (Build.RemovePropCore(p, entry))
                     {
                         cleared++;
                         JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
                     }
+                }
             var corner0 = Build.CornerOf(corner);
             foreach (var p in Props)
             {
@@ -514,6 +529,6 @@ public sealed class Schematic
         }
         if (!o.Journal && (placed.Count > 0 || cleared > 0)) Kiln.Journal.Edited(Kiln.Journal.OwnerOf(bo));
         Build.Finish(BuildEditKind.Paste, box, bo, cells, entry);
-        return new PasteResult(box, cells, placed.Count, failed, cleared, entry?.Id ?? 0, placed);
+        return new PasteResult(box, cells, placed.Count, failed, cleared, entry?.Id ?? 0, placed) { PropsKept = kept };
     }
 }

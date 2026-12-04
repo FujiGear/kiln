@@ -318,6 +318,57 @@ void test_turn_never_reads_the_engine() {
     check(g_done.empty() && g_engine_reads == 0, "and nothing was left waiting");
 }
 
+// KilnTemplateInfo.family (since 0.2.0-dev.32.18): a caller of the 232-byte record gets the game's family value with
+// KILN_TEMPLATE_FLAG_FAMILY; a caller built before (KILN_TEMPLATE_INFO_V1_SIZE, 224 bytes, as Kiln.Saves' mirror) is
+// still answered, with nothing written past its 224 bytes and no flag for a family it cannot see; smaller is refused.
+// Fails on 0.2.0-dev.32.17 code: the record has no family field or V1 size there (and its size check, against
+// sizeof(KilnTemplateInfo), would refuse every 224-byte caller once the record grows).
+void test_template_family_and_old_sizes() {
+    kspawn::TemplateRow chest;
+    chest.guid = guid_of(91001), chest.name = "Lab_Family_Chest", chest.family = 4, chest.family_known = true;
+    chest.flags_known = true, chest.transform = true;
+    g_engine.push_back(chest);
+    catalog::merge_engine(g_engine);
+    KilnGuid g{};
+    std::memcpy(g.b, chest.guid.b, 16);
+
+    KilnTemplateInfo full{};
+    full.size = sizeof full;
+    full.reserved = 0xabcdu;  // cleared: the whole record is written
+    check(t_template_get(&g, &full) == KILN_OK && full.family == 4 && (full.flags & KILN_TEMPLATE_FLAG_FAMILY) &&
+              (full.flags & KILN_TEMPLATE_FLAG_KNOWN) && full.reserved == 0 && std::strcmp(full.name, "Lab_Family_Chest") == 0,
+          "a 232-byte caller: the game's family (4) with KILN_TEMPLATE_FLAG_FAMILY");
+
+    alignas(KilnTemplateInfo) unsigned char raw[sizeof(KilnTemplateInfo)];
+    std::memset(raw, 0x5c, sizeof raw);
+    auto* v1 = reinterpret_cast<KilnTemplateInfo*>(raw);
+    v1->size = KILN_TEMPLATE_INFO_V1_SIZE;
+    bool tail_untouched = true;
+    const KilnResult v1rc = t_template_get(&g, v1);
+    for (size_t i = KILN_TEMPLATE_INFO_V1_SIZE; i < sizeof raw; ++i) tail_untouched = tail_untouched && raw[i] == 0x5c;
+    check(v1rc == KILN_OK && tail_untouched && std::strcmp(v1->name, "Lab_Family_Chest") == 0 &&
+              (v1->flags & KILN_TEMPLATE_FLAG_KNOWN) && !(v1->flags & KILN_TEMPLATE_FLAG_FAMILY),
+          "a 224-byte caller (before 0.2.0-dev.32.18): answered, nothing written past 224 bytes, no FAMILY flag");
+    v1->size = KILN_TEMPLATE_INFO_V1_SIZE;
+    const std::string nm = "Lab_Family_Chest";
+    check(t_template_find(KilnStr{nm.data(), nm.size()}, v1) == KILN_OK && t_template_at(0, v1) == KILN_OK,
+          "template_find and template_at take a 224-byte record too");
+
+    KilnTemplateInfo small{};
+    small.size = KILN_TEMPLATE_INFO_V1_SIZE - 4;
+    check(t_template_get(&g, &small) == KILN_ERR_INVALID_ARGUMENT, "a record smaller than 224 bytes is refused (INVALID_ARGUMENT)");
+
+    kspawn::TemplateRow plain;
+    plain.guid = guid_of(91002), plain.name = "Lab_No_Family", plain.family = 4;  // a build without spawn/template.family
+    g_engine.push_back(plain);
+    catalog::merge_engine(g_engine);
+    std::memcpy(g.b, plain.guid.b, 16);
+    KilnTemplateInfo none{};
+    none.size = sizeof none;
+    check(t_template_get(&g, &none) == KILN_OK && none.family == 0 && !(none.flags & KILN_TEMPLATE_FLAG_FAMILY),
+          "a build whose sigdb lacks spawn/template.family: family 0, no flag");
+}
+
 // An old member's call without an owner counts under kiln.spawn itself (kiln_spawn.h), not under the hub's kiln-time.
 void test_ownerless_old_calls() {
     g_noted.clear();
@@ -405,6 +456,7 @@ int main() {
     g_started = true;
     g_world_running = true;
     test_turn_never_reads_the_engine();
+    test_template_family_and_old_sizes();
     test_ownerless_old_calls();
     test_item_pickup_per_build();
     tracker::flush(2000);

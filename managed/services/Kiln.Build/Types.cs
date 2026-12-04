@@ -199,6 +199,17 @@ public sealed class BuildOptions
     /// collision is the template's size. Since 0.2.0-dev.32.17.</summary>
     public float? Scale { get; init; }
 
+    /// <summary>Props only: never destroy items with a prop. <see cref="Build.RemoveProp"/> and
+    /// <see cref="Build.TryRemoveProp"/> leave a prop whose inventory holds items where it is
+    /// (<see cref="PropRemoveRefusal.HoldsItems"/>), and also one whose inventory cannot be read: the capability
+    /// <c>kiln.items</c> is off, or the game has not set the inventory up yet, as for a prop placed this tick
+    /// (<see cref="PropRemoveRefusal.ItemsUnreadable"/>). The check runs on the tick right before the game destroys the prop,
+    /// so nothing can fill it in between. A prop with no inventory, or an empty one, is removed as usual. Default false: a
+    /// removal destroys what the prop holds (a journaled one keeps the items for undo since 0.2.0-dev.32.18). Undo, redo
+    /// and a job's rollback do not read it. A paste's <see cref="PasteOptions.ClearProps"/> has its own
+    /// <see cref="PasteOptions.KeepFilledContainers"/>. Since 0.2.0-dev.32.18.</summary>
+    public bool KeepFilledContainers { get; init; }
+
     /// <summary>The options a call uses when it is given none: no flags, no actor, journaled, the default load timeout and
     /// no label.</summary>
     public static BuildOptions Default { get; } = new();

@@ -115,14 +115,21 @@ typedef struct KilnSpawnOrigin {
 } KilnSpawnOrigin;
 
 typedef struct KilnTemplateInfo {
-    uint32_t size; /* set to sizeof(KilnTemplateInfo) before calling */
+    uint32_t size; /* sizeof(KilnTemplateInfo) before calling; KILN_TEMPLATE_INFO_V1_SIZE (224) for callers without
+                      the appended fields (they are then not written) */
     uint32_t kind; /* KILN_TEMPLATE_* */
     KilnGuid guid;
     char name[128];   /* template name, NUL-terminated */
     char display[64]; /* in-game display name when the shipped catalog has one, else "" */
     uint32_t source;  /* bit 0: shipped catalog, bit 1: loaded by the engine */
     uint32_t flags;   /* KILN_TEMPLATE_FLAG_*, from the template's own component set */
+    /* ---- appended in 0.2.0-dev.32.18 (written only when size covers them) */
+    uint32_t family;   /* the game's own family value for the template (its kiln.types enum
+                          "keen::ecs::TemplateFamily" names it); valid only with KILN_TEMPLATE_FLAG_FAMILY, else 0 */
+    uint32_t reserved; /* 0 */
 } KilnTemplateInfo;
+
+#define KILN_TEMPLATE_INFO_V1_SIZE 224u
 
 /* KilnTemplateInfo.flags */
 enum {
@@ -130,6 +137,8 @@ enum {
     KILN_TEMPLATE_FLAG_DO_NOT_SAVE = 1u << 1, /* the template carries DoNotSave: its entities never reach the save */
     KILN_TEMPLATE_FLAG_LIFETIME = 1u << 2,    /* LifeTime: the game removes its entities after a while */
     KILN_TEMPLATE_FLAG_TRANSFORM = 1u << 3,   /* has CurrentTransform (placeable in the world) */
+    KILN_TEMPLATE_FLAG_FAMILY = 1u << 4,      /* since 0.2.0-dev.32.18: `family` was read from the engine (the build's
+                                                 sigdb resolves spawn/template.family); independent of KNOWN */
 };
 
 /* KilnTrackedEntity.state */

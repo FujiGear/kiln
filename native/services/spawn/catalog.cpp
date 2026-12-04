@@ -105,15 +105,18 @@ size_t merge_engine(const std::vector<TemplateRow>& rows) {
     for (size_t i = 0; i < list.size(); ++i) idx[list[i].guid] = i;
     for (const TemplateRow& r : rows) {
         g_engine.insert(r.guid);
-        const uint32_t flags = r.flags_known ? KILN_TEMPLATE_FLAG_KNOWN | (r.do_not_save ? KILN_TEMPLATE_FLAG_DO_NOT_SAVE : 0) |
-                                                   (r.lifetime ? KILN_TEMPLATE_FLAG_LIFETIME : 0) |
-                                                   (r.transform ? KILN_TEMPLATE_FLAG_TRANSFORM : 0)
-                                             : 0;
+        const uint32_t flags = (r.flags_known ? KILN_TEMPLATE_FLAG_KNOWN | (r.do_not_save ? KILN_TEMPLATE_FLAG_DO_NOT_SAVE : 0) |
+                                                    (r.lifetime ? KILN_TEMPLATE_FLAG_LIFETIME : 0) |
+                                                    (r.transform ? KILN_TEMPLATE_FLAG_TRANSFORM : 0)
+                                              : 0) |
+                               (r.family_known ? KILN_TEMPLATE_FLAG_FAMILY : 0);  // since 0.2.0-dev.32.18
+        const uint32_t family = r.family_known ? r.family : 0;
         auto it = idx.find(r.guid);
         if (it != idx.end()) {
             Entry& e = list[it->second];
             e.source |= 2;
             e.flags = flags;
+            e.family = family;
             if (!r.name.empty()) e.name = r.name;  // the engine's own name wins
             continue;
         }
@@ -123,6 +126,7 @@ size_t merge_engine(const std::vector<TemplateRow>& rows) {
         e.kind = kind_of(r.name);
         e.source = 2;
         e.flags = flags;
+        e.family = family;
         idx[e.guid] = list.size();
         list.push_back(std::move(e));
     }

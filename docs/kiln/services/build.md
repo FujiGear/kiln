@@ -297,6 +297,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `await Dig / Add / Flatten / Smooth / Paint / Replace(shape, …)`, `ShapeBox(op, shape)` | `BuildShape.Box/Sphere/Cylinder` in metres; a one-cell smooth edge like the game's brushes |
 | `PlaceProp(template|guid, pos, rotation, itemId)`, `RemoveProp(e)`, `Prop(e)`, `Props(min, max | box, filter)` | `PropFilter.Placed` (default: what players placed), `Saved`, `All`, `Static`. A template is a game template, a clone (kiln.gamedata), or the item that places one. `BuildOptions.Scale` places it at a size ([below](#prop-scale-since-020-dev3217)) |
 | `PropScaleAvailable` | whether props can be placed at a scale (`build.prop_scale`, since 0.2.0-dev.32.17) |
+| `TryRemoveProp(e, options)` | `RemoveProp` with the reason when it does not remove: a `PropRemoveResult` (`Ok`, `Refusal`, `Reason`, `Prop`, `FilledSlots`, `DisplayName`); since 0.2.0-dev.32.18 ([below](#keeping-items-since-020-dev3218)) |
 | `Bases` | `PlayerBase` (altar, build-zone centre and half size) |
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
@@ -307,7 +308,35 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 
 `BuildOptions`: `Flags` (`RespectZones`, `InBases`, `AllowAltars`, `Unloaded`, `DryRun`, `Transient`, `GameSave`), `Actor`,
 `Journal` (default true), `LoadTimeout`, `Label`, `Transaction` (since 0.2.0-dev.32.16), `Scale` (props only, null by default: the template's own
-scale; since 0.2.0-dev.32.17).
+scale; since 0.2.0-dev.32.17), `KeepFilledContainers` (props only, default false: never destroy items with a prop; since
+0.2.0-dev.32.18, [below](#keeping-items-since-020-dev3218)).
+
+### Keeping items (since 0.2.0-dev.32.18)
+Removing a prop destroys what its inventory holds: a chest's items, a station's input, fuel and output, a world loot
+chest's loot. A journaled removal keeps them for undo (see [Journal and undo](#journal-and-undo)), but a removal that is
+never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a removal leave such a prop where it is:
+- `RemoveProp` answers false and `TryRemoveProp` answers `Refusal = PropRemoveRefusal.HoldsItems`, with `FilledSlots`
+  (how many slots held items) and a `Reason` in words. Nothing is removed or journaled, and no `BuildEditEvent` is
+  posted (the `BuildEditingEvent` was, as for any refused edit).
+- **It fails closed.** A prop whose inventory cannot be read is kept too, as `PropRemoveRefusal.ItemsUnreadable`: the
+  capability `kiln.items` is off, or the game has not set the inventory up yet (a prop placed this tick; try again on a
+  later tick). A prop with no inventory, or an empty one, is removed as usual; with `kiln.items` off, "no inventory" is
+  the template's game data (`kiln.gamedata`, as the journal decides it), so a rock or a tree still goes, and only when
+  game data cannot say either is it kept. An inventory the game has not set up yet always stays (`ItemsUnreadable`), even
+  though the journal records nothing for one: the switch exists to never destroy items.
+- **No race.** The check reads the inventory on the tick right before the game destroys the prop, after the
+  `BuildEditingEvent` handlers, so nothing can fill it in between. A mod that reads `Items.Read(e).UsedSlots` first and
+  removes later cannot promise that once other code runs in between, and has no way in at all inside a paste.
+- **Pastes.** `PasteOptions.KeepFilledContainers` does the same for `ClearProps`: a building prop in the box that holds
+  items (or cannot be read) stays, the rest of the paste goes ahead, and `PasteResult.PropsKept` counts them (they do not
+  make the paste fail).
+- Undo, redo and a job's rollback do not read the switch: they put back or take away only what their entry recorded.
+
+`TryRemoveProp` answers every removal with a defined result, the switch or not: `PropRemoveRefusal.None` (removed),
+`NotFound` (no entity has the id: gone already), `Canceled` (a `BuildEditingEvent` handler canceled it), `HoldsItems`,
+`ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a creature
+or villager id (`ArgumentException`: kiln.build never removes those), a transaction the options cannot join, and
+kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
 
 ### Prop scale (since 0.2.0-dev.32.17)
 `BuildOptions.Scale` places a prop at an absolute scale: one factor for all three axes, the value `PlacedProp.Scale`
@@ -722,7 +751,8 @@ Little-endian binary:
   cells, so their shapes turn exactly.
 - **Paste**: the anchor cell lands on the cell of the target position (`TargetBox(at, rotation, offset)`).
   `PasteMode.Replace` (default) writes every cell, air included (rooms carve themselves into terrain);
-  `PasteMode.Merge` writes only cells with fill > 0. `ClearProps` removes building props in the box first.
+  `PasteMode.Merge` writes only cells with fill > 0. `ClearProps` removes building props in the box first
+  (`KeepFilledContainers` leaves those that hold items, counted in `PasteResult.PropsKept`; since 0.2.0-dev.32.18).
 - Capture keeps building props (`PropFilter.Placed`) unless asked for more, never a flame altar.
 - `Schematic.Hash`: SHA-256 over the size, the cells and the props (what PlaceOnce records).
 
