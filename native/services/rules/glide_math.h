@@ -20,6 +20,10 @@
 //  - the climb rate never passes `climb` (0: the path never climbs);
 //  - once the path is no faster than the game's own glide (letting go, or a climb that ran out of speed), the game's
 //    glide stands again: releasing everything settles into a normal glide.
+// Since 0.2.0-dev.32.17 a Creative player's boost strength (Kiln.Rules: x1 to x50) multiplies the boost's values before
+// they get here, so max_speed may pass kSpeedLimit, up to kBoostSpeedLimit: only with KILN_RULES_GLIDE_STRENGTH, since
+// rules.cpp's store holds every other caller's to kSpeedLimit as before. A boost no faster than kSpeedLimit (every boost
+// at strength 1) steps exactly as before: dive_limit keeps the old formula there.
 #pragma once
 
 #include <algorithm>
@@ -53,11 +57,16 @@ constexpr float kGravity = 9.81f;         // m/s^2, for the energy trade
 constexpr float kLevelBand = 0.08f;       // |sin pitch| of the view below this: level flight
 constexpr float kMaxClimbPitch = 0.866f;  // the path climbs at 60 degrees at most
 constexpr float kDiveFactor = 2.0f;       // a dive without the thrust gains up to this x max_speed
-constexpr float kSpeedLimit = 120.0f;     // m/s, any path speed
+constexpr float kSpeedLimit = 120.0f;     // m/s, any path speed at strength 1 (a dive's top, whatever max_speed)
+constexpr float kBoostSpeedLimit = 1750.0f;  // m/s, any path speed: x50 (the top strength) today's 35 m/s boost
 constexpr float kMaxDivePitch = 0.866f;   // stick: the path dives at 60 degrees at most
 constexpr float kPitchRate = 0.8f;        // stick: rad/s, how fast the path's pitch follows the stick (60 deg in 1.3 s)
 constexpr float kStickDeadZone = 0.2f;    // stick: |forward axis| below this is centred (an analog stick's drift)
 constexpr float kMaxStep = 0.25f;         // s: the same budget as the glide wrapper
+
+// A dive's top speed for a boost capped at `cap` m/s: up to kDiveFactor x cap, at most kSpeedLimit, as before strength;
+// a boost faster than kSpeedLimit (a strength over 1) dives no faster than its own cap.
+inline float dive_limit(float cap) { return cap <= kSpeedLimit ? std::min(kSpeedLimit, std::max(cap, kDiveFactor * cap)) : cap; }
 
 inline float len3(const float* a) { return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); }
 inline bool finite3(const float* a) { return std::isfinite(a[0]) && std::isfinite(a[1]) && std::isfinite(a[2]); }
@@ -128,8 +137,8 @@ inline Result plane_step(const Step& input, const Params& p, float out[3]) {
     // the game's own glide speed: its horizontal speed after its step (its thrust and drag set that; the vertical part
     // is ours from the last step, or the game's sink)
     const float s0 = len3(s.v0), sg = std::sqrt(s.v[0] * s.v[0] + s.v[2] * s.v[2]);
-    const float cap = std::max(0.0f, p.max_speed);
-    const float dive_top = std::min(kSpeedLimit, std::max(cap, kDiveFactor * cap));
+    const float cap = std::min(std::max(0.0f, p.max_speed), kBoostSpeedLimit);
+    const float dive_top = dive_limit(cap);
     // the coast slows only what is over this path's own glide speed: the game's when level or climbing, more the steeper
     // the dive (up to dive_top straight down), so a dive gains speed and settles at a speed for its angle
     const float settle = sp < 0.0f ? sg + (dive_top - sg) * -sp : sg;

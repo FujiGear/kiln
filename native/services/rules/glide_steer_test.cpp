@@ -4,7 +4,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <vector>
 
 #include "glide_steer_math.h"
 
@@ -63,6 +65,96 @@ Step along(float deg, float start, float game, bool sprint, float dt = 1.0f / 60
 }
 
 float dot_f(const float* v, const Step& s) { return v[0] * s.heading[0] + v[1] * s.heading[1] + v[2] * s.heading[2]; }
+
+// ---- Kiln 0.2.0-dev.32.15's boost steps, before the boost strength: verbatim but for their names. The strength-1
+// checks compare today's steer_boost and plane_step with these bit for bit.
+bool steer_boost_3215(const Step& s, const Params& p, float out[3]) {
+    out[0] = s.v[0], out[1] = s.v[1], out[2] = s.v[2];
+    if (!finite3(s.v0) || !finite3(s.v) || !finite3(s.heading) || !(s.dt > 0.0f) || !std::isfinite(s.dt)) return false;
+    const float hl = len3(s.heading);
+    if (!(hl > 0.5f && hl < 2.0f)) return false;
+    const float F[3] = {s.heading[0] / hl, s.heading[1] / hl, s.heading[2] / hl};
+    const float dt = std::min(s.dt, kMaxStep);
+    const float a0 = s.v0[0] * F[0] + s.v0[1] * F[1] + s.v0[2] * F[2];
+    const float ag = s.v[0] * F[0] + s.v[1] * F[1] + s.v[2] * F[2];
+    const float cap = std::isfinite(p.max_speed) ? std::clamp(p.max_speed, 0.0f, kSpeedLimit) : 0.0f;
+    const float top = std::min(kSpeedLimit, std::max(cap, kDiveFactor * cap));
+    float want = ag;
+    if (p.coast > 0.0f && std::isfinite(p.coast) && a0 > ag) want = std::max(want, std::min(a0 - p.coast * dt, top));
+    if (s.boost && p.thrust > 0.0f && std::isfinite(p.thrust) && cap > 0.0f)
+        want = std::max(want, std::min(std::max(a0, ag) + p.thrust * dt, cap));
+    if (!(want > ag)) return false;
+    const float add = want - ag;
+    float v[3] = {s.v[0] + add * F[0], s.v[1] + add * F[1], s.v[2] + add * F[2]};
+    if (s.boost) v[1] = std::min(v[1], std::max(std::isfinite(p.climb) ? std::max(p.climb, 0.0f) : 0.0f, s.v[1]));
+    if (!finite3(v)) return false;
+    out[0] = v[0], out[1] = v[1], out[2] = v[2];
+    return true;
+}
+
+Result plane_step_3215(const Step& input, const Params& p, float out[3]) {
+    Step s = input;
+    if (!finite3(s.v0) || !finite3(s.v) || !finite3(s.heading) || !(s.dt > 0.0f) || !std::isfinite(s.dt))
+        return game_glide(s, p, out);
+    s.dt = std::min(s.dt, kMaxStep);
+    if (!s.boost && !(p.coast > 0.0f)) return game_glide(s, p, out);
+    float hx = s.heading[0], hz = s.heading[2];
+    float hl = std::sqrt(hx * hx + hz * hz);
+    if (hl < 1e-3f) hx = s.view[0], hz = s.view[2], hl = std::sqrt(hx * hx + hz * hz);
+    if (hl < 1e-3f || !std::isfinite(hl)) hx = s.v0[0], hz = s.v0[2], hl = std::sqrt(hx * hx + hz * hz);
+    if (hl < 1e-3f || !std::isfinite(hl)) hx = 0.0f, hz = 1.0f, hl = 1.0f;
+    hx /= hl, hz /= hl;
+    const float sp = s.has_stick ? stick_pitch(s, 0.0f) : path_pitch(s);
+    const float s0 = len3(s.v0), sg = std::sqrt(s.v[0] * s.v[0] + s.v[2] * s.v[2]);
+    const float cap = std::max(0.0f, p.max_speed);
+    const float dive_top = std::min(kSpeedLimit, std::max(cap, kDiveFactor * cap));
+    const float settle = sp < 0.0f ? sg + (dive_top - sg) * -sp : sg;
+    float a = -kGravity * sp;
+    if (s.boost) a += std::max(0.0f, p.thrust);
+    else if (s0 > settle) a -= p.coast;
+    float speed = s0 + a * s.dt;
+    if (s.boost) speed = std::min(speed, std::max(s0, cap));
+    speed = std::min(speed, dive_top);
+    if (!(speed > sg)) return game_glide(s, p, out);
+    const float final_pitch = s.has_stick ? stick_pitch(s, p.lift, speed) : sp;
+    const float c = std::sqrt(std::max(0.0f, 1.0f - final_pitch * final_pitch));
+    out[0] = hx * c * speed;
+    out[1] = final_pitch * speed;
+    out[2] = hz * c * speed;
+    if (!s.has_stick && s.boost && p.lift > 0.0f) out[1] += p.lift * s.dt;
+    out[1] = std::min(out[1], std::max(0.0f, p.climb));
+    if (!finite3(out)) return game_glide(s, p, out);
+    const float limit = s.boost ? std::min(dive_top, std::max(s0, cap)) : dive_top;
+    const float final_speed = len3(out);
+    if (!std::isfinite(final_speed)) return game_glide(s, p, out);
+    if (final_speed > limit) {
+        const float scale = limit / final_speed;
+        for (int i = 0; i < 3; ++i) out[i] *= scale;
+    }
+    return Result::Plane;
+}
+
+bool same3(const float* a, const float* b) { return std::memcmp(a, b, 3 * sizeof(float)) == 0; }
+
+// Kiln.Rules' boost strength (GlideBoostRule.Strengthened): every acceleration and speed x s, the accelerations held at
+// 100 m/s² and the speeds at 120 m/s first, then at x50 those.
+Params strengthened(Params p, float s) {
+    p.thrust = std::min(std::min(p.thrust, 100.0f) * s, 5000.0f);
+    p.lift = std::min(std::min(p.lift, 100.0f) * s, 5000.0f);
+    p.coast = std::min(std::min(p.coast, 100.0f) * s, 5000.0f);
+    p.max_speed = std::min(std::min(p.max_speed, kSpeedLimit) * s, kBoostSpeedLimit);
+    p.climb = std::min(std::min(p.climb, kSpeedLimit) * s, kBoostSpeedLimit);
+    return p;
+}
+
+// The game's glide step, roughly (docs/re/rules.md 7: its thrust along the nose, quadratic drag, gravity): enough to
+// fly the boost for many steps; both sides of a comparison use the same.
+void game_glide_step(const float* v0, const float* nose, float dt, float out[3]) {
+    for (int i = 0; i < 3; ++i) out[i] = v0[i] + nose[i] * 4.0f * dt;
+    out[1] -= 9.81f * 0.3f * dt;
+    const float n = len3(out), k = 1.0f - std::min(1.0f, n * 0.012f * dt);
+    for (int i = 0; i < 3; ++i) out[i] *= k;
+}
 
 }  // namespace
 
@@ -284,6 +376,150 @@ int main() {
         s = along(20, 15, 14.9f, false);
         Params none;
         check(!steer_boost(s, none, out), "no thrust and no coast: the game's velocity");
+    }
+
+    // ---- the boost strength (since 0.2.0-dev.32.17): strength 1 is today's boost, bit for bit ----
+    {
+        std::vector<Params> rules = {creative()};
+        for (float thrust : {0.0f, 15.0f, 100.0f})
+            for (float max_speed : {0.0f, 35.0f, 60.0f, 119.5f, 120.0f})
+                for (float coast : {0.0f, 8.0f, 100.0f})
+                    for (float climb : {0.0f, 15.0f, 120.0f}) {
+                        Params q;
+                        q.thrust = thrust, q.max_speed = max_speed, q.coast = coast, q.climb = climb;
+                        q.lift = max_speed == 60.0f ? 10.0f : max_speed == 120.0f ? 100.0f : 0.0f;
+                        q.hold_altitude = coast == 8.0f;
+                        rules.push_back(q);
+                    }
+        long steps = 0, rules_differ = 0, steer_differ = 0, plane_differ = 0;
+        for (const Params& q : rules) {
+            const Params q1 = strengthened(q, 1.0f);
+            if (q1.thrust != q.thrust || q1.max_speed != q.max_speed || q1.lift != q.lift || q1.coast != q.coast || q1.climb != q.climb)
+                ++rules_differ;
+            for (float deg = -80; deg <= 80; deg += 20)
+                for (float start : {0.0f, 1e-4f, 11.0f, 35.0f, 70.0f, 120.0f, 240.0f})
+                    for (float game : {0.0f, 10.5f, 35.0f, 119.0f})
+                        for (float dt : {1.0f / 60.0f, 1.0f / 23.0f, 0.25f, 0.5f})
+                            for (int sprint = 0; sprint < 2; ++sprint) {
+                                Step s = along(deg, start, game, sprint != 0, dt);
+                                s.v[1] -= 0.7f;  // the game's sink: off the nose
+                                float a[3], b[3];
+                                const bool ra = steer_boost(s, q1, a), rb = steer_boost_3215(s, q, b);
+                                if (ra != rb || !same3(a, b)) ++steer_differ;
+                                for (int stick = -2; stick <= 2; ++stick) {
+                                    Step t = s;
+                                    t.has_stick = stick != 2;
+                                    t.stick[1] = stick * 0.5f;
+                                    t.view[0] = 0.3f, t.view[1] = std::sin(deg * kD * 0.5f), t.view[2] = 0.9f;
+                                    const Result pa = plane_step(t, q1, a), pb = plane_step_3215(t, q, b);
+                                    if (pa != pb || !same3(a, b)) ++plane_differ;
+                                    ++steps;
+                                }
+                            }
+        }
+        std::printf("     strength 1: %ld boost steps compared\n", steps);
+        check(rules_differ == 0, "strength 1 leaves every boost value the rules allow as it is");
+        check(steer_differ == 0, "strength 1: steer_boost is 32.15's, bit for bit, for every boost the rules allow");
+        check(plane_differ == 0, "strength 1: plane_step is 32.15's, bit for bit, for every boost the rules allow");
+    }
+    {
+        // a long steered flight at strength 1 follows 32.15's exactly, step by step
+        const Params q = creative();
+        float va[3] = {0, 0, 11}, vb[3] = {0, 0, 11};
+        bool same = true;
+        for (int i = 0; i < 1200 && same; ++i) {
+            const float deg = i < 600 ? 10.0f : -30.0f;
+            const float nose[3] = {0, std::sin(deg * kD), std::cos(deg * kD)};
+            const bool sprint = (i / 150) % 2 == 0;
+            Step sa, sb;
+            std::memcpy(sa.v0, va, sizeof va), std::memcpy(sb.v0, vb, sizeof vb);
+            game_glide_step(va, nose, 1.0f / 60.0f, sa.v), game_glide_step(vb, nose, 1.0f / 60.0f, sb.v);
+            std::memcpy(sa.heading, nose, sizeof nose), std::memcpy(sb.heading, nose, sizeof nose);
+            sa.dt = sb.dt = 1.0f / 60.0f, sa.boost = sb.boost = sprint;
+            steer_boost(sa, strengthened(q, 1.0f), va);
+            steer_boost_3215(sb, q, vb);
+            same = same3(va, vb);
+        }
+        check(same, "strength 1: a 20 s steered flight (sprint on and off, climb and dive) is 32.15's, step by step");
+    }
+
+    // ---- large strengths: finite and bounded ----
+    {
+        std::vector<Params> big;
+        for (float k : {2.0f, 10.0f, 50.0f}) big.push_back(strengthened(creative(), k));
+        Params most;  // every value at its native bound
+        most.thrust = 5000, most.max_speed = kBoostSpeedLimit, most.lift = 5000, most.coast = 5000, most.climb = kBoostSpeedLimit;
+        big.push_back(most);
+        bool finite = true, steer_bounded = true, plane_bounded = true, along_capped = true;
+        long steps = 0;
+        for (const Params& q : big) {
+            const float top = dive_limit(q.max_speed);
+            for (float deg = -85; deg <= 85; deg += 17)
+                for (float start : {0.0f, 11.0f, 120.0f, 875.0f, 1749.0f, 1750.0f, 2500.0f})
+                    for (float game : {0.0f, 11.0f, 300.0f, 1750.0f, 3000.0f})
+                        for (float dt : {1e-4f, 1.0f / 60.0f, 1.0f / 23.0f, 0.25f, 4.0f})
+                            for (int sprint = 0; sprint < 2; ++sprint) {
+                                Step s = along(deg, start, game, sprint != 0, dt);
+                                s.v[0] += 40.0f;  // across the nose
+                                float out[3];
+                                steer_boost(s, q, out);
+                                finite = finite && finite3(out);
+                                const float vv = len3(s.v);
+                                steer_bounded = steer_bounded && len3(out) <= std::sqrt(vv * vv + top * top) * 1.0001f;
+                                along_capped = along_capped && dot_f(out, s) <= std::max(dot_f(s.v, s), top) * 1.0001f + 1e-3f;
+                                for (int stick = -1; stick <= 1; ++stick) {
+                                    Step t = s;
+                                    t.has_stick = true, t.stick[1] = static_cast<float>(stick);
+                                    const Result r = plane_step(t, q, out);
+                                    finite = finite && finite3(out);
+                                    plane_bounded = plane_bounded &&
+                                        (r == Result::Plane ? len3(out) <= kBoostSpeedLimit * 1.0001f : len3(out) <= vv * 1.0001f + 1e-3f);
+                                    ++steps;
+                                }
+                            }
+        }
+        std::printf("     strengths 2-50: %ld boost steps\n", steps);
+        check(finite, "strengths up to 50 and every value at its bound: every velocity is finite");
+        check(along_capped, "steered: Kiln never takes the speed along the nose past the boost's top (or the game's own)");
+        check(steer_bounded, "steered: the velocity stays within the game's plus the boost's top");
+        check(plane_bounded, "plane path: no path speed over 1750 m/s; the game's glide otherwise");
+    }
+    {
+        // x50 Creative's boost, held for 10 s then let go for 10 s, steered and as a plane: up to 1750 m/s and back down
+        const Params q = strengthened(creative(), 50.0f);
+        check(q.thrust == 750 && q.max_speed == 1750 && q.coast == 400 && q.climb == 750, "x50: 750 m/s², 1750 m/s, coast 400 m/s², climb 750 m/s");
+        float v[3] = {0, 0, 11}, w[3] = {0, 0, 11};
+        float steer_top = 0, plane_top = 0, steer_end = 0, plane_end = 0;
+        bool finite = true;
+        for (int i = 0; i < 1200; ++i) {
+            const bool sprint = i < 600;
+            const float nose[3] = {0, std::sin(-5 * kD), std::cos(-5 * kD)};
+            Step s;
+            std::memcpy(s.v0, v, sizeof v);
+            game_glide_step(v, nose, 1.0f / 60.0f, s.v);
+            std::memcpy(s.heading, nose, sizeof nose);
+            s.dt = 1.0f / 60.0f, s.boost = sprint;
+            steer_boost(s, q, v);
+            Step t;
+            std::memcpy(t.v0, w, sizeof w);
+            game_glide_step(w, nose, 1.0f / 60.0f, t.v);
+            std::memcpy(t.heading, nose, sizeof nose);
+            t.dt = 1.0f / 60.0f, t.boost = sprint, t.has_stick = true;
+            Params h = q;
+            h.hold_altitude = true;
+            plane_step(t, h, w);
+            finite = finite && finite3(v) && finite3(w);
+            steer_top = std::max(steer_top, len3(v)), plane_top = std::max(plane_top, len3(w));
+            if (i == 599) {
+                std::printf("     x50 after 10 s of sprint: steered %.1f m/s, plane %.1f m/s\n", len3(v), len3(w));
+                check(len3(v) > 1700 && len3(w) > 1700, "x50: 10 s of sprint reach about 1750 m/s");
+            }
+        }
+        steer_end = len3(v), plane_end = len3(w);
+        std::printf("     x50 top: steered %.1f m/s, plane %.1f m/s; 10 s after letting go: %.1f, %.1f m/s\n", steer_top, plane_top,
+                    steer_end, plane_end);
+        check(finite && steer_top <= 1750.01f && plane_top <= 1750.01f, "x50: never faster than 1750 m/s, always finite");
+        check(steer_end < 60 && plane_end < 60, "x50: letting go coasts back to a plain glide within 10 s");
     }
     std::printf("glide steer math: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? EXIT_FAILURE : EXIT_SUCCESS;

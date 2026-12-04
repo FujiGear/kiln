@@ -460,7 +460,10 @@ int main() {
         big.max_speed = 1e9f, big.thrust = 1e9f;
         s.v0[2] = 11;
         plane_step(s, big, out);
-        check(finite3(out) && len3(out) <= kSpeedLimit + 1e-3f, "no path speed over 120 m/s, whatever the values");
+        check(finite3(out) && len3(out) <= kBoostSpeedLimit + 1e-2f, "no path speed over 1750 m/s, whatever the values");
+        big.max_speed = kSpeedLimit;  // the most any boost asks at strength 1
+        plane_step(s, big, out);
+        check(finite3(out) && len3(out) <= kSpeedLimit + 1e-3f, "a boost capped at 120 m/s: no path speed over 120 m/s");
         s.dt = NAN;
         check(plane_step(s, p, out) == Result::Game, "a non-finite step time: the game's stands");
         Step d;  // view unknown: the heading's pitch

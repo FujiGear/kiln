@@ -1,4 +1,6 @@
 #nullable enable
+Kiln.GlideBoostRule.MaxStrength.get -> double?
+Kiln.GlideBoostRule.MaxStrength.init -> void
 Kiln.ProtectedTeleport
 Kiln.ProtectedTeleportOptions
 Kiln.ProtectedTeleportOptions.<Clone>$() -> Kiln.ProtectedTeleportOptions!

@@ -890,7 +890,8 @@
       "holds": "hält die Höhe",
       "sinks": "sinkt mit {percent}%",
       "anywhere": "überall",
-      "building_areas": "nur Baugebiete"
+      "building_areas": "nur Baugebiete",
+      "strength": "{value}x Stärke"
     },
     "items": {
       "cannot_give": "Die Spielversion dieses Servers kann keine Gegenstände geben.",
@@ -975,6 +976,15 @@
       "warning": "Aufgedeckter Nebel bleibt aufgedeckt: Was das Aufdecken der Karte freilegt, bleibt auf der Karte dieses Charakters sichtbar, auch nachdem du es auf Normal zurückstellst oder die Welt verlässt. Kiln fragt das nur einmal.",
       "confirm": "Aufdecken",
       "cancel": "Abbrechen"
+    },
+    "boost": {
+      "caption": "Schubstärke",
+      "cap": "bis {cap}x",
+      "format": "%.0fx",
+      "help": "Wie stark der Schub dich beschleunigt: 1x ist der übliche Schub, 50x ist sehr schnell. Gespeichert für diese Welt und diesen Charakter.",
+      "server_cap": "Dieser Server erlaubt bis zu {cap}x.",
+      "held": "Du hast {want}x gewählt, aber dieser Server erlaubt bis zu {cap}x, also nutzt der Schub {cap}x.",
+      "fixed": "Dieser Server lässt den Gleiter-Schub bei seiner üblichen Stärke."
     },
     "flight": {
       "caption": "Charakterflug",

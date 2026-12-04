@@ -20,6 +20,9 @@ internal enum CreativeAsk : byte
     /// <summary>The player's game tells the server its map reveal (Item: kept for this world and character, Count: in
     /// effect), for /creative status. No answer. An older server drops it (an unknown kind).</summary>
     Map = 10,
+    /// <summary>The glider boost strength the player picked (Value: a whole number 1..50; Count 1: the menu's slider, which
+    /// gets an answer, 0: the game's own resync, only the state). Since 0.2.0-dev.32.17; an older server drops it.</summary>
+    Boost = 11,
 }
 
 /// <summary>One request: <see cref="Kind"/> says which fields count.</summary>
@@ -148,7 +151,7 @@ internal static class CreativeNet
                     .Register<CreativeBackpackMsg>(MsgBackpack, EncodeBackpack, DecodeBackpack,
                         static (m, _) => CreativeMenu.OnBackpack(m), NetDirection.ToClient)
                     .Register<CreativePlace>(MsgPlace, EncodePlace, DecodePlace,
-                        static (m, _) => CreativeMap.OnPlace(m), NetDirection.ToClient);
+                        static (m, _) => Placed(m), NetDirection.ToClient);
                 Network.ServerReady += _ => CreativeMenu.OnServerReady();
                 Network.Disconnected += _ => CreativeMenu.OnDisconnected();
                 Events.On<NetPeerReadyEvent>(e =>
@@ -316,6 +319,10 @@ internal static class CreativeNet
         r.Item < (uint)CreativeMap.Choices.Length && r.Count >= 0 && r.Count < CreativeMap.Choices.Length && r.Level == -1 && r.Rarity == -1 &&
         r.Value == 0 && r.Options == 0 && r.Slot == 0;
 
+    internal static bool ValidBoostRequest(CreativeRequest r) => r.Kind == CreativeAsk.Boost &&
+        double.IsFinite(r.Value) && r.Value >= 1 && r.Value <= GlideBoostRule.StrengthLimit && r.Item == 0 && r.Count is 0 or 1 &&
+        r.Level == -1 && r.Rarity == -1 && r.Options == 0 && r.Slot == 0;
+
     internal static bool ValidEffectRequest(CreativeRequest r) => r.Kind == CreativeAsk.Effect &&
         CreativeEffects.Find(r.Item) is not null && r.Count is 0 or 1 && r.Level == -1 && r.Rarity == -1 &&
         r.Value == 0 && r.Options == 0 && r.Slot == 0;
@@ -405,6 +412,7 @@ internal static class CreativeNet
     public static bool Ask(CreativeRequest req)
     {
         if (req.Kind == CreativeAsk.Effect && (!ValidEffectRequest(req) || !CreativeMenu.SupportsEffects)) return false;
+        if (req.Kind == CreativeAsk.Boost && (!ValidBoostRequest(req) || CreativeBoost.Server is null)) return false;
         if (Hosting(out var self))
         {
             return Inbox.Enqueue(self, req, true);
@@ -453,6 +461,7 @@ internal static class CreativeNet
         else _menuHost = default;
         RetryPlaces();
         CreativeMap.Tick();
+        CreativeBoost.Tick();
         if (CreativeFlame.Running) Creative.StepAside();  // also runs when only /creative cycle was used, with no rule sets
         for (var i = 0; i < 32; i++)
         {
@@ -501,6 +510,15 @@ internal static class CreativeNet
             _placeChecked = 0;
         }
         CreativeMap.Reset();  // a hosting game's world closed: its own map reveal goes back to the game's until the next load
+        CreativeBoost.Reset();
+    }
+
+    // Client: the server said which world and character this game plays (the map reveal and the glider boost strength
+    // are kept by them).
+    private static void Placed(CreativePlace place)
+    {
+        CreativeMap.OnPlace(place);
+        CreativeBoost.OnPlace(place);
     }
 
     /// <summary>Server: the answer goes to the player's game (or straight to the hosting game's own menu).</summary>
@@ -549,7 +567,7 @@ internal static class CreativeNet
             }
             PlacePending.Remove(player);
         }
-        if (local || IsHost(player)) CreativeMap.OnPlace(place);
+        if (local || IsHost(player)) Placed(place);
         else Send(player, place);
     }
 
@@ -639,7 +657,8 @@ internal sealed class CreativeInbox
         if (player.IsNone || !Enum.IsDefined(req.Kind) ||
             (req.Kind == CreativeAsk.Give && !CreativeGiveOptions.Valid(req.Options)) ||
             (req.Kind == CreativeAsk.Effect && !CreativeNet.ValidEffectRequest(req)) ||
-            (req.Kind == CreativeAsk.Map && !CreativeNet.ValidMapReport(req))) return false;
+            (req.Kind == CreativeAsk.Map && !CreativeNet.ValidMapReport(req)) ||
+            (req.Kind == CreativeAsk.Boost && !CreativeNet.ValidBoostRequest(req))) return false;
         var now = at ?? Environment.TickCount64;
         lock (_queue)
         {

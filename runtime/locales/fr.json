@@ -888,7 +888,8 @@
       "holds": "garde son altitude",
       "sinks": "descend à {percent} %",
       "anywhere": "partout",
-      "building_areas": "zones de construction uniquement"
+      "building_areas": "zones de construction uniquement",
+      "strength": "puissance x{value}"
     },
     "items": {
       "cannot_give": "La version du jeu de ce serveur ne peut pas donner d'objets.",
@@ -973,6 +974,15 @@
       "warning": "Le brouillard dévoilé reste dévoilé : ce que le dévoilement découvre reste visible sur la carte de ce personnage, même après être revenu à Normal ou avoir quitté le monde. Kiln ne le demande qu'une fois.",
       "confirm": "Dévoiler",
       "cancel": "Annuler"
+    },
+    "boost": {
+      "caption": "Puissance de l'accélération",
+      "cap": "jusqu'à x{cap}",
+      "format": "x%.0f",
+      "help": "À quel point l'accélération vous pousse : x1 est l'accélération habituelle, x50 est très rapide. Gardé pour ce monde et ce personnage.",
+      "server_cap": "Ce serveur autorise jusqu'à x{cap}.",
+      "held": "Vous avez choisi x{want}, mais ce serveur autorise jusqu'à x{cap}, donc l'accélération utilise x{cap}.",
+      "fixed": "Ce serveur garde l'accélération du planeur à sa puissance habituelle."
     },
     "flight": {
       "caption": "Vol du personnage",
