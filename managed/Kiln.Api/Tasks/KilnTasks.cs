@@ -20,14 +20,60 @@ namespace Kiln;
 public sealed class KilnTasks
 {
     private readonly ModContext _mod;
+    private readonly object _budgetGate = new();
+    private KilnHopBudget? _hopBudget;
 
     internal KilnTasks(ModContext mod)
     {
         _mod = mod;
         // The mod's unload seals and signals its tasks from BeginUnload (Mod.cs), before any OnUnload: the tick
         // never waits for them, and a task that ignores its token is joined off the tick by the host.
-        mod.UnloadTaskSeal = () => TaskRun.SealTasks(mod);
+        // The seal also ends the mod's hop budget; it takes the budget gate, so a HopBudget set that saw the mod alive is
+        // in before it (and ended by it), and one after it sees Unloading (set before the seal) and sets nothing.
+        mod.UnloadTaskSeal = () =>
+        {
+            lock (_budgetGate)
+            {
+                Volatile.Write(ref _hopBudget, null);
+                TaskRun.SealTasks(mod);
+            }
+        };
         mod.UnloadTaskBlocker = () => TaskRun.LiveTasks(mod);
+    }
+
+    /// <summary>This mod's own budget for its tasks' hops each world step (since 0.2.0-dev.32.18); null (the default) for
+    /// Kiln's: 64 hops and 2 ms of each server step, 64 hops and 1 ms of each client step and main-menu frame, inside a
+    /// step budget all mods share (4 ms a server step, 2 ms a client step or menu frame). Any thread; the next step uses
+    /// it.</summary>
+    /// <remarks>
+    /// <para>A budget of the mod's own has no upper limit (<see cref="KilnHopBudget"/>): its turn runs that whole budget
+    /// whenever it comes, and its time is not taken from the shared step budget, so the other mods' hops keep theirs. Set
+    /// null to go back to the default. It lasts until the mod unloads (its unload ends it with its tasks).</para>
+    /// <para>Setting it from a hop changes the steps after it; a hop never stops part way: budgets are checked between
+    /// hops.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">A budget no step can use (fewer than 1 hop, a time not above 0 or not
+    /// finite); nothing was set.</exception>
+    /// <exception cref="KilnUnavailableException">Kiln's task pool is not available here (tasks.pool).</exception>
+    /// <exception cref="InvalidOperationException">The mod is unloading.</exception>
+    [AnyThread, RequiresCapability(TaskRun.Capability)]
+    public KilnHopBudget? HopBudget
+    {
+        get => Volatile.Read(ref _hopBudget);
+        set
+        {
+            value?.Check();
+            var backend = TaskRun.Backend();
+            lock (_budgetGate)
+            {
+                // a budget set after the unload's seal would outlive the mod (the seal is what ends it); the seal waits
+                // for this gate, and Unloading is set before it
+                if (_mod.Unloading || !_mod.Alive) throw new InvalidOperationException("the mod is unloading: its hop budget ends with its tasks");
+                if (!backend.SetHopBudget(_mod.Owner, value))
+                    throw new KilnUnavailableException(TaskRun.Capability, backend.UnavailableReason ?? "Kiln's task pool refused the hop budget");
+                Volatile.Write(ref _hopBudget, value);
+            }
+        }
     }
 
     /// <summary>Starts <paramref name="work"/> on a Kiln worker and returns at once. Any thread.</summary>

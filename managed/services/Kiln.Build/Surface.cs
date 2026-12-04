@@ -81,6 +81,32 @@ public sealed class BuildSurface
     /// <summary>A non-null label for the snapshot.</summary>
     public string DisplayName => $"{Faces.Count}/{TotalFaces} faces in {Box}";
 
+    /// <summary>The surface <see cref="Build.Surface"/> returns, made from cells the caller already read: no world access,
+    /// so it runs on any thread (in a Kiln task, say), and for the same cells it equals Build.Surface's result face for
+    /// face (same order, same thinning). <paramref name="cellsWithShell"/> holds the box grown by one cell on every side,
+    /// x fastest, then y, then z: the cells of <c>new CellBox(box.X - 1, box.Y - 1, box.Z - 1, box.SizeX + 2,
+    /// box.SizeY + 2, box.SizeZ + 2)</c> in the order one <see cref="Build.Read"/> of that box returns them. Only the box
+    /// and the six one-cell slabs on its faces are looked at; the shell's 12 edges and 8 corners may hold anything.
+    /// Since 0.2.0-dev.32.18.</summary>
+    /// <param name="box">The selection, with the same rules as <see cref="Build.Surface"/> (at most 4096 cells per axis and
+    /// 4,194,304 cells, the bound the KFS1 pages decode).</param>
+    /// <param name="cellsWithShell">The box and its one-cell shell, as above.</param>
+    /// <param name="mask">Which cells to show.</param>
+    /// <param name="faceBudget">At most this many faces are kept, sampled evenly; zero counts only.</param>
+    /// <exception cref="ArgumentException">The box is empty, too big or its shell leaves the cell coordinates, or
+    /// <paramref name="cellsWithShell"/> does not hold exactly the shell box's cells.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="mask"/> or its Materials is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Unknown class bits in the mask, or a negative budget.</exception>
+    [AnyThread]
+    public static BuildSurface FromCells(CellBox box, ReadOnlySpan<Voxel> cellsWithShell, BuildSurfaceMask mask, int faceBudget = 50_000)
+    {
+        Build.CheckSurface(box, mask, faceBudget);
+        var shell = Build.ShellCells(box);
+        if (cellsWithShell.Length != shell)
+            throw new ArgumentException($"cellsWithShell holds {cellsWithShell.Length} cells; box {box} with its one-cell shell has {shell}", nameof(cellsWithShell));
+        return Build.SurfaceOf(box, cellsWithShell, mask, faceBudget);
+    }
+
     /// <summary>Compact binary pages of at most this many bytes, minimum 54. Leave room for your NetChannel message's
     /// envelope and pace sends yourself. Empty snapshots still emit one header. No network or world access.</summary>
     [AnyThread]
@@ -190,6 +216,8 @@ public static partial class Build
 
     /// <summary>Reads faces of masked cells plus their immediate neighbours, on the server tick. No writes. Missing
     /// tiles throw BuildException; unavailable build.read throws KilnUnavailableException. Budget zero counts only.
+    /// To do the face work off the tick, read the box with its one-cell shell here and pass it to
+    /// <see cref="BuildSurface.FromCells"/> (since 0.2.0-dev.32.18) on any thread: the result is the same.
     /// Since 0.2.0-dev.32.16.</summary>
     [TickThreadOnly, RequiresCapability(Caps.Surface)]
     public static BuildSurface Surface(CellBox box, BuildSurfaceMask mask, int faceBudget = 50_000)
@@ -197,52 +225,83 @@ public static partial class Build
         Services.RequireTickThread("Build.Surface");
         var boxes = SurfaceBoxes(box, mask, faceBudget);
         if (!SurfaceAvailable) throw ServiceCaps.Unavailable(Caps.Surface, Capabilities.Why("build.read"));
-        var cells = boxes.Select(Read).ToArray();
-        var materials = new bool[256];
-        foreach (var m in mask.Materials) materials[m] = true;
-        var anyMaterial = mask.Materials.Count == 0;
-        int total = 0, ordinal = 0, retained = 0;
-        BuildSurfaceFace[] faces = [];
-
-        Voxel At(int x, int y, int z)
+        var reads = boxes.Select(Read).ToArray();
+        // Laid out as BuildSurface.FromCells takes cells, so both share one face pass: the box grown by one cell, its six
+        // face slabs from the neighbour reads. The shell's edges and corners are never read, by either.
+        int sx = box.SizeX, sy = box.SizeY, sz = box.SizeZ, gx = sx + 2, gxy = gx * (sy + 2);
+        var cells = new Voxel[ShellCells(box)];
+        for (var z = 0; z < sz; z++)
         {
-            if (x < 0) return cells[1][z * box.SizeY + y];
-            if (x >= box.SizeX) return cells[2][z * box.SizeY + y];
-            if (y < 0) return cells[3][z * box.SizeX + x];
-            if (y >= box.SizeY) return cells[4][z * box.SizeX + x];
-            if (z < 0) return cells[5][y * box.SizeX + x];
-            if (z >= box.SizeZ) return cells[6][y * box.SizeX + x];
-            return cells[0][box.Index(x, y, z)];
-        }
-        void Visit(bool countOnly)
-        {
-            for (var z = 0; z < box.SizeZ; z++)
-            for (var y = 0; y < box.SizeY; y++)
-            for (var x = 0; x < box.SizeX; x++)
+            var layer = (z + 1) * gxy;
+            for (var y = 0; y < sy; y++)
             {
-                var cell = At(x, y, z);
+                var row = layer + (y + 1) * gx;
+                Array.Copy(reads[0], box.Index(0, y, z), cells, row + 1, sx);
+                cells[row] = reads[1][z * sy + y];            // x - 1
+                cells[row + sx + 1] = reads[2][z * sy + y];   // x + SizeX
+            }
+            Array.Copy(reads[3], z * sx, cells, layer + 1, sx);                 // y - 1
+            Array.Copy(reads[4], z * sx, cells, layer + (sy + 1) * gx + 1, sx); // y + SizeY
+        }
+        for (var y = 0; y < sy; y++)
+        {
+            Array.Copy(reads[5], y * sx, cells, (y + 1) * gx + 1, sx);                   // z - 1
+            Array.Copy(reads[6], y * sx, cells, (sz + 1) * gxy + (y + 1) * gx + 1, sx);  // z + SizeZ
+        }
+        return SurfaceOf(box, cells, mask, faceBudget);
+    }
+
+    // The cells of the box grown by one on every side (at most about 12.6 M for a box Build.CheckBox allows).
+    internal static int ShellCells(CellBox box) => (box.SizeX + 2) * (box.SizeY + 2) * (box.SizeZ + 2);
+
+    // The face pass of Surface and BuildSurface.FromCells (since 0.2.0-dev.32.18 one pass for both): cells is the box grown
+    // by one cell on every side, x fastest. Pure: no world access, any thread.
+    internal static BuildSurface SurfaceOf(CellBox box, ReadOnlySpan<Voxel> cells, BuildSurfaceMask mask, int faceBudget)
+    {
+        bool[]? materials = null;
+        if (mask.Materials.Count > 0)
+        {
+            materials = new bool[256];
+            foreach (var m in mask.Materials) materials[m] = true;
+        }
+        var total = FacePass(box, cells, mask, materials, null, 0);
+        var faces = new BuildSurfaceFace[Math.Min(total, faceBudget)];
+        if (faces.Length > 0) FacePass(box, cells, mask, materials, faces, total);
+        return new(box, total, faces);
+    }
+
+    // With faces null, counts the faces; otherwise keeps faces.Length of the total in z/y/x order, then negative/positive
+    // x, y, z, the ordinal floor(i * total / budget) for the i-th kept face, spreading samples across the complete order.
+    private static int FacePass(CellBox box, ReadOnlySpan<Voxel> cells, BuildSurfaceMask mask, bool[]? materials,
+        BuildSurfaceFace[]? faces, int total)
+    {
+        int gx = box.SizeX + 2, gxy = gx * (box.SizeY + 2);
+        ReadOnlySpan<int> step = [-1, 1, -gx, gx, -gxy, gxy];  // BuildFaceDirection order
+        int count = 0, ordinal = 0, retained = 0;
+        for (var z = 0; z < box.SizeZ; z++)
+        for (var y = 0; y < box.SizeY; y++)
+        {
+            var i = (z + 1) * gxy + (y + 1) * gx + 1;
+            for (var x = 0; x < box.SizeX; x++, i++)
+            {
+                var cell = cells[i];
                 var kind = SurfaceKind(cell);
-                var flag = (BuildSurfaceClasses)(1 << (int)kind);
-                if ((mask.Classes & flag) == 0 || (!anyMaterial && !materials[cell.Material])) continue;
+                if ((mask.Classes & (BuildSurfaceClasses)(1 << (int)kind)) == 0 || (materials is not null && !materials[cell.Material])) continue;
+                var air = kind == BuildBlockKind.Air;
                 // Surface-only means next to air, even when the caller explicitly selects air cells. An enclosed
                 // air cavity has faces against solids but is not next to air, so it does not pass this filter.
-                if (mask.SurfaceOnly && kind == BuildBlockKind.Air &&
-                    SurfaceKind(At(x - 1, y, z)) != BuildBlockKind.Air && SurfaceKind(At(x + 1, y, z)) != BuildBlockKind.Air &&
-                    SurfaceKind(At(x, y - 1, z)) != BuildBlockKind.Air && SurfaceKind(At(x, y + 1, z)) != BuildBlockKind.Air &&
-                    SurfaceKind(At(x, y, z - 1)) != BuildBlockKind.Air && SurfaceKind(At(x, y, z + 1)) != BuildBlockKind.Air) continue;
+                if (mask.SurfaceOnly && air)
+                {
+                    var nextToAir = false;
+                    for (var d = 0; d < 6 && !nextToAir; d++) nextToAir = SurfaceKind(cells[i + step[d]]) == BuildBlockKind.Air;
+                    if (!nextToAir) continue;
+                }
                 for (var d = 0; d < 6; d++)
                 {
-                    var neighbor = d switch
-                    {
-                        0 => At(x - 1, y, z), 1 => At(x + 1, y, z),
-                        2 => At(x, y - 1, z), 3 => At(x, y + 1, z),
-                        4 => At(x, y, z - 1), _ => At(x, y, z + 1),
-                    };
-                    if ((kind == BuildBlockKind.Air) == (SurfaceKind(neighbor) == BuildBlockKind.Air)) continue;
-                    if (countOnly) total++;
+                    if (air == (SurfaceKind(cells[i + step[d]]) == BuildBlockKind.Air)) continue;
+                    if (faces is null) count++;
                     else
                     {
-                        // Retain floor(i * total / budget), spreading samples across the complete face order.
                         if (retained < faces.Length && ordinal == (long)retained * total / faces.Length)
                             faces[retained++] = new(new(box.X + x, box.Y + y, box.Z + z), (BuildFaceDirection)d, cell.Material, kind);
                         ordinal++;
@@ -250,10 +309,7 @@ public static partial class Build
                 }
             }
         }
-        Visit(true);
-        faces = new BuildSurfaceFace[Math.Min(total, faceBudget)];
-        if (faces.Length > 0) Visit(false);
-        return new(box, total, faces);
+        return count;
     }
 
     /// <summary>Waits for the box and its immediate neighbour slabs with one shared timeout, then calls Surface.
@@ -283,6 +339,16 @@ public static partial class Build
 
     private static CellBox[] SurfaceBoxes(CellBox box, BuildSurfaceMask mask, int budget)
     {
+        CheckSurface(box, mask, budget);
+        return [box,
+            new(box.X - 1, box.Y, box.Z, 1, box.SizeY, box.SizeZ), new(box.X + box.SizeX, box.Y, box.Z, 1, box.SizeY, box.SizeZ),
+            new(box.X, box.Y - 1, box.Z, box.SizeX, 1, box.SizeZ), new(box.X, box.Y + box.SizeY, box.Z, box.SizeX, 1, box.SizeZ),
+            new(box.X, box.Y, box.Z - 1, box.SizeX, box.SizeY, 1), new(box.X, box.Y, box.Z + box.SizeZ, box.SizeX, box.SizeY, 1)];
+    }
+
+    // The argument rules of Surface, SurfaceAsync and BuildSurface.FromCells. Pure: any thread.
+    internal static void CheckSurface(CellBox box, BuildSurfaceMask mask, int budget)
+    {
         CheckBox(box);
         ArgumentNullException.ThrowIfNull(mask);
         ArgumentNullException.ThrowIfNull(mask.Materials);
@@ -291,9 +357,5 @@ public static partial class Build
         if (box.X == int.MinValue || box.Y == int.MinValue || box.Z == int.MinValue ||
             (long)box.X + box.SizeX > int.MaxValue || (long)box.Y + box.SizeY > int.MaxValue ||
             (long)box.Z + box.SizeZ > int.MaxValue) throw new ArgumentException("surface neighbours exceed cell coordinates", nameof(box));
-        return [box,
-            new(box.X - 1, box.Y, box.Z, 1, box.SizeY, box.SizeZ), new(box.X + box.SizeX, box.Y, box.Z, 1, box.SizeY, box.SizeZ),
-            new(box.X, box.Y - 1, box.Z, box.SizeX, 1, box.SizeZ), new(box.X, box.Y + box.SizeY, box.Z, box.SizeX, 1, box.SizeZ),
-            new(box.X, box.Y, box.Z - 1, box.SizeX, box.SizeY, 1), new(box.X, box.Y, box.Z + box.SizeZ, box.SizeX, box.SizeY, 1)];
     }
 }

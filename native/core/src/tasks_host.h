@@ -151,8 +151,9 @@ typedef struct KilnTasksHostApi {
      * (dispatched with cancelled=1) when that session ends; UNAVAILABLE + NO_SERVER_WORLD with no live server world. */
     KilnResult(KILN_CALL* resume_after_step)(KilnLease lease, uint64_t registration, uint32_t* refusal);
     /* Queue a bounded tick hop for the lease (dispatched as TICK_HOP on the tick before the owner's Pre; per owner at
-     * most 64 hops and 2 ms per server step, and 4 ms per step across owners round-robin; excess deferred FIFO, never
-     * dropped). Allowed after the owner is sealed; a hop of a retiring lease is dispatched with cancelled=1. */
+     * most 64 hops and 2 ms per server step, and 4 ms per step across owners round-robin, unless the owner set its own
+     * with hop_budget; excess deferred FIFO, never dropped). Allowed after the owner is sealed; a hop of a retiring lease
+     * is dispatched with cancelled=1. */
     KilnResult(KILN_CALL* tick_hop)(KilnLease lease);
     /* The logical task ended, exactly once: outcome = Completed (0) / Faulted (1) / OwnTokenCancelled (2), the same
      * precedence as native (a normal finish wins over a late cancel; own-token cancellation is Cancelled only after a
@@ -215,6 +216,16 @@ typedef struct KilnTasksHostApi {
      * 1 ms per owner and 2 ms in all per frame (the rest waits for the next frame, never dropped). Returns the hops
      * dispatched; 0 and nothing opened while a world runs. */
     uint32_t(KILN_CALL* menu_frame)(void);
+    /* ---- appended (per-owner hop budgets, since 0.2.0-dev.32.18; same version, checked by size and build stamp) ----
+     * `owner`'s own tick-hop budget in `world` (KILN_WORLD_SERVER, KILN_WORLD_CLIENT or KILN_TASKS_WORLD_MENU): at most
+     * `hops` hops and `owner_ns` nanoseconds of that world's step (a menu frame), with no upper bound: the mod's own pace.
+     * Its turn runs that whole budget whenever it comes, and its time is not counted against the step budget (4 ms a
+     * server step, 2 ms a client step or menu frame), which stays the budget of the owners without one: theirs are
+     * unchanged (64 hops and 2 ms a server step, 64 hops and 1 ms a client step or menu frame). hops 0 (owner_ns ignored)
+     * clears it: the owner has the default again. Kept across sessions; seal_owner clears an owner's budgets.
+     * INVALID_ARGUMENT for owner 0, another world kind, or hops above 0 with owner_ns 0. Any thread; never blocks on a
+     * task; the next step of that world uses it. */
+    KilnResult(KILN_CALL* hop_budget)(KilnOwner owner, uint32_t world, uint32_t hops, uint64_t owner_ns);
 } KilnTasksHostApi;
 }
 
@@ -222,7 +233,8 @@ static_assert(sizeof(KilnLeaseSnapshot) == 168, "KilnLeaseSnapshot v1");
 static_assert(sizeof(KilnTaskStatsOwnerRow) == 400 && sizeof(KilnTaskStatsRunningRow) == 320 &&
                   sizeof(KilnTaskStatsFaultRow) == 312 && sizeof(KilnTaskStatsTotals) == 72,
               "kiln.tasks diagnostics rows (issue #49)");
-static_assert(sizeof(KilnTasksHostApi) == 200 && offsetof(KilnTasksHostApi, menu_frame) == 192 && offsetof(KilnTasksHostApi, build_stamp) == 8 &&
+static_assert(sizeof(KilnTasksHostApi) == 208 && offsetof(KilnTasksHostApi, hop_budget) == 200 &&
+                  offsetof(KilnTasksHostApi, menu_frame) == 192 && offsetof(KilnTasksHostApi, build_stamp) == 8 &&
                   offsetof(KilnTasksHostApi, bind) == 16 && offsetof(KilnTasksHostApi, admit) == 24 &&
                   offsetof(KilnTasksHostApi, arm) == 32 && offsetof(KilnTasksHostApi, resume) == 40 &&
                   offsetof(KilnTasksHostApi, resume_after_step) == 48 && offsetof(KilnTasksHostApi, tick_hop) == 56 &&

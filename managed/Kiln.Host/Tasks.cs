@@ -108,9 +108,9 @@ internal struct KilnTaskStatsTotals
     public ulong Queued, Running, Completed, Faulted, Cancelled, RunningTasks, Faults;
 }
 
-/// <summary>kiln.internal.tasks.host v1 (native/core/src/tasks_host.h), 200 bytes: field order is the table's.
+/// <summary>kiln.internal.tasks.host v1 (native/core/src/tasks_host.h), 208 bytes: field order is the table's.
 /// The five diagnostics members were appended for issue #49, the three world members for #82 (client-world hops),
-/// menu_frame for #83 (menu hops); a
+/// menu_frame for #83 (menu hops), hop_budget for per-owner hop budgets (0.2.0-dev.32.18); a
 /// shorter table (an older core of another build) is refused by the size check before any of them is read.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct KilnTasksHostApi
@@ -141,6 +141,7 @@ internal unsafe struct KilnTasksHostApi
     public delegate* unmanaged[Cdecl]<ulong, uint, uint, int> TickHopIn;
     public delegate* unmanaged[Cdecl]<ulong, ulong, uint, uint, uint*, int> ResumeAfterStepWorld;
     public delegate* unmanaged[Cdecl]<uint> MenuFrame;  // appended for menu hops (#83)
+    public delegate* unmanaged[Cdecl]<ulong, uint, uint, ulong, int> HopBudget;  // appended for per-owner hop budgets (0.2.0-dev.32.18)
 
     public const string Name = "kiln.internal.tasks.host";
     public const uint Version1 = 1;
@@ -539,6 +540,27 @@ internal sealed unsafe class HostTasks : TaskBackend
         uint state = 0;
         _tasks->Status(owner, lease, &state);
         return (KilnTaskState)state;
+    }
+
+    /// <summary>The table's <c>hop_budget</c> for the server world, the client world and the menu (since
+    /// 0.2.0-dev.32.18); null clears all three. A refusal in one world clears the others again: all or nothing.</summary>
+    public override bool SetHopBudget(ulong owner, KilnHopBudget? budget)
+    {
+        if (_unavailable is not null || _host->HopBudget == null) return false;
+        var hops = budget is null ? 0u : (uint)budget.HopsPerStep;  // 0 clears (the table ignores the time then)
+        ReadOnlySpan<(WorldKind World, double Ms)> worlds =
+        [
+            (WorldKind.Server, budget?.ServerMilliseconds ?? 0),
+            (WorldKind.Client, budget?.ClientMilliseconds ?? 0),
+            (WorldKind.Menu, budget?.MenuMilliseconds ?? 0),
+        ];
+        foreach (var (world, ms) in worlds)
+        {
+            if (_host->HopBudget(owner, (uint)world, hops, hops == 0 ? 0 : KilnHopBudget.Nanoseconds(ms)) == KilnAbi.Ok) continue;
+            foreach (var (other, _) in worlds) _host->HopBudget(owner, (uint)other, 0, 0);
+            return false;
+        }
+        return true;
     }
 
     public override int SealOwner(ulong owner)

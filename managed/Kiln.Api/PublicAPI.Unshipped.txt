@@ -1,1 +1,21 @@
 #nullable enable
+Kiln.KilnHopBudget
+Kiln.KilnHopBudget.<Clone>$() -> Kiln.KilnHopBudget!
+Kiln.KilnHopBudget.ClientMilliseconds.get -> double
+Kiln.KilnHopBudget.ClientMilliseconds.init -> void
+Kiln.KilnHopBudget.DisplayName.get -> string!
+Kiln.KilnHopBudget.Equals(Kiln.KilnHopBudget? other) -> bool
+Kiln.KilnHopBudget.HopsPerStep.get -> int
+Kiln.KilnHopBudget.HopsPerStep.init -> void
+Kiln.KilnHopBudget.KilnHopBudget() -> void
+Kiln.KilnHopBudget.MenuMilliseconds.get -> double
+Kiln.KilnHopBudget.MenuMilliseconds.init -> void
+Kiln.KilnHopBudget.ServerMilliseconds.get -> double
+Kiln.KilnHopBudget.ServerMilliseconds.init -> void
+Kiln.KilnTasks.HopBudget.get -> Kiln.KilnHopBudget?
+Kiln.KilnTasks.HopBudget.set -> void
+override Kiln.KilnHopBudget.Equals(object? obj) -> bool
+override Kiln.KilnHopBudget.GetHashCode() -> int
+override Kiln.KilnHopBudget.ToString() -> string!
+static Kiln.KilnHopBudget.operator !=(Kiln.KilnHopBudget? left, Kiln.KilnHopBudget? right) -> bool
+static Kiln.KilnHopBudget.operator ==(Kiln.KilnHopBudget? left, Kiln.KilnHopBudget? right) -> bool
