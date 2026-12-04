@@ -264,3 +264,105 @@ void chrome_check(Req&& req) {
     req(no_bullet, "chrome begin: no unsaved-document bullet in the title row");
     io.ConfigErrorRecoveryEnableAssert = assert_before, io.ConfigErrorRecoveryEnableTooltip = tip_before;
 }
+
+// The scale a game-look window draws at (0.2.0-dev.32.17, window_skin.h unit_in_window). A page in such a window lays out
+// with Ui.Scale (scale_here; UiKit.Scale) and sizes its panels from the rectangles it laid out (Kiln's Creative menu, mods
+// on UiKit: panel_begin(rect.Width / k.Scale, ...)). With "Match the game's UI scale" off the window follows the display's
+// DPI rule, and kiln.ui.widgets turned those units back into pixels at the game's scale: the panel came out (game scale /
+// DPI scale) times its rectangle (a player's Creative menu at a high Windows scale). Now a panel fills its rectangle with the
+// switch on or off at Windows 100, 150 and 200 % (1080p and 2160p), what the window holds (a button, a panel in design units) is at the
+// window's one scale, and with the switch on (the default) nothing changes: the scale is the game's, bit for bit.
+template <class Req>
+void chrome_scale_check(Req&& req) {
+    const KilnUiWidgetsApi* w = W();
+    const KilnUiTokens t = tokens();
+    KilnUiChromeWindow cw{};
+    cw.size = sizeof cw;
+    cw.flags = KILN_UI_CHROME_TITLE_ROW | KILN_UI_CHROME_CLOSE | KILN_UI_CHROME_NO_MOTION | KILN_UI_CHROME_SILENT;
+    cw.caption = ks("Creative");
+    cw.window_flags = ImGuiWindowFlags_NoSavedSettings;
+    const float slot_w = 870, slot_h = 520;  // the page's rectangle for its book panel, pixels (the screenshot's slot)
+    struct Got {
+        float here = 0, inside = 0, outside = 0, game = 0;  // scale_here; theme_unit_pixels in and out of the window; the game's
+        ImVec2 book, design;                                 // the book panel (rect / scale_here); a 300 x 100-unit panel
+        float button_h = 0;                                  // a button's height in the window
+    };
+    // 1080p: the game's scale (1) at or under the display's; 2160p: the game's (2) over Windows 100 and 150 %
+    for (const int height : {1080, 2160}) {
+        set_size(height * 16 / 9, height, 1);
+        std::vector<std::pair<float, Got>> on, off;
+        for (const float dpi : {1.0f, 1.5f, 2.0f})
+            for (const int match : {1, 0}) {
+                KilnUiChromeOptions o{};
+                o.size = sizeof o;
+                o.match_game_scale = static_cast<uint32_t>(match);
+                req(C()->set_options(&o) == KILN_OK, "chrome set_options: the scale switch");
+                kui::style_apply_base(dpi);  // ui.cpp's apply_style at the display's scale (Kiln's Size 100 %)
+                Got g;
+                for (int f = 0; f < 3; ++f)  // the game look built again at the switch (style_frame_begin), then drawn
+                    frame([&] {
+                        kui::style_push(KILN_UI_STYLE_GAME);  // UiEngine.DrawWindow: the window's look, then the chrome
+                        ImGui::SetNextWindowPos(ImVec2(20, 20));
+                        ImGui::SetNextWindowSize(ImVec2(1880, 1040));
+                        if (C()->begin(ks("Creative###scale.check"), &cw) & KILN_UI_CHROME_VISIBLE) {
+                            g.here = C()->scale_here();
+                            g.inside = kui::theme_unit_pixels();
+                            g.game = kui::theme_game_unit_pixels();
+                            const ImVec2 o0 = ImGui::GetCursorScreenPos();
+                            if (w->panel_begin(ks("book"), KILN_UI_PANEL_BOOK, slot_w / g.here, slot_h / g.here)) {
+                                g.book = ImGui::GetCurrentWindow()->Size;
+                                w->place(o0.x + 40, o0.y + 40, o0.x + 200, o0.y + 40 + 49 * g.here);  // placed: the page's pixels
+                                w->button(ks("placed"), ks("Take"), KILN_UI_BUTTON_PRIMARY, 0, 0, KilnStr{});
+                                w->panel_end();
+                            }
+                            ImGui::SetCursorScreenPos(ImVec2(o0.x + 900, o0.y));
+                            if (w->panel_begin(ks("design"), KILN_UI_PANEL_PLAIN, 300, 100)) {
+                                g.design = ImGui::GetCurrentWindow()->Size;
+                                w->panel_end();
+                            }
+                            ImGui::SetCursorScreenPos(ImVec2(o0.x + 900, o0.y + 300));
+                            w->button(ks("b"), ks("Turn off"), KILN_UI_BUTTON_SECONDARY, 0, 0, KilnStr{});
+                            KilnUiWidgetState st{};
+                            st.size = sizeof st;
+                            if (w->state(&st) == KILN_OK) g.button_h = st.y1 - st.y0;
+                        }
+                        C()->end();
+                        kui::style_pop();
+                        g.outside = kui::theme_unit_pixels();
+                    });
+                (match ? on : off).push_back({dpi, g});
+                char what[260];
+                std::snprintf(what, sizeof what, "%dp, Windows %.0f %%, Match %s: the book panel fills the page's %.0f x %.0f px rectangle "
+                              "(%.1f x %.1f; Ui.Scale %.2f, the game's %.2f)", height, dpi * 100, match ? "on" : "off", slot_w, slot_h, g.book.x,
+                              g.book.y, g.here, g.game);
+                req(std::fabs(g.book.x - slot_w) <= 1 && std::fabs(g.book.y - slot_h) <= 1, what);
+                const float s = match ? g.game : dpi;  // the window's scale: the game's, or the DPI rule
+                std::snprintf(what, sizeof what, "%dp, Windows %.0f %%, Match %s: the window draws at its scale %.2f (widgets %.4f, a 300 x 100-unit "
+                              "panel %.0f x %.0f, a button %.1f px tall)", height, dpi * 100, match ? "on" : "off", s, g.inside, g.design.x,
+                              g.design.y, g.button_h);
+                req(g.here == s && g.inside == s && std::fabs(g.design.x - std::trunc(300 * s)) <= 1 && std::fabs(g.design.y - std::trunc(100 * s)) <= 1 &&
+                        std::fabs(g.button_h - std::round(t.metrics[KILN_UI_METRIC_BUTTON_HEIGHT] * s)) <= 1,
+                    what);
+                std::snprintf(what, sizeof what, "%dp, Windows %.0f %%, Match %s: outside the window the game's scale (%.4f)", height, dpi * 100,
+                              match ? "on" : "off", g.outside);
+                req(g.outside == g.game, what);
+                if (match) {
+                    std::snprintf(what, sizeof what, "%dp, Windows %.0f %%, Match on (the default): the window's scale is the game's bit for bit", height,
+                                  dpi * 100);
+                    req(g.inside == g.game && g.here == g.game, what);
+                }
+            }
+        for (size_t i = 0; i < on.size() && i < off.size(); ++i) {
+            char what[200];
+            std::snprintf(what, sizeof what, "%dp, Windows %.0f %%: the book panel is the same size with Match on and off (%.0f x %.0f, %.0f x %.0f)",
+                          height, on[i].first * 100, on[i].second.book.x, on[i].second.book.y, off[i].second.book.x, off[i].second.book.y);
+            req(on[i].second.book.x == off[i].second.book.x && on[i].second.book.y == off[i].second.book.y, what);
+        }
+    }
+    KilnUiChromeOptions o{};
+    o.size = sizeof o;
+    o.match_game_scale = 1;
+    C()->set_options(&o);
+    kui::style_apply_base(g_player_scale);
+    for (int f = 0; f < 2; ++f) frame([] {});
+}
