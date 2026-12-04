@@ -228,6 +228,16 @@ internal static class ServiceCaps
     public static (CapabilityReason Reason, string Text) Cause(CapabilityReason fallback, string detail, params string[] needs) =>
         FirstOff(needs) is { } off ? (off.Reason, NeedsText(off)) : (fallback, detail);
 
+    /// <summary>Why a row is off when <paramref name="service"/>'s table is missing: <c>wrong-side</c> with "needs
+    /// &lt;service&gt;: &lt;its text&gt;" when the service's own row says it belongs to the other side (since 0.2.0-dev.32.17 the
+    /// core reports a client-only service so on a dedicated server, from the service's own side data), else
+    /// <c>service-missing</c> with <paramref name="text"/>. For a row whose reason <see cref="Cause"/> does not already
+    /// carry (a state check that names the service in its own words).</summary>
+    public static (CapabilityReason Reason, string Text) MissingService(string service, string text) =>
+        Capabilities.Get(service) is { State: CapabilityState.Unavailable, Reason: CapabilityReason.WrongSide } row
+            ? (CapabilityReason.WrongSide, NeedsText(row))
+            : (CapabilityReason.ServiceMissing, text);
+
     /// <summary>The exception a member throws when <paramref name="name"/> is off: it names the capability. Its reason
     /// is <paramref name="detail"/> (what the member said before the contract, kept so that logs read as they did)
     /// followed by the row's own reason in brackets; the row's reason alone when there is no detail. A row that says

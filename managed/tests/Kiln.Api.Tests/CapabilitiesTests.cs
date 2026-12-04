@@ -848,6 +848,27 @@ public sealed class CapabilitiesTests : KilnTest
         public nint Service(string name, uint minVersion) => 0;
     }
 
+    // Since 0.2.0-dev.32.17 the core reports a client-only service wrong-side on a dedicated server (its own side data). A row
+    // that needs that service follows: Cause and Static carry the needs row's reason, and Missing turns a state check's own
+    // "is not here" into wrong-side. A service missing for any other reason stays service-missing.
+    [Fact]
+    public void A_row_that_needs_a_service_of_the_other_side_is_wrong_side_too()
+    {
+        using var caps = Native();
+        const string side = "kiln.render comes from kiln-ui.dll, which serves the game client only: not here on a dedicated server";
+        caps.Core("kiln.render", CapabilityState.Unavailable, CapabilityReason.WrongSide, side, "core");
+        caps.Core("kiln.ui", CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln-ui.dll is not loaded", "core");
+        Assert.Equal((CapabilityReason.WrongSide, "needs kiln.render: " + side), ServiceCaps.MissingService("kiln.render", "kiln.render is not here"));
+        Assert.Equal((CapabilityReason.ServiceMissing, "kiln.ui is not here"), ServiceCaps.MissingService("kiln.ui", "kiln.ui is not here"));
+        Assert.Equal((CapabilityReason.ServiceMissing, "kiln.none is not here"), ServiceCaps.MissingService("kiln.none", "kiln.none is not here"));
+        Assert.Equal((CapabilityReason.ServiceMissing, "v3 is here"), ServiceCaps.MissingService("kiln.items", "v3 is here"));  // available: not the other side
+        ServiceCaps.Static("test.needs_render", false, CapabilityReason.ServiceMissing, "kiln.render is not here", "kiln.render");
+        var row = Capabilities.Get("test.needs_render");
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.WrongSide, "needs kiln.render: " + side), (row.State, row.Reason, row.ReasonText));
+        ServiceCaps.Static("test.needs_ui", false, CapabilityReason.ServiceMissing, "kiln.ui is not here", "kiln.ui");
+        Assert.Equal(CapabilityReason.ServiceMissing, Capabilities.Get("test.needs_ui").Reason);
+    }
+
     [Fact]
     public unsafe void A_service_published_late_takes_back_the_features_lowered_for_it_at_the_refresh()
     {

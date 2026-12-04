@@ -106,9 +106,12 @@ internal static unsafe class UiCaps
         if (RenderNative.HasTextStyles)
             Capabilities.Report("ui.text_styles", CapabilityState.Available);
         else
-            Capabilities.Report("ui.text_styles", CapabilityState.Unavailable,
-                RenderNative.Available ? CapabilityReason.ServiceOlder : CapabilityReason.ServiceMissing,
-                RenderNative.Available ? "kiln.render has no text_styled (older than 0.2.0-dev.32.2)" : "kiln.render is not here");
+        {
+            var (reason, why) = RenderNative.Available
+                ? (CapabilityReason.ServiceOlder, "kiln.render has no text_styled (older than 0.2.0-dev.32.2)")
+                : ServiceCaps.MissingService(Render, "kiln.render is not here");
+            Capabilities.Report("ui.text_styles", CapabilityState.Unavailable, reason, why);
+        }
         ReportThroughWalls();
         ReportToolInput();
         ReportMeshSilhouettes();
@@ -122,10 +125,10 @@ internal static unsafe class UiCaps
     /// overlay.</summary>
     internal static (bool Ok, CapabilityReason Reason, string Why) ThroughWallsState()
     {
-        if (UiNative.T == null) return (false, CapabilityReason.ServiceMissing, "kiln.ui (Kiln's overlay) is not here");
+        if (UiNative.T == null) return Off(ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here"));
         if (UiNative.T->Status != null && UiNative.DrawingOffReason is { } drawingOff)
             return (false, CapabilityReason.Faulted, drawingOff);
-        if (!RenderNative.Available) return (false, CapabilityReason.ServiceMissing, "kiln.render is not here");
+        if (!RenderNative.Available) return Off(ServiceCaps.MissingService(Render, "kiln.render is not here"));
         if (!Capabilities.Is(Ui.World.OutlineCapability))
             return (false, CapabilityReason.ServiceOlder, $"outlines are off: {Capabilities.Why(Ui.World.OutlineCapability)}");
         if (!RenderNative.HasThroughWalls)
@@ -185,6 +188,11 @@ internal static unsafe class UiCaps
             Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Available, CapabilityReason.None, "");
         else if (installed)
             Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.Faulted, detail);
+        else if (status is null)  // no kiln.preview table: on a dedicated server its row says it is the client's
+        {
+            var (reason, why) = ServiceCaps.MissingService(PreviewNative.Service, detail);
+            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, reason, why);
+        }
         else
             Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
                 string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
@@ -195,8 +203,8 @@ internal static unsafe class UiCaps
     // reason otherwise: a server, the overlay off, a swapchain that cannot be copied); the worst report is shown.
     internal static (bool Ok, CapabilityReason Reason, string Why) RenderTexturesState()
     {
-        if (UiNative.T == null) return (false, CapabilityReason.ServiceMissing, "kiln.ui (Kiln's overlay) is not here");
-        if (!RenderNative.Available) return (false, CapabilityReason.ServiceMissing, "kiln.render is not here");
+        if (UiNative.T == null) return Off(ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here"));
+        if (!RenderNative.Available) return Off(ServiceCaps.MissingService(Render, "kiln.render is not here"));
         if (!RenderNative.HasImageQuad)
             return (false, CapabilityReason.ServiceOlder, "kiln.render has no image_quad and render textures (older than 0.2.0-dev.32.14)");
         return (true, CapabilityReason.None, "");
@@ -217,8 +225,8 @@ internal static unsafe class UiCaps
     // report is shown. Here: the row without the table, and the feature lowered when the table is missing.
     internal static (bool Ok, CapabilityReason Reason, string Why) WorldFacesState()
     {
-        if (UiNative.T == null) return (false, CapabilityReason.ServiceMissing, "kiln.ui (Kiln's overlay) is not here");
-        if (!RenderNative.Available) return (false, CapabilityReason.ServiceMissing, "kiln.render is not here");
+        if (UiNative.T == null) return Off(ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here"));
+        if (!RenderNative.Available) return Off(ServiceCaps.MissingService(Render, "kiln.render is not here"));
         if (!RenderNative.HasFaces)
             return (false, CapabilityReason.ServiceOlder, "kiln.render has no world faces (older than 0.2.0-dev.32.16)");
         return (true, CapabilityReason.None, "");
@@ -231,6 +239,11 @@ internal static unsafe class UiCaps
         if (!ok && Capabilities.Is(Kiln.Render.FaceDepthCapability))  // sigdb has it on, but nothing here can use it
             ServiceCaps.LowerOff(Kiln.Render.FaceDepthCapability, reason, why);
     }
+
+    // A state check's answer for a service that is not here: service-missing, or wrong-side where the service's own row says
+    // it is the other side's (a client-only service on a dedicated server: ServiceCaps.MissingService).
+    private static (bool Ok, CapabilityReason Reason, string Why) Off((CapabilityReason Reason, string Why) missing) =>
+        (false, missing.Reason, missing.Why);
 
     // kiln.ui's screen answers "unavailable" exactly when the game-UI integration is off (feature or frame hook)
     private static bool ScreensOn()
