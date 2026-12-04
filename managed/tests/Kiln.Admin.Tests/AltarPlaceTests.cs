@@ -248,6 +248,108 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.Null(_guard.Founded(new EntityId(_game.LastEntity)));
     }
 
+    // 32.18: the wait for the base added timeoutMs to the clock. A timeoutMs past the year 9999 (KAP takes any a TimeSpan
+    // holds; 9e14 ms is about 28,500 years) threw ArgumentOutOfRangeException there, after the altar was placed: the caller
+    // got an error for an altar that stood. Old code: Place throws, so this fails at its first line. The deadline is held
+    // inside DateTime's range now (never reached), and the base is founded with its owner in the step it shows.
+    [Fact]
+    public void A_wait_longer_than_a_date_can_hold_founds_the_base_with_its_owner()
+    {
+        var a = Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":900000000000000,"owner":{"players":["{{{Ann}}}"]}}""");
+        Assert.True(a["ok"]!.GetValue<bool>(), a.ToJsonString());
+        Assert.Equal(New.ToString(), a["altar"]!.GetValue<string>());
+        Assert.Equal(Ann.ToString(), a["owner"]!["players"]![0]!.GetValue<string>());
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+        Assert.Single(_game.Placed);
+        Assert.Empty(_game.Removed);
+    }
+
+    // 32.18: a throw after the altar was placed and before its base was founded left the altar standing, with the caller
+    // told only the bare error (and a later bases check could still give it the owner). Old code: the step's
+    // InvalidOperationException comes out as it is (not an AdminError) and nothing is removed, so Assert.Throws<AdminError>
+    // fails, as would the Removed and record checks. Now the altar is taken away again and nothing waits for its base.
+    [Fact]
+    public void A_failure_before_the_base_shows_takes_the_altar_away_again()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        Assert.Contains("removed again", e.Message);
+        Assert.Contains("the step broke", e.Message);
+        var entity = _game.LastEntity;
+        Assert.Equal([entity], _game.Removed);
+        Assert.False(_game.Exists(new EntityId(entity)));
+        Assert.True(Backend.Logged($"Flame Altar entity {entity}: removed again"));
+        // nothing waits for it: a base that lists that entity later is founded with no record
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
+    // 32.18: when the altar cannot be taken away again (a mod refused the removal), it stays expected, so the bases check
+    // that first lists it founds its base with the request's owner, and the error says so. Old code: the bare
+    // InvalidOperationException (Assert.Throws<AdminError> fails); the expectation was left by accident there, so the record
+    // part alone would pass on the old code.
+    [Fact]
+    public void A_failure_whose_altar_cannot_be_removed_still_founds_its_base_with_the_requests_owner()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        _game.RefuseRemove = true;
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}"""));
+        Assert.Contains("could not be removed", e.Message);
+        Assert.Contains("the step broke", e.Message);
+        var entity = _game.LastEntity;
+        Assert.Empty(_game.Removed);
+        Assert.True(_game.Exists(new EntityId(entity)));
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+        Assert.Equal(Bo, _store.FounderOf(New.ToString()));
+        Assert.NotNull(_guard.Founded(new EntityId(entity)));
+    }
+
+    // 32.18: a throw after the base was founded (here the answer's counts) keeps the altar and its owner record: undoing
+    // then would leave a record without its altar. The error names the altar and says its owner is recorded, so a caller
+    // does not place it again. Old code: the bare InvalidOperationException (Assert.Throws<AdminError> fails).
+    [Fact]
+    public void A_failure_after_the_base_is_founded_keeps_the_altar_and_its_owner_and_says_so()
+    {
+        var first = _game.OnStep!;
+        _game.OnStep = n =>
+        {
+            first(n);
+            if (n == 2) _game.CountsThrow = new InvalidOperationException("the counts broke");
+        };
+        var e = Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        Assert.Contains($"the Flame Altar {New} was placed", e.Message);
+        Assert.Contains("founded with its owner", e.Message);
+        Assert.Contains("the counts broke", e.Message);
+        Assert.Empty(_game.Removed);
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+    }
+
+    // 32.18: KAP/1 gave bases_place_altar the 30 s every op gets, while the op waits up to its timeoutMs three times (the
+    // ground search, the tiles' load, the new base): a placement still waiting was answered "timeout" at 30 s, and its
+    // answer (the altar's id and owner) dropped while the altar went on to be placed. Old code: 30 000 for every request
+    // here, so the first four asserts fail.
+    [Fact]
+    public void Over_kap_the_answer_waits_for_the_requests_three_waits()
+    {
+        static JsonObject Args(string json) => (JsonObject)JsonNode.Parse(json)!;
+        Assert.Equal(30_000 + 3 * 60_000, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":60000}""")));
+        Assert.Equal(30_000 + 3 * AltarPlaceRequest.DefaultTimeoutMs, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2}""")));
+        Assert.Equal(30_000 + 3 * 1, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":0.5}""")));
+        Assert.Equal(30_000 + 3 * 900_000_000_000_000L,
+            TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":900000000000000}""")));
+        // what the op refuses adds nothing: it answers that at once
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":0}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":"60000"}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("bases_place_altar", Args("""{"x":1,"z":2,"timeoutMs":1e300}""")));
+        // world_ground keeps its own: its timeoutMs once, its 10 s default inside the 30 s
+        Assert.Equal(30_000 + 60_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2,"timeoutMs":60000}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2}""")));
+    }
+
     [Fact]
     public void Removing_an_altar_takes_its_owner_record_and_founder_with_it()
     {
@@ -347,7 +449,7 @@ internal sealed class AltarGameFake : IAltarGame
     public bool? WaterThere = false;
     public double? GroundY;
     public int Count = 2, Limit = 4, Hard = 16, World = 2;
-    public Exception? Throw;
+    public Exception? Throw, CountsThrow;
     public Action<int>? OnStep;
     public uint LastEntity;
     public readonly List<(string Item, WorldPosition At, Quaternion Rotation)> Checked = [];
@@ -379,7 +481,7 @@ internal sealed class AltarGameFake : IAltarGame
 
     public Task<bool> Load(WorldPosition min, WorldPosition max, TimeSpan timeout) => Task.FromResult(Loads);
     public bool? Water(WorldPosition min, WorldPosition max) => WaterThere;
-    public AltarCounts Counts() => new(Count, Limit, Hard, World, new Vector3(40));
+    public AltarCounts Counts() => CountsThrow is { } e ? throw e : new(Count, Limit, Hard, World, new Vector3(40));
 
     public EntityId Place(string item, WorldPosition at, Quaternion rotation)
     {

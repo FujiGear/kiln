@@ -87,8 +87,9 @@ server -> {"t":"res","id":8,"ok":false,"op":"heal","ms":0,"error":"entity must b
 - At most 64 requests in flight per connection; more get `res{ok: false, code: "busy"}` at once. A second `req` with an
   id still in flight gets `error{code: "bad_frame", id}` (non-fatal).
 - A request not answered within its op's budget (default 30 s; `mod_test` and `update_stage` 180 s, `backup_create`
-  90 s, `save_now` 60 s, `mod_*` 45 s; `world_ground` 30 s plus the request's own `timeoutMs` since 0.2.0-dev.32.18)
-  gets `res{ok: false, code: "timeout"}`; a later result is dropped.
+  90 s, `save_now` 60 s, `mod_*` 45 s; since 0.2.0-dev.32.18 `world_ground` 30 s plus the request's own `timeoutMs`, and
+  `bases_place_altar` 30 s plus three times its `timeoutMs`, 10 s each when it names none: the ground search, the tiles'
+  load and the new base each wait up to it) gets `res{ok: false, code: "timeout"}`; a later result is dropped.
 
 ## 5. Subscriptions, pings, bye
 ```
@@ -447,7 +448,7 @@ docs/re/admin-protect.md 4).
 | `zones_add` (zone shapes, 0.2.0-dev.32.3) | adds `shape?: "sphere" \| "box" \| null` and `size?: {x, y, z}` (a box: the full length of each side in metres, each 1 to 4000; axis-aligned, around `x, y, z`). A new zone is a sphere unless `shape` says `"box"`; on a zone that is there already, `shape` left out or `null` keeps the zone's shape, so a client that knows only radius never turns a box into a sphere. A box needs `size` when it is new or was a sphere (a base zone sent `base: null` and `shape: "box"` keeps its base's box if every side is 1 to 4000 m, otherwise send an explicit valid `size`; a box changed without `size` keeps its own); `size` alone on a box resizes it. `radius` is a sphere's: on a new box it is refused, and on a box it passes only as the radius zones_list shows for it (what an older client sends back when it saves the box without touching the radius); any other radius is refused (`zone '…' is a box (40 x 20 x 10 m): its size is set per side …, not with radius`), and nothing changes. `size` on a sphere and `shape: "sphere"` or `size` on a base zone are refused. `zones_list` shows `size` for every box (a base zone's: its box's) and `null` for a sphere; a box of its own has `shape: "box"`, `base: null`, `pos` its centre, `min`/`max` its corners and `radius` half the diagonal of its floor, at least 1 m (the reach a raid aimed at it uses, and the circle an older client draws) |
 | `bases_list` | `{}` → `[{id, present, key, altars: [{entity, id, pos?, level?, name?}], min, max, name, team, players[], founder, protect: {on, build, kinds[], transfer, altar, allowAdmins}, zone: {id, active}, storage, stations}]` (`key`: the altar id the record is kept by; records whose base is not there now are listed with `present: false`). Since 0.2.0-dev.32.1 an altar line also has altars_list's `pos`, `level` (null when not known) and `name` (when a player named it), matched by entity; without kiln.build (no altars_list) the lines are entity and id only |
 | `bases_set` | `{altar, team? (null clears), players?[], founder? ("" clears), protect?: {on?, build?, kinds?[], transfer?, altar?, allowAdmins?}}` → as `bases_list`; a missing key keeps what the base had |
-| `bases_place_altar` (async, 0.2.0-dev.32.17) | `{x, z, y?, yaw? (degrees, 0), owner?: {players: [SteamID64...], founder?} \| {team, founder?}, pastLimit? (false), dryRun? (false), item?, from?, timeoutMs? (10000)}` → `{ok, refusal, reason, dryRun, entity, altar, base, pos{x,y,z}, yaw, half{x,y,z}, count, limit, hard, world, pastLimit, item, displayName, zones[], touches[{base, altars[], owned}], owner, unchecked[]}`. Places a Flame Altar where the game's own placement checks allow it and founds its base with its owner in the server step the base first shows (below, "Placing an altar"). `ok: false` with a `refusal` code and a plain `reason` places nothing; `dryRun` answers the same without placing |
+| `bases_place_altar` (async, 0.2.0-dev.32.17) | `{x, z, y?, yaw? (degrees, 0), owner?: {players: [SteamID64...], founder?} \| {team, founder?}, pastLimit? (false), dryRun? (false), item?, from?, timeoutMs? (10000)}` → `{ok, refusal, reason, dryRun, entity, altar, base, pos{x,y,z}, yaw, half{x,y,z}, count, limit, hard, world, pastLimit, item, displayName, zones[], touches[{base, altars[], owned}], owner, unchecked[]}`. Places a Flame Altar where the game's own placement checks allow it and founds its base with its owner in the server step the base first shows (below, "Placing an altar"). `ok: false` with a `refusal` code and a plain `reason` places nothing; `dryRun` answers the same without placing. `timeoutMs` is each wait's (the ground, the tiles, the new base); over KAP/1 the answer waits for all three (section 4, since 0.2.0-dev.32.18) |
 | `bases_remove_altar` (0.2.0-dev.32.17) | `{altar}` (the altar's id, a GUID, or its entity) → `{removed, altar, entity, record, movedTo}`: removes the altar and its owner record and founder together (below) |
 | `objects_list` | `{}` → `[{id, template, templateName, pos, entity, protection, deny[], team, players[], slots, label, allowAdmins, missingSince}]` |
 | `objects_protect` | `{id?, entity \| template + x, y, z, deny?: [interact, loot, transfer, break, altar, craft, station], team? \| players?[], slots?[], label?, allowAdmins?}` → the list (`station` since 0.2.0-dev.32.17: a production station's buttons) |
@@ -524,7 +525,13 @@ docs/re/admin-protect.md 4).
   (owner, protection off) and founder at once, gives the owners to Kiln's base members in that step, and the answer has
   `altar` (its id), `base`, `owner` and the counts then. A base that does not show within `timeoutMs` is answered with
   `altar: null` and gets no owner (set it with `bases_set` once `altars_list` lists it). A placed altar's founder is the
-  request's `founder` only, never a placement guess.
+  request's `founder` only, never a placement guess. `timeoutMs` may be any wait above 0 that a TimeSpan holds, also one
+  that ends past the year 9999 (before 0.2.0-dev.32.18 such a wait was an `ArgumentOutOfRangeException` error after the altar was
+  placed). An error after the altar is placed (since 0.2.0-dev.32.18) never leaves it standing without its owner: before
+  its base is founded the altar is removed again (the error says "removed again, so nothing is left"); when it cannot be
+  removed (a mod refused), its base still gets the request's owner when it shows, and the error says so; after its base
+  is founded, the error names the altar and its base, whose owner record is written. In those last two cases the altar
+  stands: read `altars_list` before placing again.
 - **Removing an altar** (`bases_remove_altar`, since 0.2.0-dev.32.17). Removes the altar (`Build.RemoveProp`) and its
   record and founder together. When its base keeps other altars and the record was the base's, the record moves to the
   next of them (`movedTo`; the base keeps its owner). An altar already gone has its record removed (`removed: false`,
