@@ -18,9 +18,15 @@ a reason text and a source. The core fills it; services, plugins and Kiln's mana
 ## Launcher display (since 0.2.0-dev.32.15)
 
 The launcher's Play page and dedicated server overview show the current build's verification state and runtime
-capabilities from `boot.json` and `capabilities.json`. The off count includes every unavailable row (including service,
-configuration and wrong-side rows); pending session rows are counted separately. A verified build with off rows is
-labelled **Verified with holds**. This is a summary of runtime availability, not a change to its build record.
+capabilities from `boot.json` and `capabilities.json`. Since 0.2.0-dev.32.16, the off count excludes expected other-side
+rows: `state: unavailable` with reason `wrong-side` on either side; on a dedicated server, `service-missing` for an
+explicit list of client-only service IDs (or a dependent row with the exact `ServiceCaps.NeedsText` grammar naming one),
+and the exact `service-older` missing-client-table messages from Kiln.Ui. Format 1 has no per-row side field. There is
+no English substring or `ui.*` prefix guess: `kiln.ui.entitycheck` is a server permission service, for example, and its
+failure still counts. Fault, policy, unknown reasons/states and real symbol gaps stay off. The normal other-side rows
+are preserved in a collapsed client/server-features group, after the real gaps and the separate pending session count.
+A verified build with real off rows is labelled **Verified with holds**. Play keeps missing client services as gaps.
+This is a summary of runtime availability, not a change to its build record.
 Expand the count for readable feature names, exact IDs and the runtime's `reasonText`. Unknown future row states count
 as off. Empty reasons show a translated fallback with the reason code. Missing or unpaired snapshots mean an unknown
 count, never zero. Readers are bounded to 4 MiB and reject duplicate names. No core behaviour or schema changed.

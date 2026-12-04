@@ -5,6 +5,12 @@
     "unverified": "未验证",
     "holds": "已验证（部分功能受限）",
     "unknown": "版本状态未知",
+    "clientFeatures": "客户端功能（在专用服务器上属于正常情况）",
+    "serverFeatures": "服务器功能（在游戏客户端上属于正常情况）",
+    "otherSideCount": {
+      "one": "{count} 项功能",
+      "other": "{count} 项功能"
+    },
     "pending": "{count} 项等待会话",
     "missing": "功能状态不可用。使用 Kiln 启动后可查看本次运行的功能。",
     "missingRun": "功能状态不可用。Kiln 未报告本次运行的功能。",

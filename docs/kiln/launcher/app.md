@@ -23,8 +23,11 @@ Kiln has not reported this run's features; otherwise it says to start with Kiln.
 verification label but has no live feature count. The launcher only reads these files; it does not enable features,
 change build policy, or certify a build.
 
-“Verified with holds” means a verified executable with unavailable runtime capabilities. This includes configuration,
-wrong-side and session requirements, not just patch compatibility. Feature names are readable versions of the core's
+“Verified with holds” means a verified executable with unavailable runtime capabilities relevant to this side. This
+includes configuration and unavailable session requirements, not just patch compatibility. Since 0.2.0-dev.32.16,
+`wrong-side` rows appear in a collapsed **Server features (normal on a game client)** group and do not count as off;
+missing client UI services and actual symbol gaps on a client still do. Pending session rows remain a separate count.
+Feature names are readable versions of the core's
 stable IDs (the file has no display-name field); IDs and runtime reason text are not translated. All launcher labels
 are translated into the launcher's eleven built-in languages. Dedicated servers use the same panel on their
 [overview](servers.md#build--features-since-020-dev3215).

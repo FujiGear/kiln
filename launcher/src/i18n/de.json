@@ -5,6 +5,12 @@
     "unverified": "Nicht verifiziert",
     "holds": "Verifiziert mit Einschränkungen",
     "unknown": "Build-Status unbekannt",
+    "clientFeatures": "Client-Funktionen (auf einem dedizierten Server normal)",
+    "serverFeatures": "Server-Funktionen (auf einem Spielclient normal)",
+    "otherSideCount": {
+      "one": "{count} Funktion",
+      "other": "{count} Funktionen"
+    },
     "pending": "{count} warten auf die Sitzung",
     "missing": "Der Funktionsstatus ist nicht verfügbar. Starte mit Kiln, um die Funktionen dieses Laufs zu sehen.",
     "missingRun": "Der Funktionsstatus ist nicht verfügbar. Kiln hat die Funktionen dieses Laufs nicht gemeldet.",

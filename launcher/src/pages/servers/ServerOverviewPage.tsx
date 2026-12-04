@@ -6,7 +6,7 @@
 // health, uptime, versions), one line about each section, who is online and the console. Kiln missing from the folder:
 // the Install Kiln banner first.
 import { BuildFeatures } from "../../components/BuildFeatures";
-import { partialMode } from "../../shell/partialMode";
+import { serverPartialMode } from "../../shell/partialMode";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
@@ -16,7 +16,7 @@ import type { Task } from "../../api/commands";
 import { Banner, Button, Cone, KeyValue, Sparkline, Toggle, fmtAgo, toast, useTasks } from "../../ui";
 import { useTicks } from "../ticks";
 import { ServerConsole } from "./ServerConsole";
-import { elapsed, useServerFlow, type Flow } from "./serverActions";
+import { elapsed, useServerFlow, useServerFlows, type Flow } from "./serverActions";
 import { startStep, startTrack, startView } from "./startProgress";
 import { hasKiln, runnerLabel, sk, useDeployDialog, useServer, useServerStatus, type ServerModX } from "./serverApi";
 import { kilnUpdateFor, shortKiln } from "./kilnUpdate";
@@ -31,10 +31,19 @@ const WIN = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAg
 export default function ServerOverviewPage() {
   const { id = "" } = useParams();
   const st = useServerStatus(id);
+  const srv = useServer(id);
   const flow = useServerFlow(id);
   const startFlow = flow && (flow.kind === "start" || flow.kind === "restart") && flow.state === "running" ? flow : undefined;
-  if (startFlow || st.data?.state === "starting") return <Starting id={id} flow={startFlow} />;
-  return <Steady id={id} />;
+  const startedAfter = useServerFlows((s) => s.bootAfter[id]);
+  const status = st.data;
+  const s = srv.data;
+  // One owner for the panel across start/steady transitions. Remote and rented hosts supply no local report.
+  const local = s && s.runner !== "remote" && s.kind !== "remote" && s.runner !== "rented";
+  return <>
+    {local && status && hasKiln(s, status) && <BuildFeatures key={id}
+      view={serverPartialMode(status, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })} />}
+    {startFlow || status?.state === "starting" ? <Starting id={id} flow={startFlow} /> : <Steady id={id} />}
+  </>;
 }
 
 function useNow(on: boolean) {
@@ -69,7 +78,6 @@ function Starting({ id, flow }: { id: string; flow: Flow | undefined }) {
   const hint = (x: string) => t(remote && x === "preparing" ? "servers.overview.stageHint.remote" : `servers.overview.stageHint.${x}`);
   return (
     <div className="k-sov k-sov-start">
-      {st.data?.boot && <BuildFeatures key={id} view={partialMode(st.data.boot, st.data.capabilities, st.data.build)} />}
       {/* what screen readers hear: the stage when it changes, not the clock */}
       <span className="k-sr-only" role="status" aria-live="polite">
         {stopping ? t("servers.overview.srStopping", { name }) : t("servers.overview.srStage", { name, stage: label(v.stage) })}
@@ -160,8 +168,6 @@ function Steady({ id }: { id: string }) {
           {running ? t("servers.overview.kilnUpdateRunning", { latest: update.latest, current: update.current }) : t("servers.overview.kilnUpdateStopped", { latest: update.latest, current: update.current })}
         </Banner>
       )}
-      {/* remote and rented hosts send no boot, snapshot or exe check: an always-unknown panel would only say "start with Kiln" */}
-      {!noKiln && status && !remote && s?.runner !== "rented" && <BuildFeatures key={id} view={partialMode(status.boot, status.capabilities, status.build)} />}
       {/* (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this server's game build, or Kiln withdrew one */}
       {!noKiln && <BuildPackNote pack={status?.pack} />}
       {webPanel && <OpenWebPanel key={id} id={id} />}

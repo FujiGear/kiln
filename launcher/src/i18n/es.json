@@ -5,6 +5,12 @@
     "unverified": "Sin verificar",
     "holds": "Verificada con restricciones",
     "unknown": "Estado de compilación desconocido",
+    "clientFeatures": "Funciones del cliente (normal en un servidor dedicado)",
+    "serverFeatures": "Funciones del servidor (normal en un cliente del juego)",
+    "otherSideCount": {
+      "one": "{count} función",
+      "other": "{count} funciones"
+    },
     "pending": "{count} en espera de la sesión",
     "missing": "El estado de las funciones no está disponible. Inicia con Kiln para ver las funciones de esta ejecución.",
     "missingRun": "El estado de las funciones no está disponible. Kiln no ha informado de las funciones de esta ejecución.",

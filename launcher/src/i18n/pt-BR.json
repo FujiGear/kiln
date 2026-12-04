@@ -5,6 +5,12 @@
     "unverified": "Não verificada",
     "holds": "Verificada com restrições",
     "unknown": "Estado da build desconhecido",
+    "clientFeatures": "Recursos do cliente (normal em um servidor dedicado)",
+    "serverFeatures": "Recursos do servidor (normal em um cliente do jogo)",
+    "otherSideCount": {
+      "one": "{count} recurso",
+      "other": "{count} recursos"
+    },
     "pending": "{count} aguardando a sessão",
     "missing": "O estado dos recursos não está disponível. Inicie com Kiln para ver os recursos desta execução.",
     "missingRun": "O estado dos recursos não está disponível. O Kiln não informou os recursos desta execução.",
