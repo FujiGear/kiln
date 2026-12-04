@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Gameplay's protection additions (kiln.gameplay.protect, mod API 0.2.30) on fake native tables: the enums' values,
 // ProtectObject's checks and the struct it sends, handles, a mod's unload, KindOf, zone kinds, and the new events read
-// from the native event (and an older DLL's shorter one).
+// from the native event (and an older DLL's shorter one); with no kiln.gameplay.protect at all, player-state events still
+// come.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln;
@@ -353,5 +355,96 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
         old.Object = 77;
         Send(old);
         Assert.Equal((InteractionKinds.None, 0u), (interact!.Kind, interact.DeniedByObject));
+    }
+}
+
+/// <summary>No kiln.gameplay.protect (an older or unrecognised build): Kiln.Blocks' station filter asks Kiln.Gameplay
+/// whether anything denies Station, gets "nothing", and Kiln.Players' pump keeps posting player-state events (a fake
+/// kiln.playerstate table with one player who jumps).</summary>
+[Collection("gameplay protect")]
+public sealed unsafe class PlayerStateWithoutProtectTests : FakeTableTest
+{
+    private static long _jump;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStatus(PlayerStates.Native.Status* s) => PlayerStates.Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSourceInfo(uint source, PlayerStates.Native.SourceInfo* info) => PlayerStates.Native.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeScan(uint* ids, uint n, uint want, PlayerStates.Native.Snapshot* cur)
+    {
+        for (var i = 0; i < n; i++)
+        {
+            cur[i].Entity = ids[i];
+            cur[i].Known = 1;
+            cur[i].HasJump = 1;
+            cur[i].JumpCount = 1;
+            cur[i].LastJumpTime = _jump;
+        }
+        return PlayerStates.Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeLocalPlayer() => 2;
+
+    private sealed class Intake : ClientActionDecisions.IIntake
+    {
+        public void Start() { }
+        public string? WhyNotSelective() => null;
+        public string? WhyNotHeld(string action) => null;
+    }
+
+    private static readonly System.Collections.IList Slots =
+        (System.Collections.IList)typeof(PlayerStateWatch).GetField("Slots", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+    private readonly ClientActionDecisions.IIntake? _intake = ClientActionDecisions.Intake;
+
+    public PlayerStateWithoutProtectTests()
+    {
+        _jump = 0;
+        var t = Alloc<PlayerStates.Native.Table>();
+        t->Header = new ServiceHeader { Size = (uint)sizeof(PlayerStates.Native.Table), Version = 1 };
+        t->GetStatus = &FakeStatus;
+        t->GetSourceInfo = &FakeSourceInfo;
+        t->Scan = &FakeScan;
+        t->LocalPlayer = &FakeLocalPlayer;
+        Serve("kiln.playerstate", t, typeof(PlayerStates), "_table");
+        Swap(typeof(PlayerStates), "_looked", false);
+        foreach (var f in new[] { "_all", "_byId", "_rawOf", "_idOf", "_kinds" }) Swap(typeof(PlayerStates), f, null);  // read again from this table
+        Swap(typeof(ProtectNative), "_t", Box<ProtectNative.Table>(null));
+        Backend.Tables.Remove("kiln.gameplay.protect");
+        Swap(typeof(PlayerStateWatch), "_tick", null);
+        Swap(typeof(PlayerStateWatch), "_rosterSeq", ulong.MaxValue);
+        Swap(typeof(PlayerStateWatch), "_cancelSupported", null);
+        Slots.Clear();
+        ClientActionFilters.ResetForTests();
+        ClientActionDecisions.SetIntake(new Intake());
+    }
+
+    public override void Dispose()
+    {
+        Slots.Clear();
+        ClientActionFilters.ResetForTests();
+        ClientActionDecisions.SetIntake(_intake);
+        base.Dispose();
+    }
+
+    [Fact]
+    public void Player_state_events_keep_coming_while_the_station_filter_finds_no_protect_table()
+    {
+        var station = (ClientActionFilters.IFilter)typeof(Blocks).Assembly.GetType("Kiln.StationGuard", throwOnError: true)!
+            .GetField("Instance", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        ClientActionFilters.Add(station);
+        Assert.True(ProtectNative.T == null);
+        var jumps = 0;
+        using var sub = Events.On<PlayerJumpEvent>(_ => jumps++);
+        PlayerStateWatch.Start();
+        Step();  // the player's first state
+        _jump = 100;
+        Step();  // a jump
+        Assert.Equal(1, jumps);
+        Assert.False(station.On);  // nothing denies Station and nobody listens: nothing is held
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("service tick", StringComparison.Ordinal));
     }
 }
