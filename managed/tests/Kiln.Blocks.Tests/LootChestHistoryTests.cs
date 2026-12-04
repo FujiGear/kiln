@@ -210,4 +210,33 @@ public sealed class LootChestHistoryTests
         Assert.Equal(4, CountOf(ChestC));
         Assert.Equal(ChestC, back.Inverse!.Entity);
     }
+
+    // Review fix 1: several policy edits on a chest that the reversal put back under a new identity all go back, newest
+    // first; only the first one meets a chest with no policy yet.
+    [Fact]
+    public void Several_policy_edits_go_back_onto_the_chest_a_reversal_put_back()
+    {
+        EntityId d = new(2301), e = new(2303);
+        world.Chests[d.Value] = new LootFakeWorld.Chest();
+        var tx = Tx();
+        Assert.True(Set(d, Loot(4), tx.Options).Ok);
+        Assert.True(Set(d, Loot(6, Pick()), tx.Options).Ok);
+        Assert.Equal(2, tx.Entry.States.Count);
+        var undo = Reverse(tx.Entry, out var inverse);            // both policies off (the chest's removal is Build's)
+        Assert.True(undo.Complete, undo.Reason);
+        Assert.Null(core.Get(d));
+
+        world.Chests.Remove(d.Value);                             // the undo removed the chest...
+        world.Chests[e.Value] = new LootFakeWorld.Chest();        // ...and the redo put it back as e
+        var redo = new JournalEntry(BuildEditKind.Transaction, Owner);
+        var why = new List<string>();
+        var states = new JournalStateReversal(inverse, redo, why.Add);
+        states.Before();                                          // d is gone: both wait for the props
+        states.PutBack(d, e);
+        states.After();
+        Assert.Empty(why);
+        Assert.Equal(6, CountOf(e));
+        Assert.Equal(1, core.Get(e)!.Policy.Lock!.Amount);
+        Assert.Equal(2, redo.States.Count);
+    }
 }

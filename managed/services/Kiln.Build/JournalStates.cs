@@ -129,4 +129,7 @@ internal static class JournalStates
     }
 
     internal static void Clear() => Open.Clear();
+
+    /// <summary>RED STUB.</summary>
+    internal static EntityId? AliasOf(EntityId id) => null;
 }

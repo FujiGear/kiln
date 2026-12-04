@@ -185,4 +185,180 @@ public sealed class BuildStateHistoryTests
             Assert.Equal(1, Build.History(owner)[0].PropsPlaced);
         });
     }
+
+    // Review fix 1: a reversal treats only the FIRST patch on a prop it put back as fresh; the older ones compare as usual.
+    [Fact]
+    public async Task Several_state_edits_on_a_placed_prop_all_come_back_on_its_new_identity()
+    {
+        using var kiln = Start();
+        const string owner = "player:92106";
+        kiln.Run(() =>
+        {
+            using var t = Build.BeginTransaction(Options(92106));
+            var id = Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: t.Options);
+            Edit(t.Options, id, "p1", prop: true);
+            Edit(t.Options, id, "p2", prop: true);
+        });
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Empty(MemStatePatch.State);
+        var redo = await kiln.Run(() => Build.Redo(owner));
+        Assert.True(redo!.Complete, redo.Reason);
+        var (y, v) = Assert.Single(MemStatePatch.State);
+        Assert.Equal("p2", v);                                  // the newest edit, not the first one
+        Assert.NotNull(kiln.Run(() => Build.Prop(y)));
+        var again = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(again!.Complete, again.Reason);
+        Assert.Empty(MemStatePatch.State);
+        Assert.Null(kiln.Run(() => Build.Prop(y)));
+    }
+
+    [Fact]
+    public async Task State_edits_then_a_removal_in_one_transaction_go_back_onto_the_put_back_prop()
+    {
+        using var kiln = Start();
+        const string owner = "player:92107";
+        var x = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: Options(92107)));
+        MemStatePatch.Set(x, "p0");
+        kiln.Run(() =>
+        {
+            using var t = Build.BeginTransaction(Options(92107));
+            Edit(t.Options, x, "p1", prop: true);
+            Edit(t.Options, x, "p2", prop: true);
+            Assert.True(Build.RemoveProp(x, t.Options));
+        });
+        MemStatePatch.Set(x, null);                             // the service's state went with the prop
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Equal(1, undo.PropsRestored);
+        var (y, v) = Assert.Single(MemStatePatch.State);
+        Assert.NotEqual(x, y);
+        Assert.Equal("p0", v);                                  // both edits went back, newest first
+        var redo = await kiln.Run(() => Build.Redo(owner));
+        Assert.True(redo!.Complete, redo.Reason);
+        Assert.Empty(MemStatePatch.State);
+        Assert.Null(kiln.Run(() => Build.Prop(y)));
+        var again = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(again!.Complete, again.Reason);
+        Assert.Equal("p0", Assert.Single(MemStatePatch.State).Value);
+    }
+
+    // Review fix 2: a prop an undo/redo put back under a new identity keeps standing for the old one in later reversals.
+    [Fact]
+    public async Task A_later_entry_s_state_follows_its_prop_after_undo_and_redo_put_the_prop_back()
+    {
+        using var kiln = Start();
+        const string owner = "player:92108";
+        var x = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: Options(92108)));  // E1
+        kiln.Run(() => Edit(Options(92108), x, "policy", prop: true));                                                  // E2
+        Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);      // E2: the policy goes
+        Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);      // E1: the prop goes
+        var r1 = await kiln.Run(() => Build.Redo(owner));                       // E1: the prop is back, as y
+        Assert.Equal(1, r1!.PropsRestored);
+        var r2 = await kiln.Run(() => Build.Redo(owner));                       // E2: its policy goes onto y
+        Assert.True(r2!.Complete, r2.Reason);
+        var (y, v) = Assert.Single(MemStatePatch.State);
+        Assert.NotEqual(x, y);
+        Assert.Equal("policy", v);
+        Assert.Equal(y, JournalStates.AliasOf(x));
+        Assert.Equal(2, Build.History(owner).Count);
+        // and down and up again: policy off, prop gone, prop back (as z), policy on z
+        Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);
+        Assert.Empty(MemStatePatch.State);
+        var down = await kiln.Run(() => Build.Undo(owner));
+        Assert.Equal(1, down!.PropsRemoved);
+        Assert.Null(kiln.Run(() => Build.Prop(y)));
+        Assert.True((await kiln.Run(() => Build.Redo(owner)))!.Complete);
+        var up = await kiln.Run(() => Build.Redo(owner));
+        Assert.True(up!.Complete, up.Reason);
+        var (z, w) = Assert.Single(MemStatePatch.State);
+        Assert.Equal("policy", w);
+        Assert.NotNull(kiln.Run(() => Build.Prop(z)));
+        // the identities are kept only while history names them
+        kiln.Run(() => Build.ConfigureHistory(new BuildHistoryDepth { Entries = 0 }, owner));
+        Assert.Null(JournalStates.AliasOf(x));
+        Assert.Null(JournalStates.AliasOf(y));
+    }
+
+    [Fact]
+    public async Task Undo_of_a_placement_removes_the_prop_a_later_undo_put_back()
+    {
+        using var kiln = Start();
+        const string owner = "player:92109";
+        var x = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: Options(92109)));
+        kiln.Run(() => Assert.True(Build.RemoveProp(x, Options(92109))));
+        var back = await kiln.Run(() => Build.Undo(owner));                     // the removal: x is back, as y
+        Assert.Equal(1, back!.PropsRestored);
+        var y = JournalStates.AliasOf(x);
+        Assert.NotNull(y);
+        Assert.NotNull(kiln.Run(() => Build.Prop(y!.Value)));
+        var undo = await kiln.Run(() => Build.Undo(owner));                     // the placement: y goes
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Equal(1, undo.PropsRemoved);
+        Assert.Null(kiln.Run(() => Build.Prop(y!.Value)));
+        var r1 = await kiln.Run(() => Build.Redo(owner));                       // the placement again: back as z
+        Assert.Equal(1, r1!.PropsRestored);
+        var z = JournalStates.AliasOf(y!.Value);
+        Assert.NotNull(z);
+        Assert.NotNull(kiln.Run(() => Build.Prop(z!.Value)));
+        var r2 = await kiln.Run(() => Build.Redo(owner));                       // the removal again: z goes
+        Assert.True(r2!.Complete, r2.Reason);
+        Assert.Equal(1, r2.PropsRemoved);
+        Assert.Null(kiln.Run(() => Build.Prop(z!.Value)));
+    }
+
+    // A put-back prop that is not the one placed (another prop under that identity) is not removed by the placement's undo.
+    [Fact]
+    public async Task Undo_of_a_placement_leaves_a_different_prop_under_the_put_back_identity_alone()
+    {
+        using var kiln = Start();
+        const string owner = "player:92112";
+        var x = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: Options(92112)));
+        kiln.Run(() => Assert.True(Build.RemoveProp(x, Options(92112))));
+        Assert.Equal(1, (await kiln.Run(() => Build.Undo(owner)))!.PropsRestored);
+        var y = JournalStates.AliasOf(x)!.Value;
+        FakeBuildTable.MoveProp(y);                                             // not where it was placed any more
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.Equal(0, undo!.PropsRemoved);
+        Assert.False(undo.Complete);
+        Assert.Contains("a placed prop changed since and was left alone", undo.Reason);
+        Assert.NotNull(kiln.Run(() => Build.Prop(y)));
+    }
+
+    // Review nits.
+    [Fact]
+    public void A_removal_naming_a_transaction_without_journaling_is_refused_and_the_transaction_keeps_its_prop()
+    {
+        using var kiln = Start();
+        const string owner = "player:92110";
+        kiln.Run(() =>
+        {
+            var t = Build.BeginTransaction(Options(92110));
+            var x = Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: t.Options);
+            Assert.Throws<ArgumentException>(() => Build.RemoveProp(x, new BuildOptions { Actor = new EntityId(92110), Transaction = t, Journal = false }));
+            Assert.NotNull(Build.Prop(x));
+            Assert.True(t.Commit() > 0);
+            Assert.Equal(1, Assert.Single(Build.History(owner)).PropsPlaced);
+        });
+    }
+
+    [Fact]
+    public void A_recorded_state_edit_posts_a_build_edit_event()
+    {
+        using var kiln = Start();
+        var e = new EntityId(7011);
+        var edits = new List<BuildEditEvent>();
+        kiln.Run(() =>
+        {
+            using var on = Events.On<BuildEditEvent>(edits.Add);
+            Edit(Options(92111), e, "a");                                                      // its own entry
+            using (var t = Build.BeginTransaction(Options(92111))) Edit(t.Options, e, "b");    // in a transaction
+            Edit(new BuildOptions { Actor = new EntityId(92111), Journal = false }, e, "c");   // not recorded: no event
+        });
+        Assert.Equal(new[] { BuildEditKind.State, BuildEditKind.State }, edits.Select(x => x.Kind).ToArray());
+        Assert.True(edits[0].JournalId > 0);
+        Assert.Equal(0, edits[1].JournalId);
+        Assert.Equal(new EntityId(92111), edits[0].Actor);
+        Assert.True(edits[0].Changed);
+    }
 }
