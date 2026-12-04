@@ -39,7 +39,7 @@ public sealed class CommandSuggestTests : KilnTest
         base.Dispose();
     }
 
-    private static string[] Complete(string line, CommandSource? source = null) =>
+    private static IReadOnlyList<string> Complete(string line, CommandSource? source = null) =>
         Commands.Complete(source ?? CommandSource.Console, line, 500).Suggestions;
 
     /// <summary>/shape &lt;material&gt; [count] as <paramref name="mod"/>, with <paramref name="suggest"/> for the material.</summary>
@@ -108,9 +108,10 @@ public sealed class CommandSuggestTests : KilnTest
             return ["stone"];
         }));
         As(mod, () => Commands.Register(Commands.Literal("shape").Then(Commands.Argument("material", type).Executes(_ => { }))));
+        var outside = ModContext.CurrentMod;
         Assert.Equal(["stone"], Complete("/shape s"));
         Assert.Same(mod, during);
-        Assert.Null(ModContext.CurrentMod);  // put back after the call
+        Assert.Same(outside, ModContext.CurrentMod);  // put back after the call
         mod.Retire();
         Assert.Empty(type.Suggest("s", CommandSource.Console));
         Assert.Equal(1, calls);
