@@ -19,7 +19,7 @@ import { sk, useServer } from "./serverApi";
 import { RentedLinkDialog, TrustCard } from "./RentedLink";
 import {
   changeCounts, changePath, kilnOffer, needsSecret, needsStopped, rentedApply, rentedBackups, rentedDiscard, rentedDropPlan, rentedGet, rentedKilnPlan,
-  rentedPlan, rentedSecret, rentedStatus, rentedTrust, rk, trustOf,
+  rentedPlan, rentedSecret, rentedStatus, rentedTrust, rk, trustOf, unreachable,
   type Change, type RentedApplied, type RentedPlan, type RentedRequest, type RentedStatus, type TrustRequest,
 } from "./rentedApi";
 
@@ -125,7 +125,7 @@ export default function RentedServer({ id }: { id: string }) {
   const backups = useQuery({ queryKey: rk.backups(id), queryFn: () => rentedBackups(id) });
   const [status, setStatus] = useState<RentedStatus | null>(null);
   const [phase, setPhase] = useState<Phase>("reading");
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ title: string; text: string } | null>(null);
   const [trust, setTrust] = useState<TrustRequest | null>(null);
   const [plan, setPlan] = useState<RentedPlan | null>(null);
   const [drop, setDrop] = useState<ServerAddPlan | null>(null);
@@ -136,8 +136,8 @@ export default function RentedServer({ id }: { id: string }) {
   const [removeMod, setRemoveMod] = useState<string | null>(null);
   const [retry, setRetry] = useState<(() => void) | null>(null);
 
-  /** A command's failure: the password to ask, a key to trust, or the message (under `title`: a write the host
-   *  refused or broke off is no "could not reach the server"). */
+  /** A command's failure: the password to ask, a key to trust, or the message under `title` (what was being done:
+   *  "could not reach the server" only when the connection itself failed, see `unreachable`). */
   const failed = useCallback((e: unknown, again: () => void, title?: string) => {
     if (needsSecret(e)) { setRetry(() => again); setPhase("secret"); return; }
     const tr = trustOf(e);
@@ -152,14 +152,17 @@ export default function RentedServer({ id }: { id: string }) {
       setStatus(await runTask<RentedStatus>(() => rentedStatus(id), { quiet: true }));
       setPhase("ready");
     } catch (e) {
-      if (failed(e, () => void read())) { setFailure((e as { message?: string }).message ?? String(e)); setPhase("failed"); }
+      const title = unreachable(e) ? t("servers.rented.failed") : t("servers.rented.readFailed");
+      if (failed(e, () => void read(), title)) { setFailure({ title, text: (e as { message?: string }).message ?? String(e) }); setPhase("failed"); }
     }
-  }, [id, failed]);
+  }, [id, failed, t]);
   useEffect(() => { void read(); }, [read]);
 
+  /** The title of a failed plan (a drop's first step too): nothing was written, and the server may well have answered. */
+  const planTitle = (e: unknown) => unreachable(e) ? t("servers.rented.failed") : t("servers.rented.planFailed");
   const planWith = async (start: () => Promise<TaskId>) => {
     setBusy(true);
-    try { setPlan(await runTask<RentedPlan>(start, { quiet: true })); } catch (e) { failed(e, () => void planWith(start)); } finally { setBusy(false); }
+    try { setPlan(await runTask<RentedPlan>(start, { quiet: true })); } catch (e) { failed(e, () => void planWith(start), planTitle(e)); } finally { setBusy(false); }
   };
   const ask = (request: RentedRequest) => void planWith(() => rentedPlan(id, request));
   const write = async () => {
@@ -181,7 +184,7 @@ export default function RentedServer({ id }: { id: string }) {
   const onPaths = async (paths: string[]) => {
     if (!paths.length) return;
     setBusy(true);
-    try { setDrop(await runTask<ServerAddPlan>(() => rentedDropPlan(id, paths), { quiet: true })); } catch (e) { failed(e, () => void onPaths(paths)); } finally { setBusy(false); }
+    try { setDrop(await runTask<ServerAddPlan>(() => rentedDropPlan(id, paths), { quiet: true })); } catch (e) { failed(e, () => void onPaths(paths), planTitle(e)); } finally { setBusy(false); }
   };
   const dz = useServerDrop((p) => void onPaths(p), phase === "ready" && !plan && !drop && !busy);
   const spec = info.data?.spec;
@@ -214,10 +217,11 @@ export default function RentedServer({ id }: { id: string }) {
             {status.kilnwardenUrl && <> <Button size="s" variant="ghost" onClick={() => void api.appOpenUrl(status.kilnwardenUrl!)} data-testid="rented-kilnwarden">{t("servers.rented.openKilnwarden")}</Button></>}</>}
         </Banner>
         {phase === "reading" && !status && <Skeleton lines={4} />}
-        {phase === "failed" && <Banner tone="err" title={t("servers.rented.failed")} actions={<Button size="s" onClick={() => void read()}>{t("servers.activity.tryAgain")}</Button>}>{failure}</Banner>}
+        {phase === "failed" && <Banner tone="err" title={failure?.title ?? t("servers.rented.failed")} actions={<Button size="s" onClick={() => void read()}>{t("servers.activity.tryAgain")}</Button>}>{failure?.text}</Banner>}
         {phase === "trust" && trust && (
           <TrustCard trust={trust} onCancel={() => { setTrust(null); setPhase(status ? "ready" : "failed"); }} onTrust={async () => {
-            try { await rentedTrust(id, trust); qc.invalidateQueries({ queryKey: rk.info(id) }); setTrust(null); retry?.(); } catch (e) { toast.error(e, t("servers.rented.failed")); }
+            // saving the key in the server's record on this PC: no connection is made, so never "could not reach"
+            try { await rentedTrust(id, trust); qc.invalidateQueries({ queryKey: rk.info(id) }); setTrust(null); retry?.(); } catch (e) { toast.error(e, t("servers.rented.trust.failed")); }
           }} />
         )}
         {status && (

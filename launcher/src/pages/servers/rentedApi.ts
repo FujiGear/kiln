@@ -217,6 +217,14 @@ export function trustOf(e: unknown): TrustRequest | null {
   return k?.code === "consent_required" && k.detail?.trust?.fingerprint ? k.detail.trust : null;
 }
 
+/** A failure of the connection itself (no answer in time, or it broke off), the one "could not reach the server" is
+ *  the right title for (0.2.0-dev.32.18). Anything the server did answer (a refused file, a change that did not finish,
+ *  a missing folder) gets the title of what was being done instead: reading, planning, writing. */
+export function unreachable(e: unknown): boolean {
+  const c = (e as { code?: string } | null)?.code;
+  return c === "network" || c === "timeout";
+}
+
 /** A command that needs the password the launcher does not keep. */
 export function needsSecret(e: unknown): boolean {
   const k = e as { code?: string; detail?: { needSecret?: boolean } } | null;

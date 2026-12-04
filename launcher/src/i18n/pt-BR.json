@@ -2682,7 +2682,8 @@
         "was": "Confiável antes: {fingerprint}",
         "trust": "Confiar nesta chave",
         "trusted": "Chave confiável",
-        "again": "Aperte o botão de novo para conectar com ela."
+        "again": "Aperte o botão de novo para conectar com ela.",
+        "failed": "A chave não foi salva"
       },
       "plan": {
         "op": {
@@ -2719,6 +2720,8 @@
       },
       "failed": "Não foi possível alcançar o servidor",
       "writeFailed": "A alteração não foi gravada",
+      "readFailed": "Não foi possível ler os arquivos do servidor",
+      "planFailed": "Não foi possível planejar a alteração",
       "refresh": "Ler de novo",
       "edit": "Conexão",
       "hostTitle": "A sua hospedagem roda este servidor",

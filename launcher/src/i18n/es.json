@@ -2682,7 +2682,8 @@
         "was": "De confianza antes: {fingerprint}",
         "trust": "Confiar en esta clave",
         "trusted": "Clave de confianza",
-        "again": "Pulsa el botón otra vez para conectar con ella."
+        "again": "Pulsa el botón otra vez para conectar con ella.",
+        "failed": "No se guardó la clave"
       },
       "plan": {
         "op": {
@@ -2719,6 +2720,8 @@
       },
       "failed": "No se pudo llegar al servidor",
       "writeFailed": "No se escribió el cambio",
+      "readFailed": "No se pudieron leer los archivos del servidor",
+      "planFailed": "No se pudo planificar el cambio",
       "refresh": "Leer de nuevo",
       "edit": "Conexión",
       "hostTitle": "Tu proveedor ejecuta este servidor",

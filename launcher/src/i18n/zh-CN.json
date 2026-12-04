@@ -2933,7 +2933,8 @@
         "was": "之前信任的：{fingerprint}",
         "trust": "信任此密钥",
         "trusted": "已信任密钥",
-        "again": "再次点击按钮即可用它连接。"
+        "again": "再次点击按钮即可用它连接。",
+        "failed": "密钥未保存"
       },
       "plan": {
         "op": {
@@ -2970,6 +2971,8 @@
       },
       "failed": "无法连接到服务器",
       "writeFailed": "更改未写入",
+      "readFailed": "无法读取服务器的文件",
+      "planFailed": "无法规划此更改",
       "refresh": "重新读取",
       "edit": "连接",
       "hostTitle": "此服务器由你的服务商运行",
