@@ -405,6 +405,29 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.Equal([300u], game.Removed);
     }
 
+    // An altar the bases do not list yet can still be expected: bases_place_altar keeps it so when a failure after placing
+    // could not take it away again (since 0.2.0-dev.32.18; in 0.2.0-dev.32.17 any throw there left it so). Removing that
+    // altar ends the expectation, or the next base that lists its entity would be founded with the old request's owner.
+    // Fails before the altar-remove review: Remove left the expectation, so the record assert fails.
+    [Fact]
+    public void Removing_an_altar_still_expected_ends_the_expectation()
+    {
+        _game.OnStep = _ => throw new InvalidOperationException("the step broke");
+        _game.RefuseRemove = true;
+        Assert.ThrowsAny<Exception>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        var entity = _game.LastEntity;
+        Assert.True(_game.Exists(new EntityId(entity)));
+        _game.RefuseRemove = false;
+        var r = _placer.Remove(J.O($$$"""{"altar":{{{entity}}}}"""));
+        Assert.True(r["removed"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.Null(r["altar"]);
+        // a base that lists that entity now (another altar that got it) is founded with no record
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
     [Fact]
     public void Bases_with_owners_have_no_Kiln_cap()
     {

@@ -408,6 +408,9 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
             // record. An exception from the game here is op_failed instead: the altar may be gone already
             if (!removed && game.Exists(entity))
                 throw new AdminError($"the Flame Altar {id ?? entity.ToString()} was not removed (a mod refused it)", refused: true);
+            // gone now, so nothing waits for its base: bases_place_altar may still expect it (a failure after placing whose
+            // removal a mod refused), and a later base that lists this entity must not be founded with that request's owner
+            guard.Forget(entity);
         }
         string? movedTo = null;
         var record = false;
