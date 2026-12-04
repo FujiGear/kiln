@@ -491,6 +491,52 @@ void withheld_events() {
     g_quest_state = 0;
     world_reset();
 }
+// Review: one knowledge event per (player, id) in a step, even when both a guard and a no-XP grant apply.
+void withheld_event_duplicates_and_overflow() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    xp_setup();
+    post_withheld();
+    const uint32_t id = 19;
+    CHECK(t_experience_guard(7, 1, &id, 1) == KILN_OK);
+    XpList list;
+    Sink sink{&list};
+    F.apply_op = [](void* r, void* s, const void* op) { hk_apply_player(r, s, op, 1); };
+    const uint64_t before = t_last_seq();
+    CHECK(grant_op(1, &sink, 1, id, KILN_KNOW_COUNTER, 1, true).ok);
+    CHECK(grant_op(1, &sink, 1, id, KILN_KNOW_COUNTER, 1, true).ok);
+    CHECK(list.count == 2);  // actually cut, not paid and not cut twice by the outer no-XP grant
+    post_withheld();
+    KilnKnowledgeEvent ev[8] = {};
+    uint32_t n = 0;
+    CHECK(t_events(before, ev, 8, &n) == KILN_OK && n == 1 && ev[0].request == 2);
+    // A later step is a new event; a grant that appends no XP is not a withholding.
+    const uint64_t next = t_last_seq();
+    CHECK(grant_op(1, &sink, 1, id, KILN_KNOW_COUNTER, 1, true).ok);
+    F.apply_op = [](void*, void*, const void*) {};
+    CHECK(grant_op(1, &sink, 1, id, KILN_KNOW_BOOL, 1, true).ok);
+    post_withheld();
+    CHECK(t_events(next, ev, 8, &n) == KILN_OK && n == 1 && ev[0].request == 1);
+
+    // Overflow of both buffers must be visible: the per-step note limit and the shared event ring (other event kinds
+    // can overwrite withheld events in the very same Post, before the managed pump has a chance to read them).
+    static std::string warnings;
+    warnings.clear();
+    api.log = [](KilnOwner, int32_t, KilnStr text) { warnings.append(text.ptr, text.len); warnings += '\n'; };
+    const uint64_t start = t_last_seq(), lost = g_withheld_lost;
+    for (uint32_t i = 0; i < kWithheldMax + 1; ++i)
+        note_withheld(Withheld{1, i + 100, KILN_KNOW_WITHHELD_KNOWLEDGE, 0, 0, 1});
+    CHECK(g_withheld_lost == lost + 1);
+    post_withheld();
+    CHECK(warnings.find("1 withholdings were not posted") != std::string::npos);
+    warnings.clear();
+    { std::lock_guard lock(g_mu); emit(KilnKnowledgeEvent{}); }
+    CHECK(t_events(start, ev, 8, &n) == KILN_OK && n == 8);
+    CHECK(warnings.find("1 knowledge events were not retained") != std::string::npos);
+    api.log = [](KilnOwner, int32_t, KilnStr) {};
+    world_reset();
+}
 // kf-api-fixes: list_states gives each set id's type from the build's static objects (as info() reads it) and its "new"
 // markers; an id the target's objects do not have, or whose objects did not read, is KILN_KNOW_NONE with the reason.
 struct ListBlock { uint64_t capacity = 8; uintptr_t values = 0, bits = 0, keys = 0; uint8_t valid = 1; };
@@ -678,6 +724,7 @@ int main() {
     list_states_types();
     guard_refusals();
     withheld_events();
+    withheld_event_duplicates_and_overflow();
     objects_need_blob_capture();
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

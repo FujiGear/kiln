@@ -241,6 +241,58 @@ public sealed unsafe class KnowledgeShareTests
         Assert.Null(ExperienceWithheldEvent.From(Ring(1, 0x700, player: 0), Values, Named));
     }
 
+    private static PlayerState _playerState;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlayerStatus(void* status)
+    {
+        new Span<byte>(status, 88).Clear();
+        ((uint*)status)[1] = 1;  // PlayerSource.Records
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlayerOf(uint entity, void* player)
+    {
+        new Span<byte>(player, 224).Clear();  // kiln_players.h's KilnPlayer
+        var fields = (uint*)player;
+        fields[0] = 224;
+        fields[1] = entity;
+        fields[3] = (uint)_playerState;
+        return 0;
+    }
+
+    [Fact]
+    public void A_withheld_events_player_is_null_when_the_player_is_leaving_or_gone()
+    {
+        const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Static;
+        var field = typeof(Players).GetField("_table", hidden)!;
+        var looked = typeof(Players).GetField("_looked", hidden)!;
+        var saved = field.GetValue(null);
+        var wasLooked = looked.GetValue(null);
+        var t = (nint*)NativeMemory.AllocZeroed(112);  // kiln.players v1: header, status, list, get, ...
+        t[1] = (nint)(delegate* unmanaged[Cdecl]<void*, int>)&PlayerStatus;
+        t[3] = (nint)(delegate* unmanaged[Cdecl]<uint, void*, int>)&PlayerOf;
+        try
+        {
+            field.SetValue(null, Pointer.Box(t, field.FieldType));
+            var e = ExperienceWithheldEvent.From(Ring(1, 0x700), Values, Named)!;
+            _playerState = PlayerState.InGame;
+            Assert.NotNull(e.Player);
+            _playerState = PlayerState.Leaving;
+            Assert.Null(e.Player);
+            field.SetValue(null, null);
+            looked.SetValue(null, true);
+            Assert.Null(e.Player);
+        }
+        finally
+        {
+            field.SetValue(null, saved);
+            looked.SetValue(null, wasLooked);
+            NativeMemory.Free(t);
+        }
+    }
+
     [Fact]
     public void A_withheld_events_name_is_never_empty_without_the_journal_or_the_catalog()
     {
@@ -249,6 +301,33 @@ public sealed unsafe class KnowledgeShareTests
         Assert.Contains("1234", name);
         Assert.Equal(KnowledgeCategory.Unknown, category);
         Assert.False(string.IsNullOrEmpty(ExperienceWithheldEvent.NameOf(0x1234, WithheldExperienceKind.Knowledge).Name));
+    }
+
+    [Fact]
+    public void Experience_values_do_not_pick_an_arbitrary_balancing_resource()
+    {
+        const string first = "game:table_a", other = "game:table_b";
+        RegistryReads.Override = new RegistryReadsFake().Entries(ExperienceValueTable.View, first, other)
+            .Value(ExperienceValueTable.View, first, ExperienceValueTable.Field, new JsonArray(
+                new JsonObject { ["source"] = "exploration", ["experienceValueId"] = 0xabc, ["experienceGain"] = 25 }))
+            .Value(ExperienceValueTable.View, other, ExperienceValueTable.Field, new JsonArray(
+                new JsonObject { ["source"] = "exploration", ["experienceValueId"] = 0xabc, ["experienceGain"] = 99 }));
+        ExperienceValueTable.Reset();
+        try
+        {
+            Assert.False(ExperienceValueTable.TryGet(0xabc, out var source, out var amount));
+            Assert.Equal((ExperienceSource.None, 0u), (source, amount));
+            Assert.Contains("multiple", ExperienceValueTable.Why);
+        }
+        finally { RegistryReads.Override = null; ExperienceValueTable.Reset(); }
+    }
+
+    [Fact]
+    public void Malformed_experience_ids_are_not_truncated_into_real_ids()
+    {
+        var values = ExperienceValueTable.Parse(new JsonArray(
+            new JsonObject { ["source"] = "exploration", ["experienceValueId"] = 0xabc + 0.5, ["experienceGain"] = 25 }));
+        Assert.Empty(values);
     }
 
     [Fact]

@@ -285,8 +285,9 @@ enum {
                                            change alone, and a world's first snapshot, are not events. step: that world's */
     KILN_KNOW_EVENT_XP_WITHHELD = 7,    /* since 0.2.0-dev.32.17: experience_guard kept XP from a player (posted in the Post of
                                            the step it happened in; share_status.withheld_events): target = player, id = the
-                                           guarded id, flags = KILN_KNOW_WITHHELD_*. KNOWLEDGE: request = the XP entries taken
-                                           out, extra = the id's player object's experience value id (its experienceGainId; 0
+                                           guarded id, flags = KILN_KNOW_WITHHELD_*. KNOWLEDGE (one per player/id per step):
+                                           request = all XP entries taken out for that id in the step, extra = the id's
+                                           player object's experience value id (its experienceGainId; 0
                                            when it did not read), old_value / new_value 0 (the game resolves the amount only
                                            when it pays). QUEST_REWARD (one event per amount of the reward): request = 1,
                                            old_value = the amount, new_value = its source (the game's ExperienceSourceType) */

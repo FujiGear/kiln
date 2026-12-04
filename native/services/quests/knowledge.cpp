@@ -902,18 +902,27 @@ struct Withheld {
     uint32_t flags = 0;    // KILN_KNOW_WITHHELD_*
     uint32_t amount = 0;   // QUEST_REWARD: the amount
     uint32_t source = 0;   // QUEST_REWARD: the game's ExperienceSourceType
-    uint32_t entries = 0;  // the XP entries taken out (QUEST_REWARD: 1)
+    uint64_t entries = 0;  // the XP entries taken out (QUEST_REWARD: 1)
 };
 constexpr size_t kWithheldMax = 4096;  // notes a step keeps (the event ring's size); more are counted and logged, not posted
 std::mutex g_withheld_mu;
 std::vector<Withheld> g_withheld;                 // g_withheld_mu
+std::map<std::pair<KilnEntity, uint32_t>, size_t> g_withheld_ids;  // knowledge notes by (player, id), g_withheld_mu
 std::atomic<uint64_t> g_withheld_lost{0};
 void note_withheld(const Withheld& w) {
     std::lock_guard lock(g_withheld_mu);
+    const auto key = std::make_pair(w.player, w.id);
+    if (w.flags == KILN_KNOW_WITHHELD_KNOWLEDGE) {
+        if (const auto it = g_withheld_ids.find(key); it != g_withheld_ids.end()) {
+            g_withheld[it->second].entries += w.entries;
+            return;  // a Counter or Flags id can pay more than once in a step: one event, all its cut entries
+        }
+    }
     if (g_withheld.size() >= kWithheldMax) {
         g_withheld_lost.fetch_add(1, std::memory_order_relaxed);
         return;
     }
+    if (w.flags == KILN_KNOW_WITHHELD_KNOWLEDGE) g_withheld_ids.emplace(key, g_withheld.size());
     g_withheld.push_back(w);
 }
 
@@ -1859,6 +1868,7 @@ void post_withheld() {
         std::lock_guard lock(g_withheld_mu);
         if (g_withheld.empty()) return;
         now.swap(g_withheld);
+        g_withheld_ids.clear();
     }
     std::vector<KilnKnowledgeEvent> events;
     events.reserve(now.size());
@@ -2333,7 +2343,12 @@ KilnResult KILN_CALL t_events(uint64_t after, KilnKnowledgeEvent* out, uint32_t 
     std::lock_guard lock(g_mu);
     const uint64_t last = g_seq.load();
     uint64_t first = after + 1;
-    if (last >= kRing && first <= last - kRing) first = last - kRing + 1;
+    if (last >= kRing && first <= last - kRing) {
+        const uint64_t oldest = last - kRing + 1;
+        if (cap) KW("%llu knowledge events were not retained for the reader (the %zu-event ring overflowed; withheld XP events may be among them)",
+                    static_cast<unsigned long long>(oldest - first), kRing);
+        first = oldest;
+    }
     uint32_t n = 0;
     for (uint64_t s = first; s <= last && n < cap; ++s) out[n++] = g_ring[s % kRing];
     *count = n;

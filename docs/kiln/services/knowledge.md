@@ -530,13 +530,15 @@ if (Knowledge.ShareStatus is { WithheldEvents: true })      // kiln.knowledge 0.
 | `DisplayName` | never null or empty: the journal quest's name for a quest reward, else the catalog name, else one made from the id |
 | `Category` | the id's `KnowledgeObjectInfo.Category` ([below](#what-each-object-is-for-since-020-dev3213), e.g. `Discovery`); `Unknown` while `Knowledge.Categories` is not read |
 | `ExperienceId` | knowledge XP: the experience value the id's player object pays (`KnowledgeObjectInfo.ExperienceId`); 0 for a quest reward or when the object did not read |
-| `Amount`, `Source`, `AmountKnown` | a quest reward: the amount and source the game resolved. Knowledge XP: what the game's balancing table gives `ExperienceId` (its `experienceValues`, read through the game data's view `balancingTable` once per registry generation, on the first event that needs it); when that does not read, `AmountKnown` is false, `Amount` 0 and `Source` `None`. Kiln never guesses an amount |
-| `Entries` | the XP entries cut for the id in that apply (normally 1; 1 for a quest reward amount); `Amount` is one entry's |
+| `Amount`, `Source`, `AmountKnown` | a quest reward: the amount and source the game resolved. Knowledge XP: what the game's balancing table gives `ExperienceId` (its `experienceValues`, read through the game data's view `balancingTable` once per registry generation, on the first event that needs it); when that does not read, the table cannot be identified uniquely, or the source is not recognized, `AmountKnown` is false, `Amount` 0 and `Source` `None`. Invalid entries are skipped, never rounded into a valid id or amount. Kiln never guesses an amount |
+| `Entries` | all XP entries cut for the player and id in the step (normally 1; 1 for a quest reward amount); repeated gains of one knowledge id are combined in one event. `Amount` is one entry's |
 | `Step` | the server-world step it happened in |
 
 Against a kiln.knowledge before 0.2.0-dev.32.17 (`WithheldEvents` false) no event comes; quest rewards are still
-reported through `PlayerExperienceGainedEvent`. A step keeps up to 4096 withholdings for the events (far more than play
-makes: one per id set); more are counted in the log, not posted.
+reported through `PlayerExperienceGainedEvent`. A step keeps up to 4096 withholdings for the events (one per player and
+knowledge id, one per quest reward amount); more are counted in a warning in kiln.log, not posted. These events share the
+4096-event native ring with knowledge changes and dialogue events. If that ring overwrites unread events, the next
+non-empty-capacity read logs how many events were lost (withheld XP events may be among them); loss is never silent.
 
 ### What each object is for (since 0.2.0-dev.32.13)
 

@@ -231,7 +231,7 @@ public enum WithheldExperienceKind : byte
 }
 
 /// <summary>The experience guard (<see cref="KnowledgeScope.WithholdExperience"/>) kept XP from a player: for which knowledge
-/// id, and how much when Kiln can tell. One event per withholding: the XP of a knowledge id
+/// id, and how much when Kiln can tell. One event per player and knowledge id per step
 /// (<see cref="WithheldExperienceKind.Knowledge"/>), or each amount of a quest's reward
 /// (<see cref="WithheldExperienceKind.QuestReward"/>; the same amounts also come as <see cref="PlayerExperienceGainedEvent"/>
 /// with <see cref="PlayerExperienceGainedEvent.Withheld"/>). Nothing was paid or shown to the player. Posted on the tick thread
@@ -261,7 +261,7 @@ public sealed class ExperienceWithheldEvent : KilnEvent
     /// <summary>The player's entity.</summary>
     public EntityId PlayerEntity { get; }
     /// <summary>The player; null when they left in the meantime.</summary>
-    public Player? Player => Players.Available ? Players.Find(PlayerEntity) : null;
+    public Player? Player => Players.Available && Players.Find(PlayerEntity) is { InGame: true } player ? player : null;
     /// <summary>Knowledge XP or a quest reward.</summary>
     public WithheldExperienceKind Kind { get; }
     /// <summary>The guarded id the XP was for: the knowledge id that was set (<see cref="WithheldExperienceKind.Knowledge"/>),
@@ -283,12 +283,12 @@ public sealed class ExperienceWithheldEvent : KilnEvent
     /// <summary>What the XP was for, as the game labels it (with <see cref="Amount"/>); <see cref="ExperienceSource.None"/>
     /// when not known.</summary>
     public ExperienceSource Source { get; }
-    /// <summary>True when <see cref="Amount"/> and <see cref="Source"/> are known: always for a quest reward; for knowledge
-    /// XP when the balancing table read (the game data's view of it) and has <see cref="ExperienceId"/>. Kiln never guesses
-    /// an amount.</summary>
+    /// <summary>True when <see cref="Amount"/> and <see cref="Source"/> are known: for a quest reward whose source Kiln
+    /// recognizes; for knowledge XP when the balancing table read (the game data's view of it) and has
+    /// <see cref="ExperienceId"/> with a recognized source. Kiln never guesses an amount.</summary>
     public bool AmountKnown { get; }
-    /// <summary>The XP entries the guard took out of the game's pending list (normally 1); 1 for a quest reward's amount.
-    /// <see cref="Amount"/> is one entry's amount.</summary>
+    /// <summary>All XP entries the guard took out for this player and id in the step (normally 1); 1 for a quest reward's
+    /// amount. <see cref="Amount"/> is one entry's amount.</summary>
     public int Entries { get; }
     /// <summary>The server-world step it happened in.</summary>
     public ulong Step { get; }
@@ -417,9 +417,11 @@ internal static class ExperienceValueTable
 
     private static Dictionary<uint, (ExperienceSource, uint)>? Read(out string why)
     {
-        if (RegistryReads.Select(View, "*", out var listed) is not [var id, ..])
+        var ids = RegistryReads.Select(View, "*", out var listed);
+        if (ids is not [var id])
         {
-            why = $"the {View} view has no entry ({listed})";
+            why = ids is { Count: > 1 } ? $"the {View} view has multiple entries; the game's balancing table cannot be identified" :
+                $"the {View} view has no entry ({listed})";
             return null;
         }
         if (RegistryReads.Advanced(View, id, Field, out var list, out var refused) != RegistryReads.Ok || list is not JsonArray a)
@@ -438,11 +440,13 @@ internal static class ExperienceValueTable
         var d = new Dictionary<uint, (ExperienceSource, uint)>(list.Count);
         foreach (var e in list)
         {
-            var id = ViewJson.IdOf(e, "experienceValueId");
-            if (id == 0 || RegistryReads.Number(ViewJson.Unwrap(ViewJson.Get(e, "experienceGain"))) is not { } gain ||
+            var idValue = ViewJson.Get(e, "experienceValueId") ?? ViewJson.Get(e, "experienceValueId.id") ??
+                ViewJson.Get(e, "experienceValueId.value") ?? ViewJson.Get(e, "experienceValueId.id.value");
+            if (RegistryReads.Number(ViewJson.Unwrap(idValue)) is not { } id || id <= 0 || id > uint.MaxValue || id != Math.Floor(id) ||
+                RegistryReads.Number(ViewJson.Unwrap(ViewJson.Get(e, "experienceGain"))) is not { } gain ||
                 gain < 0 || gain > uint.MaxValue || gain != Math.Floor(gain) || SourceOf(ViewJson.Unwrap(ViewJson.Get(e, "source"))) is not { } source)
                 continue;
-            d.TryAdd(id, (source, (uint)gain));
+            d.TryAdd((uint)id, (source, (uint)gain));
         }
         return d;
     }

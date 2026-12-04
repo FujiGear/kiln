@@ -255,11 +255,11 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
     [
         "name", "components[bossHealthBar].displayName", "components[mapMarker].markerId", "components[triggerSpawner].entityTemplate",
         "components[randomSpawner].spawnEntries", "components[knowledgeTriggerOnKill]", "components[randomLootContainer]",
-        "components[inventoryEmptyState]", "components[location]", "components[knowledgeTriggerRange]",
+        "components[inventoryEmptyState]", "components[].$kind",
     ];
 
-    /// <summary>The template fields that tell a map location (<see cref="TemplateData.IsMapLocation"/>; kindred-api).</summary>
-    private const int LocationField = 8, TriggerRangeField = 9;
+    /// <summary>The component kinds tell map-location presence without confusing an unread value with an absent component.</summary>
+    private const int ComponentKindsField = 8;
 
     public Dictionary<Guid, TemplateData?> Templates(IReadOnlyCollection<Guid> guids)
     {
@@ -275,15 +275,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
             var batch = RegistryReads.AdvancedMany(TemplateView, page.ConvertAll(g => ids[g]), TemplateFields, out var why)
                         ?? throw new InvalidDataException($"the {TemplateView} view's templates did not read ({why})");
             if (batch.Rows.Count != page.Count) throw new InvalidDataException($"the {TemplateView} view answered {batch.Rows.Count} templates for {page.Count}");
-            // a field no template reads (the view has no name for the kind on this build): no template's map location is told
-            var unread = batch.Refused.TryGetValue(LocationField, out var r1) ? r1 : batch.Refused.TryGetValue(TriggerRangeField, out var r2) ? r2 : null;
-            for (var i = 0; i < page.Count; i++)
-            {
-                var t = TemplateOf(page[i], batch.Rows[i]);
-                result[page[i]] = t is not null && unread is not null
-                    ? t with { MapLocationUnread = $"the {TemplateView} view does not read a template's map location components ({unread})" }
-                    : t;
-            }
+            for (var i = 0; i < page.Count; i++) result[page[i]] = TemplateOf(page[i], batch.Rows[i]);
         }
         return result;
     }
@@ -335,10 +327,21 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         }
         if (row.Node(6) is not null) comps.Add(Fnv.Component("RandomLootContainer"));
         if (row.Node(7) is not null) comps.Add(Fnv.Component("InventoryEmptyState"));
-        // a map location (kindred-api): the components whole, as the byte reader counts every component a template holds
-        if (row.TryGet(LocationField, out _)) comps.Add(GameLayout.Location);
-        if (row.TryGet(TriggerRangeField, out _)) comps.Add(GameLayout.KnowledgeTriggerRange);
-        return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene);
+        // Presence, not the components' contents, is the Discovery rule. An individual component read can fail for the
+        // same reason as an absent component; the complete kind list distinguishes a known absence from an unread template.
+        string? mapUnread = null;
+        if (row.Node(ComponentKindsField) is not JsonArray kinds || kinds.Any(k => k is not null && ViewJson.Text(k) is not { Length: > 0 }))
+            mapUnread = $"the {TemplateView} view does not read a template's map location components ({row.Reason(ComponentKindsField) ?? "component kinds did not read"})";
+        else
+        {
+            foreach (var k in kinds)
+            {
+                var kind = ViewJson.Text(k);
+                if (string.Equals(kind, "location", StringComparison.OrdinalIgnoreCase)) comps.Add(GameLayout.Location);
+                if (string.Equals(kind, "knowledgeTriggerRange", StringComparison.OrdinalIgnoreCase)) comps.Add(GameLayout.KnowledgeTriggerRange);
+            }
+        }
+        return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene) { MapLocationUnread = mapUnread };
     }
 
     // a chunk part's id: "<part 0's id>.p<part>" (a clash suffix "~<hex>" last), part 0 its resource's id
