@@ -365,10 +365,14 @@ off first, so that nothing in the process sees a row available whose hooks are g
 the run's rows: after a server stop the file still says what worked while it ran (in 0.2.0-dev.32.17 a dedicated
 server's last file listed `build.paid_terrain` and `tools.material_lookup` as `symbol-missing`, "hooks stopped", and
 `build.filtered_terrain` as `policy`, although all three worked the whole run). A row that goes away during the exit
-stays in the file; a name first reported during the exit (in a plugin's `on_unload`) is added as reported. The
-registry itself is not frozen: `Capabilities.Is`, `count`/`at`/`find` answer what is true now until the process ends.
-Session rows that went `pending` when the world stopped (before the exit) stay `pending` in the file, as before. A
-crash or a killed process leaves the file as its last write before that.
+stays in the file. That covers Kiln's own exit steps only: what a plugin reports in its own `on_unload` (the plugins'
+handlers run after Kiln's own steps) is written as the registry then shows it, for a row that was already there too
+(say `myplugin.final_save` unavailable, "failed during unload"), and a name first reported during the exit is added as
+reported. A plugin takes no hooks out at the exit ([native-mods.md](../native-mods.md#at-exit-on_unload-plugins-only-not-native-mods)),
+so what it reports there is its own last word. The registry itself is not frozen: `Capabilities.Is`,
+`count`/`at`/`find` answer what is true now until the process ends. Session rows that went `pending` when the world
+stopped (before the exit) stay `pending` in the file, as before. A crash or a killed process leaves the file as its
+last write before that.
 
 ## Limits
 - **A managed service's own rows exist only after that service was first used**, usually after the manifests were
@@ -382,8 +386,10 @@ crash or a killed process leaves the file as its last write before that.
 - Host, no game: `test-caps.sh` (with one pattern broken on the test exe, that feature reads
   `symbol root: root.find[0]: 0 matches` and the others stay available). Since 0.2.0-dev.32.18 also the file at the
   exit: rows reported off or removed after `exit_begins` keep their earlier row in the file while the registry shows
-  the change, a new name is added, a second call keeps the first rows; and `test-unload-sequence.sh`: the exit keeps
-  the rows before Kiln's first service handler and before kiln.tasks cancels, never on a non-zero exit.
+  the change, a new name is added, a second call keeps the first rows; after `exit_plugins_begin` a plugin's report
+  on an existing row is written as reported while Kiln's own changes (also `tasks.pool`, refreshed later) stay kept;
+  and `test-unload-sequence.sh`: the exit keeps the rows before Kiln's first service handler and before kiln.tasks
+  cancels, lets the plugins' reports through after the park and before their handlers, never on a non-zero exit.
 - Lab (dedicated server under Wine), `test-caps-lab.sh --with-mods`: the file validates against the schema, a broken
   pattern of `gameplay/CraftRecipe` makes `gameplay.craft` unavailable with the symbol named, and a mod requiring it
   is refused with `needs feature gameplay.craft, unavailable: symbol gameplay/CraftRecipe: … [symbol-missing]` in

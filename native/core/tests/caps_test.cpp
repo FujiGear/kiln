@@ -222,6 +222,7 @@ void reset() {
     caps::g_exit_kept = false;  // exit_begins() (exit_keeps_rows): once per process, here once per test
     caps::g_exit_rows.clear();
     caps::g_exit_began = false;
+    caps::g_exit_plugins = false;
 }
 
 KilnStr ks(const std::string& s) { return KilnStr{s.data(), s.size()}; }
@@ -1388,7 +1389,8 @@ void exit_keeps_rows() {
     CHECK(json::parse(caps::render(kMustEnd))["capabilities"] == before["capabilities"],
           "exit: keeping the rows changes nothing in the file by itself");
 
-    // the teardown of kiln-tools' on_unload, then a plugin's on_unload that reports a row of its own
+    // the teardown of kiln-tools' on_unload, and a name first reported during the exit (added in either phase; what a
+    // plugin's own on_unload reports for an existing row: exit_plugins_report)
     rep(tools, "build.paid_terrain", U, KILN_CAP_REASON_SYMBOL_MISSING, "terrain payment hooks stopped; paid tool actions refuse");
     rep(tools, "tools.material_lookup", U, KILN_CAP_REASON_SYMBOL_MISSING,
         "scoped terrain material lookup mapping is unavailable or its hook was refused");
@@ -1433,6 +1435,59 @@ void exit_keeps_rows() {
     const json again = json::parse(caps::render(kMustEnd));
     CHECK(row(again, "build.paid_terrain")["state"] == "available" && row(again, "tools.material_lookup")["state"] == "available",
           "exit: a second call keeps the first call's rows");
+    reset();
+}
+
+// Since 0.2.0-dev.32.18: what a plugin reports in its own on_unload reaches the file. api.cpp's unload_run calls
+// exit_plugins_begin() after Kiln's own exit steps (its services' handlers, the task pool's park) and before the
+// plugins' handlers. Kiln's teardown stays out of the file, also a core row derived from it later (tasks.pool after the
+// park, refreshed at the plugin's report call); a plugin's own last word ("failed during unload") does not, since a
+// plugin takes no hooks out at the exit (kiln_api.h, on_unload) and only it knows whether that is its final state.
+void exit_plugins_report() {
+    using nlohmann::json;
+    reset();
+    static std::atomic<int> pool{1};
+    pool = 1;
+    caps::core_rows(true, true, "");
+    caps::tasks_pool_source(+[] { return pool.load(); });
+    const KilnOwner tools = owner("service:kiln-tools.dll"), plugin = owner("plugin:saver.dll");
+    rep(tools, "build.paid_terrain", A, KILN_CAP_REASON_NONE, "running");
+    rep(plugin, "saver.final", A, KILN_CAP_REASON_NONE, "saves at exit");
+    rep(plugin, "saver.worker", A, KILN_CAP_REASON_NONE, "worker running");
+    const auto row = [](const json& doc, const std::string& name) {
+        for (const auto& r : doc["capabilities"])
+            if (r["name"] == name) return r;
+        return json();
+    };
+    CHECK(is("tasks.pool", A, 0), "exit plugins: tasks.pool available while the game runs");
+    caps::exit_begins();
+    // Kiln's own exit steps: kiln-tools' teardown; the plugin's worker reports as kiln.tasks' cancel reaches it, before
+    // the plugin's handler runs
+    rep(tools, "build.paid_terrain", U, KILN_CAP_REASON_SYMBOL_MISSING, "terrain payment hooks stopped; paid tool actions refuse");
+    rep(plugin, "saver.worker", U, KILN_CAP_REASON_POLICY, "worker cancelled");
+    caps::exit_plugins_begin();
+    pool = 0;  // the pool's state after the park; the core's row follows it at the next registry call (the report below)
+    // the plugin's on_unload: its final save failed; and a name it first reports there
+    CHECK(rep(plugin, "saver.final", U, KILN_CAP_REASON_FAULTED, "the final save failed during unload") == KILN_OK &&
+              rep(plugin, "saver.exit", A, KILN_CAP_REASON_NONE, "unload ran") == KILN_OK,
+          "exit plugins: the plugin's reports in its on_unload are taken");
+    CHECK(is("tasks.pool", U, KILN_CAP_REASON_FAULTED) && is("build.paid_terrain", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+              is("saver.worker", U, KILN_CAP_REASON_POLICY) && is("saver.final", U, KILN_CAP_REASON_FAULTED),
+          "exit plugins: the registry shows what is true now");
+    const json doc = json::parse(caps::render(kMustEnd));
+    json fin = row(doc, "saver.final"), ex = row(doc, "saver.exit");  // not const: a missing row reads as null fields
+    CHECK(fin["state"] == "unavailable" && fin["reason"] == "faulted" &&
+              fin["reasonText"] == "the final save failed during unload" && fin["source"] == "plugin:saver.dll" &&
+              ex["state"] == "available",
+          "exit plugins: a plugin's report in its on_unload is written as reported, also for a row that was there (%s)",
+          fin.dump().c_str());
+    json pt = row(doc, "build.paid_terrain"), tp = row(doc, "tasks.pool"), wk = row(doc, "saver.worker");
+    CHECK(pt["state"] == "available" && pt["reasonText"] == "running" && tp["state"] == "available" &&
+              wk["state"] == "available" && wk["reasonText"] == "worker running",
+          "exit plugins: what changed during Kiln's own steps stays as the exit found it, also a core row refreshed "
+          "later (%s; %s; %s)",
+          pt.dump().c_str(), tp.dump().c_str(), wk.dump().c_str());
+    caps::tasks_pool_source(nullptr);
     reset();
 }
 
@@ -2719,6 +2774,7 @@ int main(int argc, char** argv) {
     steam_messages_row(dir);
     json_file();
     exit_keeps_rows();  // the file at a normal exit (since 0.2.0-dev.32.18)
+    exit_plugins_report();  // ... and a plugin's own report in its on_unload
     writer();
     writer_retry();
     exit_keeps_file();  // the same through the exit path's last write, with the writer thread up

@@ -9,11 +9,13 @@
  * writes: once when boot completes, then after a change, at most once a second, and once more at a normal exit.
  *
  * The file at a normal exit (since 0.2.0-dev.32.18). When the process exits with code 0, before any on_unload handler
- * runs, the file keeps every row as it is at that moment: what the exit handlers do after the game returned (a
- * service takes its hooks out and reports its rows off first) does not turn the run's rows off in it, and a row that
- * goes away during the exit stays in it. A name first reported during the exit (in a plugin's on_unload) is added as
- * reported. The registry is not changed by this: count(), at() and find() go on answering what is true now, until the
- * process ends. A crash or a killed process leaves the file as the last write before it.
+ * runs, the file keeps every row as it is at that moment: Kiln's own exit steps after the game returned (its services
+ * take their hooks out and report their rows off first; the task pool parks) do not turn the run's rows off in it,
+ * and a row that goes away during the exit stays in it. What a plugin reports in its own on_unload (they run after
+ * Kiln's own steps) is written as the registry then shows it, for an existing row too ("failed during unload"), and a
+ * name first reported during the exit is added as reported. The registry is not changed by this: count(), at() and
+ * find() go on answering what is true now, until the process ends. A crash or a killed process leaves the file as the
+ * last write before it.
  *
  * This service answers in safe idle too (like kiln.profile): there every feature row says "policy" and why.
  *

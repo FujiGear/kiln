@@ -118,6 +118,13 @@ void exit_begins() {
     ++kept;
     exits_when_kept = tasks_svc::exits;
 }
+// after Kiln's own steps, before the plugins' handlers: what a plugin reports in its on_unload reaches the file
+int plugin_phase = 0;
+size_t order_at_plugin_phase = 99;  // order.size() at the last call: Kiln's own steps done, no plugin handler yet
+void exit_plugins_begin() {
+    ++plugin_phase;
+    order_at_plugin_phase = order.size();
+}
 }
 #define KLOG_I(...) log::write(KILN_LOG_INFO, "kiln", "test log")
 #define KLOG_W(...) log::write(KILN_LOG_WARN, "kiln", "test log")
@@ -158,6 +165,8 @@ void prepare(void (KILN_CALL* handler)(void*)) {
     logs = file_reads = real_exits = flushes = clock_reads = 0;
     caps::kept = 0;
     caps::exits_when_kept = -1;
+    caps::plugin_phase = 0;
+    caps::order_at_plugin_phase = 99;
     stall_flush = false;
     flush_wait = 0;
     unload_prepare(true);
@@ -226,7 +235,8 @@ int main() {
     kiln::exit_call(42);
     check(kiln::tasks_svc::exits == 0 && kiln::tasks_svc::refusals == 1,
           "kiln.tasks: a non-zero exit only closes admission (lock-free); it does not seal the pool");
-    check(kiln::caps::kept == 0, "kiln.caps: a non-zero exit does not touch the registry (no lock, no allocation)");
+    check(kiln::caps::kept == 0 && kiln::caps::plugin_phase == 0,
+          "kiln.caps: a non-zero exit does not touch the registry (no lock, no allocation)");
     cleanup();
     prepare(&reexit);
     kiln::exit_call(0);
@@ -280,6 +290,9 @@ int main() {
     check(kept_at_service == 1 && kiln::caps::kept == 1,
           "capabilities.json's rows kept before Kiln's service handler takes its hooks out (32.17: build.paid_terrain "
           "and tools.material_lookup read 'hooks stopped' in a server's last file)");
+    check(kiln::caps::plugin_phase == 1 && kiln::caps::order_at_plugin_phase == 2,
+          "after Kiln's service handler and the park, before the plugin's handler: what the plugin reports in its "
+          "on_unload reaches capabilities.json (its own last word, not Kiln's teardown)");
     cleanup();
     prepare_two(false);
     kiln::exit_call(0);

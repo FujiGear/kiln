@@ -20,11 +20,14 @@
 //
 // The exit (since 0.2.0-dev.32.18). exit_begins() (api.cpp's unload_run, a normal exit, before anything is told to
 // stop) keeps the rows readers saw at that moment. From then on the file shows each of those names as it was then,
-// and a name first reported during the exit as reported. The services' exit handlers take their hooks out after the
-// game has returned and close their rows first (a reader in the process must not see a row available whose hooks
-// are gone): the registry goes on saying what is true now, but the file the launcher and support reports read after
-// the process ended says what worked while the game ran, not that the teardown happened ("hooks stopped" read as
-// symbol-missing for build.paid_terrain and tools.material_lookup in 32.17).
+// and a name first reported during the exit as reported. Kiln's own services' exit handlers take their hooks out
+// after the game has returned and close their rows first (a reader in the process must not see a row available whose
+// hooks are gone): the registry goes on saying what is true now, but the file the launcher and support reports read
+// after the process ended says what worked while the game ran, not that the teardown happened ("hooks stopped" read
+// as symbol-missing for build.paid_terrain and tools.material_lookup in 32.17). That holds for Kiln's own exit steps
+// only: exit_plugins_begin() (after them, before the plugins' on_unload handlers) lets every name a report() reaches
+// from then on show in the file as the registry shows it, so a plugin's own last word at the exit ("failed during
+// unload") is written as it was before 32.18. Plugins do not take hooks out at the exit (kiln_api.h, on_unload).
 //
 // Rows of the tick hook: the hook can fault at run time (tick::installed() / tick::lifecycle() turn false) and tick.cpp
 // does not say so. Registry calls, KilnApi.feature() answering false, and the writer (at least once a second while
@@ -157,7 +160,8 @@ std::string g_boot_id, g_boot_started;  // set_boot(): boot.json's bootId and bo
 std::timed_mutex& g_exit_mutex = *new std::timed_mutex;  // exit_begins(): a concurrent exit call waits for the first's rows
 bool g_exit_began = false;  // under g_exit_mutex: exit_begins() ran, once per process (a second exit call keeps the first rows)
 bool g_exit_kept = false;   // under g_mutex: g_exit_rows holds them
-std::map<std::string, Shown, std::less<>> g_exit_rows;  // under g_mutex
+std::map<std::string, Shown, std::less<>> g_exit_rows;  // under g_mutex; a name report() reaches after exit_plugins_begin() leaves it
+std::atomic<bool> g_exit_plugins{false};  // exit_plugins_begin() ran: Kiln's own exit steps are over
 std::vector<std::string> g_feature_names;
 // Mod fragments' rows (fragment_rows): a fragment's id -> the names its last load reported, as the core's feature rows.
 std::map<std::string, std::vector<std::string>, std::less<>> g_fragment_rows;
@@ -909,6 +913,10 @@ KilnResult KILN_CALL c_report(KilnOwner owner, KilnStr name, uint32_t state, uin
             mine->text = std::move(t);
             mine->source = cut(source, kSourceMax);
             refresh_locked(it, ev);
+            // After Kiln's own exit steps (a plugin's on_unload): the owner's own last word, which the file shows as
+            // the registry does from now on, no longer as the exit's start kept it (see "The exit")
+            if (g_exit_plugins.load(std::memory_order_acquire))
+                if (const auto kept = g_exit_rows.find(n); kept != g_exit_rows.end()) g_exit_rows.erase(kept);
             return KILN_OK;
         });
     } catch (...) {
@@ -1297,6 +1305,13 @@ void exit_begins() {
     } catch (...) {  // out of memory: nothing is kept
     }
 }
+
+// api.cpp's unload_run at a normal exit, after Kiln's own exit steps (its services' handlers, the task pool's park),
+// before the plugins' on_unload handlers: from now on a name that report() reaches is written as the registry shows
+// it, no longer as exit_begins() kept it. A plugin's report in its on_unload is its own last word (mechanism: Kiln
+// does not decide that a plugin's final state is teardown); rows only Kiln's own steps changed stay kept, also the
+// core's rows derived from them later. Lock-free; the plugins' handler threads start after it.
+void exit_plugins_begin() { g_exit_plugins.store(true, std::memory_order_release); }
 
 // A last write when something changed since the last one (the exit path), ignoring the gap. Any thread. Waits at most
 // about 2 s: 1 s for a write in flight to end (and the file), 1 s for the registry. True only when the file holds the
