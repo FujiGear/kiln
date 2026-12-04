@@ -11,7 +11,9 @@
 // kiln.ui's tick, a refused link), arguments, one session at a time, SHOWN / SELECTED / ENDED (closed, by the mod, world
 // change, not shown, unavailable, failed), the mod's labels drawn with the game's look and the game's entries, input
 // and selection not there, the screen's own selection back on its crafting menu, nav_set, a switch to another NPC and
-// to a station without losing the session, a revoked owner, faults of the push and the writes, the list's room.
+// to a station without losing the session, a close while a switch waits to be asked (kiln#181 reopened: the back,
+// Escape, the game's close, another interaction, a world change, two switches, other requests, a racing switch), a
+// revoked owner, faults of the push and the writes, the list's room.
 namespace navtest {
 
 using estest::get32;
@@ -887,6 +889,260 @@ void nav_ends() {
           "entity nav ends: revoked while shown: no call, the game's bar at the next frame");
 }
 
+// kiln#181 reopened (bisdat's review of 32.16): a switch the mod queues (from SELECTED, the usual answer to a pick) waits
+// for the next player-UI update to be asked. A close of the session's screen before that update (the player's back or
+// Escape, the game's own close, another interaction) ends the session CLOSED and drops its switches the game was not
+// asked for yet: the game is never asked, the HUD stays as the close left it. With nothing closed, queued switches open
+// in order as before; a request that is not the session's switch is not touched.
+struct Queued {
+    uint64_t session = 0;
+    std::vector<uint64_t> reqs;  // the session's switches, in the order queued
+    size_t setters = 0;          // the setter's calls when they were queued
+};
+// A session shown over NPC 500; the player picks entry 1 and the mod answers with a switch to each of `to`, in order.
+void queue_from_pick(Queued& q, KilnOwner o, const Nav& n, const std::vector<std::pair<uint32_t, uint32_t>>& to) {
+    q.session = show(o, 500, NPC, n);
+    on_event_once = [&q, o, to](const KilnUiEntityNavEvent* e) {
+        for (const auto& [target, screen] : to) q.reqs.push_back(open(o, e->session, target, screen));
+    };
+    click = 1;
+    frame();
+    q.setters = estest::setter_calls.size();
+}
+bool queued(const Queued& q, size_t n) {
+    if (!q.session || q.reqs.size() != n || estest::status_now().pending != n || status_now().open != 1) return false;
+    for (const uint64_t r : q.reqs)
+        if (!r || estest::result_of(r)) return false;
+    return events.back().e.kind == KILN_UI_ENTITY_NAV_SELECTED;
+}
+// Each of the session's switches ended NOT_OPENED (REPLACED, with the close's words) and the game was asked for no more
+// than `asked` other screens since they were queued; the session ENDED CLOSED, its last event, none open.
+bool dropped(const Queued& q, size_t asked = 0) {
+    for (const uint64_t r : q.reqs)
+        if (!estest::ended(r, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_REPLACED) ||
+            !std::strstr(estest::result_of(r)->reason.c_str(), "closed"))
+            return false;
+    return estest::setter_calls.size() == q.setters + asked && ended_with(KILN_UI_ENTITY_NAV_END_CLOSED) &&
+           last()->e.session == q.session && status_now().open == 0;
+}
+size_t got_at(uint64_t id) {  // where id's done() came in the order of every done()
+    for (size_t i = 0; i < estest::got.size(); ++i)
+        if (estest::got[i].r.id == id) return i;
+    return SIZE_MAX;
+}
+// kiln.client's answer, with `between` run once first: the game's thread running its update while a call on another
+// thread is between nav_switch's look at the session and request()'s lock (request() asks kiln.client there)
+std::function<void()> between;
+bool client_between(ClientNow* out) {
+    if (between) {
+        auto f = std::move(between);
+        between = nullptr;
+        f();
+    }
+    *out = fake::client;
+    return fake::have_client;
+}
+
+void nav_close_during_switch() {
+    // bisdat's case (the player's back: the HUD on InGame), Escape to no UI, another screen; then the player back in play
+    for (const uint8_t to : {kInGame, estest::kNoUi, uint8_t{22}}) {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:back-during-switch");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}});
+        CHECK(queued(q, 1), "entity nav close during a switch (HUD %u): the switch from SELECTED queued, not asked", to);
+        play_mem[estest::kHudAt] = to;
+        for (int i = 0; i < 8; ++i) step();
+        CHECK(dropped(q) && play_mem[estest::kHudAt] == to && get32(play_mem, estest::kTargetAt) != kSurvivor2,
+              "entity nav close during a switch: the HUD on screen %u before the switch is asked ends the session CLOSED "
+              "and the switch NOT_OPENED (REPLACED), the game never asked (hud=%u target=%u, setter calls +%zu, switch "
+              "%s, open %u, ENDED %zu)",
+              to, play_mem[estest::kHudAt], get32(play_mem, estest::kTargetAt), estest::setter_calls.size() - q.setters,
+              estest::result_of(q.reqs[0]) ? "ended" : "waiting", status_now().open, count_of(KILN_UI_ENTITY_NAV_ENDED));
+        play_mem[estest::kHudAt] = kInGame;  // back in play from the menu or the other screen
+        for (int i = 0; i < 8; ++i) step();
+        CHECK(estest::setter_calls.size() == q.setters && play_mem[estest::kHudAt] == kInGame &&
+                  count_of(KILN_UI_ENTITY_NAV_ENDED) == 1,
+              "entity nav close during a switch (HUD %u): back in play later, nothing opens", to);
+    }
+    // the game's own close: the NPC went away (its update cleared the target, its UI frame went back to the HUD); the
+    // mod's switch comes after that frame, before the next update
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:npc-gone");
+        const Nav n(2);
+        Queued q;
+        q.session = show(o, 500, NPC, n);
+        estest::world.erase(500);
+        step();
+        const bool game_closed = play_mem[estest::kHudAt] == kInGame && get32(play_mem, estest::kTargetAt) == 0 &&
+                                 count_of(KILN_UI_ENTITY_NAV_ENDED) == 0 && status_now().open == 1;
+        q.reqs.push_back(open(o, q.session, kSurvivor2, NPC));
+        q.setters = estest::setter_calls.size();
+        for (int i = 0; i < 8; ++i) step();
+        CHECK(game_closed && q.reqs[0] && dropped(q) && play_mem[estest::kHudAt] == kInGame,
+              "entity nav close during a switch: the game closed the screen (its NPC gone) before the switch was asked: "
+              "CLOSED, the switch NOT_OPENED, the game never asked (hud=%u, setter calls +%zu)",
+              play_mem[estest::kHudAt], estest::setter_calls.size() - q.setters);
+    }
+    // another interaction: the game's own screen event (handled before the merge point) put the player's station up
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:interaction");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}});
+        put32(play_mem, estest::kTargetAt, 600);
+        put32(play_mem, estest::kWorkshopAt, estest::kStationWorkshop);
+        play_mem[estest::kHudAt] = kStation;
+        for (int i = 0; i < 8; ++i) step();
+        CHECK(dropped(q) && play_mem[estest::kHudAt] == kStation && get32(play_mem, estest::kTargetAt) == 600 &&
+                  game_bar(kStation),
+              "entity nav close during a switch: another interaction (the player's station) before the switch was asked: "
+              "CLOSED, the switch NOT_OPENED, the player's screen stays with the game's bar (hud=%u target=%u)",
+              play_mem[estest::kHudAt], get32(play_mem, estest::kTargetAt));
+    }
+    // the world ends or another begins with the switch queued: nothing asked, both end WORLD_CHANGED
+    for (const bool menu : {false, true}) {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:disconnect");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}});
+        if (menu)
+            fake::client.local_player = 0;
+        else
+            ++fake::client.session;
+        for (int i = 0; i < 8; ++i) step();
+        CHECK(estest::ended(q.reqs[0], KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_WORLD_CHANGED) &&
+                  estest::setter_calls.size() == q.setters && ended_with(KILN_UI_ENTITY_NAV_END_WORLD_CHANGED) &&
+                  status_now().open == 0,
+              "entity nav close during a switch: %s with the switch queued: nothing asked, the switch NOT_OPENED and the "
+              "session ENDED, both WORLD_CHANGED",
+              menu ? "no local player (a disconnect, back to the menu)" : "another client world");
+    }
+    // two switches queued, then the back: both dropped, one ENDED
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:two-back");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}, {600, STATION}});
+        CHECK(queued(q, 2), "entity nav close during a switch: two switches queued from SELECTED");
+        play_mem[estest::kHudAt] = kInGame;
+        for (int i = 0; i < 12; ++i) step();
+        CHECK(dropped(q) && play_mem[estest::kHudAt] == kInGame && get32(play_mem, estest::kTargetAt) == 0,
+              "entity nav close during a switch: two queued switches and the back: the session CLOSED once, both switches "
+              "NOT_OPENED, the game never asked (setter calls +%zu)",
+              estest::setter_calls.size() - q.setters);
+    }
+    // two switches queued and nothing closes: both open in order and the session follows each (the normal path)
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:two-open");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}, {600, STATION}});
+        for (int i = 0; i < 16; ++i) step();
+        CHECK(estest::ended(q.reqs[0], KILN_UI_ENTITY_SCREEN_OPENED) &&
+                  estest::ended(q.reqs[1], KILN_UI_ENTITY_SCREEN_OPENED) && got_at(q.reqs[0]) < got_at(q.reqs[1]) &&
+                  estest::setter_calls.size() == q.setters + 2 && play_mem[estest::kHudAt] == kStation &&
+                  get32(play_mem, estest::kTargetAt) == 600 && kiln_bar(n, 1) && bar.frame_part == 0x101 &&
+                  count_of(KILN_UI_ENTITY_NAV_ENDED) == 0 && count_of(KILN_UI_ENTITY_NAV_SHOWN) == 1 &&
+                  status_now().open == 1,
+              "entity nav close during a switch: two queued switches with nothing closed: both OPENED in order, the "
+              "session follows to the station with the mod's bar, not ended");
+        click = 0;
+        frame();
+        CHECK(events.back().e.kind == KILN_UI_ENTITY_NAV_SELECTED && events.back().e.target == 600 &&
+                  events.back().e.screen == STATION,
+              "entity nav close during a switch: then a pick is about the station");
+    }
+    // another mod's request is not the session's switch: the close drops the switch only; that request opens as asked
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:session");
+        const KilnOwner other = fake::owner("mod:other-open");
+        const Nav n(2);
+        Queued q;
+        uint64_t theirs = 0;
+        q.session = show(o, 500, NPC, n);
+        on_event_once = [&](const KilnUiEntityNavEvent* e) {
+            q.reqs.push_back(open(o, e->session, kSurvivor2, NPC));
+            theirs = estest::ask(other, 600, STATION);
+        };
+        click = 1;
+        frame();
+        q.setters = estest::setter_calls.size();
+        play_mem[estest::kHudAt] = kInGame;
+        for (int i = 0; i < 8; ++i) step();
+        CHECK(theirs != 0 && dropped(q, 1) && estest::setter_calls.back().screen == kStation &&
+                  estest::ended(theirs, KILN_UI_ENTITY_SCREEN_OPENED) && play_mem[estest::kHudAt] == kStation &&
+                  get32(play_mem, estest::kTargetAt) == 600 && game_bar(kStation),
+              "entity nav close during a switch: the close drops the session's switch only; another mod's queued request "
+              "is asked and OPENED (the station, with the game's bar)");
+    }
+    // the mod opens a new session from ENDED: the new session and its open (a switch of the new session) go as usual
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:reopen");
+        const Nav n(2);
+        Queued q;
+        queue_from_pick(q, o, n, {{kSurvivor2, NPC}});
+        uint64_t again = 0, again_open = 0;
+        on_event_once = [&](const KilnUiEntityNavEvent* e) {
+            if (e->kind != KILN_UI_ENTITY_NAV_ENDED) return;
+            again = begin(o, 600, STATION, n);
+            again_open = open(o, again, 600, STATION);
+        };
+        play_mem[estest::kHudAt] = kInGame;
+        for (int i = 0; i < 12; ++i) step();
+        CHECK(estest::ended(q.reqs[0], KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_REPLACED) &&
+                  again != 0 && again != q.session && again_open != 0 &&
+                  estest::ended(again_open, KILN_UI_ENTITY_SCREEN_OPENED) && play_mem[estest::kHudAt] == kStation &&
+                  get32(play_mem, estest::kTargetAt) == 600 && kiln_bar(n, 0) && status_now().open == 1 &&
+                  count_of(KILN_UI_ENTITY_NAV_SHOWN) == 2 && events.back().e.session == again,
+              "entity nav close during a switch: a new session the mod opens from ENDED shows over its own screen (its "
+              "open from the HUD is asked as usual)");
+    }
+    // a switch from another thread while the game's update sees the close: the update between nav_switch's look at the
+    // session and the queueing ends the session CLOSED; the switch is refused NOT_FOUND, never queued or asked
+    {
+        setup();
+        prepared();
+        const KilnOwner o = fake::owner("mod:racing");
+        const Nav n(2);
+        const uint64_t s = show(o, 500, NPC, n);
+        const size_t setters = estest::setter_calls.size(), dones = estest::got.size();
+        between = [] {
+            play_mem[estest::kHudAt] = kInGame;
+            estest::update();
+        };
+        Env& e = env();
+        const auto client_before = e.client;
+        e.client = &client_between;
+        uint64_t id = 9;
+        const KilnResult rc = T()->nav_switch(o, s, kSurvivor2, NPC, &estest::on_done, nullptr, &id);
+        e.client = client_before;
+        for (int i = 0; i < 8; ++i) step();
+        CHECK(s != 0 && !between && rc == KILN_ERR_NOT_FOUND && id == 0 && estest::setter_calls.size() == setters &&
+                  estest::got.size() == dones && ended_with(KILN_UI_ENTITY_NAV_END_CLOSED) &&
+                  play_mem[estest::kHudAt] == kInGame && estest::status_now().pending == 0,
+              "entity nav close during a switch: a switch on another thread as the update sees the back: NOT_FOUND "
+              "(rc %d, id %llu), never queued or asked (setter calls +%zu), the session CLOSED",
+              static_cast<int>(rc), static_cast<unsigned long long>(id), estest::setter_calls.size() - setters);
+    }
+}
+
 void nav_faults() {
     const Nav n(5);
     // the push faults on its first entry: the game's entries back in that frame, the session FAILED, off
@@ -1016,6 +1272,7 @@ static void native_entity_nav_tests() {
     navtest::nav_selection();
     navtest::nav_switch();
     navtest::nav_ends();
+    navtest::nav_close_during_switch();
     navtest::nav_faults();
     navtest::nav_room();
     CHECK(navtest::past_room == 0, "entity nav: no test pushed past the header's list room (the game's fatal stop)");

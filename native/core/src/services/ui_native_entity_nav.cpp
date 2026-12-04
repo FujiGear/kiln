@@ -32,10 +32,14 @@
 //                           room (its capacity field, ui/entity_nav.capacity) and pushes only what fits: a session with
 //                           more entries than the room keeps the game's bar and ends (UNAVAILABLE, off: never measured
 //                           so; KILN_UI_ENTITY_NAV_MAX is within the room on every measured build, the qualification).
-//   mid  (ui.entity_screens' merge point, ui_native_entity_screens.cpp on_merge) the local player's play data after the
-//                           open path's own work: a waiting session shows when the HUD shows its screen about its entity
-//                           (SHOWN); a shown session whose screen is not up any more ends CLOSED. A session's switch
-//                           (nav_switch: request() with the session) moves the session's screen at the ask.
+//   mid  (ui.entity_screens' merge point, ui_native_entity_screens.cpp on_merge) the local player's play data, first as
+//                           the game left it: a shown session whose screen is not up any more ends CLOSED before the
+//                           open path's own work, and its switches the game was not asked for yet are dropped (NOT_OPENED,
+//                           REPLACED; kiln#181, bisdat's review of 32.16: a switch asked there put a screen back over the
+//                           player's back). Then after that work: a waiting session shows when the HUD shows its screen
+//                           about its entity (SHOWN); a shown session whose screen is not up any more ends CLOSED (its
+//                           switches dropped too). A session's switch (nav_switch: request() with the session, queued
+//                           only while the session is open) moves the session's screen at the ask.
 //   tick kiln.ui's UI tick   installs the link (first use only schedules it), reports the player's pick (SELECTED), ends
 //                           a session whose world changed or whose screen did not show in KILN_UI_ENTITY_NAV_WAIT_FRAMES,
 //                           and delivers every event once, outside the game's update and drawing.
@@ -289,39 +293,46 @@ uintptr_t hk_tabs(uint8_t hud, uintptr_t list) {
 
 // ---- the game's player-UI update (ui.entity_screens' merge point; the client's main thread) ----
 
-// The local player's play data, after the open path's own work in this update: a waiting session shows when the HUD
-// shows its screen about its entity; a shown session whose screen is not up any more ends.
-void update(uintptr_t play) {
-    if (!g_on.load(std::memory_order_acquire)) return;
+// The local player's play data at the merge point. `before`: as the game left it, before the open path's own work in
+// this update (kiln#181, bisdat's review of 32.16): a shown session whose screen is not up any more (the player's back,
+// Escape, death, a teleport, another interaction, the game's own close) ends CLOSED here, before the open path could ask
+// the game for one of its switches, which would put a screen back over the close. After that work: a waiting session
+// shows when the HUD shows its screen about its entity; a shown session whose screen is not up any more ends. Answers the
+// id of the session that ended CLOSED (0: none): the open path drops its switches not asked yet.
+uint64_t update(uintptr_t play, bool before) {
+    if (!g_on.load(std::memory_order_acquire)) return 0;
     {
         std::lock_guard lk(g->mu);
-        if (!g->has || g->ready < 0) return;
+        if (!g->has || g->ready < 0) return 0;
     }
     ClientNow c{};
-    if (!env().client || !env().client(&c) || !c.local_player) return;
+    if (!env().client || !env().client(&c) || !c.local_player) return 0;
     const Layout& l = g_layout;
     uint32_t entity = 0, target = 0;
     uint8_t hud = 0;
     // play.entity is the last update's own entity: only the local player's play data tells
-    if (!game_read(play + l.entity, &entity) || entity != c.local_player) return;
-    if (!game_read(play + l.hud, &hud) || !game_read(play + l.target, &target)) return;
+    if (!game_read(play + l.entity, &entity) || entity != c.local_player) return 0;
+    if (!game_read(play + l.hud, &hud) || !game_read(play + l.target, &target)) return 0;
     std::lock_guard lk(g->mu);
-    if (!g->has || g->ready < 0) return;
+    if (!g->has || g->ready < 0) return 0;
     Session& s = g->s;
-    if (s.world != c.session) {
+    if (s.world != c.session) {  // its switches end with their own world check (WORLD_CHANGED), never asked
         end_locked(KILN_UI_ENTITY_NAV_END_WORLD_CHANGED, end_text(KILN_UI_ENTITY_NAV_END_WORLD_CHANGED));
-        return;
+        return 0;
     }
     const bool up = hud == s.hud && target == s.target;
     if (!s.shown) {
-        if (!up) return;  // not yet (bounded by the UI tick)
+        if (!up || before) return 0;  // not yet (bounded by the UI tick); it shows after the open path asked for it
         s.shown = true;
         s.frames = 0;
         g_sel.store(s.selected, std::memory_order_release);
         emit_locked(KILN_UI_ENTITY_NAV_SHOWN, 0, "");
-        return;
+        return 0;
     }
-    if (!up) end_locked(KILN_UI_ENTITY_NAV_END_CLOSED, end_text(KILN_UI_ENTITY_NAV_END_CLOSED));
+    if (up) return 0;
+    const uint64_t id = s.id;
+    end_locked(KILN_UI_ENTITY_NAV_END_CLOSED, end_text(KILN_UI_ENTITY_NAV_END_CLOSED));
+    return id;
 }
 
 // ---- the link, once, on a post-frame UI tick ----
@@ -638,7 +649,16 @@ KilnResult KILN_CALL entity_nav_end(KilnOwner owner, uint64_t session) {
     }
 }
 
-void entity_nav_update(uintptr_t play) { entnav::update(play); }
+uint64_t entity_nav_update(uintptr_t play, bool before) { return entnav::update(play, before); }
+
+// The open path queues a switch of the owner's `session` (its lock held: this lock is taken after it, never before), so
+// a close the game's update sees on another thread meanwhile ends the session either before this (the switch is refused)
+// or after it (its CLOSED drops the switch): never asked once the session closed.
+bool entity_nav_owns(KilnOwner owner, uint64_t session) {
+    using namespace entnav;
+    std::lock_guard lk(g->mu);
+    return open_of(owner, session);
+}
 
 // The open path asked the game for a session's switch (its lock held: this lock is taken after it, never before).
 void entity_nav_asked(uint64_t session, uint32_t target, uint32_t kind) {
