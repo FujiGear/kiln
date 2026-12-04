@@ -375,8 +375,8 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.Contains("altar:", Assert.Throws<AdminError>(() => _placer.Remove(J.O("""{"altar":"x"}"""))).Message);
     }
 
-    // The KAP op itself (what Kilnwarden calls). Fails on 0.2.0-dev.32.17: bases_remove_altar answered placing's reason as
-    // its error and removed nothing.
+    // The op through the bridge (KAP's res is this result plus id). Fails on 0.2.0-dev.32.17: bases_remove_altar answered
+    // placing's reason as its error and removed nothing, and no result carried code "refused".
     [Fact]
     public void Bases_remove_altar_answers_through_the_bridge_with_the_placement_checks_off()
     {
@@ -390,11 +390,19 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.True(r!["ok"]!.GetValue<bool>(), r.ToJsonString());
         Assert.True(r["data"]!["removed"]!.GetValue<bool>());
         Assert.Equal([300u], game.Removed);
-        // kiln.build off: the error names it
+        Assert.Null(r["code"]);
+        // kiln.build off: the error names it, and says nothing changed (code refused)
         game.RemoveOffWhy = "kiln.build is unavailable on this server build: Flame Altars can't be removed";
         bridge.Execute(J.O("""{"op":"bases_remove_altar","altar":301}"""), x => r = x);
         Assert.False(r!["ok"]!.GetValue<bool>());
         Assert.Contains("kiln.build is unavailable", r["error"]!.GetValue<string>());
+        Assert.Equal("refused", r["code"]!.GetValue<string>());
+        // the bases not readable: the same
+        _world.Bases = null;
+        bridge.Execute(J.O("""{"op":"bases_remove_altar","altar":301}"""), x => r = x);
+        Assert.Contains("the bases cannot be read", r!["error"]!.GetValue<string>());
+        Assert.Equal("refused", r["code"]!.GetValue<string>());
+        Assert.Equal([300u], game.Removed);
     }
 
     [Fact]
@@ -445,6 +453,8 @@ internal sealed class AltarGameFake : IAltarGame
     public string? Item = "AltarItem";
     public PlacementZones Refused;
     public bool RequiresAltarSlot = true, WaterAllowed = true, Loads = true, RefuseRemove;
+    /// <summary>Set: <see cref="Remove"/> takes the prop away, then throws this (the game failed part way).</summary>
+    public Exception? RemoveThrows;
     public bool? WaterThere = false;
     public double? GroundY;
     public int Count = 2, Limit = 4, Hard = 16, World = 2;
@@ -494,6 +504,11 @@ internal sealed class AltarGameFake : IAltarGame
 
     public bool Remove(EntityId altar)
     {
+        if (RemoveThrows is { } thrown)
+        {
+            _props.Remove(altar.Value);
+            throw thrown;
+        }
         if (RefuseRemove || !_props.Remove(altar.Value)) return false;
         Removed.Add(altar.Value);
         return true;

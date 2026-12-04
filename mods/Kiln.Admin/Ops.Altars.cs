@@ -366,18 +366,20 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
     /// run, <c>build.placement</c> off included): a read of the bases now (which base holds the altar, its id and entity,
     /// whose record is the base's; without it the op is an error and removes nothing), Kiln.Admin's own base store, and for
     /// an altar still standing kiln.build's prop removal (<see cref="IAltarGame.RemoveOff"/>). Not the game's placement
-    /// checks or the item data.</remarks>
+    /// checks or the item data. Its own errors all come before anything is removed or forgotten, so each is a refusal
+    /// (<see cref="AdminError.Refused"/>, KAP code <c>refused</c>: nothing changed); an exception from the game while
+    /// removing stays <c>op_failed</c> (the altar may be gone already).</remarks>
     public JsonObject Remove(JsonObject req)
     {
         var g = Guid.Empty;
         var d = 0d;
         var byId = req["altar"] is JsonValue v && v.TryGetValue<string>(out var s) && Guid.TryParse(s, out g) && g != Guid.Empty;
         if (!byId && !(req["altar"] is JsonValue n && n.TryGetValue<double>(out d) && d >= 1 && d <= uint.MaxValue && d == Math.Floor(d)))
-            throw new AdminError("altar: a Flame Altar's id (a GUID) or its entity");
+            throw new AdminError("altar: a Flame Altar's id (a GUID) or its entity", refused: true);
         // an older read is not enough: an altar it lists may be gone, one it lacks may stand, and the base may have merged or split
         if (!guard.Sync())
             throw new AdminError("the bases cannot be read on this server now (Kiln.Bases: stations.read), so the Flame Altar's " +
-                                 "base and owner record are not known: nothing was removed");
+                                 "base and owner record are not known: nothing was removed", refused: true);
         string? id;
         EntityId entity = default;
         BaseInfo? b;
@@ -394,15 +396,18 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
             id = b?.Altars.First(a => a.Entity == entity).Id.ToString();
         }
         // a standing altar (an entity to read or remove) is kiln.build's prop; the record of one already gone is the store's
-        if (!entity.IsNone && game.RemoveOff() is { } off) throw new AdminError(off);
-        if (id is null && !game.Exists(entity)) throw new AdminError($"no Flame Altar has the entity {entity} now");
-        if (id is not null && b is null && store.Get(id) is null && !store.HasFounder(id)) throw new AdminError($"no base has the Flame Altar {id} now");
+        if (!entity.IsNone && game.RemoveOff() is { } off) throw new AdminError(off, refused: true);
+        if (id is null && !game.Exists(entity)) throw new AdminError($"no Flame Altar has the entity {entity} now", refused: true);
+        if (id is not null && b is null && store.Get(id) is null && !store.HasFounder(id))
+            throw new AdminError($"no base has the Flame Altar {id} now", refused: true);
         var removed = false;
         if (!entity.IsNone)
         {
             removed = game.Remove(entity);
-            // refused (a mod's BuildEditingEvent handler): the altar stays, and so does its record
-            if (!removed && game.Exists(entity)) throw new AdminError($"the Flame Altar {id ?? entity.ToString()} was not removed (a mod refused it)");
+            // refused (a mod's BuildEditingEvent handler, before kiln.build changed anything): the altar stays, and so does its
+            // record. An exception from the game here is op_failed instead: the altar may be gone already
+            if (!removed && game.Exists(entity))
+                throw new AdminError($"the Flame Altar {id ?? entity.ToString()} was not removed (a mod refused it)", refused: true);
         }
         string? movedTo = null;
         var record = false;
