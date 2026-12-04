@@ -79,6 +79,8 @@ internal static class ServiceTick
          ("Kiln.Blocks", "Kiln.ServerUiStartup"),
          // dev.31 (npc-speech, Marshall/Ryrin's request): the channel kiln:npcspeech, there before anyone joins
          ("Kiln.Blocks", "Kiln.NpcSpeechStartup"),
+         // 0.2.0-dev.32.16 (Shaper K12): bases.members and bases.may_build there before any mod asks
+         ("Kiln.Blocks", "Kiln.BaseMembersStartup"),
          // 0.2.0-dev.31.33 (Living Legends): the channel kiln:notice, there before anyone joins
          ("Kiln.Blocks", "Kiln.NoticeStartup"),
          // 0.2.0-dev.32.3 (Living Legends, PR #47 review): the game's places read off the tick thread as soon as a world is there

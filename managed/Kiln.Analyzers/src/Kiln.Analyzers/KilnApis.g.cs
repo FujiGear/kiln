@@ -100,10 +100,14 @@ internal static partial class KilnApis
         "M:Kiln.Bans.Add(Kiln.PlayerRef,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(PlayerRef, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Add(System.UInt64,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(ulong, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Remove(System.UInt64)", // Bans.Remove(ulong): Game.AssertTickThread
+        "M:Kiln.BaseMembers.Remove(Kiln.BaseId)", // BaseMembers.Remove(BaseId): via BaseMembersCore.CheckWrite(string)
+        "M:Kiln.BaseMembers.Set(Kiln.BaseId,System.UInt64,System.Collections.Generic.IReadOnlyCollection{System.UInt64},System.Boolean)", // BaseMembers.Set(BaseId, ulong, IReadOnlyCollection<ulong>, bool): via BaseMembersCore.CheckWrite(string)
         "M:Kiln.Bases.At(Kiln.WorldPosition)", // Bases.At(WorldPosition): via StationsCore.CheckRead(string)
         "M:Kiln.Bases.Chests(Kiln.BaseId)", // Bases.Chests(BaseId): via StationsCore.CheckRead(string)
         "M:Kiln.Bases.FindRoomFor(Kiln.BaseId,Kiln.ItemId)", // Bases.FindRoomFor(BaseId, ItemId): via Bases.Storage(BaseId, bool)
         "M:Kiln.Bases.Get(Kiln.BaseId)", // Bases.Get(BaseId): via StationsCore.CheckRead(string)
+        "M:Kiln.Bases.MayBuild(Kiln.Player,Kiln.BaseInfo)", // Bases.MayBuild(Player, BaseInfo): via BaseMembersCore.CheckMayBuild(string)
+        "M:Kiln.Bases.MayBuild(Kiln.Player,Kiln.WorldPosition)", // Bases.MayBuild(Player, WorldPosition): via BaseMembersCore.CheckMayBuild(string)
         "M:Kiln.Bases.Of(Kiln.EntityId)", // Bases.Of(EntityId): via StationsCore.CheckRead(string)
         "M:Kiln.Bases.Stock(Kiln.BaseId)", // Bases.Stock(BaseId): via StationsCore.CheckRead(string)
         "M:Kiln.Bases.Stock(Kiln.BaseId,Kiln.ItemId)", // Bases.Stock(BaseId, ItemId): via Bases.Stock(BaseId)
@@ -1035,6 +1039,8 @@ internal static partial class KilnApis
     {
         "P:Kiln.Abilities.Available=kiln.abilities", // AbilitiesNative.T != null: Services.Get("kiln.abilities")
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
+        "P:Kiln.BaseMembers.Available=bases.members", // Is("bases.members")
+        "P:Kiln.Bases.MayBuildAvailable=bases.may_build", // Is("bases.may_build")
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
         "P:Kiln.Build.JobsAvailable=build.jobs,kiln.build", // [CapabilityGuard("build.jobs")]; via Kiln.Build.Available

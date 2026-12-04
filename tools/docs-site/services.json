@@ -223,6 +223,14 @@
       ],
       "capabilities": [
         {
+          "name": "bases.may_build",
+          "members": 2
+        },
+        {
+          "name": "bases.members",
+          "members": 5
+        },
+        {
           "name": "blocks.animated_held",
           "members": 1
         },

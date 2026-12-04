@@ -644,6 +644,13 @@ Richer UI blocks ([../modding/ui-blocks.md](../modding/ui-blocks.md#richer-windo
 | `stationmenus.render` | managed, static (refreshed) | Kiln.Content from kiln.stationmenus' info | `16a-c1`..`16a-c11` (CLIENT-CHECKS of dev.31 16a) | this game client builds a station's menu from its layout in the crafting-menu hook (`content.recipe_menu`, with the layout constants it needs); `wrong-side` on a dedicated server, the hook's reason otherwise |
 | `stationmenus.sync.v1` | managed, static (refreshed) | Kiln.Content | - | the channel `kiln:station-menu` v1 is open ([../sync.md](../sync.md#station-menus)): a server always (with `net.gate.hold_all` for the admission decider), a game client only while `stationmenus.render` is available |
 
+## Rows added in 0.2.0-dev.32.16 (base members)
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `bases.members` | managed, static (refreshed) | Kiln.Blocks (`BaseMembersCore`), at the first service tick, the first use and every 25 steps | - | `BaseMembers` works here: the bases are read in this process (`stations.read`) and Kiln's `kiln/data/kiln-bases/members.json` was read (or there is none yet). Off with `service_missing` naming `stations.read`; `faulted` while the file cannot be read (left as it is). Calls also need a server world's bases (`Bases.Available`): a joined client is refused ([stations.md](stations.md#base-members-and-who-may-build-since-020-dev3216)) |
+| `bases.may_build` | managed, static (refreshed) | Kiln.Blocks (`BaseMembersCore`), with `bases.members` | - | `Bases.MayBuild` answers here: `bases.members` is on and the players' user group rights are read (`players.records`); `faulted` with `bases.members` |
+
 ## Rows added in 0.2.0-dev.30.5 / mod API 0.2.14
 
 | Row | Kind | Reported by | Unconfirmed | What it says |

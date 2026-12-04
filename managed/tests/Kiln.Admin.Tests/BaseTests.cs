@@ -260,4 +260,134 @@ public sealed class BaseTests : AdminTest
         File.Delete(Path.Combine(Dir, "zones.json"));
         Ops.ReloadZonesForTests(Log);
     }
+
+    // Since 0.2.0-dev.32.16 (Shaper K12): Kiln.Admin gives each base's owners to Kiln's base members (Kiln.BaseMembers), so
+    // other mods (Bases.MayBuild) see them: the players its protection zone lets in, by the altar the record is kept by, not
+    // kept in Kiln's file (bases.json stays the record). A founder grants nothing there either.
+    [Fact]
+    public void A_base_s_owners_go_to_Kiln_s_base_members_as_the_protection_lets_them_in_and_a_founder_never()
+    {
+        var members = new BaseMembersFake();
+        _guard = new BaseProtector(_world, _store, _teams, () => _now, Log, members);
+        var red = _teams.Set(J.O($$$"""{"name":"Red","members":["{{{Ann}}}","{{{Bo}}}"]}"""));
+        _store.SetFounder(A1.ToString(), Cy, 5);
+        _store.SetFounder(A2.ToString(), Cy, 5);  // a founder alone: no members
+        Set($$$"""{"altar":"{{{A1}}}","team":"{{{red.Id}}}"}""");
+        _guard.Sync();
+        var given = members.Records[A1.ToString()];
+        Assert.Equal((0UL, false), (given.Owner, given.Kept));
+        Assert.Equal([Ann, Bo], given.Members);
+        Assert.False(members.Records.ContainsKey(A2.ToString()));
+        // the team's members change: given again; nothing changed: nothing written
+        _teams.Member(J.O($$$"""{"team":"Red","steamId":"{{{Cy}}}","action":"add"}"""));
+        _guard.Sync();
+        Assert.Equal([Ann, Bo, Cy], members.Records[A1.ToString()].Members);
+        var writes = members.Writes;
+        _guard.Sync();
+        Assert.Equal(writes, members.Writes);
+        // players instead of the team
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Cy}}}"]}""");
+        _guard.Sync();
+        Assert.Equal([Cy], members.Records[A1.ToString()].Members);
+        // protection with no owner: no members (the zone lets admins only, as before)
+        Set($$$"""{"altar":"{{{A1}}}","players":[],"protect":{"on":true}}""");
+        _guard.Sync();
+        Assert.False(members.Records.ContainsKey(A1.ToString()));
+        Assert.Empty(Assert.Single(_made.Made).Zone.AllowedSteamIds);
+        // bases.json is as it was: altar, founder, record
+        var rows = J.O(File.ReadAllText(Path.Combine(Dir, "bases.json")))["bases"]!.AsArray();
+        Assert.All(rows, r => Assert.Subset(new HashSet<string> { "altar", "founder", "foundedAt", "record" }, r!.AsObject().Select(kv => kv.Key).ToHashSet()));
+    }
+
+    [Fact]
+    public void Kiln_Admin_takes_away_only_the_members_it_gave_and_gives_them_once_they_can_be()
+    {
+        var members = new BaseMembersFake { Available = false };
+        _guard = new BaseProtector(_world, _store, _teams, () => _now, Log, members);
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}"]}""");
+        _guard.Sync();
+        Assert.Empty(members.Records);  // off here: nothing given yet
+        members.Available = true;
+        _guard.Sync();
+        Assert.Equal([Ann], members.Records[A1.ToString()].Members);
+        // another mod wrote the base's members since: Kiln.Admin leaves them when its own owners go
+        members.Records[A1.ToString()] = (Bo, [Cy], true, "other-mod");
+        Set($$$"""{"altar":"{{{A1}}}","players":[]}""");
+        Assert.Null(_store.Get(A1.ToString()));
+        _guard.Sync();
+        Assert.Equal(Bo, members.Records[A1.ToString()].Owner);
+        // its own are taken away
+        Set($$$"""{"altar":"{{{A2}}}","players":["{{{Ann}}}"]}""");
+        _guard.Sync();
+        Assert.Equal([Ann], members.Records[A2.ToString()].Members);
+        Set($$$"""{"altar":"{{{A2}}}","players":[]}""");
+        _guard.Sync();
+        Assert.False(members.Records.ContainsKey(A2.ToString()));
+        // a refusal is logged once and the owners are given at a later check
+        members.Refuse = "Kiln already keeps the members of 4096 bases";
+        Set($$$"""{"altar":"{{{A2}}}","players":["{{{Bo}}}"]}""");
+        _guard.Sync();
+        _guard.Sync();
+        lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("4096 bases", StringComparison.Ordinal));
+        Assert.False(members.Records.ContainsKey(A2.ToString()));
+        members.Refuse = null;
+        _guard.Sync();
+        Assert.Equal([Bo], members.Records[A2.ToString()].Members);
+    }
+
+    // work-49 decision (k12 review): Kiln.Admin never replaces or removes a membership another mod wrote; it writes only where
+    // there is none or the one there is its own, and says so once per altar.
+    [Fact]
+    public void Kiln_Admin_never_replaces_or_removes_members_another_mod_wrote()
+    {
+        var members = new BaseMembersFake();
+        members.Records[A1.ToString()] = (Bo, [Cy], true, "other-mod");  // there before this start (kept by Kiln)
+        _guard = new BaseProtector(_world, _store, _teams, () => _now, Log, members);
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}"]}""");
+        _guard.Sync();
+        _guard.Sync();
+        Assert.Equal((Bo, true, "other-mod"), (members.Records[A1.ToString()].Owner, members.Records[A1.ToString()].Kept, members.Records[A1.ToString()].By));
+        Assert.Equal(0, members.Writes);
+        lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("other-mod", StringComparison.Ordinal) && l.Contains(A1.ToString(), StringComparison.OrdinalIgnoreCase));
+        // its owners change, then go: still left as they are
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}","{{{Bo}}}"]}""");
+        _guard.Sync();
+        Set($$$"""{"altar":"{{{A1}}}","players":[]}""");
+        _guard.Sync();
+        Assert.Equal("other-mod", members.Records[A1.ToString()].By);
+        Assert.Equal(0, members.Writes);
+        lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("other-mod", StringComparison.Ordinal) && l.Contains(A1.ToString(), StringComparison.OrdinalIgnoreCase));
+        // the other mod takes its record away: there is none, so Kiln.Admin gives its owners
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}"]}""");
+        members.Records.Remove(A1.ToString());
+        _guard.Sync();
+        Assert.Equal([Ann], members.Records[A1.ToString()].Members);
+        Assert.Equal((false, "kiln-admin"), (members.Records[A1.ToString()].Kept, members.Records[A1.ToString()].By));
+        // another mod writes over Kiln.Admin's later: left alone at Kiln.Admin's next change and when its owners go
+        members.Records[A1.ToString()] = (Cy, [], false, "other-mod");
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Bo}}}"]}""");
+        _guard.Sync();
+        Assert.Equal((Cy, "other-mod"), (members.Records[A1.ToString()].Owner, members.Records[A1.ToString()].By));
+        Set($$$"""{"altar":"{{{A1}}}","players":[]}""");
+        _guard.Sync();
+        Assert.Equal((Cy, "other-mod"), (members.Records[A1.ToString()].Owner, members.Records[A1.ToString()].By));
+    }
+
+    [Fact]
+    public void The_bases_ops_give_the_owners_from_the_start()
+    {
+        Ops.DataDirectory = Dir;
+        Ops.ReloadZonesForTests(Log);
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}","{{{Bo}}}"]}""");  // kept before this start
+        var members = new BaseMembersFake();
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        var teams = Ops.RegisterTeams(bridge, Log);
+        Ops.RegisterBases(bridge, Log, teams, _world, () => _now, members);
+        Assert.Equal([Ann, Bo], members.Records[A1.ToString()].Members);
+        JsonObject? r = null;
+        bridge.Execute(J.O($$$"""{"op":"bases_set","altar":"{{{A1}}}","players":["{{{Cy}}}"]}"""), x => r = x);
+        Assert.True(r!["ok"]!.GetValue<bool>(), r.ToJsonString());
+        Assert.Equal([Cy], members.Records[A1.ToString()].Members);
+        Ops.ReloadZonesForTests(Log);
+    }
 }

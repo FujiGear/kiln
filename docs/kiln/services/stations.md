@@ -63,6 +63,11 @@ Capabilities (sigdb features, `server.d/stations.json`, the client's hosted worl
 | `stations.stock_overlay` | Kiln-internal, no mod API (since 0.2.0-dev.32.3): the live overlay through which the storage registry's `craftingStock` applies after the start ([Crafting stock after the start](#crafting-stock-after-the-start)); lowered (`faulted`) when another module patched RebuildBaseStock or AddToBaseStock, the post-hook could not go in, or the pass faulted |
 | `stations.stock_overlay_guard` | Kiln-internal (since 0.2.0-dev.32.3): prevents live-added containers reaching the game's unchecked area-deposit reads. Without it the overlay applies removals only; templates made crafting stock after the start are refused per entry. Separate from `stations.stock_overlay` ([caps.md](caps.md)) |
 
+Base members (since 0.2.0-dev.32.16) have two rows of Kiln's own, no game value of their own:
+`bases.members` (`BaseMembers`: on where `stations.read` is, off and `faulted` while Kiln's members file cannot be read) and
+`bases.may_build` (`Bases.MayBuild`: also needs `bases.members` and `players.records`). See
+[Base members and who may build](#base-members-and-who-may-build-since-020-dev3216).
+
 Where: the server world, on its tick thread: a dedicated server, or a game client while it hosts. A client that joined
 another's world has no server world: `Stations.Available` is false there and every call throws `KilnUnavailableException`. What the
 client itself knows about the stations near its player is `ClientStations` (below), read-only.
@@ -127,6 +132,63 @@ entity of this session and the altar's own id, which never changes. Keep per-bas
 Magic chests). When the bases are rebuilt, `BasesChangedEvent` says which ids were added, removed, or changed (old and new
 share an altar: carry your data over). `BaseInfo.Index` is the game's record index this session and changes with every
 rebuild.
+
+## Base members and who may build (since 0.2.0-dev.32.16)
+The game keeps no owner of a base ([admin-protect.md](../../re/admin-protect.md)): what a player may do in any base is
+their user group's rights (`PlayerPermissions.EditBase`, [players.md](players.md)), the same in every base. Kiln keeps an
+owner and members per base for every mod (`BaseMembers`, `Kiln.Blocks`) and answers whether a player may build there
+(`Bases.MayBuild`). Who becomes a base's owner or member is the mods' choice (an admin page, an owner's command, the
+player who placed the altar): Kiln decides nothing about it, and the answer refuses nothing in the game by itself.
+
+```csharp
+if (BaseMembers.Available && Bases.At(at) is { } b && BaseMembers.Of(b) is null)
+{
+    BaseMembershipResult r = BaseMembers.Set(b.Altars[0].Id, player.SteamId, []);  // this mod's rule: the first builder owns it
+    if (!r.Ok) Log.Warn($"not kept: {r.Refusal} {r.Reason}");
+}
+BaseMembership? m = BaseMembers.Get(altarId);            // Owner (SteamID64, 0 = none), Members, By (the mod), Changed, Kept
+if (Bases.MayBuildAvailable)
+{
+    BaseBuildCheck check = Bases.MayBuild(player, target); // or Bases.MayBuild(player, baseInfo), once per base an edit touches
+    if (!check.Allowed) Notices.Show(player.Entity, $"Not in {check.DisplayName}: {check.Reason}");
+}
+```
+
+- **Kept by an altar's own id.** A membership is kept by one Flame Altar's id (`BaseAltar.Id`, which never changes; a base's
+  id changes when an overlapping altar comes or goes, see Base identity). `BaseMembers.Of(base)` is that of the first of
+  the base's altars (in `BaseInfo.Altars`' order) that has one. Kiln does not check that a base has the altar now: a mod
+  may keep members for a base whose world is not loaded.
+- **Writes** (`Set(altar, owner, members, keep = true)`, `Remove(altar)`): on the server's tick thread, by any server mod;
+  the last write wins, whoever made it (`By` says which mod). The owner and repeats are dropped from `members`; at most
+  `BaseMembers.MaxMembers` (64) members and `BaseMembers.MaxRecords` (4096) memberships. A refusal is a
+  `BaseMembershipResult` with `Ok` false, a `Refusal` (`Full`; `NotSaved`, the file could not be written, nothing changed;
+  `NotFound`, `Remove` of none) and a `Reason`. Wrong arguments throw `ArgumentException` (no altar, a member 0, more than
+  64 members, neither an owner nor a member).
+- **Kept in a file.** Kiln keeps memberships in `kiln/data/kiln-bases/members.json` (one file for every world the server
+  runs: altar ids are GUIDs), written whole through a temporary file. `keep: false` holds one for the session only: its
+  writer keeps it itself and writes it again after each start. Kiln.Admin gives each base's owners that way (below).
+- **Fails closed.** A members file that cannot be read (or holds more than 4096 memberships, or a base with more than 64
+  members: the caps hold on read too, and such a file is not cut down) is left as it is for the operator: both rows are
+  off (`faulted`, naming the file and the error or the cap) until it is fixed or removed (read again at the rows' next
+  refresh, within 25 steps; no restart needed), and `MayBuild` throws instead of answering "unowned".
+- **What `MayBuild` answers** (`BaseBuildCheck`: `Allowed`, `Answer`, `Base`, `Membership`, `Reason`, `DisplayName`, the
+  altar's name or "Flame Altar base" and the altar id's first 8 digits). Outside bases (the game's own lookup, `Bases.At`):
+  `NotInBase`, allowed. In a base, in this order: `GroupRightUnknown` (the player's rights cannot be read: refused, not
+  guessed), `NoGroupRight` (the user group may not edit bases: refused), `Unowned` (no mod keeps members for the base: the
+  group right decides, allowed), `Owner`, `Member` (allowed), `NotMember` (refused; also a player whose Steam id is not
+  known). An admin's bypass, "own bases only" (`Unowned` refused) and what is built are the calling mod's.
+- **Where.** Server world only, like the rest of `Bases`: on a joined client `BaseMembers.Available` and
+  `Bases.MayBuildAvailable` are false and the calls throw `KilnUnavailableException` (its server keeps the members; "none"
+  would be wrong there). Reads (`All`, `Get`, `Of`) work on any thread.
+
+**Kiln.Admin's owners.** Kiln.Admin (the launcher's server admin) keeps each base's owners, a team or players, in its own
+`kiln/data/kiln-admin/bases.json` as before. It also gives them to `BaseMembers` by the record's altar, with no owner (0)
+and the team's members or the players as members, `keep: false`: again after each start, and whenever they change. A base
+it has no owners for has its membership taken away. **Other mods' records win over Kiln.Admin's sync:** Kiln.Admin writes
+only where a base's altar has no membership or the one there is its own (`By` is Kiln.Admin, not kept). A membership
+another mod wrote, before the start or since, is never replaced or taken away by it; that is logged once per altar
+(`the mod <id> wrote that base's members`). The founder (the player seen placing the altar) grants nothing there either.
+Its protection zones and its ops are unchanged.
 
 ## Reading stations
 ```csharp
@@ -1095,7 +1157,8 @@ The actions check nothing about players: they are the server's. A mod that acts 
 message to its server half: `Kiln.Network` mod messages, handled on the server tick, where these calls work) checks
 there: the station's base is the player's (`Bases.Of(player)?.Id == Stations.Read(station)?.Base`) and the player may
 change it (`Players.Find(player)?.Can(PlayerPermissions.EditBase)`, or `AccessInventories` for fills), or a
-`Permissions` node of its own. On a hosting client both halves run in one process and the host's own menu can call
+`Permissions` node of its own. For "may this player build here", `Bases.MayBuild(player, position)` combines the base's
+members with `EditBase` ([Base members and who may build](#base-members-and-who-may-build-since-020-dev3216)). On a hosting client both halves run in one process and the host's own menu can call
 these directly (`Stations.Available` is true there).
 
 ## Real-client checks
@@ -1191,6 +1254,7 @@ unavailable here: ...` or `linked craft preview stands down: ...` means a check 
 - At most 1024 actions wait at once; 16 a step run.
 - `StopWhen.Now` loses the running cycle's progress (the game's rule); `AfterCurrentCraft` keeps it, but is not saved.
 - A base's id changes when an overlapping altar is added or removed (see Base identity).
+- Base members: at most 4096 memberships and 64 members beside the owner each; one membership per altar, the last write wins.
 - No "which station screen is open" read (`Stations.Nearest` stands in), and no event when a chest's contents change.
 - Hooks: the fills and the station actions call the game's own functions and write the bytes its own code writes.
   Station outputs in a craft ride on kiln.rules' hook on the inventory payment (server or host) and, on a Kiln client,
@@ -1236,6 +1300,9 @@ native slot for them.
 
 ## Changelog
 
+- **0.2.0-dev.32.16:** `BaseMembers` (an owner and members per base, kept by an altar's id, `kiln/data/kiln-bases/members.json`)
+  and `Bases.MayBuild` (the membership with the user group's `EditBase` right); rows `bases.members`, `bases.may_build`.
+  Kiln.Admin gives its bases' owners to it ([Base members and who may build](#base-members-and-who-may-build-since-020-dev3216)).
 - **0.2.0-dev.32.3:** `Bases.Storage(deposit: true)`, `FindRoomFor` and `CollectToBase` follow the game's area deposit
   rule: a container takes deposits only when its template's `canReceiveAreaDeposit` is true, and a player's switch can only
   turn them off (before, a switch set on counted, and an unknown template value counted as on). Kiln-internal: the live

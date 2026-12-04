@@ -485,6 +485,14 @@ docs/re/admin-protect.md 4).
   minute, names its founder: the altar's own placement (earliest on a tie), not a prop someone sets beside it before the
   bases are read again. A founder is shown and kept, and grants nothing: owners and protection are what `bases_set` says. Altars there before the server started have none unless an admin sets
   one (`bases_set founder`).
+- **Base members for other mods** (since 0.2.0-dev.32.16). Kiln.Admin gives each base's owners to Kiln's base members
+  (`BaseMembers`, [stations.md](../services/stations.md#base-members-and-who-may-build-since-020-dev3216)), so other mods
+  see them (`Bases.MayBuild`): by the record's altar, no owner, the team's members or the listed players as members (the
+  players the protection zone lets in), not kept by Kiln (`bases.json` stays the record, unchanged). Given again after each
+  start and whenever they change; a base with no owners has its membership taken away. Other mods' records win: Kiln.Admin
+  writes only where there is no membership or the one there is its own, and never replaces or takes away one another mod
+  wrote (logged once per altar: `the mod <id> wrote that base's members`). A founder grants nothing there either. While `bases.members` is off Kiln.Admin waits; a refusal is
+  logged once (`its owners were not given to Kiln's base members`) and tried again at the next check.
 - **Zone effects** (Ops.ZoneEffects.cs, 0.2.0-dev.32.1, AlphaNovaLight). Inside a zone is the PvP zones'
   test (the sphere, or a base zone's box). **Heal**: Kiln.Admin's own loop, as the heal aura: every 49 steps (2 s) each
   player inside a heal zone who is alive (not dead or dying) and below their maximum regains the zone's percent of their
