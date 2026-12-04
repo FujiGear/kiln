@@ -107,7 +107,7 @@ public static class Arg
     public static ArgumentType Suggest(Func<string, CommandSource, IEnumerable<string>> suggest)
     {
         ArgumentNullException.ThrowIfNull(suggest);
-        return new SuggestArg(suggest, ModCalls.Caller);
+        return new SuggestArg(suggest, ModCalls.Caller ?? ModContext.OwnerOf(suggest));
     }
 
     /// <summary>One online player: name (exact, else a unique prefix, any case), entity id, <c>@s</c> (the player

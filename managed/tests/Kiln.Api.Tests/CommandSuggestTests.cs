@@ -4,6 +4,7 @@
 // that mod, and is bounded: 200 names, a time budget, names that would not read back as one word left out, an exception or
 // a slow call logged once. Chat completion (kiln:chat) and the Commands page's index see it like any other word.
 using System.Diagnostics;
+using System.Runtime.Loader;
 using Xunit;
 
 namespace Kiln.Api.Tests;
@@ -118,6 +119,43 @@ public sealed class CommandSuggestTests : KilnTest
     }
 
     [Fact]
+    public void A_callback_created_outside_mod_context_keeps_its_loaded_generation_as_owner()
+    {
+        var previous = ModContext.CurrentMod;
+        var oldMod = NewMod("shaper");
+        var nextMod = NewMod("shaper");
+        var oldLoad = new AssemblyLoadContext("suggest-old", isCollectible: true);
+        var nextLoad = new AssemblyLoadContext("suggest-next", isCollectible: true);
+        try
+        {
+            ModContext.CurrentMod = null;  // e.g. a mod constructs its argument on its worker thread
+            var old = Load(oldLoad, oldMod);
+            Assert.Equal(["shaper"], old.Suggest("", CommandSource.Console));
+            oldMod.Retire();
+            var next = Load(nextLoad, nextMod);
+            Assert.Empty(old.Suggest("", CommandSource.Console));  // reload must not revive the old delegate
+            Assert.Equal(["shaper"], next.Suggest("", CommandSource.Console));
+            nextMod.Retire();
+            Assert.Empty(next.Suggest("", CommandSource.Console));
+        }
+        finally
+        {
+            ModContext.CurrentMod = previous;
+            oldLoad.Unload();
+            nextLoad.Unload();
+        }
+
+        static ArgumentType Load(AssemblyLoadContext load, ModContext mod)
+        {
+            var assembly = load.LoadFromAssemblyPath(typeof(SuggestOwnerWork).Assembly.Location);
+            ModContext.Remember(assembly, mod);
+            var callback = (Func<string, CommandSource, IEnumerable<string>>)assembly
+                .GetType(typeof(SuggestOwnerWork).FullName!)!.GetMethod(nameof(SuggestOwnerWork.Create))!.Invoke(null, null)!;
+            return Arg.Suggest(callback);
+        }
+    }
+
+    [Fact]
     public void A_callback_that_throws_gives_no_suggestions_and_is_logged_once()
     {
         var mod = NewMod("shaper");
@@ -218,4 +256,11 @@ public sealed class CommandSuggestTests : KilnTest
         Assert.True(node["suggested"]!.GetValue<bool>());
         Assert.Null(node["options"]);
     }
+}
+
+/// <summary>Loaded in a collectible context to stand in for a mod's completion delegate.</summary>
+public static class SuggestOwnerWork
+{
+    public static Func<string, CommandSource, IEnumerable<string>> Create() =>
+        (_, _) => [ModContext.CurrentMod?.Info.Id ?? "unowned"];
 }
