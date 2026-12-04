@@ -91,6 +91,9 @@ internal static unsafe class BuildNative
         public fixed float Rotation[4];
         public uint ItemId, Actor;
         public NativeStr OriginMod;
+        // since 0.2.0-dev.32.17 (KilnBuildProp is 112 bytes; the older record 104): one uniform factor, 0 = 1
+        public float Scale;
+        public uint Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]

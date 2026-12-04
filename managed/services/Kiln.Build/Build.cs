@@ -47,6 +47,9 @@ public static partial class Build
 
         /// <summary>Read-only surface previews (since 0.2.0-dev.32.16), using only build.read.</summary>
         public const string Surface = "build.surface";
+
+        /// <summary>kiln.build's row (since 0.2.0-dev.32.17): props placed at a scale (<see cref="BuildOptions.Scale"/>).</summary>
+        public const string PropScale = "build.prop_scale";
     }
 
     // Since 0.2.0-dev.32.16 the first service tick reports the managed transaction/job rows too. Native feature
@@ -61,7 +64,12 @@ public static partial class Build
             BaseRulesNative.Here ? "kiln.world is not running" : "kiln.base_rules is not in this build (kiln.content of 0.2.0-dev.31 or later publishes it)");
         ServiceCaps.Static(Caps.Surface, Available && Capabilities.Is("build.read"), CapabilityReason.ServiceMissing,
             "kiln.build's voxel reader is unavailable", Caps.Service, "build.read");
-        if (!Available) { ServiceCaps.LowerFeatures(Caps.Service, Caps.Features); return; }
+        if (!Available)
+        {
+            ServiceCaps.LowerFeatures(Caps.Service, Caps.Features);
+            ServiceCaps.LowerOff(Caps.PropScale, CapabilityReason.ServiceMissing, "kiln.build is not running");
+            return;
+        }
         if (T->Header.Size < 184)
             foreach (var name in Caps.Features.AsSpan(5))
                 ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than the block API");
@@ -606,10 +614,27 @@ public static partial class Build
         BuildOptions? options = null) =>
         PlacePropCore(template, null, position, rotation ?? Quaternion.Identity, itemId, options ?? BuildOptions.Default, null);
 
+    /// <summary>Whether props can be placed at a scale (<see cref="BuildOptions.Scale"/>; capability <c>build.prop_scale</c>):
+    /// kiln.build checked its view of the game's transform and of ScaleComponent against this build's own type table.
+    /// Since 0.2.0-dev.32.17.</summary>
+    [AnyThread]
+    [CapabilityGuard("build.prop_scale")]
+    public static bool PropScaleAvailable { get { Rows.Ensure(); return Available && Capabilities.Is(Caps.PropScale); } }
+
+    // A scaled placement's scale is kept beside the save for the calling mod (the game's save keeps none) and set again
+    // after a restart, as World.SetTransformScale's is (Kiln.World's TransformScaleKeeper). Tests replace it.
+    internal static Func<EntityId, float, string, bool> KeepScale =
+        static (e, s, mod) => TransformScaleKeeper.Record(e, Scale3.One, Scale3.Uniform(s), mod);
+
     internal static unsafe EntityId PlacePropCore(Guid template, string? name, WorldPosition position, Quaternion rotation, uint itemId,
         BuildOptions o, JournalEntry? into)
     {
         var t = Require("Build.PlaceProp");
+        var scale = o.Scale;
+        if (!float.IsFinite(scale) || !(scale > 0f))
+            throw new ArgumentOutOfRangeException(nameof(o), scale, "BuildOptions.Scale must be finite and above 0");
+        if (scale != 1f && !PropScaleAvailable)
+            throw ServiceCaps.Unavailable(Caps.PropScale, "props cannot be placed at a scale on this game build");
         var box = new CellBox(CellOf(position).X, CellOf(position).Y, CellOf(position).Z, 1, 1, 1);
         var own = into is null;
         if (own && !Editing(BuildEditKind.PlaceProp, box, o)) return EntityId.None;
@@ -621,6 +646,7 @@ public static partial class Build
             Position = new BuildNative.Vec3(position),
             ItemId = itemId,
             Actor = o.Actor.Value,
+            Scale = scale,
         };
         p.Rotation[0] = rotation.X; p.Rotation[1] = rotation.Y; p.Rotation[2] = rotation.Z; p.Rotation[3] = rotation.W;
         if (template != Guid.Empty) BuildNative.WriteGuid(template, &p.Template);
@@ -638,6 +664,14 @@ public static partial class Build
         if (rc == BuildNative.Revoked) return EntityId.None;  // zone / base / altar: refused
         Check(rc, $"place prop {name ?? template.ToString()}");
         var e = new EntityId(id);
+        if (scale != 1f && (o.Flags & BuildFlags.DryRun) == 0 && !e.IsNone)
+        {
+            try { KeepScale(e, scale, Caller); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Backend.Current.Log(0, LogLevel.Warn, $"kiln.build: the scale {scale} of prop {e} is not kept for the next start: {ex.Message}");
+            }
+        }
         if (own)
         {
             entry?.AddPlaced(e);

@@ -666,7 +666,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildShape, reserved) == 82);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildShape, actor) == 84);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildShape, origin_mod) == 88);
-    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildProp>() == 104);
+    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildProp>() == 112);
     assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildProp>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildProp, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildProp, flags) == 4);
@@ -677,6 +677,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildProp, item_id) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildProp, actor) == 84);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildProp, origin_mod) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildProp, scale) == 104);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildProp, reserved) == 108);
     assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildPropInfo>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildPropInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildPropInfo, size) == 0);

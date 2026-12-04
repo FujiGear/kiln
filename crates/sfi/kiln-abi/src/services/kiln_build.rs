@@ -138,6 +138,8 @@ pub struct KilnBuildProp {
     pub item_id: u32,
     pub actor: KilnEntity,
     pub origin_mod: KilnStr,
+    pub scale: f32,
+    pub reserved: u32,
 }
 
 #[repr(C)]

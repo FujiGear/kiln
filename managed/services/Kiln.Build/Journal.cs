@@ -26,7 +26,8 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     bool Complete)
 {
     /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
-    /// back without its scale); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
+    /// back without its scale: since 0.2.0-dev.32.17 only one that is not uniform, or while <c>build.prop_scale</c> is
+    /// off); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
     public string Reason { get; init; } = "";
 }
 
@@ -249,15 +250,16 @@ internal sealed class JournalReversal(JournalEntry entry)
             }
             foreach (var p in entry.Removed)
             {
-                // Never duplicate a still-existing identity. A scaled prop comes back as shipped (the place ABI has no
-                // scale), and the result says so rather than dropping the prop or hiding the loss.
+                // Never duplicate a still-existing identity. Since 0.2.0-dev.32.17 a prop comes back at its scale (one
+                // uniform factor, BuildOptions.Scale); a scale a placement cannot set is put back at the template's size,
+                // and the result says so rather than dropping the prop or hiding the loss.
                 if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
+                var (scale, lost) = Build.PutBackScale(p.Scale);
                 var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
-                    new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false }, Inverse);
+                    new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
-                if (p.Scale != System.Numerics.Vector3.One)
-                    Incomplete($"a removed prop ({p.DisplayName}) was put back at unit scale: its scale {p.Scale.X:0.###}x{p.Scale.Y:0.###}x{p.Scale.Z:0.###} cannot be restored by undo/redo");
+                if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at the template's size: {lost}");
             }
             _props = true;
         }
@@ -267,6 +269,18 @@ internal sealed class JournalReversal(JournalEntry entry)
 
 public static partial class Build
 {
+    // The factor undo/redo puts a removed prop back at (since 0.2.0-dev.32.17), and why its scale is lost when it is: a
+    // placement sets one uniform factor, and only while build.prop_scale is on.
+    internal static (float Scale, string? Lost) PutBackScale(System.Numerics.Vector3 s)
+    {
+        if (s == System.Numerics.Vector3.One) return (1f, null);
+        if (s.X != s.Y || s.Y != s.Z || !float.IsFinite(s.X) || !(s.X > 0f))
+            return (1f, $"its scale {s.X:0.###}x{s.Y:0.###}x{s.Z:0.###} is not uniform (a placement sets one factor)");
+        if (!PropScaleAvailable)
+            return (1f, $"its scale {s.X:0.###} needs {Caps.PropScale}, which is off ({Capabilities.Why(Caps.PropScale)})");
+        return (s.X, null);
+    }
+
     /// <summary>The session journal, newest first (all owners, or one mod id/player:&lt;entity&gt;).</summary>
     public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(owner);
     /// <summary>The owner of edits with these options.</summary>

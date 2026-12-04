@@ -181,6 +181,17 @@ public sealed class BuildOptions
     /// Since 0.2.0-dev.32.16.</summary>
     public BuildTransaction? Transaction { get; init; }
 
+    /// <summary>Props only (<see cref="Build.PlaceProp(string, WorldPosition, System.Numerics.Quaternion?, uint, BuildOptions?)"/>):
+    /// the prop's size as one uniform factor, 1 (the default) = the template's own size. Finite and above 0, else
+    /// <see cref="ArgumentOutOfRangeException"/>; another factor than 1 needs <see cref="Build.PropScaleAvailable"/>
+    /// (capability <c>build.prop_scale</c>). Uniform because the game builds a prop's collision once, when the prop is
+    /// made, from one factor: it matches the look at placement. The journal keeps it, so undo and redo put a scaled prop
+    /// back at its scale. The game's save keeps no scale: Kiln keeps it beside the save for the calling mod (as
+    /// <c>World.SetTransformScale</c> does) and sets it again after a restart while that mod is loaded and lists
+    /// <c>CurrentTransform</c> under <c>"writes"</c>; after a restart the prop shows at its scale but its collision is
+    /// the template's size. Since 0.2.0-dev.32.17.</summary>
+    public float Scale { get; init; } = 1f;
+
     /// <summary>The options a call uses when it is given none: no flags, no actor, journaled, the default load timeout and
     /// no label.</summary>
     public static BuildOptions Default { get; } = new();

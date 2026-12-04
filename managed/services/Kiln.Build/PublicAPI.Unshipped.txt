@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.BuildOptions.Scale.get -> float
+Kiln.BuildOptions.Scale.init -> void
+static Kiln.Build.PropScaleAvailable.get -> bool

@@ -26,6 +26,8 @@
     <InternalsVisibleTo Include="Kiln.Abilities" />
     <!-- since 0.2.0-dev.31.33: Villager.SetHome's tracked write under kiln.creatures' own declared name (WorldWrites.Submit's who) -->
     <InternalsVisibleTo Include="Kiln.Creatures" />
+    <!-- since 0.2.0-dev.32.17: Build.PlaceProp keeps a prop's placement scale beside the save (TransformScaleKeeper.Record) -->
+    <InternalsVisibleTo Include="Kiln.Build" />
     <InternalsVisibleTo Include="Kiln.Systems.Tests" />
     <!-- dev.29 07 S7: the component watches' native mirrors and consumer, tested with the decisions -->
     <InternalsVisibleTo Include="Kiln.Decisions.Tests" />
