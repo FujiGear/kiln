@@ -98,7 +98,7 @@ public enum EntityScreenRefusal
     /// <summary>The game was asked, but no later HUD update came during the wait to see the screen.</summary>
     NotSeen = 8,
 
-    /// <summary>16 requests are open already (every mod together): try again when one ended. For
+    /// <summary>The runtime cannot queue another request (older runtimes cap the queue at 16): try again when one ended. For
     /// <see cref="Ui.OpenEntityScreenSession"/> also: another navigation session is open (one for the whole client), or
     /// Kiln's text budget for the mod is spent.</summary>
     Busy = 9,
@@ -172,7 +172,7 @@ public sealed record EntityScreenOpenResult(EntityId Target, EntityScreenKind Sc
     /// <summary>True when the server checked this open and said yes before the game showed it: always for an opened
     /// chest, factory, altar or altar page, and for an NPC's or a station's crafting screen on a server with Kiln
     /// 0.2.0-dev.32.17 or newer whose check runs on its build. False when such a crafting screen opened on the client's
-    /// own checks alone, because no server could check it (a vanilla server, an older Kiln, or its check off there), and
+    /// own checks alone, because the server has no checking channel (a vanilla server or an older Kiln), and
     /// for every result that did not open. Since 0.2.0-dev.32.17.</summary>
     public bool ServerConfirmed { get; internal init; }
 
@@ -238,12 +238,14 @@ public static partial class Ui
     /// <see cref="EntityScreenKind.AltarItemPickup"/>) open as the altar does, and an NPC's or a station's crafting screen
     /// is asked to the server first too where it can check it (a server with Kiln 0.2.0-dev.32.17 or newer): the same
     /// interaction checks, without the screen test (an NPC's press opens its dialog), and a refusal ends the request
-    /// with the server's reason. On a vanilla server, an older Kiln, or one whose check is off on its build, a crafting
-    /// screen opens on the client's own checks as before; <see cref="EntityScreenOpenResult.ServerConfirmed"/> says which.
+    /// with the server's reason. On a vanilla server or an older Kiln without the checking channel, a crafting screen
+    /// opens on the client's own checks as before; <see cref="EntityScreenOpenResult.ServerConfirmed"/> says which.
+    /// An unready connection, a failed send or an unavailable server check refuses with
+    /// <see cref="EntityScreenRefusal.NotConfirmed"/> instead of opening unchecked.
     /// On a Kiln server Kiln's own protection is asked as well: a protected object or a protection zone that denies the
     /// player Interact refuses (<see cref="EntityScreenRefusal.Protected"/>), as it declines the player's own press.</para>
-    /// <para>One request at a time for the whole client, first come first asked, at most 16 open (every mod together:
-    /// one more is <see cref="EntityScreenRefusal.Busy"/>). Kiln asks in the local player's next HUD update and looks
+    /// <para>One request at a time for the whole client, first come first asked. Since 0.2.0-dev.32.17 there is no
+    /// Kiln-side queue cap beyond the native pending-count representation. Kiln asks in the local player's next HUD update and looks
     /// after a UI frame; each step may take 30 UI frames. Canceling <paramref name="cancellationToken"/> cancels the
     /// task (<see cref="TaskCanceledException"/>) and the request; a result that arrived first wins; a request the game
     /// was asked already is not taken back. Unloading the mod cancels its requests. A server mod cannot draw a client's
@@ -275,7 +277,7 @@ internal static unsafe class UiEntityScreens
 {
     internal const string Service = "kiln.ui.entityscreens";
     internal const uint Version = 1;
-    internal const int ReasonBytes = 192, OpenMax = 16;
+    internal const int ReasonBytes = 192;
     internal const uint Opened = 1, NotOpened = 2, Cancelled = 3, Unavailable = 4, Failed = 5;
     internal const uint FlagConfirmed = 0x1;  // KILN_UI_ENTITY_SCREEN_F_CONFIRMED (v4). kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_ui_entity_screens.h)
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, ErrUnavailable = 3, BufferTooSmall = 5, Revoked = 6;
@@ -457,9 +459,9 @@ internal static unsafe class UiEntityScreens
             lock (Lock) Pendings.Remove(key);
             switch (rc)
             {
-                case BufferTooSmall:  // Kiln's own bound, not an error of the mod: a result, as the game's refusals
+                case BufferTooSmall:  // older runtimes enforce a queue cap; keep their refusal a result
                     return Task.FromResult(new EntityScreenOpenResult(target, screen, EntityScreenRefusal.Busy,
-                        $"{OpenMax} entity-screen requests are open already (every mod together): try again when one ended"));
+                        "the runtime cannot queue another entity-screen request (older runtimes cap the queue): try again when one ended"));
                 case ErrUnavailable:
                     if (nav != 0)
                         throw new KilnUnavailableException(Ui.EntityScreenNavCapability, UiEntityNav.Available(out var navWhy)

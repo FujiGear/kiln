@@ -2595,12 +2595,13 @@ catch (KilnUnavailableException e)
 - **Refusals** (`EntityScreenRefusal`): `NotInWorld` (asked with no local player in a world), `WorldChanged`,
   `HudHidden` (the game showed no HUD the whole wait: loading, its UI hidden), `NoUpdate` (the local player's HUD did
   not update during the wait), `TargetGone`, `NoWorkshop`, `Replaced` (another screen or entity took the HUD first: the
-  player closed it, another interaction), `NotSeen` (asked, but no later update came to see it), `Busy` (16 requests
-  open), `NoCraftingMenu` (since 0.2.0-dev.32.11: the game set the crafting screen up but drew no crafting menu for the
+  player closed it, another interaction), `NotSeen` (asked, but no later update came to see it), `Busy` (the runtime
+  cannot queue another request; older runtimes cap the queue at 16), `NoCraftingMenu` (since 0.2.0-dev.32.11: the game set the crafting screen up but drew no crafting menu for the
   entity; the HUD is back). They are results, not exceptions. `target` `EntityId.None` throws `ArgumentException`, a value that is not an
   `EntityScreenKind` `ArgumentOutOfRangeException`.
-- **One at a time.** The HUD shows one screen, so one request is asked at a time for the whole client, in order, at most
-  16 open (every mod together). Kiln asks in the local player's next player-UI update (the entity becomes the screen's
+- **One at a time.** The HUD shows one screen, so one request is asked at a time for the whole client, in order. Since
+  0.2.0-dev.32.17 mod requests have no Kiln-side queue cap beyond the native pending count's `uint32_t` representation.
+  Kiln asks in the local player's next player-UI update (the entity becomes the screen's
   target, the last station's workshop is cleared, the screen is selected; the game then reads the entity's own workshop)
   and looks in the first such update after a UI frame. Each step may take 30 UI frames (about half a second at 60 fps).
 - **The screen is the game's.** Once open, the player closes it with the game's back, another screen replaces it, and the
@@ -2735,7 +2736,7 @@ Jace (EMBER) asked for these after #14d. Three changes:
   spark, the permission rules; and the lock), but without the screen test: an NPC's press opens its dialog first, and
   the client already sees the crafting menu drawn itself. A refusal ends the request with the server's reason, and a yes
   opens within 2 seconds of the question, as for a chest. Where no server can check them (a vanilla server, a Kiln
-  server older than 0.2.0-dev.32.17, or one whose check is off on its build), they open on the client's own checks as
+  server older than 0.2.0-dev.32.17 without the checking channel), they open on the client's own checks as
   before. `EntityScreenOpenResult.ServerConfirmed` says which: true when the server checked and said yes (always for an
   opened chest, factory, altar or page), false when a crafting screen opened on the client's checks alone.
 - **Kiln's own protection is asked.** On a Kiln server the check also asks `kiln.gameplay.protect` (as for the player's
@@ -2752,8 +2753,9 @@ Native (kiln-core): `kiln.ui.entityscreens` v4 (the table and its structs keep t
 `KILN_UI_ENTITY_SCREEN_WHY_PROTECTED` (19), and `KilnUiEntityScreenResult.flags` (was `reserved`):
 `KILN_UI_ENTITY_SCREEN_F_CONFIRMED` (the server checked it and said yes) or `KILN_UI_ENTITY_SCREEN_F_UNCHECKED` (a
 crafting kind no server could check). The link (`link`, Kiln.Ui's) now also gets the crafting kinds: it answers 0 (not
-sent) where no server can check them, and a server whose check is off answers `SERVER_MISSING`; both open the request on
-the client's own checks. `kiln.ui.entitycheck` v1 takes kinds 1 to 10 (`KilnUiEntityCheckStatus.screens`, was
+sent) when the server has no checking channel, which opens a crafting request on the client's own checks. An unready
+connection, a failed send on an advertised channel, an unavailable check on that server or a fault in the link is
+**not** an absent server: a crafting request ends `NotConfirmed`, never an unchecked open. `kiln.ui.entitycheck` v1 takes kinds 1 to 10 (`KilnUiEntityCheckStatus.screens`, was
 `reserved`, lists them) and asks `kiln.gameplay.protect`'s `host_denies` with Interact (see
 [gameplay.md](services/gameplay.md)).
 

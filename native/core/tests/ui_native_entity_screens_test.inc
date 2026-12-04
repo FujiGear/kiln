@@ -913,13 +913,11 @@ void es_order_and_bound() {
     setup();
     prepared();
     const KilnOwner z = fake::owner("mod:many");
-    int ok = 0;
-    for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_WAITING; ++i) ok += ask(z, 500) != 0;
-    uint64_t id = 5;
-    const KilnResult rc = ask_rc(z, 500, NPC, &id);
-    CHECK(ok == int(KILN_UI_ENTITY_SCREENS_WAITING) && rc == KILN_ERR_BUFFER_TOO_SMALL && id == 0 &&
-              status_now().pending == KILN_UI_ENTITY_SCREENS_WAITING,
-          "entity screens bound: %u open, the next is refused (BUFFER_TOO_SMALL, id 0)", KILN_UI_ENTITY_SCREENS_WAITING);
+    constexpr uint32_t many = 65;  // beyond the old arbitrary 16-request cap, not a new limit
+    uint32_t ok = 0;
+    for (uint32_t i = 0; i < many; ++i) ok += ask(z, 500) != 0;
+    CHECK(ok == many && status_now().pending == many,
+          "entity screens queue: all %u mod requests accepted without a Kiln-side cap (got %u)", many, ok);
     step();
     update();
     ui_frame();
@@ -2438,7 +2436,7 @@ void es4_crafting_server() {
                   result_of(b)->r.flags == 0 && writes.empty() && setter_calls.empty(),
               "entity screens v4: the server's refusal %u ends a crafting kind NOT_OPENED, nothing written", why);
     }
-    // a Kiln server whose check is off on its build answers SERVER_MISSING: the client's own checks, as before
+    // A server that answers but cannot check must not enable the old/vanilla fallback, even with SERVER_MISSING.
     setup4();
     prepared();
     o = fake::owner("mod:craft4");
@@ -2449,8 +2447,9 @@ void es4_crafting_server() {
     ui_frame();
     update();
     ui_frame();
-    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_OPENED) && result_of(c)->r.flags == KILN_UI_ENTITY_SCREEN_F_UNCHECKED,
-          "entity screens v4: SERVER_MISSING for a crafting kind -> opened on the client's checks, F_UNCHECKED");
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) &&
+              result_of(c)->r.flags == 0 && writes.empty() && setter_calls.empty(),
+          "entity screens v4: a server's SERVER_MISSING reply refuses a crafting kind, never F_UNCHECKED");
     // a link with no server that checks them (vanilla, or Kiln older than 0.2.0-dev.32.17: not sent)
     setup4();
     prepared();
@@ -2465,7 +2464,7 @@ void es4_crafting_server() {
     CHECK(asked_server.size() == 1 && ended(d, KILN_UI_ENTITY_SCREEN_OPENED) &&
               result_of(d)->r.flags == KILN_UI_ENTITY_SCREEN_F_UNCHECKED,
           "entity screens v4: a link that cannot send it -> opened on the client's checks, F_UNCHECKED");
-    // a faulting link: the same, and kiln.log says so
+    // A faulting link is not evidence of an older/vanilla server: fail closed, never bypass its checks.
     setup4();
     prepared();
     o = fake::owner("mod:craft4");
@@ -2476,9 +2475,10 @@ void es4_crafting_server() {
     ui_frame();
     update();
     ui_frame();
-    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_OPENED) && result_of(e)->r.flags == KILN_UI_ENTITY_SCREEN_F_UNCHECKED &&
+    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) &&
+              result_of(e)->r.flags == 0 && writes.empty() && setter_calls.empty() &&
               fake::logged("link to the server faulted") >= 1,
-          "entity screens v4: a faulting link -> the client's checks, F_UNCHECKED, kiln.log says so");
+          "entity screens v4: a faulting link -> NOT_CONFIRMED, nothing opened, kiln.log says so");
     // no link at all (as every crafting open before v4)
     setup();
     prepared();

@@ -7,8 +7,8 @@
 // The channel kiln:ui.entitycheck v1 (0.2.0-dev.32.17, EMBER #14d follow-ups): the same messages for every kind
 // (kiln.ui.entityscreens v4: also an NPC's and a station's crafting screen and the altar's pages). A client asks there when
 // the server has it, else kiln:ui.entityscreens for the v2 kinds only (a Kiln server of 0.2.0-dev.32.3 to 32.16); a
-// server answers on the channel it was asked on. A crafting kind no server can check (no such channel, or the server's
-// check is off on its build: SERVER_MISSING) opens on the client's own checks, as before (the result says so).
+// server answers on the channel it was asked on. With no such channel a crafting kind opens on the client's own
+// checks as before (the result says so). An unready connection or a server whose check is off refuses NOT_CONFIRMED.
 // Messages (integers little-endian):
 //   1 client -> server  ask:     u64 id (the client's request), u32 target, u32 kind
 //   2 server -> client  answer:  u64 id, u32 why (KILN_UI_ENTITY_SCREEN_WHY_*, 0 = yes), str reason
@@ -177,7 +177,9 @@ internal static unsafe class UiEntityScreensNet
         catch (Exception e)
         {
             UiEngine.Log(LogLevel.Error, $"Ui.OpenEntityScreen: asking the server failed: {e}");
-            return 0;
+            // A transport/check fault is not an absent channel: never turn it into an unchecked crafting open.
+            Answer(id, WhyNotConfirmed, "asking the server failed; the screen was not opened");
+            return 1;
         }
     }
 
@@ -192,8 +194,19 @@ internal static unsafe class UiEntityScreensNet
             Check(null, player, id, target, screen, wide: true);
             return true;  // answered by the check (or at once with its refusal)
         }
+        // Connecting/rejected/closed is not a negotiated absence of the channel. In particular, a new server
+        // must not be bypassed by opening before its welcome arrives.
+        if (Network.Server is { State: not (NetPeerState.Ready or NetPeerState.Vanilla) })
+        {
+            Answer(id, WhyNotConfirmed, "the server connection is not ready for a screen check: try again after joining");
+            return true;
+        }
         var m = new EntityScreenAsk(id, target, screen);
-        if (ServerHasCheckChannel()) return SendCheckToServer(m);
+        if (ServerHasCheckChannel())
+        {
+            if (!SendCheckToServer(m)) Answer(id, WhyNotConfirmed, "could not send the screen check to the server: try again");
+            return true;  // the server can check it, even if this send failed
+        }
         return screen >= StorageChest && screen <= FlameAltar && ServerHasChannel() && SendToServer(m);
     }
 
@@ -224,8 +237,8 @@ internal static unsafe class UiEntityScreensNet
 
     /// <summary>Runs kiln-core's check for <paramref name="player"/> and answers <paramref name="peer"/> (null: this host's
     /// own client, in process) on the server tick, on the channel it asked on (<paramref name="wide"/>:
-    /// kiln:ui.entitycheck); a check that cannot start answers at once. A crafting kind this server cannot check (its
-    /// check off on its build) is SERVER_MISSING: the client opens it on its own checks, as before 0.2.0-dev.32.17.</summary>
+    /// kiln:ui.entitycheck); a check that cannot start answers NOT_CONFIRMED at once, for every kind. Advertising a
+    /// checking channel and then failing to check is not an older/vanilla server's absence of the channel.</summary>
     internal static void Check(NetPeer? peer, EntityId player, ulong id, uint target, uint screen, bool wide = false)
     {
         void Reply(uint why, string reason)
@@ -240,11 +253,10 @@ internal static unsafe class UiEntityScreensNet
             Reply(WhyNotConfirmed, "the server could not tell the player or the entity");
             return;
         }
-        var crafting = screen is NpcCrafting or StationCrafting;
         var t = Checks;
         if (t == null)
         {
-            Reply(crafting ? WhyServerMissing : WhyNotConfirmed, "this server's Kiln has no kiln.ui.entitycheck");
+            Reply(WhyNotConfirmed, "this server's Kiln has no kiln.ui.entitycheck");
             return;
         }
         var key = Interlocked.Increment(ref _next);
@@ -262,7 +274,7 @@ internal static unsafe class UiEntityScreensNet
         }
         if (rc == UiEntityScreens.Ok) return;
         lock (Gate) Waiting.Remove(key);
-        Reply(crafting && rc == UiEntityScreens.ErrUnavailable ? WhyServerMissing : WhyNotConfirmed, rc switch
+        Reply(WhyNotConfirmed, rc switch
         {
             UiEntityScreens.BufferTooSmall =>
                 "the server is checking another entity screen for this player, or too many now: try again",

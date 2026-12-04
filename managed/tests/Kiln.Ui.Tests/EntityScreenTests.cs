@@ -264,12 +264,12 @@ public sealed class EntityScreenTests : IDisposable
     }
 
     [Fact]
-    public async Task KilnsOwnBoundIsAResultNotAnException()
+    public async Task AFullOlderRuntimeQueueIsAResultNotAnException()
     {
         FakeEntityScreens.RequestRc = UiEntityScreens.BufferTooSmall;
         var busy = await Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct);
         Assert.Equal((false, EntityScreenRefusal.Busy), (busy.Ok, busy.Refusal));
-        Assert.Contains("16", busy.Reason);
+        Assert.Contains("older", busy.Reason);
         Assert.Equal(0, UiEntityScreens.Open);
         FakeEntityScreens.RequestRc = UiEntityScreens.Revoked;
         Assert.Throws<InvalidOperationException>(() => { _ = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct); });
@@ -674,6 +674,60 @@ public sealed class EntityScreenTests : IDisposable
     }
 
     [Fact]
+    public void ACheckChannelSendFailureDoesNotBecomeAClientOnlyCraftingOpen()
+    {
+        UiEntityScreensNet.IsHosting = static () => false;
+        UiEntityScreensNet.ServerHasCheckChannel = static () => true;
+        UiEntityScreensNet.SendCheckToServer = static _ => false;
+        var answers = new List<(ulong Id, uint Why, string Reason)>();
+        UiEntityScreensNet.Answer = (id, why, reason) => answers.Add((id, why, reason));
+        // Returning false tells native code "no server checks this kind" and enables its unchecked fallback.
+        Assert.True(UiEntityScreensNet.Ask(81, 500, 1));
+        Assert.Equal((81ul, 17u), (Assert.Single(answers).Id, answers[0].Why));
+        Assert.Contains("send", answers[0].Reason);
+    }
+
+    [Fact]
+    public unsafe void AThrowingCheckLinkAnswersNotConfirmedInsteadOfReportingNoServer()
+    {
+        UiEntityScreensNet.IsHosting = static () => false;
+        UiEntityScreensNet.ServerHasCheckChannel = static () => true;
+        UiEntityScreensNet.SendCheckToServer = static _ => throw new InvalidOperationException("test send fault");
+        var answers = new List<(ulong Id, uint Why, string Reason)>();
+        UiEntityScreensNet.Answer = (id, why, reason) => answers.Add((id, why, reason));
+        Assert.True(UiEntityScreensNet.Link());
+        var ask = (delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint>)Assert.Single(FakeEntityScreens.Links);
+        Assert.Equal(1u, ask(82, 500, 1, null));
+        Assert.Equal((82ul, 17u), (Assert.Single(answers).Id, answers[0].Why));
+    }
+
+    [Theory]
+    [InlineData(NetPeerState.Connecting)]
+    [InlineData(NetPeerState.Rejected)]
+    [InlineData(NetPeerState.Closed)]
+    public void AnUnreadyConnectionIsNotEvidenceOfAVanillaServer(NetPeerState state)
+    {
+        var engine = typeof(Network).Assembly.GetType("Kiln.NetEngine", throwOnError: true)!;
+        var link = engine.GetField("_link", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var previous = link.GetValue(null);
+        try
+        {
+            var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance, null, [3u], null)!;
+            typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(peer, state);
+            link.SetValue(null, peer);
+            UiEntityScreensNet.IsHosting = static () => false;
+            UiEntityScreensNet.ServerHasCheckChannel = static () => false;
+            UiEntityScreensNet.ServerHasChannel = static () => false;
+            var answers = new List<(ulong Id, uint Why, string Reason)>();
+            UiEntityScreensNet.Answer = (id, why, reason) => answers.Add((id, why, reason));
+            Assert.True(UiEntityScreensNet.Ask(83, 500, 1));
+            Assert.Equal((83ul, 17u), (Assert.Single(answers).Id, answers[0].Why));
+        }
+        finally { link.SetValue(null, previous); }
+    }
+
+    [Fact]
     public void TheServerChecksEveryKindOnTheCheckChannelAndAnswersThere()
     {
         var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), System.Reflection.BindingFlags.NonPublic |
@@ -700,19 +754,19 @@ public sealed class EntityScreenTests : IDisposable
         // the older channel keeps its kinds (a crafting kind there is refused, as before)
         UiEntityScreensNet.OnServerAsk(peer, new EntityId(3), new EntityScreenAsk(74, 500, 1));
         Assert.Equal((74ul, 17u), (old[^1].Item2.Id, old[^1].Item2.Why));
-        // this server cannot check (its check off on its build): a crafting kind SERVER_MISSING (the client opens it on
-        // its own checks), a chest NOT_CONFIRMED (never a client-only open)
+        // This server advertised the checking channel but its check is off: NOT_CONFIRMED for every kind.
+        // That is a failed check, not evidence of an older/vanilla server.
         FakeEntityCheck.CheckRc = UiEntityScreens.ErrUnavailable;
         FakeEntityCheck.Reason = "measured on another build";
         UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(75, 600, 2));
         UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(76, 800, 3));
-        Assert.Equal(((75ul, 16u), (76ul, 17u)), ((wide[^2].Item2.Id, wide[^2].Item2.Why), (wide[^1].Item2.Id, wide[^1].Item2.Why)));
+        Assert.Equal(((75ul, 17u), (76ul, 17u)), ((wide[^2].Item2.Id, wide[^2].Item2.Why), (wide[^1].Item2.Id, wide[^1].Item2.Why)));
         Assert.Contains("measured on another build", wide[^2].Item2.Reason);
         FakeEntityCheck.Free();
         UiEntityScreensNet.ResetForTests();
         UiEntityScreensNet.SendCheckToClient = (p, m) => { wide.Add((p, m)); return true; };
         UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(77, 500, 1));
-        Assert.Equal((77ul, 16u), (wide[^1].Item2.Id, wide[^1].Item2.Why));
+        Assert.Equal((77ul, 17u), (wide[^1].Item2.Id, wide[^1].Item2.Why));
         Assert.Contains("no kiln.ui.entitycheck", wide[^1].Item2.Reason);
         FakeEntityCheck.Install();
     }
@@ -730,7 +784,7 @@ public sealed class EntityScreenTests : IDisposable
         Assert.Equal((9ul, 0u, ""), Assert.Single(answers));
         FakeEntityCheck.CheckRc = UiEntityScreens.ErrUnavailable;
         Assert.True(UiEntityScreensNet.Ask(10, 500, 1));
-        Assert.Equal((10ul, 16u), (answers[^1].Item1, answers[^1].Item2));  // the host's check off: the client's checks
+        Assert.Equal((10ul, 17u), (answers[^1].Item1, answers[^1].Item2));  // the host's failed check cannot allow an unchecked open
     }
 
     [Fact]

@@ -65,10 +65,10 @@
 //
 // v4: an altar page (ALTAR_UPGRADE .. ALTAR_ITEM_PICKUP) is opened and looked at as the altar (the altar UI draws every
 // page with the same gate: play+base and play+level of the target), with the page's own HUD. The crafting kinds are
-// asked to the server when the link is there (Kiln.Ui sends them only to a server that checks them: its link answers
-// "not sent" otherwise, and a server whose check is off answers SERVER_MISSING): a refusal ends NOT_OPENED with the
-// server's why, a yes opens within YES_MS as v2's; no link, "not sent" or SERVER_MISSING open on the client's own checks
-// as before (F_UNCHECKED). The result's flags say which (F_CONFIRMED, F_UNCHECKED).
+// asked to the server when the link is there (Kiln.Ui reports "not sent" only with no checking channel): a refusal
+// ends NOT_OPENED with the server's why, a yes opens within YES_MS as v2's. Only no link or a successful "not sent"
+// opens on the client's own checks as before (F_UNCHECKED). A link fault or a server unable to check cannot enable
+// that fallback. The result's flags say which (F_CONFIRMED, F_UNCHECKED).
 //
 // No game pointer is kept: a request remembers the play data's address only to recognize the same play data in a later
 // update (compared, never read), and only within the client session it was asked in.
@@ -782,12 +782,13 @@ void on_tick(uint64_t, void*) {
             std::lock_guard lk(g->mu);
             for (auto it = g->queue.begin(); it != g->queue.end(); ++it)
                 if (it->id == ask.id && it->server == 1) {
-                    if (crafting(it->kind)) {  // v4: no server checks it here (vanilla or older): the client's checks
+                    if (called && crafting(it->kind)) {  // v4: the link reported no checking server (vanilla or older)
                         it->server = 3;
                         it->frames = 0;
                         break;
                     }
-                    not_opened_locked(*it, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING);
+                    not_opened_locked(*it, crafting(it->kind) ? KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED
+                                                              : KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING);
                     g->queue.erase(it);
                     break;
                 }
@@ -1084,7 +1085,9 @@ KilnResult request_for(KilnOwner owner, KilnEntity target, uint32_t screen, Kiln
         const bool in_world = env().client && env().client(&c) && c.local_player != 0;
         std::lock_guard lk(g->mu);
         if (g->ready < 0) return KILN_ERR_UNAVAILABLE;  // off meanwhile; a scheduled install still takes requests
-        if (g->queue.size() >= KILN_UI_ENTITY_SCREENS_WAITING) return KILN_ERR_BUFFER_TOO_SMALL;
+        // The only queue bound is the ABI representation: KilnUiEntityScreenStatus.pending is uint32_t.
+        // Mod requests have no arbitrary Kiln-side cap (the HUD still processes them one at a time).
+        if (g->queue.size() >= UINT32_MAX) return KILN_ERR_BUFFER_TOO_SMALL;
         // under the lock: an owner retired after this check has its request removed by entity_screens_owner_retired
         if (!env().owner_alive(owner)) return KILN_ERR_REVOKED;
         Request q;
@@ -1151,12 +1154,6 @@ KilnResult KILN_CALL answer(uint64_t id, uint32_t why, const char* reason) {
         std::lock_guard lk(g->mu);
         for (auto it = g->queue.begin(); it != g->queue.end(); ++it) {
             if (it->id != id || !(v2(it->kind) || crafting(it->kind)) || it->server != 1) continue;
-            if (crafting(it->kind) && why == KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) {
-                // v4: a Kiln server whose check is off (its build): no server checks it, the client's own checks
-                it->server = 3;
-                it->frames = 0;
-                return KILN_OK;
-            }
             if (why == KILN_UI_ENTITY_SCREEN_WHY_NONE && !yes_fresh(*it)) {  // a late yes: dropped, never applied
                 end_locked(*it, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
                            "the server's yes came too late to open on (ask again)");

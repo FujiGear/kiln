@@ -26,8 +26,9 @@
  * has none, so an entity the client has, near or far, opens like one the player stands at. Opening a screen grants
  * nothing: every craft from it is the server's decision, as for a screen the player opened himself.
  *
- * One request at a time for the whole client (the HUD shows one screen), first come first asked, at most
- * KILN_UI_ENTITY_SCREENS_WAITING open at once (every mod together). Kiln asks the game in the local player's next
+ * One request at a time for the whole client (the HUD shows one screen), first come first asked. Since
+ * 0.2.0-dev.32.17 mod requests have no Kiln-side queue cap beyond status().pending's uint32_t representation.
+ * Kiln asks the game in the local player's next
  * player-UI update (the entity becomes the screen's target, the previous crafting workshop is cleared, the screen is
  * selected; the game then reads the entity's workshop itself) and looks in the first such update after a UI frame:
  * OPENED when the game shows that screen about that entity with its workshop and, for NPC_CRAFTING and STATION_CRAFTING
@@ -63,10 +64,11 @@
  *    every action on it stays the server's decision.
  *  - The two crafting kinds are asked to the server first as well, where it can check them (a server with Kiln
  *    0.2.0-dev.32.17 or newer: its interaction checks, as for the v2 kinds, without the screen the press opens, since an
- *    NPC's press opens its dialog). A refusal ends the request NOT_OPENED with the server's why. Where no server can
- *    check them (a vanilla server, an older Kiln, or a server whose check is off on its build) they open on the client's
- *    own checks as before, and the result says so: KILN_UI_ENTITY_SCREEN_F_UNCHECKED. The v2 kinds and the pages never
- *    open without the server's yes.
+ *    NPC's press opens its dialog). A refusal ends the request NOT_OPENED with the server's why. With no checking
+ *    channel (a vanilla server or an older Kiln) they open on the client's own checks as before, and the result says
+ *    so: KILN_UI_ENTITY_SCREEN_F_UNCHECKED. An unready connection, a failed send, a faulting link or an unavailable
+ *    check on a server with that channel refuses instead: NOT_CONFIRMED. The v2 kinds and the pages never open
+ *    without the server's yes.
  *  - On a Kiln server the check also asks Kiln's own protection (kiln.gameplay.protect: a protected object or a zone
  *    that denies Interact to the player, as for the player's own press): WHY_PROTECTED.
  *  - KilnUiEntityScreenResult.flags (was reserved, 0): for OPENED, F_CONFIRMED (the server checked it and said yes) or
@@ -95,7 +97,7 @@ extern "C" {
 #define KILN_UI_ENTITY_SCREENS_SERVICE "kiln.ui.entityscreens"
 #define KILN_UI_ENTITY_SCREENS_VERSION 4u
 
-#define KILN_UI_ENTITY_SCREENS_WAITING 16u  /* requests open at once (asked or waiting), process-wide */
+#define KILN_UI_ENTITY_SCREENS_WAITING 16u  /* legacy queue cap before v4; retained for source compatibility, not enforced */
 #define KILN_UI_ENTITY_SCREENS_FRAMES 30u   /* UI frames each step may take (to be asked, to be seen) */
 #define KILN_UI_ENTITY_SCREENS_REASON 192u  /* bytes of a reason, with its NUL */
 #define KILN_UI_ENTITY_SCREENS_SERVER_FRAMES 600u /* v2: UI frames the server's answer may take (about 10 s) */
@@ -153,7 +155,7 @@ extern "C" {
 /* KilnUiEntityScreenResult.flags (v4; OPENED only, 0 otherwise) */
 #define KILN_UI_ENTITY_SCREEN_F_CONFIRMED 0x1u /* the server checked the open and said yes */
 #define KILN_UI_ENTITY_SCREEN_F_UNCHECKED 0x2u /* a crafting kind opened on the client's own checks: no server could check
-                                                  it (vanilla, Kiln older than 0.2.0-dev.32.17, or its check is off) */
+                                                  it (vanilla, or Kiln older than 0.2.0-dev.32.17) */
 
 typedef struct KilnUiEntityScreenStatus {
     uint32_t size;       /* sizeof(KilnUiEntityScreenStatus): set by the caller */
@@ -240,7 +242,8 @@ typedef struct KilnUiEntityScreensApi {
     KilnResult(KILN_CALL* status)(KilnUiEntityScreenStatus* out);
     /* Asks the game to show `screen` about `target` to the local player. OK: *id is its id (never 0) and done(user) is
      * called once with its end. UNAVAILABLE: not available here (status() says why), or a kind this build does not
-     * open (status().screens). BUFFER_TOO_SMALL: KILN_UI_ENTITY_SCREENS_WAITING requests are open already.
+     * open (status().screens). BUFFER_TOO_SMALL: pending would exceed its uint32_t ABI representation (older tables
+     * instead enforce KILN_UI_ENTITY_SCREENS_WAITING).
      * INVALID_ARGUMENT: owner 0, target 0, screen 0, done or id NULL. REVOKED: a retired owner. Every answer but OK
      * leaves *id 0 (when id is not NULL) and never calls done. */
     KilnResult(KILN_CALL* request)(KilnOwner owner, KilnEntity target, uint32_t screen, KilnUiEntityScreenDoneFn done,
