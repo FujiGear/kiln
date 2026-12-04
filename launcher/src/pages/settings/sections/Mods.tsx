@@ -18,8 +18,8 @@ export function ModsSection() {
       <CardGroup id="profiles"><ProfilesCard /></CardGroup>
       {crucible && <CardGroup id="crucible"><CruciblePacksCard /></CardGroup>}
       <AddingGroup />
-      <CardGroup id="library" items={["library", "keepVersions"]}>
-        <LibraryCard><KeepVersionsRow /></LibraryCard>
+      <CardGroup id="library" items={["library", "keepVersions", "removeReplaced"]}>
+        <LibraryCard><KeepVersionsRow /><RemoveReplacedRow /></LibraryCard>
       </CardGroup>
     </>
   );
@@ -67,5 +67,18 @@ function KeepVersionsRow() {
   return (
     <SettingRow id="keepVersions" htmlFor="st-keep-versions"
       control={<NumberInput id="st-keep-versions" integer min={0} max={KEEP_MAX} value={s.data.keepVersions ?? 1} onCommit={(n) => set({ keepVersions: n })} style={{ width: 96 }} />} />
+  );
+}
+
+/** (0.2.0-dev.32.17) "Remove replaced versions" (off unless the player turns it on): when an update or an import replaces
+ *  a mod, the version it left goes from the Library once no profile uses it (kiln_manage::replaced; Clean up's rule). A
+ *  version "Earlier versions to keep" keeps for a roll back stays. */
+function RemoveReplacedRow() {
+  const s = useSettings();
+  const set = useSetSettings();
+  const v = s.data;
+  return (
+    <SettingRow id="removeReplaced" htmlFor="st-remove-replaced"
+      control={<Toggle id="st-remove-replaced" checked={v?.removeReplacedVersions === true} disabled={!v} onChange={(on) => set({ removeReplacedVersions: on })} />} />
   );
 }

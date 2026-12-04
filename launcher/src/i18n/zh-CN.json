@@ -3418,6 +3418,7 @@
       "savesKeepHint": "每款游戏分别计算。",
       "keepVersions": "保留的旧版本数",
       "keepVersionsHint": "每次更新模组时，保留其旧版本和当时的设置。可在模组菜单中回退。设为 0 则不保留。",
+      "removeReplaced": "移除被替换的版本",
       "addToActive": "默认启用新模组",
       "addToActiveHint": "开启后，拖入的模组会在下次启动游戏时加载。关闭后也会加入列表，但需手动启用。",
       "folderNotes": "显示模组文件夹提示",
@@ -3797,6 +3798,8 @@
       "developer": "开发者选项"
     },
     "rows": {
+      "removeReplaced": "更新替换模组时，从模组库中移除旧版本。",
+      "removeReplacedMore": "仅当没有任何配置使用该版本，且它未被保留用于回退时才会删除。本次更新导致超过保留数量的更早回退副本也会被删除。关闭时，旧版本会保留到手动清理。",
       "languageLauncher": "设置启动器的界面语言，立即生效。",
       "languageGame": "用于游戏内 Kiln 的菜单和提示。",
       "fire": "在「开始游戏」按钮上显示火焰动画。关闭后使用普通按钮。",
@@ -4651,6 +4654,8 @@
     "drop": {
       "undoKept": "已撤销，之后的更改已保留",
       "undoKeptDetail.other": "添加后有 {count} 个模组发生更改。",
+      "oldRemoved.other": "已从模组库中移除 {count} 个旧版本。 撤销无法恢复它们。",
+      "undoGone.other": "{count} 个模组保持为更新后的版本：其旧版本已不在模组库中。",
       "undone": "已撤销",
       "noGame": "尚未找到游戏",
       "noGameModpack": "安装整合包前，请先在「开始游戏」页找到 Enshrouded。",

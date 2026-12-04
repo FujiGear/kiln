@@ -104,6 +104,12 @@ pub struct LauncherSettings {
     /// for a roll back, with their settings (kiln_manage::kept); 0 keeps none, at most kiln_manage::kept::KEEP_MAX.
     #[serde(default = "one")]
     pub keep_versions: u32,
+    /// (0.2.0-dev.32.17) "Remove replaced versions" (Settings > Mods & profiles > Library): when an update or an import
+    /// replaces a mod's version in a profile, the version it left goes from the Library once nothing uses it, by Clean
+    /// up's rule (kiln_manage::replaced; a version `keepVersions` keeps for a roll back stays). Off by default: the
+    /// Library keeps every version until Clean up, as before.
+    #[serde(default)]
+    pub remove_replaced_versions: bool,
     /// The launcher's language (Settings, Language; launcher/src/i18n): absent or "system" = the system's languages,
     /// else a tag ("zh-CN"). Only the page reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,6 +159,7 @@ impl Default for LauncherSettings {
             mod_folder_notes: true,
             mod_updates_daily: false,
             keep_versions: kiln_manage::kept::KEEP_DEFAULT,
+            remove_replaced_versions: false,
             language: None,
             preview: Vec::new(),
             crucible_stats: true,
@@ -1402,5 +1409,26 @@ mod locale_tests {
         assert!(s.tray_on_close && !s.desktop_notifications);
         let back = serde_json::to_value(&s).unwrap();
         assert_eq!((back["trayOnClose"].as_bool(), back["desktopNotifications"].as_bool()), (Some(true), Some(false)));
+    }
+
+    /// (0.2.0-dev.32.17) "Remove replaced versions": off in a file from before it and by default; a save writes it under
+    /// the key kiln-manage reads at an update (kiln_manage::replaced::SETTING), and the next read keeps it.
+    #[test]
+    fn remove_replaced_versions_is_off_until_turned_on_and_a_save_keeps_it_for_the_updates() {
+        let s: LauncherSettings = serde_json::from_str(r#"{"savesKeep": 3, "keepVersions": 0}"#).unwrap();
+        assert!(!s.remove_replaced_versions && !LauncherSettings::default().remove_replaced_versions);
+        let dir = std::env::temp_dir().join(format!("kiln-remove-replaced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dirs = kiln_manage::paths::DataDirs::at(dir.clone());
+        kiln_manage::util::write_json_atomic(&dirs.settings(), &s).unwrap();
+        assert!(!kiln_manage::replaced::enabled(&dirs));
+        let on = LauncherSettings { remove_replaced_versions: true, ..s };
+        kiln_manage::util::write_json_atomic(&dirs.settings(), &on).unwrap();
+        assert!(kiln_manage::replaced::enabled(&dirs));
+        let back: LauncherSettings = serde_json::from_slice(&std::fs::read(dirs.settings()).unwrap()).unwrap();
+        assert!(back.remove_replaced_versions && back.keep_versions == 0);
+        assert_eq!(serde_json::to_value(&back).unwrap()[kiln_manage::replaced::SETTING], serde_json::json!(true));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

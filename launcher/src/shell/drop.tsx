@@ -15,7 +15,7 @@ import { Banner, Button, KeyValue, Modal, Skeleton, Toggle, errorText, runTask, 
 import { useInstallPrompt } from "./firstRun";
 import { detailsAction, leftOutLine, names as nameList, staysIfDetails, summarize, usePickProfile } from "./importResult";
 import { notifyActivation, notifyAdd } from "./notices";
-import { addTitle } from "./addWords";
+import { addTitle, goneBefore, removedLine } from "./addWords";
 import { t, useT } from "../i18n";
 import { useCrucibleUi } from "../crucible/state";
 
@@ -74,7 +74,11 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
         const m = p.mods[c.kind].find((m) => m.id === c.after.id);
         return c.before ? !m || m.version !== c.before.version || m.hash !== c.before.hash || m.enabled !== c.before.enabled : !!m;
       });
-      if (kept.length) { toast.info(t("shell.drop.undoKept"), t("shell.drop.undoKeptDetail", { count: kept.length })); return; }
+      // (0.2.0-dev.32.17) an update whose old version "Remove replaced versions" took out of the Library stays updated
+      const gone = goneBefore(r).filter((c) => kept.includes(c)).length;
+      const later = kept.length - gone;
+      if (later) { toast.info(t("shell.drop.undoKept"), [t("shell.drop.undoKeptDetail", { count: later }), gone ? t("shell.drop.undoGone", { count: gone }) : ""].filter(Boolean).join(" ")); return; }
+      if (gone) { toast.info(t("shell.drop.undoGone", { count: gone })); return; }
       // new entries leave the profile; one that replaced another version (or was switched on) goes back to that
       toast.ok(r.changes.every((c) => !c.before) ? t("shell.catalogInstall.removed", { name: names(r.added) }) : t("shell.drop.undone"));
     } catch (e) { toast.error(e, t("shell.catalogInstall.undoFailed")); }
@@ -154,6 +158,7 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
         r.missing.length ? t("shell.catalogInstall.needs", { list: r.missing.map((m) => m.id).join(", ") }) : "",
         r.resumed ? t("shell.drop.resumed") : "",
         r.running ? t("shell.catalogInstall.nextStart") : "",
+        removedLine(r),
         leftOutLine(sum) ?? "",
       ].filter(Boolean).join(" ");
       const d = detail(t("shell.drop.headingAddedOn"));

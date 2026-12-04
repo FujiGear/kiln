@@ -749,11 +749,11 @@ fn is_lock_name(name: &str) -> bool {
     name.to_lowercase().ends_with(".lock")
 }
 
-/// The lock files at the top of a data folder: `quick.lock` and [`LOCK`], by their exact names. Any other `*.lock`
+/// The lock files at the top of a data folder: `quick.lock`, `library-usage.lock` and [`LOCK`], by exact name. Any other `*.lock`
 /// there is an entry the launcher does not know (copied, kept). Inside `nexus/` every `*.lock` is a lock file, and so is
 /// every file of the save backups' lock folder ([`is_lock_folder`]).
 pub fn is_top_lock(name: &str, style: PathStyle) -> bool {
-    style.same_name(name, "quick.lock") || style.same_name(name, LOCK)
+    style.same_name(name, "quick.lock") || style.same_name(name, "library-usage.lock") || style.same_name(name, LOCK)
 }
 
 /// (0.2.0-dev.32.8) The save backups' lock folder at the top of a data folder: `saves::backup_lock` takes

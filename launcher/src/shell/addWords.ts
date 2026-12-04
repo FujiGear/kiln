@@ -3,7 +3,7 @@
 // Deck), with both versions where the toast has room ("Updated Night Owl: 1.2.0 → 1.3.0"). The same version again (a
 // re-add, or a mod switched back on) says what it said before. The report's `changes` hold what the profile had
 // (kiln_manage::quick::merge: `before`), so this needs nothing new from the backend.
-import type { AddedMod, AddReport } from "../api/commands";
+import type { AddedMod, AddReport, ProfileChange } from "../api/commands";
 import { t } from "../i18n";
 import { names } from "./importResult";
 
@@ -60,4 +60,18 @@ export function deckAddTitle(r: Pick<AddReport, "added" | "changes">): string {
   if (!s.updated.length) return t("deck.addMods.addedMany", { count: r.added.length });
   if (!s.added.length) return t("deck.addMods.updatedMany", { count: s.updated.length });
   return t("deck.addMods.addedAndUpdated", { added: s.added.length, updated: s.updated.length });
+}
+
+/** (0.2.0-dev.32.17) The changes whose earlier version "Remove replaced versions" took out of the Library
+ *  (`removedFromLibrary`; kiln_manage::replaced): their Undo leaves the new version, since a profile never names a
+ *  version the Library lacks (kiln_manage::quick::revert). */
+export function goneBefore(r: Pick<AddReport, "changes" | "removedFromLibrary">): ProfileChange[] {
+  const gone = r.removedFromLibrary ?? [];
+  return r.changes.filter((c) => c.before && gone.some((m) => m.kind === c.kind && m.id === c.before!.id && m.version === c.before!.version && m.hash === c.before!.hash));
+}
+
+/** (0.2.0-dev.32.17) The toast's line for the earlier versions an add removed from the Library ("" when none). */
+export function removedLine(r: Pick<AddReport, "removedFromLibrary">): string {
+  const n = r.removedFromLibrary?.length ?? 0;
+  return n ? t("shell.drop.oldRemoved", { count: n }) : "";
 }

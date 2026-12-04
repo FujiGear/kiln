@@ -3133,6 +3133,7 @@
       "savesKeepHint": "게임별.",
       "keepVersions": "보관할 이전 버전 수",
       "keepVersionsHint": "모드별로, 업데이트할 때 이전 버전과 그때의 설정을 보관해 모드 메뉴의 되돌리기에 씁니다. 0이면 보관하지 않습니다.",
+      "removeReplaced": "교체된 버전 제거",
       "addToActive": "새 모드 켜기",
       "addToActiveHint": "끌어다 놓은 모드는 다음 플레이부터 켜집니다. 꺼짐: 꺼진 상태로 목록에 들어갑니다.",
       "folderNotes": "모드 폴더 알림 표시",
@@ -3434,6 +3435,8 @@
     "typeToConfirm": "모드 이름을 입력해서 제거",
     "typeToConfirmHint": "꺼짐: 제거를 한 번 누르면 모드가 제거됩니다. 제거(Kiln), 프로필, 서버, 백업은 항상 확인을 묻습니다.",
     "rows": {
+      "removeReplaced": "업데이트로 모드가 교체되면 이전 버전을 라이브러리에서 제거합니다.",
+      "removeReplacedMore": "어떤 프로필에서도 사용하지 않고 롤백용으로 보관하지 않는 버전만 삭제합니다. 이번 업데이트로 보관 개수를 초과한 이전 롤백 사본도 삭제합니다. 끄면 이전 버전은 정리할 때까지 남습니다.",
       "steamcmd": "전용 서버를 설치하고 업데이트합니다.",
       "steamcmdMore": "프로그램 또는 그 프로그램이 있는 폴더입니다. Windows에서는 steamcmd.exe, Linux에서는 steamcmd.sh 또는 steamcmd입니다. 저장할 때 런처가 확인하며 다른 것은 실행하지 않습니다. 런처에서만 설정할 수 있습니다. 서버의 웹 패널에는 표시되지만 바꿀 수는 없습니다. 비워 두면 PATH의 steamcmd를 씁니다.",
       "trayKeep": "창을 닫으면 Kiln이 트레이에 숨습니다. 종료는 아이콘에서 합니다.",
@@ -4198,6 +4201,8 @@
     "drop": {
       "undoKept": "실행 취소 후 이후 변경은 유지됨",
       "undoKeptDetail.other": "이번 추가 이후 모드 {count}개가 바뀌었습니다.",
+      "oldRemoved.other": "이전 버전 {count}개를 라이브러리에서 제거했습니다. 실행 취소로 복원할 수 없습니다.",
+      "undoGone.other": "모드 {count}개는 업데이트된 상태로 남습니다: 이전 버전이 더 이상 라이브러리에 없습니다.",
       "undone": "실행 취소함",
       "updatedFromTo": "{name} 업데이트: {from} → {to}",
       "addedAndUpdated": "{added} 추가, {updated} 업데이트",

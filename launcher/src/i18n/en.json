@@ -4156,6 +4156,7 @@
       "savesKeepHint": "Per game.",
       "keepVersions": "Earlier versions to keep",
       "keepVersionsHint": "Per mod, at an update: its earlier version and the settings it had, for Roll back in its menu. 0 keeps none.",
+      "removeReplaced": "Remove replaced versions",
       "addToActive": "Switch new mods on",
       "addToActiveHint": "A dropped mod is on at the next Play. Off: it joins the list switched off.",
       "folderNotes": "Show notes about mod folders",
@@ -4551,6 +4552,8 @@
       "developer": "Developer"
     },
     "rows": {
+      "removeReplaced": "When an update replaces a mod, remove the old version from the Library.",
+      "removeReplacedMore": "Only when no profile uses that version and it is not kept for Roll back. This update also removes older roll-back copies pushed past the number to keep. Off: old versions stay until Clean up.",
       "languageLauncher": "The launcher's own texts. Applies at once.",
       "languageGame": "Kiln's own menus and messages in the game.",
       "fire": "The fire on Play. Off: a plain Play button.",
@@ -5490,6 +5493,10 @@
       "undoKept": "Undo kept later changes",
       "undoKeptDetail.one": "{count} mod was changed since this add.",
       "undoKeptDetail.other": "{count} mods were changed since this add.",
+      "oldRemoved.one": "Removed the old version from your Library. Undo cannot restore it.",
+      "oldRemoved.other": "Removed {count} old versions from your Library. Undo cannot restore them.",
+      "undoGone.one": "{count} mod stays updated: its old version is no longer in your Library.",
+      "undoGone.other": "{count} mods stay updated: their old versions are no longer in your Library.",
       "undone": "Undone",
       "updatedFromTo": "Updated {name}: {from} → {to}",
       "addedAndUpdated": "Added {added}, updated {updated}",

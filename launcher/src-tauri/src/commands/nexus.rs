@@ -253,6 +253,7 @@ fn run_install(app: &AppHandle, game: kiln_manage::game::GameInstall, req: Insta
         let cat = the_catalog()?;
         launcher_log("nexus", &format!("installing mod {} file {} ({})", req.mod_id, req.file_id, req.source));
         let r = install::install(&cat, &dirs()?, &game, &req, None, p)?;
+        super::library::log_replaced("nexus_install", &r.add);
         if r.add.applied {
             super::profile::emit_status_later(a, game_id);
         }

@@ -77,3 +77,64 @@ test.describe("deck", () => {
     await expect(page.locator(".deck-toast")).not.toContainText("Added Lantern Glow");
   });
 });
+
+/** Supply the real backend's irreversible-removal outcome; the browser mock does not delete Library versions. */
+async function planRemovedUpdate(page: Page, command: string, expiredOnly = false) {
+  await page.evaluate(async ({ command, expiredOnly }) => {
+    const api = await import("/src/api/commands.ts");
+    const { useTasks } = await import("/src/ui/TaskProgress.tsx");
+    const profile = await api.profileGet("ember-run");
+    const prior = structuredClone(profile);
+    const before = profile.mods.kiln.find((m) => m.id === "more-hotbars")!;
+    const after = { ...before, version: "2.2.0", hash: "new-build" };
+    profile.mods.kiln = profile.mods.kiln.map((m) => m.id === after.id ? after : m);
+    const result = {
+      import: { imported: [], existing: [], skipped: [], notes: [], names: {} },
+      profileId: profile.id, profileName: profile.name, created: false,
+      added: [{ ...after, kind: "kiln", name: "More Hotbars" }], already: [],
+      changes: [{ kind: "kiln", before, after }], applied: true, running: false,
+      activation: null, missing: [], modpacks: [], resumed: false, libraryOnly: null, notices: [],
+      removedFromLibrary: [{ ...before, ...(expiredOnly ? { version: "1.9.0", hash: "expired-build" } : {}), kind: "kiln", name: "More Hotbars" }], notRemoved: [],
+    };
+    const mock = (window as unknown as { __kilnMock: { planCommand: (name: string, plan: unknown) => void } }).__kilnMock;
+    mock.planCommand(command, { result: "removed-update" });
+    mock.planCommand("profile_revert", { result: expiredOnly ? prior : profile });
+    useTasks.getState().upsert({ id: "removed-update", kind: command, title: "Update", state: "done", progress: 1,
+      message: null, started: "2026-12-04T00:00:00Z", finished: "2026-12-04T00:00:01Z",
+      result: command === "library_add" ? result : { modId: "310", name: "More Hotbars", add: result, requirements: [] } });
+  }, { command, expiredOnly });
+}
+
+test("a removed version warns before Undo, and Undo plainly says the update stays", async ({ page }) => {
+  await desktop(page);
+  await planRemovedUpdate(page, "library_add");
+  await drop(page, "more-hotbars-2.2.0.zip");
+  const done = toastWith(page, "Updated More Hotbars: 2.1.0 → 2.2.0");
+  await expect(done).toContainText("Undo cannot restore it.");
+  await done.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".k-toast").filter({ hasText: "1 mod stays updated: its old version is no longer in your Library." })).toBeVisible();
+});
+
+test("Deck Nexus update warns before offering Undo when its old version was removed", async ({ page }) => {
+  await page.goto("/?deck=steamdeck#/");
+  await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
+  await planRemovedUpdate(page, "nexus_link_install");
+  await page.evaluate(() => (window as unknown as { __kilnNexusMock: { nxm: (url: string) => void } }).__kilnNexusMock
+    .nxm(`nxm://enshrouded/mods/310/files/1001?key=fixture&expires=${Math.floor(Date.now() / 1000) + 3600}`));
+  const done = page.getByRole("dialog", { name: "Added More Hotbars" });
+  await expect(done).toBeVisible();
+  await expect(done).toContainText("Undo cannot restore it.");
+  await expect(done.getByRole("button", { name: "Undo" })).toBeVisible();
+});
+
+
+test("sweeping an older rollback copy still lets Undo restore the kept version", async ({ page }) => {
+  await desktop(page);
+  await planRemovedUpdate(page, "library_add", true);
+  await drop(page, "more-hotbars-2.2.0.zip");
+  const done = toastWith(page, "Updated More Hotbars: 2.1.0 → 2.2.0");
+  await expect(done).toContainText("Removed the old version from your Library. Undo cannot restore it.");
+  await done.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".k-toast").filter({ hasText: "Undone" })).toBeVisible();
+  await expect(page.locator(".k-toast").filter({ hasText: "mod stays updated" })).toHaveCount(0);
+});

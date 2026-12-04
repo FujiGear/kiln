@@ -77,3 +77,22 @@ test("Settings keeps the count of earlier versions", async ({ page }) => {
   await input.blur();
   await expect.poll(async () => (await api<{ keepVersions?: number }>(page, "appSettingsGet")).keepVersions).toBe(3);
 });
+
+// (0.2.0-dev.32.17) "Remove replaced versions" (kiln_manage::replaced): a switch in the Library card under Earlier
+// versions to keep, off by default; turned on, the launcher's settings keep it.
+test("Settings has Remove replaced versions in the Library card, off until turned on", async ({ page }) => {
+  await open(page, "/settings/mods");
+  const toggle = page.getByRole("switch", { name: "Remove replaced versions" });
+  await expect(toggle).not.toBeChecked({ timeout: 10_000 });
+  const card = page.locator("#library");
+  await expect(card.locator('[data-setting="removeReplaced"]')).toContainText("When an update replaces a mod, remove the old version from the Library.");
+  expect((await api<{ removeReplacedVersions?: boolean }>(page, "appSettingsGet")).removeReplacedVersions).toBe(false);
+  // the input is drawn as a track: click its card, as updates.spec.ts does
+  await page.locator(".k-toggle", { has: toggle }).click();
+  await expect(toggle).toBeChecked();
+  await expect.poll(async () => (await api<{ removeReplacedVersions?: boolean }>(page, "appSettingsGet")).removeReplacedVersions).toBe(true);
+  expect((await api<{ keepVersions?: number }>(page, "appSettingsGet")).keepVersions).toBe(1);
+  await page.locator(".k-st-rail input").fill("remove replaced");
+  await expect(page.locator('[data-setting="removeReplaced"]')).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Remove replaced versions" })).toBeChecked();
+});

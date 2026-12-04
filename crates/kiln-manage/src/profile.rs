@@ -855,6 +855,7 @@ pub fn create(dirs: &DataDirs, name: &str, copy_from: Option<&str>) -> Result<Pr
         return Err(Error::invalid("a profile needs a name of at most 128 characters"));
     }
     let _one = one_at_a_time();
+    let _references = references_lock(dirs)?;
     // Rootless game pointers fall back to the local ID when no activation record exists. Do not make a foreign
     // pointer look local just by creating its meta.json. Rooted pointers already distinguish same-ID profiles;
     // existing local IDs are excluded independently below, so no ownership guess is needed here.
@@ -917,9 +918,19 @@ fn created_now() -> String {
 /// A save reads, compares and writes a profile, and a delete or a create changes which profile an id names: one at a
 /// time in this process, so a save that read a profile before it was deleted and made again never writes after that.
 /// Two processes on one data folder (two launchers, or a launcher and kilnctl) are not ordered by this.
-fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Serializes reference snapshots/deletion with profile writes across launcher/kilnctl processes.
+/// Always acquire after `one_at_a_time`, and after the kept lock when a kept transaction is involved.
+pub(crate) fn references_lock(dirs: &DataDirs) -> Result<crate::util::LockedFile> {
+    std::fs::create_dir_all(&dirs.root)?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true)
+        .open(dirs.root.join("library-usage.lock"))?;
+    f.lock()?;
+    Ok(crate::util::LockedFile(f))
 }
 
 /// Saves meta.json (generation + 1). Conflict when `profile.generation` is not the stored generation, or `created` is not
@@ -927,6 +938,7 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 pub fn save(dirs: &DataDirs, profile: &Profile) -> Result<Profile> {
     check_profile(profile)?;
     let _one = one_at_a_time();
+    let _references = references_lock(dirs)?;
     let stored = get(dirs, &profile.id)?;
     // another profile under the same id: the one this save was made from was deleted and made again meanwhile (its
     // generation may well be the same), so nothing of it is written over the new one
@@ -941,6 +953,22 @@ pub fn save(dirs: &DataDirs, profile: &Profile) -> Result<Profile> {
             ErrorCode::Conflict,
             format!("profile {} changed meanwhile (generation {} on disk, {} here); reload it", profile.id, stored.generation, profile.generation),
         ));
+    }
+    // Automatic removal uses this same mutex from its usage snapshot through deletion. A UI or pack action
+    // that waited with an old selection must not add a now-missing reference afterwards. Existing missing
+    // entries remain saveable (for example, changing a profile's name still works).
+    if crate::replaced::enabled(dirs) {
+        for kind in ModKind::ALL {
+            for m in profile.mods.list(kind) {
+                if !stored.mods.list(kind).iter().any(|old| old.id == m.id && old.version == m.version && old.hash == m.hash) {
+                    let r = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+                    if crate::library::record(dirs, &r).is_err() {
+                        return Err(Error::new(ErrorCode::Conflict, format!(
+                            "{} {} is no longer in the Library. Reload the profile before changing its versions.", m.id, m.version)));
+                    }
+                }
+            }
+        }
     }
     #[cfg(test)]
     save_pause(&dirs.root);
@@ -961,6 +989,7 @@ pub fn save(dirs: &DataDirs, profile: &Profile) -> Result<Profile> {
 /// Moves the profile folder to `<data>/backups/profiles/<id>-<ts>/`.
 pub fn delete(dirs: &DataDirs, id: &str) -> Result<()> {
     let _one = one_at_a_time();
+    let _references = references_lock(dirs)?;
     get(dirs, id)?;
     let base = format!("{id}-{}", ts_compact(crate::util::now_unix()));
     let mut to = dirs.backups().join("profiles").join(&base);

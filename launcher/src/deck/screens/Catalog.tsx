@@ -10,6 +10,7 @@ import * as api from "../../api/commands";
 import * as nx from "../../api/nexus";
 import type { CatalogFilter, CatalogMod, CatalogSort, InstallReport } from "../../api/nexus";
 import { offered, useCatalogInstall, useNexusAccount, useNxmLinks } from "../../shell/catalogInstall";
+import { removedLine } from "../../shell/addWords";
 import { toast } from "../../ui";
 import type { DeckAction } from "../layers";
 import { DeckButton, Dialog, Row, Screen, Word } from "../ui";
@@ -159,7 +160,9 @@ export function AddedDialog({ report, onClose, onGet }: { report: InstallReport;
         <DeckButton id="added-ok" primary autoFocus onClick={onClose}>{t("common.ok")}</DeckButton>
         {report.add.changes.length > 0 && <DeckButton id="added-undo" onClick={() => { void undo(report); onClose(); }}>{t("common.undo")}</DeckButton>}
         {need.map((q) => <DeckButton key={q.modId} id={`added-get-${q.modId}`} onClick={() => onGet(q.modId)}>{t("deck.catalog.get", { name: q.name })}</DeckButton>)}
-      </>} />
+      </>}>
+      {removedLine(report.add) && <p>{removedLine(report.add)}</p>}
+    </Dialog>
   );
 }
 

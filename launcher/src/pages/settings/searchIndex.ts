@@ -168,6 +168,9 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   add("mods", "library", "library", t("librarySettings.title"), t("librarySettings.sub"),
     join(t("librarySettings.hint"), t("librarySettings.cleanUp"), t("librarySettings.dataFolder"), t("librarySettings.keptVersions")), ["data folder", "disk", "storage"]);
   add("mods", "library", "keepVersions", t("settings.launcher.keepVersions"), t("settings.rows.keepVersions"), textOr("settings.rows.keepVersionsMore", "settings.launcher.keepVersionsHint"), ["roll back", "rollback"]);
+  // (0.2.0-dev.32.17) kiln_manage::replaced
+  add("mods", "library", "removeReplaced", t("settings.launcher.removeReplaced"), t("settings.rows.removeReplaced"), t("settings.rows.removeReplacedMore"),
+    ["update", "old version", "clean up", "library", "versions"]);
 
   // Game & Kiln
   add("game", "games", "games.list", t("settings.games.title"), t("settings.rows.games"), t("settings.games.forgetMessage"), [t("settings.games.detect"), t("settings.games.forget"), "Steam", "install"]);

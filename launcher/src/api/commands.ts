@@ -210,6 +210,10 @@ export interface LauncherSettings {
   /** (dev.29) "Earlier versions to keep": how many earlier versions of a mod an update keeps for a roll back, with
    *  their settings (0 to KEEP_MAX; default 1; absent from an older backend). */
   keepVersions?: number;
+  /** (0.2.0-dev.32.17) "Remove replaced versions" (Settings > Mods & profiles > Library): when an update or an import
+   *  replaces a mod's version in a profile, the version it left goes from the Library once nothing uses it (Clean up's
+   *  rule; a version `keepVersions` keeps for a roll back stays; kiln_manage::replaced). Default off; absent: off. */
+  removeReplacedVersions?: boolean;
   /** The launcher's language (Settings, Language; src/i18n): "system" or absent = the system's, else a tag ("zh-CN"). */
   language?: string | null;
   /** (dev.29) Previews of unfinished features, set by hand in settings.json; kept as it is by every save. */
@@ -909,6 +913,12 @@ export interface AddReport {
    *  replaced (Kiln reads the two as one mod), a second copy of the same proxy DLL switched off, an XHL-Core build kept.
    *  Shown until closed, with the add (shell/notices.ts notifyAdd). */
   notices: string[];
+  /** (0.2.0-dev.32.17) "Remove replaced versions" on: the earlier versions this add removed from the Library (the ones it
+   *  replaced, and kept ones it pushed out, that nothing uses any more). Absent from an older backend. */
+  removedFromLibrary?: AddedMod[];
+  /** (0.2.0-dev.32.17) The earlier versions it could not remove now, with the reason; they stay in the Library and
+   *  `notices` says so. */
+  notRemoved?: { entry: AddedMod; reason: string }[];
 }
 // kiln lint: schema/lint-report.schema.json
 export type LintSeverity = "error" | "warning" | "info" | "hint";

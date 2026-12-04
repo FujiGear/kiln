@@ -356,6 +356,14 @@ pub struct AddReport {
     /// takes them for one mod), a second copy of the same DLL switched off, an XHL-Core build kept.
     #[serde(default)]
     pub notices: Vec<String>,
+    /// (0.2.0-dev.32.17) "Remove replaced versions" on ([`crate::replaced`]): the earlier versions this add removed from
+    /// the Library (the ones it replaced and kept copies this update pushed past retention, once unused).
+    #[serde(default)]
+    pub removed_from_library: Vec<AddedMod>,
+    /// (0.2.0-dev.32.17) The earlier versions it could not remove now, with the reason; they stay in the Library, and
+    /// `notices` says so.
+    #[serde(default)]
+    pub not_removed: Vec<crate::replaced::NotRemoved>,
 }
 
 /// The profile [`add`] puts mods into.
@@ -1036,6 +1044,8 @@ fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs:
     };
     let (missing, added) = details().map_err(|e| if target.created { cleanup_created(dirs, install, &p.id, e) } else { e })?;
     progress.report(None, &format!("adding to {}", p.name));
+    // "Remove replaced versions" (crate::replaced): the replaced versions and kept copies before this update
+    let replaced = crate::replaced::Watch::start(dirs, &changes);
     // another version of a mod in the profile: the one it replaced is kept for a roll back, with its settings as its
     // game-folder copy holds them now (before the placement below carries them over), unless Settings keeps none. One
     // transaction with the profile save (kept::prepare): committed when the save is done, undone when it is not.
@@ -1072,6 +1082,15 @@ fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs:
                 return Err(Error { message: format!("could not apply the added mods: {}", e.message), ..e });
             }
         }
+    }
+    // the profile is saved and (with the game closed) in the game: what nothing uses of the versions left goes, by Clean
+    // up's rule; what cannot go stays, said in the notices, and the add stands
+    if let Some(w) = replaced {
+        progress.report(None, "removing the replaced versions from the Library");
+        let out = w.finish(dirs, running);
+        report.removed_from_library = out.removed;
+        report.not_removed = out.not_removed;
+        report.notices.extend(out.notices);
     }
     report.missing = missing;
     report.added = added;
@@ -1110,8 +1129,10 @@ pub fn add_to_profile_with(dirs: &DataDirs, install: &GameInstall, profile_id: &
 }
 
 /// Undoes an add: each changed entry goes back to what it was (removed when it was new), newest change first. An entry
-/// changed since (another version now) is left as it is. Saves the profile when anything went back; the caller writes
-/// the game's profile.json again (as after any profile save).
+/// changed since (another version now) is left as it is, and so is one whose version before is no longer in the Library
+/// (0.2.0-dev.32.17: "Remove replaced versions" or Clean up removed it; the profile never names a version the Library
+/// lacks). Saves the profile when anything went back; the caller writes the game's profile.json again (as after any
+/// profile save).
 pub fn revert(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange]) -> Result<Profile> {
     let _lock = lock(dirs)?;
     revert_unlocked(dirs, profile_id, changes)
@@ -1125,6 +1146,12 @@ fn revert_unlocked(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange])
         let list = mods_of(&mut p.mods, c.kind);
         let Some(i) = list.iter().position(|m| m.id == c.after.id) else { continue };
         if list[i] != c.after {
+            continue;
+        }
+        // the version before is gone from the Library: the entry stays as it is
+        if let Some(b) = c.before.as_ref().filter(|b| b.version != c.after.version || b.hash != c.after.hash)
+            && library::record(dirs, &LibraryRef { kind: c.kind, id: b.id.clone(), version: b.version.clone(), hash: b.hash.clone() }).is_err()
+        {
             continue;
         }
         match &c.before {

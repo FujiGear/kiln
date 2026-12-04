@@ -15,6 +15,7 @@ import * as nx from "../api/nexus";
 import type { CatalogFile, InstallReport, NexusAccount } from "../api/nexus";
 import { runTask, toast } from "../ui";
 import { notifyAdd } from "./notices";
+import { goneBefore, removedLine } from "./addWords";
 import { t } from "../i18n";
 
 export const useNexusAccount = () => useQuery({ queryKey: nx.nk.account, queryFn: nx.nexusAccount, staleTime: 60_000, retry: false, enabled: useNexusEnabled() });
@@ -54,10 +55,13 @@ export function useCatalogInstall() {
 
   const undo = async (r: InstallReport) => {
     if (!r.add.profileId || !r.add.changes.length) return;
+    // (0.2.0-dev.32.17) an update whose old version "Remove replaced versions" took out of the Library stays updated
+    const gone = goneBefore(r.add).length;
     try {
       await api.profileRevert(r.add.profileId, r.add.changes);
       refresh(r);
-      toast.ok(t("shell.catalogInstall.removed", { name: r.name }));
+      if (gone) toast.info(t("shell.drop.undoGone", { count: gone }));
+      else toast.ok(t("shell.catalogInstall.removed", { name: r.name }));
     } catch (e) { toast.error(e, t("shell.catalogInstall.undoFailed")); }
   };
 
@@ -108,6 +112,7 @@ export function useReportToast() {
       need.length ? t("shell.catalogInstall.needs", { list: need.map((q) => q.name).join(", ") })
         : r.add.missing.length ? t("shell.catalogInstall.needs", { list: r.add.missing.map((m) => m.id).join(", ") }) : "",
       r.add.running ? t("shell.catalogInstall.nextStart") : "",
+      removedLine(r.add),
       !r.add.profileId && (r.add.import.imported.length || r.add.import.existing.length) ? t("shell.catalogInstall.noProfile") : "",
     ].filter(Boolean).join(" ");
     const actions = [

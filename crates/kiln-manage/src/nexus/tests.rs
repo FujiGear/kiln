@@ -462,6 +462,33 @@ fn an_nxm_download_is_checked_added_to_the_profile_recorded_and_undoable() {
 
 /// A mod whose Nexus Mods versions do not follow its manifest's (the page says 1.0 and 1.1, the manifest 1.4.2): the
 /// Library's versions say nothing about the page's, so a newer upload stays an update.
+/// (0.2.0-dev.32.17) "Remove replaced versions" on (crate::replaced): a Nexus install of a newer file replaces the mod in
+/// the profile and removes the version it replaced from the Library (nothing else uses it, keepVersions 0); off, both
+/// stay (the first install above).
+#[test]
+fn a_nexus_update_removes_the_replaced_version_with_the_setting_on() {
+    let (m, cat, t) = setup(Some(KEY));
+    let d = dirs(&t);
+    std::fs::create_dir_all(&d.root).unwrap();
+    std::fs::write(d.settings(), br#"{ "removeReplacedVersions": true, "keepVersions": 0 }"#).unwrap();
+    let v130: &[u8] = br#"{ "id": "lantern-glow", "name": "Lantern Glow", "version": "1.3.0", "apiVersion": "0.2", "entryAssembly": "LanternGlow.dll", "side": "both" }"#;
+    serve_download(&m, "310", "1001", zip_of(&[("lantern-glow/kiln.mod.json", MANIFEST), ("lantern-glow/LanternGlow.dll", b"dll bytes")]),
+        &[("lantern-glow/kiln.mod.json", MANIFEST.len() as u64), ("lantern-glow/LanternGlow.dll", 9)], false);
+    serve_download(&m, "310", "1009", zip_of(&[("lantern-glow/kiln.mod.json", v130), ("lantern-glow/LanternGlow.dll", b"dll bytes 1.3")]),
+        &[("lantern-glow/kiln.mod.json", v130.len() as u64), ("lantern-glow/LanternGlow.dll", 13)], false);
+    let g = game(&t.0);
+    let req = |file: &str| InstallRequest { mod_id: "310".into(), file_id: file.into(), key: None, expires: None, source: "catalog".into() };
+    let first = install::install(&cat, &d, &g, &req("1001"), Some(false), &mut crate::task::NoProgress).unwrap();
+    assert!(first.add.removed_from_library.is_empty());
+    let up = install::install(&cat, &d, &g, &req("1009"), Some(false), &mut crate::task::NoProgress).unwrap();
+    assert_eq!(up.add.removed_from_library.iter().map(|x| (x.name.as_str(), x.version.as_str())).collect::<Vec<_>>(), [("Lantern Glow", "1.2.0")], "{:?}", up.add);
+    assert!(up.add.not_removed.is_empty(), "{:?}", up.add.notices);
+    let lib = crate::library::list(&d, None).unwrap();
+    assert_eq!(lib.iter().flat_map(|e| e.versions.iter().map(|v| v.version.as_str())).collect::<Vec<_>>(), ["1.3.0"]);
+    let p = crate::profile::get(&d, up.add.profile_id.as_deref().unwrap()).unwrap();
+    assert_eq!(p.mods.kiln.iter().map(|x| x.version.as_str()).collect::<Vec<_>>(), ["1.3.0"]);
+}
+
 #[test]
 fn a_mod_numbered_otherwise_on_nexus_keeps_its_update() {
     let (_m, cat, t) = setup(Some(KEY));

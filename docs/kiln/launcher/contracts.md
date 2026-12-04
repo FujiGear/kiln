@@ -179,7 +179,7 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   them). A folder with `.kiln-data-move.json` (`{format, id}`) is a move in progress: never an ordinary "use this one"
   or move target; only Choose folder after a broken pointer can recover a matching committed move, as above.
 - **Picked folder** (`data_folder::target_rule`): missing or empty (nothing, or only the pointer, the journal and file
-  record, `quick.lock`, `data-folder.lock`, the save backups' lock folder `save-locks/`, and in the default root the
+  record, `quick.lock`, `library-usage.lock`, `data-folder.lock`, the save backups' lock folder `save-locks/`, and in the default root the
   entry holding Kiln's state or settings folder):
   it becomes the data folder; a Kiln data folder: used as it is (no merge); anything else, and a volume root or mount
   point, gets the subfolder `Kiln` (Windows) or `kiln`, which must itself be missing, empty or a Kiln data folder. The
@@ -190,7 +190,7 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder, inside a game or server folder or Kiln's state or settings folder, a link, a file, a network path, not
   writable, too small, a path the game reads longer than 259 characters (Windows), a link or special file inside the data
   folder, a target that already holds an entry of a name the move would make there.
-- **Lock files** at the top of a data folder are `quick.lock` and `data-folder.lock`, by their names; inside `nexus/`
+- **Lock files** at the top of a data folder are `quick.lock`, `library-usage.lock` and `data-folder.lock`, by their names; inside `nexus/`
   every `*.lock`. Any other `*.lock` at the top is an entry the launcher does not know. (0.2.0-dev.32.8) The save
   backups' lock folder `save-locks/` (`data_folder::SAVE_LOCKS`, `is_lock_folder`: `saves` takes
   `save-locks/<sha256 of the game's id>`, an empty file per game, for every backup, restore and deletion of a backup)
@@ -1278,9 +1278,29 @@ Deactivate: move `profile.json` to `kiln/backups/profile-<ts>.json`, clear `[pro
    and the task fails; the library keeps what it imported.
 7. `missing`: what the added Kiln mods (non-optional `dependencies`, not `kiln`) and native mods (`requires`) need and
    the profile lacks (enabled, any version).
+8. (0.2.0-dev.32.17) With `removeReplacedVersions` on in `settings.json` (`kiln_manage::replaced`), after step 6: the
+   versions the add directly replaced (an entry of the same id in another version or build), plus copies of those
+   mods this update pushed past `keepVersions`, are removed from the Library when Clean up's rule (`library_unused`)
+   allows it. Copies still kept within the count are untouched; already-unused ordinary versions are not swept. Nothing may reference the version: no profile, saved pre-beta profile or known game's
+   profile file, and no roll back keeps it. Removal uses Clean up's checks (`library_remove_many`). `removedFromLibrary: AddedMod[]` lists what went;
+   `notRemoved: {entry: AddedMod, reason}[]` what could not (a game or a server that may read it running, a file in
+   use), each also one sentence in `notices`; the add never fails for it. While the game runs (`running`), nothing is
+   removed: each version left that no roll back keeps is in `notRemoved` ("The game is running."). The launcher logs both
+   lists to `launcher.log`. Off (the default), both lists are empty. The same holds for `library_add_to_profile`,
+   `found_add` into the active profile and `nexus_download` / `nexus_link_install` (their `add`).
+   Automatic removal reads reference files strictly (including staged `pack/undo.new`, registered local server
+   profile files and the kept index); an unreadable source, edited Library payload, hidden file or extra plugin file
+   holds removal with a notice (the identity hashes do not cover those extra files).
+   Lock order: quick.lock (the add), kiln-kept.lock, profile mutation mutex, library-usage.lock. Profile create/save/delete
+   share the last two; save rejects newly introduced missing Library entries while the setting is on. The automatic
+   path skips kept-index forgetting because it holds that lock and only deletes entries that are not kept.
+   Clean up's best-effort listing and explicit removal behavior are unchanged. "Use <version>", roll back/Undo,
+   DLL replacement, modpack installs and non-active-profile found-add bypass this automatic hook.
 Undo is `profile_revert(profileId, changes)`: each changed entry goes back (removed when it was new), newest first; an
-entry changed since is left alone; then `profile.json` is written again where the profile is active. An entry that goes
-back to another version is kept the same way (dev.29), and a kept version that comes back gets its settings back.
+entry changed since is left alone, and so is one whose version before is no longer in the Library (0.2.0-dev.32.17:
+removed by step 8 or by Clean up; the profile never names a version the Library lacks); then `profile.json` is written
+again where the profile is active. An entry that goes back to another version is kept the same way (dev.29), and a kept
+version that comes back gets its settings back.
 `profile_ensure_default(gameId)` is step 2 and 5 alone (Play runs it after it installed Kiln; it also turns the
 remembered profile back on, so a reinstall brings the player's profile back before any drop).
 
@@ -1709,7 +1729,10 @@ that may still run although its mod is off; [app.md](app.md) "Notices about mod 
 number (dev.29, default 1, 0 to 5: "Earlier versions to keep", how many of a mod's earlier versions an update keeps for a
 roll back with their settings; `app_settings_set` refuses more than 5 and trims what is kept to the new count; a
 launcher before dev.29 drops the field when it saves its settings, and dev.29 then keeps 1; [catalog.md](catalog.md)
-"Rolling back an update"), language?: string (dev.29: the launcher's language, "system" or absent = the system's,
+"Rolling back an update"), removeReplacedVersions: boolean (0.2.0-dev.32.17, default false: "Remove replaced versions";
+an add that replaces a mod's version removes the version it left from the Library once Clean up's rule allows it,
+`kiln_manage::replaced`, section 7 "Add a mod"; a launcher before 0.2.0-dev.32.17 drops the field when it saves its
+settings, which turns it off), language?: string (dev.29: the launcher's language, "system" or absent = the system's,
 else a tag such as "zh-CN"; [translating.md](../translating.md)), preview?: string[] (dev.29: previews of unfinished
 features by name, set by hand with the launcher closed and kept by every save; none is used in 0.2.0-dev.29.18 (the
 upscaler files are out of preview); left out while empty), steamcmdPath?: string (0.2.0-dev.31.31: Settings > Game & Kiln >
