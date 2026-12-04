@@ -1938,7 +1938,7 @@
       "version": "0.2.0-dev.31.4",
       "date": "2026-11-25",
       "title": "Crucible codes without a profile",
-      "summary": "Got a code and an empty local profile when no profile is loaded, and new profiles never take over another folder\u2019s profile.",
+      "summary": "Got a code and an empty local profile when no profile is loaded, and new profiles never take over another folder’s profile.",
       "patch": true,
       "features": [
         {
@@ -3496,7 +3496,7 @@
         },
         {
           "title": "A mod's gem stays itself",
-          "text": "A gem from a removed mod stays in your inventory or socket as a \"[Missing: \u2026]\" placeholder instead of turning into its base gem.",
+          "text": "A gem from a removed mod stays in your inventory or socket as a \"[Missing: …]\" placeholder instead of turning into its base gem.",
           "area": "content",
           "kind": "fix"
         },
