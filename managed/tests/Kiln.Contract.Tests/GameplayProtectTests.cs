@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Gameplay's protection additions (kiln.gameplay.protect, mod API 0.2.30) on fake native tables: the enums' values,
 // ProtectObject's checks and the struct it sends, handles, a mod's unload, KindOf, zone kinds, and the new events read
-// from the native event (and an older DLL's shorter one); with no kiln.gameplay.protect at all, player-state events still
-// come.
+// from the native event (and an older DLL's shorter one); with no kiln.gameplay.protect at all, or a client action filter
+// that throws, player-state events still come.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -360,7 +360,7 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
 
 /// <summary>No kiln.gameplay.protect (an older or unrecognised build): Kiln.Blocks' station filter asks Kiln.Gameplay
 /// whether anything denies Station, gets "nothing", and Kiln.Players' pump keeps posting player-state events (a fake
-/// kiln.playerstate table with one player who jumps).</summary>
+/// kiln.playerstate table with one player who jumps). The same with a client action filter that throws.</summary>
 [Collection("gameplay protect")]
 public sealed unsafe class PlayerStateWithoutProtectTests : FakeTableTest
 {
@@ -388,6 +388,18 @@ public sealed unsafe class PlayerStateWithoutProtectTests : FakeTableTest
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint FakeLocalPlayer() => 2;
+
+    private sealed class Broken(string action, bool onThrows, bool decideThrows) : ClientActionFilters.IFilter
+    {
+        public int Decided;
+        public string Action => action;
+        public bool On => onThrows ? throw new InvalidOperationException("broken filter") : true;
+        public bool Decide(uint entity, uint version, byte[] payload, bool canceled)
+        {
+            Decided++;
+            return decideThrows ? throw new InvalidOperationException("broken verdict") : true;
+        }
+    }
 
     private sealed class Intake : ClientActionDecisions.IIntake
     {
@@ -446,5 +458,38 @@ public sealed unsafe class PlayerStateWithoutProtectTests : FakeTableTest
         Assert.Equal(1, jumps);
         Assert.False(station.On);  // nothing denies Station and nobody listens: nothing is held
         Assert.DoesNotContain(Backend.Lines, l => l.Contains("service tick", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_filter_that_throws_is_logged_once_changes_nothing_and_stops_no_player_state_event()
+    {
+        var off = new Broken("inventoryTransferAction", onThrows: true, decideThrows: false);
+        var mute = new Broken("sortInventoryAction", onThrows: false, decideThrows: true);
+        var good = new Broken("sortInventoryAction", onThrows: false, decideThrows: false);
+        ClientActionFilters.Add(off);
+        ClientActionFilters.Add(mute);
+        ClientActionFilters.Add(good);
+        // a throwing On reads as off: its action is not held for it; the other filters' are
+        Assert.Equal(["sortInventoryAction"], ClientActionFilters.Wanted());
+        Assert.Equal(["sortInventoryAction"], ClientActionFilters.Wanted());
+        // it is not asked either; a throwing Decide keeps the verdict it was given, and the next filter still decides
+        Assert.False(ClientActionFilters.Decide("inventoryTransferAction", 2, 7, new byte[12], false));
+        Assert.Equal(0, off.Decided);
+        Assert.True(ClientActionFilters.Decide("sortInventoryAction", 2, 8, new byte[12], false));
+        Assert.Equal((1, 1), (mute.Decided, good.Decided));
+        Assert.True(ClientActionFilters.Decide("sortInventoryAction", 2, 9, new byte[12], false));
+        // logged once per filter
+        Assert.Single(Backend.Lines, l => l.Contains("(inventoryTransferAction) threw in On", StringComparison.Ordinal));
+        Assert.Single(Backend.Lines, l => l.Contains("(sortInventoryAction) threw in Decide", StringComparison.Ordinal));
+        // Kiln.Players' pump reads the filters every Pre and keeps posting player-state events
+        var jumps = 0;
+        using var sub = Events.On<PlayerJumpEvent>(_ => jumps++);
+        PlayerStateWatch.Start();
+        Step();  // the player's first state
+        _jump = 100;
+        Step();  // a jump
+        Assert.Equal(1, jumps);
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("service tick", StringComparison.Ordinal));
+        Assert.Single(Backend.Lines, l => l.Contains("(inventoryTransferAction) threw in On", StringComparison.Ordinal));
     }
 }
