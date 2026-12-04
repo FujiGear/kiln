@@ -10,7 +10,7 @@ texture of its own and draw images on planes in the world ([Render textures](#re
 | Layer | Where |
 |---|---|
 | C# | `managed/services/Kiln.Ui/Render.cs` (`RenderFrameEvent`, `RenderDraw`, `WorldDraw`, `RenderCamera`, `Render`), `RenderDispatch.cs`; outlines: `UiWorldOutline.cs` (`Ui.World`, `WorldOutline`, `OutlineOptions`) |
-| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v6: drawing and camera, outlines appended in 0.2.0-dev.30.3, game-style text in 0.2.0-dev.32.2, through-walls model shapes (v5) in 0.2.0-dev.32.14, `image_quad` and render textures (v6) in 0.2.0-dev.32.14), registered by `kiln-ui.dll` |
+| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v8: drawing and camera, outlines appended in 0.2.0-dev.30.3, game-style text in 0.2.0-dev.32.2, through-walls model shapes (v5) in 0.2.0-dev.32.14, `image_quad` and render textures (v6) in 0.2.0-dev.32.14, world faces (v7) in 0.2.0-dev.32.16, the GPU frame clock (v8) in 0.2.0-dev.32.17), registered by `kiln-ui.dll` |
 | Native | `native/services/ui/render.cpp`, projection `render_math.h`; outlines `outline.cpp`, `outline_core.h` |
 | Camera hook | `sigdb/symbols/client.d/render.json` (feature `render.camera`); RE: [../re/client-render.md](../re/client-render.md#the-camera) |
 | Outline hooks | `sigdb/symbols/client.d/outline.json` (feature `ui.world_outline`); RE: [../re/client-render.md](../re/client-render.md#highlight-groups-outlines) |
@@ -415,3 +415,45 @@ frame has none. One GPU draw a batch, up to 131,072 faces a frame. Check `Render
 with `RenderDraw.FillPolygon` in a `RenderFrameEvent` instead (untested against the scene). Faces tested against the
 scene's depth follow GreeneyeDS' Town Portals (MIT). C: `kiln.render` v7 `faces_*`. The whole guide:
 [services/world-faces.md](services/world-faces.md).
+
+## GPU frame clock (since 0.2.0-dev.32.17)
+The game's graphics device counts its frames: the one its renderer builds now, the last one it handed to the GPU and
+the last one the GPU finished. Before it reuses a frame slot it waits for that slot's last frame, so these numbers say
+exactly when the GPU is done with something a frame used. `Render.GpuFrames` reads them (`GpuFrameClock`: `Next`,
+`Submitted`, `Completed`, `FramesInFlight`, `IsFinished(frame)`); nothing is written, hooked or called. It is for mods
+that fill one of the game's own UI images themselves and reuse it, as a map that refills its tiles does:
+
+```csharp
+// each frame that draws the tile
+tile.LastUse = Render.GpuFrames.Next;
+// before refilling it with another part of the map
+var clock = Render.GpuFrames;
+if (clock.Available ? clock.IsFinished(tile.LastUse) : framesSinceLastUse > 3)  // no clock: a safe margin of your own
+    Refill(tile);
+```
+
+- `IsFinished(stamp)` is true once `Completed` reached the stamp: every GPU command of that frame has run. This replaces
+  a guess such as `FramesInFlight + 2` with the game's own fence-backed number.
+- **When a refilled image shows.** The game's image upload lands in the frame being built (`Next` at that time) and the
+  game orders the copy after all earlier GPU work, so the GPU never overwrites pixels an earlier frame still reads. Draws
+  recorded in earlier frames never see the new pixels; every draw recorded in that frame and later does. So do not draw
+  the image with its old meaning in the frame you refill it or after (stamp every frame that draws it). The upload
+  discards the image's old contents first: upload whole images (whole tiles).
+- **When the game runs out of upload memory.** If the game cannot get staging memory for an upload (its log says
+  `allocateDynamicUploadMemory ... failed`), the copy is queued anyway, with no source buffer, and the game reads that
+  buffer at the end of the frame with no check that Kiln found; expect a crash then (read from the game's code, not seen
+  at run time). Keep uploads whole and few per frame (a few tiles, not hundreds at once). Kiln itself never calls the
+  game's image upload: its own images go through its overlay's Vulkan code, so nothing of Kiln's can hit this.
+- `Available` false: the numbers are 0 and `Detail` says why: a server, the sigdb feature `render.gpu_frames` off on
+  this game build (all four supported client builds have it), the character preview's frame link not in (the clock
+  reaches the game's graphics device through the application that link sees; it adds no link of its own), no frame
+  drawn yet, or the device not as Kiln measured it (then the clock stays off for the session and the capability says
+  so). Check `Render.GpuFramesAvailable` (capability `render.gpu_frames`). Any thread; a few reads of game memory.
+- C: `kiln.render` v8 `gpu_frames(KilnRenderGpuFrames*)` (check `header.size >= offsetof(KilnRenderApi, gpu_frames) +
+  sizeof(void*)`). A Greeneye Loader mod reaches it through `kiln_greeneye_bridge`
+  ([engines/greeneye.md](engines/greeneye.md#reaching-kiln-from-a-greeneye-mod)).
+- Sources: `native/services/ui/gpu_frames.cpp`, `gpu_frames_core.h`; sigdb `client.d/gpu-frames.json` (probes on the
+  game's BeginFrame, EndFrame and device teardown capture the counters' offsets per build;
+  `tools/sigport/tests/test_gpu_frames.py` checks them on all four clients). Tests: `native/services/ui/tests/
+  gpu_frames_test.cpp` (the reads' order under a moving writer, every refusal), `managed/tests/Kiln.Ui.Tests/
+  GpuFramesTests.cs`. Not yet tried in a real game.

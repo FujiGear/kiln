@@ -66,6 +66,10 @@ void SetNote(NoteFn fn);
 void Stop(); // stop reload work; code and generated trampolines remain pinned for live mod threads
 std::vector<ModState> Describe();
 
+// kiln_greeneye_bridge (0.2.0-dev.32.17): whether `token` is a GreeneyeHost token handed to a mod, and that mod's id. Any
+// thread; takes only the token table's own lock.
+bool ModOfToken(const void* token, std::string* mod_id);
+
 // Test hooks for the conformance host: the GreeneyeHost functions, reachable without a mod.
 uint8_t* FindForTest(const char* pattern);
 void ReadForTest(const void* p, void* out, size_t n);

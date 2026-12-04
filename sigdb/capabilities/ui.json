@@ -927,6 +927,34 @@
       "confidence": "checked",
       "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
     },
+    "render.gpu_frames": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.render",
+          "ui.character_preview_backend"
+        ]
+      },
+      "api": [
+        "Render.GpuFrames",
+        "Render.GpuFramesAvailable",
+        "GpuFrameClock.IsFinished",
+        "kiln_render.h gpu_frames"
+      ],
+      "evidence": [
+        "native/services/ui/gpu_frames_core.h:122-156",
+        "native/services/ui/gpu_frames.cpp:137-154",
+        "native/services/ui/character_preview.cpp:668-669",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:96-104"
+      ],
+      "confidence": "checked",
+      "note": "the game's GPU frame clock (kiln.render v8, 0.2.0-dev.32.17): aligned reads of the graphics device's next/submitted/completed frame and frames in flight at sigdb's captured offsets, through the application the character preview's RecordFrame entry link sees (no link of its own; off without that link); never written, hooked or called. kiln-ui lowers it when the layout check, the link or a sample fails; Kiln.Ui without kiln.render v8"
+    },
     "render.draw": {
       "kind": "service-row",
       "sides": [

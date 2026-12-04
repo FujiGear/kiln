@@ -25,6 +25,7 @@
 #include "../../compat/compat.h"
 #include "../../compat/gate_owner.h"
 #include "kiln_hook.hpp"
+#include "bridge.h"
 #include "greeneye_internal.h"
 #include "greeneye_json.h"
 #include "own_off_greeneye.h"
@@ -451,6 +452,14 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(void*)) info->on_ready = &on_ready;
     info->on_unload = &on_unload;
     return KILN_OK;
+}
+
+// Kiln's way in for Greeneye mods (0.2.0-dev.32.17; kiln_greeneye.h, docs/kiln/engines/greeneye.md): a mod hands its own
+// GreeneyeHost token and gets the Kiln API and its Gate sub-owner greeneye:<id> (the owner its hook sites are recorded
+// under). Unknown tokens are refused. Any thread: the token table's lock, then gate_owner_of's, never both at once.
+extern "C" __declspec(dllexport) KilnResult KILN_CALL kiln_greeneye_bridge(const void* token, KilnGreeneyeBridge* out) {
+    using namespace kgreeneye;
+    return bridge::answer(token, out, H.api, &hot::ModOfToken, [](const std::string& id) { return gate_owner_of(id); });
 }
 
 // Conformance hooks for native/plugins/compat/tests (the host calls them through GetProcAddress): Greeneye's find and

@@ -169,6 +169,43 @@ see inactive leases, including callbacks that reenter their own detours. Failed 
 modules and trampolines their own threads may still use. The compatibility runtime stays mapped on plugin revoke.
 Direct native detours and mod-owned threads cannot be generically fault-wrapped; lifecycle and hot callbacks are guarded.
 
+## Reaching Kiln from a Greeneye mod
+
+Since 0.2.0-dev.32.17 a Greeneye mod can use Kiln's services without linking anything of Kiln's. `kiln-greeneye.dll`
+exports `kiln_greeneye_bridge` (`native/core/abi/kiln_greeneye.h`). The mod hands it its own `GreeneyeHost.token` and
+gets back the Kiln API (`KilnApi`, the table Kiln's own plugins get, whose `service` finds every Kiln service) and a
+Kiln owner of its own: `greeneye:<mod id>`, the mod's Gate sub-owner that its hook sites are already recorded under. So
+Kiln calls that belong to an owner (render textures, world faces and the like) are the mod's. GreeneyeHost itself does
+not change: it stays Greeneye Loader's API 2, and under Greeneye's own loader there is no `kiln-greeneye.dll`, so the
+lookup finds nothing and the mod keeps its own path.
+
+```c
+#include "kiln_greeneye.h"
+#include "services/kiln_render.h"
+
+// in GreeneyeModStart(host), or later on any thread
+HMODULE kg = GetModuleHandleA(KILN_GREENEYE_DLL);
+KilnGreeneyeBridgeFn bridge = kg ? (KilnGreeneyeBridgeFn)GetProcAddress(kg, KILN_GREENEYE_BRIDGE_EXPORT) : NULL;
+KilnGreeneyeBridge kiln = {sizeof kiln};
+const KilnRenderApi* render = NULL;
+if (bridge && bridge(host->token, &kiln) == KILN_OK)
+    render = (const KilnRenderApi*)kiln.api->service((KilnStr){KILN_RENDER_SERVICE, sizeof KILN_RENDER_SERVICE - 1}, 8);
+// render->gpu_frames: the game's GPU frame clock (../render.md "GPU frame clock")
+```
+
+- `KILN_OK`: `version` (`KILN_GREENEYE_BRIDGE_VERSION`, 1), `api` and `owner` are filled and `size` says how many bytes
+  were. Later versions append fields; the plugin never writes past the `size` the caller set.
+- `KILN_ERR_NOT_FOUND`: the token is not one kiln-greeneye handed a mod (each generation's token counts under hot
+  reload, and all of a mod's generations get the same owner). `KILN_ERR_INVALID_ARGUMENT`: no token, no struct or a
+  short one. `KILN_ERR_UNAVAILABLE`: no owner could be made. On an error `api` and `owner` stay 0.
+- Any thread, from `GreeneyeModStart` on. The result stays valid for the life of the process (the plugin is never
+  unloaded; the owner lives as long as it).
+
+The Worst Map Mod is the first user: its tiles are the game's own UI images, refilled in place, and kiln.render's GPU
+frame clock replaces its guessed wait (`framesInFlight + 2`) with the frame the GPU has finished. Tests:
+`native/plugins/greeneye/tests/bridge_test.cpp` (in `tests/run.sh`: the token table, every answer and refusal, nothing
+written past the caller's struct, adds during lookups under ThreadSanitizer). Not yet called by a real Greeneye mod.
+
 ## Manual test (real client)
 
 Greeneye mods are client mods. The Worst Map Mod (Nexus mod 220) is the first one to check, on native Windows:
