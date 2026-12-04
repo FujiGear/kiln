@@ -5578,8 +5578,42 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.18",
       "status": "next",
+      "title": "Protection, player events and ground search fixes",
+      "summary": "Kiln's base protection on servers now also applies to item moves, discards, container actions and Flame Altar actions. Mods keep getting player events on a game version Kiln does not know yet, the launcher no longer lists player view distances as off on a dedicated server, and the ground search for mods and Kiln Admin keeps looking until its timeout.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Base protection for item moves, discards, containers and Flame Altars",
+          "text": "On servers that use Kiln's base protection, or a mod that checks these actions, protection now also applies to item moves, discards, container actions (sort, area deposit, upgrade) and Flame Altar actions. Such an action may go through one game step (about 17 ms) later than before; servers with neither see no change.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Player events without the protection service",
+          "text": "Mods keep getting player state, action, jump, glide and equipment events when Kiln's protection service is missing, for example on a game version Kiln does not know yet.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "View distances on a dedicated server",
+          "text": "The launcher's Servers overview no longer lists player view distances (the compass, nameplate and near-player distances a mod can set) as a feature that is off on a dedicated server: your own game draws them, so they are listed under client features. The distances a server sets still reach players who run Kiln.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Ground search waits for its timeout",
+          "text": "The ground search for mods and Kiln Admin's ground height (used by web panels such as Kilnwarden) keep looking on ground nobody has visited until their timeout runs out, instead of giving up after about two seconds.",
+          "area": "api",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
