@@ -402,7 +402,7 @@ internal sealed class ChoiceArg(string[] options) : ArgumentType
 
 /// <summary>Arg.Suggest: one word, as Word(), with a mod's live suggestions (since 0.2.0-dev.32.17). Reads the mod's
 /// whole list as that mod, logs the first exception per argument, and leaves out names that cannot round-trip as one word.
-/// The chat wire's separate limits live in ChatCompletionRules and ChatCompletionReply.Read, not in this argument.</summary>
+/// The chat wire's separate limits live in ChatCompletionRules and ChatCompletionReply.Decode, not in this argument.</summary>
 internal sealed class SuggestArg(Func<string, CommandSource, IEnumerable<string>> suggest, ModContext? owner) : ArgumentType
 {
     private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
