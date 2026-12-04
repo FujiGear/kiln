@@ -99,6 +99,7 @@ bash "$here/registry_live_gamedata_test.sh"  # dev.32: buffs and abilities over 
 bash "$here/registry_live_reauthor_test.sh"
 bash "$here/registry_live_reauthor_cost_test.sh"
 bash "$here/sync_export_cost_test.sh"  # host10s: the content sync's export at many mods' size, and the store's value revision
+bash "$here/export_revision_test.sh"  # the real combiner, including change-and-undo and concurrent samples
 bash "$here/registry_live_reauthor_tsan_test.sh"
 bash "$here/registry_stage_review_test.sh"
 bash "$here/registry_live_review_test.sh"

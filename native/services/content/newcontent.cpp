@@ -838,6 +838,7 @@ bool initialize_registry(Def& d, uintptr_t address, const Schema& schema, std::s
 // Definitions and clones share store_mutex(). A lock of their own deadlocked: the client world's setup held it and waited
 // for the store, while a job thread's first drop table held the store and waited for it.
 std::vector<DefPtr> g_defs;         // in definition order
+uint64_t g_export_changes = 0;     // store_mutex: real mutations remain visible even after an A -> B -> A change
 std::atomic<uint64_t> g_version{1};  // +1 per change of the definitions
 
 // The definitions by GUID, name and id (under store_mutex), so that a lookup costs the same however many there are: registering
@@ -942,6 +943,7 @@ const char* wname(uint32_t k) { return k == KILN_WORLD_CLIENT ? "client" : k == 
 void reset_ws(uint32_t kind, uintptr_t world, uint32_t session) {
     std::lock_guard store_lock(store_mutex());  // nc_export_fingerprint / nc_definitions_json may read membership on any thread
     std::lock_guard lock(g_ui_mu);
+    if (!g_ws[kind].items.empty() || !g_ws[kind].recipes.empty()) ++g_export_changes;
     g_ws[kind] = WorldState{};
     g_ws[kind].world = world;
     g_ws[kind].session = session;
@@ -1997,6 +1999,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
         {
             std::lock_guard store_lock(store_mutex());
             ws.items[d.id] = clone;
+            ++g_export_changes;
         }
         // Publish only after the registry accepts the clone (a collision must not affect the foreign item). The root belongs
         // to this clone, so republishing a saved clone after pack rollback restores its root as well as its ItemInfo.
@@ -2070,6 +2073,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
                 std::lock_guard store_lock(store_mutex());
                 std::lock_guard lock(g_ui_mu);
                 ws.recipes[d.id] = info;
+                ++g_export_changes;
                 d.error.clear();
                 if (active) add_kc_entry(KILN_CONTENT_RECIPES, d, info);
                 record_recipe(d);
@@ -2771,6 +2775,7 @@ void probe_owners(uint32_t kind) {
             if (!d->orphan && !d->pack && d->owner && g_api->post_world(d->owner, kind, &noop, nullptr) == KILN_ERR_REVOKED)
                 gone.push_back(d);
         for (const DefPtr& d : gone) d->orphan = true;
+        if (!gone.empty()) ++g_export_changes;
     }
     if (gone.empty()) return;
     for (const DefPtr& d : gone) {
@@ -4990,6 +4995,7 @@ uint32_t nc_pack_rollback(KilnOwner owner) {
         }
         g_journal.touched.clear();  // the mark stays: what applies next in its place is journaled from here
         g_journal.at.clear();
+        if (n) ++g_export_changes;
     }
     for (const DefPtr& d : rebuilt) {
         if (d->kind == KILN_CONTENT_ITEMS) {
@@ -5214,15 +5220,18 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             const bool adopt = cur->orphan || cur->owner != owner;
             const bool takeover = cur->placeholder && !d->placeholder;
             journal_change(cur, owner, pack, !same);  // a pack of a marked owner: as it was, for its rollback (a copy only for a new text)
+            if (cur->owner != owner) ++g_export_changes;  // a hot reload can change managed mod eligibility
             cur->owner = owner, cur->owner_label = d->owner_label, cur->source = source, cur->pack = pack;
             cur->seen = true;
             if (cur->orphan) {
                 cur->orphan = false;
+                ++g_export_changes;
                 changed = true;
             }
             if (!same) {
                 // a new version: clones and the recipe are rebuilt, the maps re-pointed (the old memory stays valid)
                 d->version = cur->version + 1;
+                ++g_export_changes;
                 d->owner = owner;
                 const std::string was = cur->name;
                 d->at = cur->at;
@@ -5240,6 +5249,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
         } else {
             d->at = g_defs.size();
             g_defs.push_back(d);
+            ++g_export_changes;
             g_index.add(d);
             journal_added(d, owner, pack);
             changed = true;
@@ -5313,6 +5323,7 @@ void nc_packs_end() {
         for (const DefPtr& d : g_defs)
             if (d->pack && !d->seen && !d->orphan) {
                 d->orphan = true;
+                ++g_export_changes;
                 changed = true;
                 LOGI("new content: %s %s is no longer in any data pack; it stays registered until the server restarts%s",
                      d->kind == KILN_CONTENT_ITEMS ? "item" : "recipe", d->name.c_str(),
@@ -5379,6 +5390,8 @@ uint64_t nc_export_fingerprint() {
     }
     return f.h;
 }
+
+uint64_t nc_export_changes() { std::lock_guard lock(store_mutex()); return g_export_changes; }
 
 std::string nc_definitions_json() {
     PhaseTimer pt(PH_LISTING);
@@ -5566,6 +5579,7 @@ uint32_t nc_forget_unbound(KilnOwner owner) {
             }
             std::erase_if(g_defs, [&](const DefPtr& d) { return d->owner == owner; });
             n = static_cast<uint32_t>(gone.size());
+            if (n) ++g_export_changes;
         }
     }
     if (n) {
@@ -5698,7 +5712,7 @@ uint32_t nc_undefine_owner(KilnOwner owner) {
     {
         std::lock_guard lock(store_mutex());
         for (const DefPtr& d : g_defs)
-            if (d->owner == owner && !d->orphan) d->orphan = true, ++n;
+            if (d->owner == owner && !d->orphan) d->orphan = true, ++g_export_changes, ++n;
     }
     if (n) {
         g_version.fetch_add(1);

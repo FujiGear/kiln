@@ -31,7 +31,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static bool _serverSide;
     private static ulong _exportRevision, _balanceRevision;
     private static bool _programNew, _changeProgramDuringRead;
-    private static nint _program, _nextProgram;
+    private static nint _program, _nextProgram, _programForRead;
     private static string _definitions = "[]";
     private static Action? _duringExport;
     private static uint _hostPlayer;
@@ -124,7 +124,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     {
         *p = (void*)_program;
         *n = _program == 0 ? 0u : 3u;
-        return _program == 0 ? 2 : 0;
+        if (_changeProgramDuringRead) { _changeProgramDuringRead = false; _program = _nextProgram; }
+        return *p == null ? 2 : 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -133,7 +134,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         *n = _program == 0 ? 0u : 3u;
         if (_program == 0) return 2;
         if (cap < 3) return ContentNative.BufferTooSmall;
-        new ReadOnlySpan<byte>((void*)_program, 3).CopyTo(new Span<byte>(p, 3));
+        new ReadOnlySpan<byte>((void*)(_programForRead != 0 ? _programForRead : _program), 3).CopyTo(new Span<byte>(p, 3));
         if (_changeProgramDuringRead)
         {
             _changeProgramDuringRead = false;
@@ -198,7 +199,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private void Setup(uint version)
     {
         _registryExport = null; _exports = 0; _exportRevision = 1; _balanceRevision = 0; AppliedDocuments.Clear();
-        _definitions = "[]"; _programNew = _changeProgramDuringRead = false; _program = _nextProgram = 0; _duringExport = null; _hostPlayer = 0;
+        _definitions = "[]"; _programNew = _changeProgramDuringRead = false; _program = _nextProgram = _programForRead = 0; _duringExport = null; _hostPlayer = 0;
         Swap(typeof(SyncPrograms), "_named", Array.Empty<SyncPrograms.Key>());
         Swap(typeof(SyncPrograms), "_namedSignature", 0UL);
         NetNative.TestTransport = _loop;
@@ -478,6 +479,21 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     }
 
     [Fact]
+    public void A_program_ABA_between_signature_and_read_cannot_leave_a_transient_document_cached()
+    {
+        Setup(6); Join();
+        _registryExport = ModsDocument(1);
+        _programNew = true;
+        _program = ProgramBytes("old");
+        // ResourceRead can observe a transient replacement even though ResourceData before and after sees the original.
+        _programForRead = ProgramBytes("new");
+        Look(25);
+        Later(10.5); Look(50);
+        Assert.True(ServedDocument().Contains("b2xk", StringComparison.Ordinal),
+            "[FAIL] program ABA: a transient ResourceRead result stayed cached instead of the currently served immutable bytes");
+    }
+
+    [Fact]
     public void Named_program_replacement_removal_and_new_registration_are_seen_without_a_store_change()
     {
         Setup(6);
@@ -517,6 +533,45 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         Later(10.5); Tick(75);
         Assert.Equal(3, _exports);
         Assert.DoesNotContain("@definitions", ServedDocument(), StringComparison.Ordinal);
+    }
+
+    private sealed class ListedMods : IModsBackend
+    {
+        public ModEntry[] Entries = [];
+        public IReadOnlyList<ModEntry> All => Entries;
+        public ModSide Side => ModSide.Server;
+        public ModEntry? Get(string id) => Array.Find(Entries, e => e.Id == id);
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void Changed_definition_client_eligibility_is_checked_without_a_native_change()
+    {
+        Setup(6); Join();
+        var previous = ModsBackend.Current;
+        var mods = new ListedMods();
+        var dir = Directory.CreateTempSubdirectory("content-eligibility-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "kiln.mod.json"), "{\"clients\":\"kiln\"}");
+            ModsBackend.Current = mods;
+            _registryExport = "{\"format\":1,\"@fields\":0}";
+            _definitions = "[{\"kind\":\"item\",\"guid\":\"11111111-0000-4000-8000-000000000001\",\"id\":\"0x1\",\"name\":\"Fir\",\"state\":\"registered\",\"worlds\":[\"server\"],\"mod\":\"eligibility-probe\",\"definition\":{\"name\":\"Fir\"}}]";
+            Tick(25);
+            Assert.DoesNotContain("@definitions", ServedDocument(), StringComparison.Ordinal);
+            mods.Entries = [new ModEntry("eligibility-probe", "Probe", "1.0.0", dir, ModSide.Server, ModState.Loaded, null, [], 0, null)];
+            Later(10.5); Tick(50);
+            Assert.True(_exports == 2, $"[FAIL] eligibility: expected a second export without a native change, got {_exports}");
+            Assert.Contains("@definitions", ServedDocument(), StringComparison.Ordinal);
+            mods.Entries = [];
+            Later(10.5); Tick(75);
+            Assert.Equal(3, _exports);
+            Assert.DoesNotContain("@definitions", ServedDocument(), StringComparison.Ordinal);
+        }
+        finally { ModsBackend.Current = previous; Directory.Delete(dir, recursive: true); }
     }
 
     [Fact]

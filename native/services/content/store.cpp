@@ -29,6 +29,7 @@ uint64_t g_below_gen = 0;        // +1 per change of what a registry layer is co
 std::atomic<uint64_t> g_balance_revision{0};
 // host10s (0.2.0-dev.32.17): +1 per batch that changed the bytes a slot holds (store_value_revision); read without the lock
 std::atomic<uint64_t> g_value_revision{0};
+std::atomic<uint64_t> g_failed_flush_revision{0};  // invalidates definition-field memoization after a write did not land
 
 // The slot at addr or the first after it, from `from` (a slot at or before addr): a few steps forward when addresses come in
 // order and close together (a turn's slots: a table's fields side by side), else the map's own search.
@@ -902,6 +903,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
             uint8_t now[kSlotBytes] = {};
             if (!rd(w.addr, now, w.n) || std::memcmp(now, w.bytes, w.n) != 0) unwritten->push_back(w.addr);
         }
+    if (failed) g_failed_flush_revision.fetch_add(1, std::memory_order_acq_rel);
     if (failed && error) {
         char b[96];
         std::snprintf(b, sizeof b, "%zu of %zu writes failed (first at %p)", writes.size() - done, writes.size(),
@@ -960,6 +962,7 @@ uint64_t store_generation() {
 uint64_t store_balance_revision() { return g_balance_revision.load(std::memory_order_acquire); }
 
 uint64_t store_value_revision() { return g_value_revision.load(std::memory_order_acquire); }
+uint64_t store_failed_flush_revision() { return g_failed_flush_revision.load(std::memory_order_acquire); }
 
 uint32_t store_changed() {
     std::lock_guard lock(g_mu);

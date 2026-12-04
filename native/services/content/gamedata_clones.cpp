@@ -86,6 +86,10 @@ struct Def {
     std::string name, base;
     gjson fields = gjson::object();
     gjson body;               // the definition as given (sent to clients)
+    gjson applied_fields;     // last successful field chain; null after an apply refusal or a placeholder rebuild
+    uintptr_t applied_addr = 0;
+    uint64_t applied_failures = 0;
+    std::string applied_mod;
     gjson texts = gjson::object();  // perks, buffs: {"<language>": {"name", "description"}}
     std::string state = "pending", problem;
     std::vector<std::string> warnings;
@@ -111,6 +115,7 @@ struct Def {
 
 std::recursive_mutex g_mu;
 std::vector<Def> g_defs;
+uint64_t g_export_changes = 0;  // g_mu: actual body/exportability mutations, not listing-version churn
 // g_defs by GUID: the place of each clone (registry-fixes item 4: a pack's every definition and its journal's rollback looked
 // each GUID up in every clone, quadratic per mod). Kept with g_defs (define_parsed adds, clones_forget_unbound rebuilds).
 struct GuidHash {
@@ -337,8 +342,22 @@ const Def* clone_base(const Def& d) {
 
 void apply_fields(Def& d, const GEntry& e) {
     PhaseTimer pt(PH_GD_FIELDS);
-    // a redefinition: the old definition's layers come off first (an entry the definitions never wrote to in this world has none)
+    // Compare the effective fields, including ancestors, before removing any layer. Identical live redefinitions otherwise
+    // restore the base in one flush and apply the same values in another: that dirties the export every time despite no change.
+    std::vector<const Def*> chain{&d};
+    while (chain.size() < 16)
+        if (const Def* b = clone_base(*chain.back())) chain.push_back(b);
+        else break;
+    gjson inputs = gjson::array();
+    for (const Def* part : chain) inputs.push_back(part->fields);
+    const uint64_t failures = store_failed_flush_revision();
     const uint64_t key = (uint64_t(d.section) << 32) | e.id;
+    if (g_defs_layered.count(key) && d.applied_addr == e.addr && d.applied_failures == failures && d.applied_mod == d.mod &&
+        d.applied_fields == inputs) {
+        d.warnings.clear();  // define_parsed appends this call's parse notes after registration
+        return;
+    }
+    // A redefinition: the old definition's layers come off first (an entry the definitions never wrote to in this world has none).
     if (g_defs_layered.count(key)) {
         std::vector<uintptr_t> mine;
         store_for_each([&](uintptr_t a, const Slot& s) {
@@ -354,11 +373,7 @@ void apply_fields(Def& d, const GEntry& e) {
         std::string flushed;
         store_flush(&flushed);
     }
-    // A clone starts from the game's original, not from what other mods changed. So a clone of a clone takes what the definitions before it say, oldest first, then its own.
-    std::vector<const Def*> chain{&d};
-    while (chain.size() < 16)
-        if (const Def* b = clone_base(*chain.back())) chain.push_back(b);
-        else break;
+    // A clone of a clone takes what the definitions before it say, oldest first, then its own.
     std::vector<std::string> errs;
     const LayerModScope as_mod(d.mod);  // the definitions' owner is shared: these layers are d's mod's
     for (auto c = chain.rbegin(); c != chain.rend(); ++c)
@@ -366,6 +381,10 @@ void apply_fields(Def& d, const GEntry& e) {
             if (path.empty() || path[0] == '@') continue;
             if (apply_value(g_defs_owner, 1, d.section, e, path, v, "definition " + d.name, &errs)) g_defs_layered.insert(key);
         }
+    d.applied_fields = errs.empty() ? std::move(inputs) : gjson{};
+    d.applied_addr = e.addr;
+    d.applied_mod = d.mod;
+    d.applied_failures = failures;  // read before writing: a refused flush during or after this apply invalidates it
     d.warnings = errs;
     for (const std::string& w : errs) LOGW("gamedata: clone %s: %s", d.name.c_str(), w.c_str());
 }
@@ -1853,6 +1872,7 @@ gjson listing(const Def& d) {
 
 void register_def(Def& d, uintptr_t world) {
     PhaseTimer pt(PH_GD_REGISTER);
+    const bool was_exported = d.state == "registered" || (d.section == KILN_GD_SEQUENCES && d.data);
     switch (d.section) {
         case KILN_GD_TEMPLATES:
             register_template(d, world);
@@ -1863,6 +1883,8 @@ void register_def(Def& d, uintptr_t world) {
         case KILN_GD_BUFFS: register_buff(d, world); break;
         default: break;
     }
+    const bool exported = d.state == "registered" || (d.section == KILN_GD_SEQUENCES && d.data);
+    if (was_exported != exported) ++g_export_changes;
 }
 
 }  // namespace
@@ -2007,7 +2029,9 @@ void clones_world_ready(uintptr_t world, uint32_t) {
 }
 
 void clones_world_reset() {
+    std::lock_guard store_lock(store_mutex());  // export fingerprints and mutation progress are sampled under this lock
     std::lock_guard lock(g_mu);
+    if (std::any_of(g_defs.begin(), g_defs.end(), [](const Def& d) { return d.state == "registered"; })) ++g_export_changes;
     g_defs_layered.clear();  // the store forgets every layer with the world
     for (Def& d : g_defs) {
         if (d.state == "registered" || d.state == "waiting") d.state = "pending";  // the next world registers them again
@@ -2058,6 +2082,7 @@ uint32_t clones_forget_unbound(KilnOwner owner) {
     std::lock_guard lock(g_mu);
     const size_t before = g_defs.size();
     std::erase_if(g_defs, [&](const Def& d) { return d.owner == owner && !d.data; });
+    if (g_defs.size() != before) ++g_export_changes;
     index_defs();
     publish_budget();
     return static_cast<uint32_t>(before - g_defs.size());
@@ -2210,7 +2235,10 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (it->placeholder != d.placeholder) it->rebuild = it->data != 0;  // inert <-> the mod's record
+        if (it->placeholder != d.placeholder) {
+            it->rebuild = it->data != 0;  // inert <-> the mod's record
+            it->applied_fields = nullptr;
+        }
         if (it->placeholder && !d.placeholder) {
             state = "restored";
             LOGI("gamedata: %s %s is back (%s): it takes its GUID %s back from the placeholder", section_name(section), d.name.c_str(),
@@ -2219,6 +2247,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             state = it->fields == d.fields && it->texts == d.texts ? (it->owner == owner ? "unchanged" : "adopted") : "redefined";
         }
         const bool same_body = it->body == j;
+        if (!same_body || it->owner != owner || it->orphan || it->placeholder != d.placeholder) ++g_export_changes;
         it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
         it->texts = d.texts, it->placeholder = d.placeholder, it->mod = d.mod;
         if (state == "redefined" || state == "restored") it->reg_id = {};  // a receipt for the old content no longer names it
@@ -2227,6 +2256,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         if (same_body && it->export_version == it->version - 1) it->export_version = it->version;
     } else {
         g_defs.push_back(std::move(d));
+        ++g_export_changes;
         g_def_at.insert_or_assign(guid_key(g_defs.back().guid), g_defs.size() - 1);
         it = g_defs.end() - 1;
     }
@@ -2796,6 +2826,8 @@ uint64_t clones_export_fingerprint() {
     return h;
 }
 
+uint64_t clones_export_changes() { std::lock_guard lock(g_mu); return g_export_changes; }
+
 void clones_packs_begin() {
     std::lock_guard lock(g_mu);
     g_seen_pack.clear();
@@ -2844,7 +2876,10 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
             it->texts == was.texts && it->placeholder == was.placeholder && it->orphan == was.orphan && it->mod == was.mod)
             continue;  // the pack that threw left it as it was
         // as define_parsed redefines it, with the definition from before the pack: its record is written again from it
-        if (it->placeholder != was.placeholder) it->rebuild = it->data != 0;
+        if (it->placeholder != was.placeholder) {
+            it->rebuild = it->data != 0;
+            it->applied_fields = nullptr;
+        }
         it->owner = was.owner, it->source = was.source, it->fields = was.fields, it->body = was.body, it->orphan = was.orphan;
         it->texts = was.texts, it->placeholder = was.placeholder, it->mod = was.mod, it->reg_id = was.reg_id;
         it->warnings = was.warnings;
@@ -2856,6 +2891,7 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
     g_pack_journal.touched.clear();  // the mark stays: what applies next in its place is journaled from here
     g_pack_journal.at.clear();
     if (n) {
+        ++g_export_changes;
         publish_budget();
         changed();
     }
@@ -2866,7 +2902,11 @@ void clones_packs_end() {
     std::lock_guard l1(store_mutex());  // before g_mu, as everywhere: owner_label below takes it
     std::lock_guard lock(g_mu);
     for (Def& d : g_defs)
-        if (owner_label(d.owner).rfind("pack ", 0) == 0) d.orphan = !g_seen_pack.count(guid_text(d.guid));
+        if (owner_label(d.owner).rfind("pack ", 0) == 0) {
+            const bool orphan = !g_seen_pack.count(guid_text(d.guid));
+            if (orphan != d.orphan) ++g_export_changes;
+            d.orphan = orphan;
+        }
     publish_budget();  // an orphan's record is reserved, not in use
 }
 

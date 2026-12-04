@@ -20,6 +20,8 @@ inline long long _InterlockedExchange64(volatile long long* p, long long v) { au
 #include "../gamedata_clones.cpp"
 #include <stdexcept>
 namespace kc {
+uint64_t store_failed_flush_revision() { return 0; }
+
 const KilnApi* g_api = nullptr;
 StoreMutex mu;
 StoreMutex& store_mutex() { return mu; }

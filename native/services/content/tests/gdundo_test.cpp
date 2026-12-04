@@ -79,6 +79,8 @@ bool KILN_CALL on_world_thread(uint32_t) { return true; }
 }  // namespace fake
 
 namespace kc {
+uint64_t store_failed_flush_revision() { return 0; }
+
 KilnApi g_fake_api = [] {
     KilnApi a{};
     a.size = sizeof a;
@@ -491,7 +493,9 @@ void export_fingerprint() {
     check(define(kA, clone(kT4, "TplFour", 44)), "fingerprint: T4 redefined (x 44)");
     const uint64_t f2 = kc::gd::clones_export_fingerprint();
     check(f2 != f1 && kc::gd::clones_export_fingerprint() == f2, "fingerprint: a redefinition (a new version) moves it, once");
+    const auto no_op_progress = kc::gd::clones_export_changes();
     check(define(kA, clone(kT4, "TplFour", 44)), "fingerprint: identical clone redefinition accepted");
+    check(kc::gd::clones_export_changes() == no_op_progress, "export progress: an identical redefinition does not advance it");
     check(def(kT4)->export_version == def(kT4)->version, "fingerprint: identical clone redefinition keeps its body hash warm");
     check(kc::gd::clones_export_fingerprint() == f2, "fingerprint: identical clone redefinition does not move it");
     kc::gd_pack_mark(kA);
@@ -521,6 +525,10 @@ void export_fingerprint() {
         d->export_body = 0;
         check(kc::gd::clones_export_fingerprint() == f2, "fingerprint: a cold body cache at UINT64_MAX still hashes the content");
     }
+    const auto changes = kc::gd::clones_export_changes();
+    define(kA, clone(kT4, "TplFour", 444));
+    define(kA, clone(kT4, "TplFour", 44));
+    check(kc::gd::clones_export_changes() != changes, "export progress: a body changed and restored between samples is still detectable");
     const double t0 = cpu_seconds();
     constexpr int kReps = 20;
     uint64_t sink = 0;

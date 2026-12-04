@@ -60,14 +60,19 @@ Status for displays: `ContentSync.Status` (client: state, fields, bytes), `Conte
     (Kiln-internal, `kiln.internal.registry` v6, since 0.2.0-dev.32.17) moved: a store batch changed a value, or a
     definition's exported body or registration state changed. Program changes are checked separately below. Identical
     redefinitions (including clones redefined every step) and a pack undo back to the same body do not move the definition
-    fingerprint merely because their version changed. A change of value only is
+    fingerprint merely because their version changed. Unchanged live clone fields also keep their store layers: their own
+    and inherited fields, live record address and mod must match; world resets, placeholder rebuilds, field refusals and
+    failed writes keep the application retryable. A change of value only is
     therefore sent within about 10 s, a new field within 1 s; a server whose content does not change builds nothing more
     (until 0.2.0-dev.32.17 it built the whole state again every 10 s on the world's tick, which grew with the mods into a
     short pause: host10s). With an older kiln-content.dll the state is rebuilt every 10 s as before.
-  - The other export inputs are checked separately: machine-local field marks and the immutable resource pointers/lengths
-    of named programs; `maxContentKiB`, `sendContent` and the Kiln-only template count prompt a rebuild without waiting for
+  - The other export inputs are checked separately: machine-local field marks, the managed set of mods eligible to send
+    definitions, and the immutable resource pointers/lengths of named programs; `maxContentKiB`, `sendContent` and the Kiln-only template count prompt a rebuild without waiting for
     the gap. Store revisions and machine-local marks are captured before the build, and program signatures before any
-    program bytes are copied, so a change during a build stays pending for the next check. Balance keeps its faster path.
+    program bytes are copied, so a change during a build stays pending for the next check. Definition mutation progress is
+    tracked as well as content fingerprints: A → B → A while a document is copied cannot leave a transient B cached forever.
+    Programs are copied from the exact immutable resource pointer/length recorded in their signature, not from a separate
+    resource read that could see another version. Balance keeps its faster path.
     Definition texts include every language; selecting a UI language or refreshing item display names does not change the
     wire document. Its `@name` fields are registry debug names, not localized display names.
   - The state id is the FNV-1a hash of the document. The document is deflated and sent to every client that does not

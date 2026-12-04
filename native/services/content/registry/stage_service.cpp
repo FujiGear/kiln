@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <chrono>
+#include <array>
 #include <cstring>
 #include <ctime>
 #include <cwctype>
@@ -62,24 +63,28 @@ bool eml_live_generation(std::string* hex, std::string* why);  // gamedata_bootv
 #if KC_GAMEDATA
 namespace gd {
 uint64_t clones_export_fingerprint();  // gamedata.h (gamedata_clones.cpp)
+uint64_t clones_export_changes();
 }
 #endif
 
-// host10s (0.2.0-dev.32.17): content.h. Here, next to the table that publishes it, so the host tests that compile content.cpp
-// over a model of the definitions need nothing more. The parts are mixed, not added: two moves never cancel out.
+// host10s: sample all native inputs and mutation progress under the store lock. A body changed and restored while the
+// managed side copies its document must stay pending even though its final content fingerprint is the same (ABA).
 uint64_t content_export_revision() {
-    // One snapshot of the store and definitions; a concurrent flush cannot be sampled halfway through the composite read.
     std::lock_guard lock(store_mutex());
-    uint64_t h = 1469598103934665603ull;
-    const auto mix = [&](uint64_t v) {
-        for (int i = 0; i < 8; ++i) h = (h ^ ((v >> (i * 8)) & 0xff)) * 1099511628211ull;
-    };
-    mix(store_value_revision());
-    mix(nc_export_fingerprint());
+    std::array<uint64_t, 5> inputs{store_value_revision(), nc_export_fingerprint(), nc_export_changes(), 0, 0};
 #if KC_GAMEDATA
-    mix(gd::clones_export_fingerprint());
+    inputs[3] = gd::clones_export_fingerprint();
+    inputs[4] = gd::clones_export_changes();
 #endif
-    return h;
+    static std::array<uint64_t, 5> previous{};
+    static uint64_t revision = 0;
+    static bool sampled = false;
+    if (!sampled || inputs != previous) {
+        previous = inputs;
+        sampled = true;
+        ++revision;  // unsigned wrap is valid; consumers compare equality, never ordering
+    }
+    return revision;
 }
 }  // namespace kc
 // This DLL's Kiln build (native/cmake/kiln_build_stamp.cpp, compiled into every kiln_service DLL): version + "+<date>.<git>".

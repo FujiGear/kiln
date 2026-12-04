@@ -353,6 +353,7 @@ gjson clones_export(uint32_t section);  // registered definitions (the content s
 // host10s: a fingerprint of what clones_export gives (each definition's section, body, state, data flag and GUID): another value
 // when any of it changed. O(definitions), takes store_mutex and then g_mu.
 uint64_t clones_export_fingerprint();
+uint64_t clones_export_changes();  // progress across changes that return to the same fingerprint
 void clones_packs_begin();
 void clones_packs_end();
 void clones_pack_mark(KilnOwner owner);         // gd_pack_mark's part for the clones

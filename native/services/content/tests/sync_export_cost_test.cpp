@@ -139,6 +139,16 @@ void value_revision_moves_for_changes_only() {
     put_stack(0, 500);
     store_flush(&err);
     check(store_value_revision() == 0, "an identical value at the wrap boundary does not move it");
+    const auto failed_before = store_failed_flush_revision();
+    g_fail_addrs.insert(A(item_at(0)));
+    put_stack(0, 501); err.clear();
+    store_flush(&err);
+    check(!err.empty() && store_failed_flush_revision() == failed_before + 1 && store_value_revision() == 0,
+          "a failed write invalidates field memoization without advancing the export value revision");
+    g_fail_addrs.clear(); err.clear(); put_stack(0, 501);
+    store_flush(&err);
+    check(err.empty() && store_failed_flush_revision() == failed_before + 1 && store_value_revision() == 1,
+          "a later successful retry advances only the value revision");
 }
 }  // namespace
 

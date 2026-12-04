@@ -431,6 +431,8 @@ uint64_t store_balance_revision();
 // over a changed value; identical values and failed writes never move it. Any thread (an atomic load). content_export_revision's
 // part for what export_changes_json reads from the store.
 uint64_t store_value_revision();
+// +1 per flush with a refused write, any thread. Definition field memoization must retry after a failed batch.
+uint64_t store_failed_flush_revision();
 // Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through
 // memory is resolved by), so they leave store_layout_pending as it is (EMBER #3). A put with an evaluation is never one.
 struct StoreLeafPuts {
@@ -661,9 +663,10 @@ std::string nc_definitions_json();
 // mod, world membership, orphan and placeholder flags, internal or not): another value when any of it changed. O(definitions),
 // store_mutex taken.
 uint64_t nc_export_fingerprint();
+uint64_t nc_export_changes();  // progress across real mutations, including change-and-undo between export samples
 // host10s (0.2.0-dev.32.17): kiln.internal.registry v6 export_revision: another value whenever export_changes_json or the
-// definitions the content sync sends with it may have changed (store_value_revision, nc_export_fingerprint and kiln.gamedata's
-// clones_export_fingerprint), the same while none did. Content sync's server builds its document again only when it moved. Any
+// definitions the content sync sends with it may have changed (store_value_revision, definition fingerprints and mutation
+// progress). Change-and-undo stays visible; identical redefinitions do not advance it. The same value while none changed. Content sync's server builds its document again only when it moved. Any
 // thread; takes store_mutex for a moment (O(definitions + clones), no game memory read).
 uint64_t content_export_revision();
 bool nc_is_new(uint32_t kind, uint32_t id);

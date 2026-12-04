@@ -427,7 +427,9 @@ void export_fingerprint() {
     kc::nc_packs_end();
     check(!def(kF)->orphan && kc::nc_export_fingerprint() != f3, "fingerprint: F adopted again moves it");
     const uint64_t adopted = kc::nc_export_fingerprint();
+    const auto no_op_progress = kc::nc_export_changes();
     check(define(kA, item(kF, "Fir", "Fir Board")), "fingerprint: identical definition accepted");
+    check(kc::nc_export_changes() == no_op_progress, "export progress: an identical redefinition does not advance it");
     check(kc::nc_export_fingerprint() == adopted, "fingerprint: identical definition does not move it");
     kc::nc_pack_mark(kA);
     check(define(kA, item(kF, "Fir", "Fir Changed")), "fingerprint: definition changed under a pack mark");
@@ -457,6 +459,10 @@ void export_fingerprint() {
         d->export_body = 0;
         check(kc::nc_export_fingerprint() == adopted, "fingerprint: a cold body cache at UINT64_MAX still hashes the content");
     }
+    const auto changes = kc::nc_export_changes();
+    define(kA, item(kF, "Fir", "Transient"));
+    define(kA, item(kF, "Fir", "Fir Board"));
+    check(kc::nc_export_changes() != changes, "export progress: a body changed and restored between samples is still detectable");
     const double t0 = cpu_seconds();
     constexpr int kReps = 20;
     uint64_t sink = 0;

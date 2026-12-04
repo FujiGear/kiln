@@ -106,20 +106,20 @@ internal static unsafe class SyncPrograms
         Collect(doc, guids);
         var list = new JsonArray();
         var named = guids.Select(MakeKey).ToArray();
-        // Capture before copying any program: a replacement during ResourceRead must remain pending for the next look.
-        var signature = Signature(t, named);
+        var signature = 14695981039346656037UL;
         var i = 0;
         foreach (var g in guids)
         {
             var k = named[i++];
-            if (t->ResourceIsNew(&k) != 1) continue;
+            var isNew = t->ResourceIsNew(&k);
+            void* p = null;
             nuint n = 0;
-            t->ResourceRead(&k, null, 0, &n);
-            if (n == 0 || n > MaxProgramBytes) continue;
-            var bytes = new byte[n];
-            int rc;
-            fixed (byte* p = bytes) rc = t->ResourceRead(&k, p, n, &n);
-            if (rc != Ok || n != (nuint)bytes.Length) continue;
+            if (isNew == 1 && t->ResourceData != null && t->ResourceData(&k, &p, &n) != Ok) { p = null; n = 0; }
+            signature = Mix(signature, isNew, p, n);
+            if (isNew != 1 || p == null || n == 0 || n > MaxProgramBytes) continue;
+            // kiln.assets' served bytes are immutable and process-lifetime. Hash the pointer/length actually copied,
+            // not a separate before/after sample that could both see A while ResourceRead copied a transient B.
+            var bytes = new ReadOnlySpan<byte>(p, (int)n);
             list.Add(new JsonObject { ["guid"] = g.ToString(), ["data"] = Convert.ToBase64String(bytes) });
         }
         if (list.Count > 0) doc["@programs"] = list;
@@ -152,11 +152,16 @@ internal static unsafe class SyncPrograms
                 p = null;
                 n = 0;
             }
-            h = unchecked((h ^ (uint)isNew) * 1099511628211UL);
-            h = unchecked((h ^ (ulong)(nuint)p) * 1099511628211UL);
-            h = unchecked((h ^ (ulong)n) * 1099511628211UL);
+            h = Mix(h, isNew, p, n);
         }
         return h;
+    }
+
+    private static ulong Mix(ulong h, int isNew, void* p, nuint n)
+    {
+        h = unchecked((h ^ (uint)isNew) * 1099511628211UL);
+        h = unchecked((h ^ (ulong)(nuint)p) * 1099511628211UL);
+        return unchecked((h ^ (ulong)n) * 1099511628211UL);
     }
 
     // Every GUID a value of the document holds: references are written as GUID strings.

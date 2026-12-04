@@ -237,7 +237,8 @@ public static unsafe class ContentSync
     // no build yet), the machine-local marks' version. A change made while it was built moves past these and goes next.
     private static ulong? _exportRevisionBuilt;
     private static int _marksBuilt = -1;
-    // when the sources kiln-content's revision does not cover (the programs the document names) were last looked at
+    private static HashSet<string>? _eligibleBuilt;  // managed-only input of @definitions, sampled exactly as used by the build
+    // when managed eligibility and the programs named by the document were last checked (not in kiln-content's revision)
     private static DateTime _sourcesAt;
     // documents built for a moved revision that came out the same, in a row (a revision that moves without a change: logged once)
     private static int _sameBuilds;
@@ -452,14 +453,14 @@ public static unsafe class ContentSync
     /// <summary>host10s: whether the served document may be out of date though its generation, field count and settings are the
     /// same (a value-only change), asked once <see cref="ExportGap"/> has passed since it was built. Without kiln-content's export
     /// revision: always (the periodic export). With it: when the revision or the machine-local marks moved since the build, or,
-    /// looked at once per gap, a program the document names changed (kiln.assets serves it new, or other bytes).</summary>
+    /// looked at once per gap, a program the document names or managed definition eligibility changed.</summary>
     private static bool ExportMayHaveChanged(DateTime now)
     {
         if (ExportRevision() is not { } revision || _exportRevisionBuilt is not { } built) return true;
         if (revision != built || Marked.Version != _marksBuilt) return true;
         if (now - _sourcesAt < ExportGap) return false;
         _sourcesAt = now;
-        return SyncPrograms.NamedMoved();
+        return SyncPrograms.NamedMoved() || _eligibleBuilt is null || !_eligibleBuilt.SetEquals(EligibleMods());
     }
 
     // ------------------------------------------------------------------------------------------------- server ----
@@ -579,6 +580,7 @@ public static unsafe class ContentSync
         _exportAt = default;
         _exportRevisionBuilt = null;
         _marksBuilt = -1;
+        _eligibleBuilt = null;
         _sameBuilds = 0;
         _balancePromptAt = default;
         if (had || peers > 0) Log(LogLevel.Info, $"content sync: {why}: the served state and {peers} peer record(s) dropped");
@@ -847,12 +849,14 @@ public static unsafe class ContentSync
             return false;
         }
         json = WithoutMachineLocal(json, MachineLocal(), out _);
-        json = WithDefinitions(json, out var defCount);
+        var eligible = EligibleMods();
+        json = WithDefinitions(json, eligible, out var defCount);
         json = WithPrograms(json, out var programCount);
         var filtered = WithoutBalance(json, out var balanceFields);
         _export = BuildExport(json, st, templates, _export, defCount, programCount, sw);
         _hasBalanceChanges = balanceFields != 0;
         _withoutBalance = filtered != json ? BuildExport(filtered, st, templates, _withoutBalance, defCount, programCount, sw) : _export;
+        _eligibleBuilt = eligible;
         return true;
     }
 
@@ -1023,13 +1027,23 @@ public static unsafe class ContentSync
         return kiln;
     }
 
-    /// <summary>Server: adds <c>"@definitions"</c> (the definitions Kiln clients need) to the exported document.</summary>
-    private static string WithDefinitions(string json, out int count)
+    /// <summary>The current managed definition eligibility, copied once for the whole build.</summary>
+    private static HashSet<string> EligibleMods()
+    {
+        var eligible = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (NewContent.Available)
+            foreach (var mod in Kiln.Mods.All)
+                if (ClientsKiln(mod.Id)) eligible.Add(mod.Id);
+        return eligible;
+    }
+
+    /// <summary>Server: adds <c>"@definitions"</c> using the eligibility snapshot this build records.</summary>
+    private static string WithDefinitions(string json, IReadOnlySet<string> eligible, out int count)
     {
         count = 0;
         if (!NewContent.Available) return json;
         var send = NewContent.Definitions()
-            .Where(d => d.State != "orphaned" && d.DefinitionJson != null && d.Worlds.Contains("server") && (d.IsPlaceholder || ClientsKiln(d.Mod)))
+            .Where(d => d.State != "orphaned" && d.DefinitionJson != null && d.Worlds.Contains("server") && (d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod)))
             .ToList();
         if (send.Count == 0) return json;
         if (JsonNode.Parse(json) is not JsonObject doc) return json;
