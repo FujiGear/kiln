@@ -550,12 +550,44 @@ for that player (only an admin turns it on: `/creative on <player>`); the time a
 permission (`kiln.command.creative`: admins, a hosted world's host). A game hosting its own world (co-op or offline)
 asks its own server half directly; a player on a dedicated server needs Kiln in their game (channel `kiln:creative`,
 not required: games without it join as before). Requests use the authenticated sender's player. The inbox is
-bounded, drains at most 16 requests per tick, and limits each player's pending requests and request rate. Give
-admission is shared by the channel, chat and admin ops: one pending transaction per player, at least 250 ms between
-accepted submissions. Invalid quantities, hidden/unknown items, levels and rarities are refused rather than clamped.
+bounded, drains at most 16 requests per tick, and limits each remote player's pending requests (4) and request rate (64 a
+second). Give admission is shared by the channel, chat and admin ops: one pending transaction per player, at least
+250 ms between accepted submissions. Invalid quantities, hidden/unknown items, levels and rarities are refused rather
+than clamped.
 An accepted inventory transaction may finish after creative mode is switched off; later requests are refused.
 The catalogue is paged in the menu so all 4,000+ entries remain reachable without rendering thousands of rows.
 Journey returns unavailable for a character that is not joined; it never falls back to showing all items.
+
+**A paused hosted world** (since 0.2.0-dev.32.17). The server half runs the requests on the world's tick, and the pause
+menu of a world hosted offline stops the world: nothing runs until the player resumes. Before, the menu opened from the
+pause menu filled the host's 4 waiting requests with its own state polls within about 4 s, then refused every press
+with no message (the switch flipped back) and no kiln.log line, and those presses never applied. Now:
+- The hosting game's own requests are not capped like a remote player's. They wait one per control: a newer request of
+  the same control (a power's switch, Turn on / off, the flight mode, the time, the cycle, the boost strength, Take, the
+  state or catalogue poll) takes the older one's place at the end, so on resume each control's last press runs, in the
+  order of those last presses (at most 64 waiting). Only the last Take runs (the server takes one at a time); the menu
+  says so when a Take replaces a waiting one.
+- While the world is stopped (no creative tick for 300 ms, as Kiln.Skills' talent screens tell it) the menu says "The game
+  is paused: this applies when you resume." under its head, makes no state polls, and keeps showing what was pressed (a
+  switch, Turn on / off) until the answer can come.
+- A request that does not go is never silent: the menu's reply line says why ("Refused: ..."; the flight key, which
+  works with the menu closed, shows a toast), and so does the glider boost slider.
+- The service tick is never run from the UI frame to make up for it: the requests change what the stopped world owns.
+
+kiln.log (`kiln.rules: ` lines):
+- `creative menu opened: creative on|off[, admin], hosting, world stepping | hosting, world stopped N ms (the requests
+  wait for it) | joined or no world`
+- `creative menu: <request> not queued: <why> (hosting yes|no[, last host tick N ms ago])`, once per kind each time the
+  menu opens; on the server, `creative menu: <request> from player <id> not queued: <why>` (4 requests already waiting,
+  64 requests in the last second, ...), once a minute per player.
+- `creative menu: <name> asked <request>: ok|refused: <the menu's answer> (queued N ms)` for every request that gets an
+  answer (Turn on / off, a switch, flight, time, cycle, the boost slider, Take). Before, a refusal was only on the menu's
+  reply line.
+- `creative menu: <request> dropped: the host's player changed | this game no longer hosts its world` for a press (not a
+  poll), and `N request(s) of the host's dropped: the world closed before it ran them`.
+- Kiln.Host, for every hosted world: `lifecycle: hosted world paused at step S (no step for N ms; ...)` once when it has
+  not stepped for a second, and `lifecycle: hosted world resumed at step S after N s` (docs/kiln/client.md).
+
 The same tools from code and commands:
 ```csharp
 CreativeResult r = await CreativeTools.Give(player, item.Id, count: 50);             // refused unless creative mode is on
@@ -734,7 +766,8 @@ switch. x1 is the boost as before; the slider goes up to x50.
 - **Who decides.** The server alone: it applies the lower of the pick and its cap, and the request is refused unless the
   player is in creative mode. A changed request, state row or prediction on the player's side changes nothing on the
   server (the server's glide step uses its own values). Requests share the creative menu's limits (4 waiting and 64 a
-  second per player); a request that repeats the current pick is not logged.
+  second per remote player; a hosting game's own wait one per control, see "A paused hosted world"); a request that
+  repeats the current pick is not logged.
 - **Mixed versions.** A game older than 0.2.0-dev.32.17 on a newer server: no slider and no request, so its strength
   stays x1 (no flag). A newer game on an older server: no strength in the state, so no slider and no request. A newer
   game on an older server whose rule set asks for accelerations over 100 m/s² (a mod's boost): the older server holds

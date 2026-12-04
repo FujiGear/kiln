@@ -371,6 +371,11 @@ Manifests say `"side": "server" | "client" | "both"`.
   mods that failed in the menu for want of one of them. Then `ServerStarting` and `ServerStarted` (`Source`
   `world-started`) reach every mod. kiln.log: `hosting: N of M server-side mod folder(s) loaded for the hosted world in
   X ms: ...`, `lifecycle: hosted server world started (step S); N server-side mod(s) loaded for it`.
+- Paused: the pause menu of a world hosted offline stops the server world, and with it everything Kiln runs on its tick
+  (the service tick, `Context.Tick`, the requests Kiln's menus queue for it). Since 0.2.0-dev.32.17 kiln.log says so
+  once per pause, from the game's UI frame (which still runs): `lifecycle: hosted world paused at step S (no step for N
+  ms; the pause menu of a world hosted offline stops it)` when it has not stepped for a second, then `lifecycle: hosted
+  world resumed at step S after N s` at its next step. A hitch shorter than a second is not a pause.
 - Stop: the game destroys the server world when the player leaves to the menu, joins another server or quits.
   `KILN_WORLD_STOPPING` arrives on the server thread with the world intact: `ServerStoppingEvent` (`Reason`
   `world-stopping`) to every mod, then each `server` mod unloads (dependents first, `OnUnload`, its owner revoked: its
