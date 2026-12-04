@@ -493,16 +493,18 @@ public sealed record GlideBoostRule
 
     /// <summary>The highest glider boost strength a player may pick in creative mode, 1 to 50; null (the default) = 50.
     /// Only the server's creative preset (<c>&lt;configDir&gt;/rules/creative.json</c>, <c>"glideBoost": { "maxStrength": 10 }</c>)
-    /// reads it: the strength multiplies the boost's speeds and accelerations (x1 = these values, the default). Other rule
-    /// sets keep it unread. Since 0.2.0-dev.32.16.</summary>
+    /// reads it: the strength multiplies the boost's speeds and accelerations (x1 = these values, the default). A
+    /// <see cref="RulesPolicy.MaxGlideSpeed"/> the server set to anything but its default lowers the cap further, to the
+    /// strength that keeps the boost within it. Other rule sets keep it unread. Since 0.2.0-dev.32.16.</summary>
     public double? MaxStrength { get; init; }
 
     // ---- the boost strength (Creative's slider, since 0.2.0-dev.32.16): x1 to x50, set on Creative's own rule set and
-    // applied by RulesLimits.Hold after the server's maxGlideSpeed; not JSON (System.Text.Json skips internal members)
+    // applied by RulesLimits.Hold (after the default maxGlideSpeed; an explicit one holds the result as well); not JSON
+    // (System.Text.Json skips internal members)
 
     internal const double StrengthLimit = 50;  // the top strength (glide_math.h kBoostSpeedLimit = 50 x today's 35 m/s)
-    internal const double AccelLimit = 100;    // m/s², the native bound at strength 1 (rules.cpp, until 32.15)
-    internal const double BoostSpeedLimit = 1750, BoostAccelLimit = 5000;  // any strength's bounds (rules.cpp, glide_math.h)
+    internal const double AccelLimit = 100;    // m/s², the native bound without GLIDE_STRENGTH (rules.cpp kMaxGlideAccel)
+    internal const double BoostSpeedLimit = 1750, BoostAccelLimit = 5000;  // GLIDE_STRENGTH's bounds (rules.cpp, glide_math.h)
 
     /// <summary>x the boost (1 = its values as they are); held to 1..<see cref="StrengthLimit"/>.</summary>
     internal double Strength { get; init; } = 1;
@@ -513,8 +515,9 @@ public sealed record GlideBoostRule
     /// <summary>The cap of a creative preset's boost: <see cref="MaxStrength"/> as a strength (null or out of range: 50, 1).</summary>
     internal double StrengthCap => MaxStrength is { } m ? CleanStrength(m) : StrengthLimit;
 
-    // The values as they fly at Strength: speeds and accelerations x the strength, from the strength-1 bounds (120 m/s,
-    // 100 m/s²) to 50 times those at most. Strength 1 leaves the boost exactly as it is (the native step too).
+    // The values as they fly at Strength: speeds and accelerations x the strength, from the native bounds without
+    // GLIDE_STRENGTH (120 m/s, 100 m/s²) up to GLIDE_STRENGTH's (1750 m/s, 5000 m/s²). Strength 1 leaves the boost
+    // exactly as it is (the native step too: no flag, so the native side holds it as before).
     internal GlideBoostRule Strengthened()
     {
         var s = CleanStrength(Strength);
@@ -690,7 +693,8 @@ public sealed record EffectiveRules
         (BuildInWater ? RulesNative.IgnoreWater : 0) |
         (IgnoreActiveAltarRemovalInhibitors ? RulesNative.IgnoreActiveAltarRemoval : 0) |
         (FreezeShroudTimer ? RulesNative.ShroudFreeze : 0) | (UnlimitedGliding ? RulesNative.GlideUnlimited : 0) |
-        (GlideBoost is not null ? RulesNative.GlideBoost : 0) | (GlideSteer is not null ? RulesNative.GlideSteer : 0) |
+        (GlideBoost is not null ? RulesNative.GlideBoost : 0) | (GlideBoost is { Strength: > 1 } ? RulesNative.GlideStrength : 0) |
+        (GlideSteer is not null ? RulesNative.GlideSteer : 0) |
         (FreeCrafting ? RulesNative.FreeCrafting : 0) | (KeepConsumables ? RulesNative.KeepConsumables : 0) |
         (CharacterFlight == CharacterFlightMode.Unlimited || CharacterFlight == CharacterFlightMode.BuildingArea && FlightAreaAllowed
             ? RulesNative.CharacterFlight : 0) | (NoClip ? RulesNative.NoClip : 0) | (NoGlider ? RulesNative.NoGlider : 0),
@@ -967,8 +971,50 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
 {
     public static readonly RulesLimits Default = new();
 
+    /// <summary>rules.json's default <c>maxGlideSpeed</c> (m/s).</summary>
+    internal const double DefaultMaxGlideSpeed = 60;
+
+    /// <summary>Whether the server set <c>maxGlideSpeed</c> itself (any value but the default 60 m/s).</summary>
+    internal bool GlideSpeedExplicit => MaxGlideSpeed != DefaultMaxGlideSpeed;
+
     // minSkillCost as a factor 0..1 (NaN: 0, the default)
     private double SkillCostFloor => double.IsNaN(MinSkillCost) ? 0 : Math.Clamp(MinSkillCost, 0, 1);
+
+    // maxGlideSpeed as a speed 0..120 m/s
+    private double GlideSpeedLimit => Math.Clamp(MaxGlideSpeed, 0, GlideBoostRule.SpeedLimit);
+
+    // The boost as maxGlideSpeed holds it at strength 1 (MaxSpeed and Climb, as before the strength existed).
+    private GlideBoostRule HeldAtOne(GlideBoostRule g) =>
+        g with { MaxSpeed = Math.Min(g.MaxSpeed, GlideSpeedLimit), Climb = Math.Min(g.Climb, GlideSpeedLimit) };
+
+    /// <summary>The highest boost strength these limits leave a boost (before the strength): 1 when the boost is not
+    /// allowed; with an explicit <see cref="MaxGlideSpeed"/>, the whole strength that keeps its top speed and climb within
+    /// it (1 when even x1 reaches it); otherwise 50.</summary>
+    internal double GlideStrengthCap(GlideBoostRule? g)
+    {
+        if (!AllowGlideBoost || g is null) return 1;
+        if (!GlideSpeedExplicit) return GlideBoostRule.StrengthLimit;
+        if (!double.IsFinite(MaxGlideSpeed)) return 1;  // a limit that cannot be read never lets a strength through
+        var held = HeldAtOne(g);
+        var top = Math.Max(double.IsFinite(held.MaxSpeed) ? held.MaxSpeed : 0, double.IsFinite(held.Climb) ? held.Climb : 0);
+        return top > 0 ? Math.Clamp(Math.Floor(GlideSpeedLimit / top), 1, GlideBoostRule.StrengthLimit) : 1;
+    }
+
+    // maxGlideSpeed holds the boost at strength 1 as before; then the strength (a Creative player's slider) multiplies it.
+    // An explicit maxGlideSpeed (rules.json, not the default) also holds the strength to what keeps the final top speed
+    // and climb within it, and the final values to it; with the default only the strength's own cap applies. Strength 1
+    // leaves the boost exactly as 0.2.0-dev.32.15 held it (the accelerations too: the native side still holds those).
+    private GlideBoostRule HoldBoost(GlideBoostRule g)
+    {
+        var held = HeldAtOne(g);
+        if (held.Strength == 1) return held;
+        if (GlideSpeedExplicit)
+            held = held with { Strength = Math.Min(GlideBoostRule.CleanStrength(held.Strength), GlideStrengthCap(held)) };
+        var strong = held.Strengthened();
+        return GlideSpeedExplicit && strong.Strength > 1
+            ? strong with { MaxSpeed = Math.Min(strong.MaxSpeed, GlideSpeedLimit), Climb = Math.Min(strong.Climb, GlideSpeedLimit) }
+            : strong;
+    }
 
     public EffectiveRules Hold(EffectiveRules e)
     {
@@ -1014,18 +1060,7 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
             FreezeShroudTimer = Cap(e.FreezeShroudTimer, AllowFreezeShroudTimer, "freezeShroudTimer"),
             MinShroudTime = Math.Min(e.MinShroudTime, MaxShroudFloor),
             UnlimitedGliding = Cap(e.UnlimitedGliding, AllowUnlimitedGliding, "unlimitedGliding"),
-            // maxGlideSpeed holds the boost at strength 1; a Creative player's strength multiplies the held boost (the
-            // accelerations held as natively until 32.15 first, so strength 1 flies exactly as before)
-            GlideBoost = e.GlideBoost is { } g && Cap(true, AllowGlideBoost, "glideBoost")
-                ? (g with
-                {
-                    Thrust = Math.Min(g.Thrust, GlideBoostRule.AccelLimit),
-                    MaxSpeed = Math.Min(g.MaxSpeed, Math.Clamp(MaxGlideSpeed, 0, GlideBoostRule.SpeedLimit)),
-                    Lift = Math.Min(g.Lift, GlideBoostRule.AccelLimit),
-                    Coast = Math.Min(g.Coast, GlideBoostRule.AccelLimit),
-                    Climb = Math.Min(g.Climb, Math.Clamp(MaxGlideSpeed, 0, GlideBoostRule.SpeedLimit)),
-                }).Strengthened()
-                : null,
+            GlideBoost = e.GlideBoost is { } g && Cap(true, AllowGlideBoost, "glideBoost") ? HoldBoost(g) : null,
             GlideSteer = e.GlideSteer is { } st && Cap(true, AllowGlideSteer, "glideSteer")
                 ? st with
                 {

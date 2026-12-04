@@ -2,8 +2,10 @@
 // The glider boost strength (since 0.2.0-dev.32.16): how much Creative's Glider boost speeds the glider up, x1 (the boost
 // as before) to x50, picked with a slider on the creative menu's Glider boost panel.
 //  - Server (Creative): the strength rides on Creative's own rule set (GlideBoostRule.Strength), held to the creative
-//    preset's glideBoost.maxStrength (the server's cap, 50 by default); RulesLimits.Hold multiplies the boost by it, so the
-//    native glide step on the server and the player's prediction (kiln:rules carries the multiplied values) fly the same.
+//    preset's glideBoost.maxStrength (50 by default); RulesLimits.Hold multiplies the boost by it, and also holds it to an
+//    explicit rules.json maxGlideSpeed (RulesLimits.GlideStrengthCap: the lower of the two is the server's cap), so the
+//    native glide step on the server and the player's prediction (kiln:rules carries the multiplied values and the
+//    GLIDE_STRENGTH flag) fly the same.
 //  - Client (CreativeBoost): like the map reveal, the pick is the player's own setting, kept per world and character in
 //    the game client's config folder (creative-map.json's "glider" section; never in a save) and sent to the server
 //    whenever the server's strength differs from it (a join, creative mode turned on, a world load). An older server
@@ -18,17 +20,27 @@ public static partial class Creative
     // game keeps the pick and sends it again after a join.
     private static readonly Dictionary<EntityId, double> BoostWanted = new();
 
-    // The strength Creative's boost has for the player: what they picked, held to the preset's cap (1 when the preset
-    // leaves the boost out).
+    // The strength Creative's rule set carries for the player: what they picked, held to the preset's maxStrength (1 when
+    // the preset leaves the boost out). RulesLimits.Hold holds it further to rules.json, which can change at any time.
     private static double BoostApplied(EntityId player, PlayerRules restore) =>
         Math.Min(BoostWanted.GetValueOrDefault(player, 1), restore.GlideBoost?.StrengthCap ?? 1);
+
+    // The server's cap on Creative's boost strength: the preset's maxStrength, and never past what rules.json limits
+    // (no boost allowed: 1; an explicit maxGlideSpeed: the strength that keeps Creative's boost within it).
+    private static double BoostCap(PlayerRules restore) =>
+        Math.Min(restore.GlideBoost?.StrengthCap ?? 1, RulesRuntime.Limits.GlideStrengthCap(restore.GlideBoost));
+
+    // The strength Creative's boost flies at for the player: the pick, held to the server's cap.
+    private static double BoostInUse(EntityId player, PlayerRules restore) =>
+        Math.Min(BoostWanted.GetValueOrDefault(player, 1), BoostCap(restore));
 
     private static PlayerRules WithBoostStrength(PlayerRules rules, double strength) =>
         rules.GlideBoost is { } g && g.Strength != strength ? rules with { GlideBoost = g with { Strength = strength } } : rules;
 
     /// <summary>Sets how strongly Creative's glider boost pushes for <paramref name="player"/>: x1 (the boost as the preset
-    /// gives it) to x50, held to the creative preset's <c>glideBoost.maxStrength</c>. Refused unless they are in creative
-    /// mode. Kept for the session (also while the boost is switched off); the player's game asks for it again after a join.</summary>
+    /// gives it) to x50, held to the server's cap (the creative preset's <c>glideBoost.maxStrength</c>, and an explicit
+    /// <c>maxGlideSpeed</c> in rules.json). Refused unless they are in creative mode. Kept for the session (also while the
+    /// boost is switched off); the player's game asks for it again after a join.</summary>
     [TickThreadOnly]
     internal static CreativeResult SetBoostStrength(EntityId player, double strength)
     {
@@ -39,6 +51,7 @@ public static partial class Creative
         if (!Sets.TryGetValue(player, out var set) || !set.Active)
             return new(false, false, "Creative mode must be on before changing the glider boost strength.");
         var wanted = GlideBoostRule.CleanStrength(strength);
+        var before = BoostWanted.GetValueOrDefault(player, 1);
         if (wanted == 1) BoostWanted.Remove(player);
         else BoostWanted[player] = wanted;
         var restore = Defaults.GetValueOrDefault(player) ?? set.Rules;
@@ -46,12 +59,14 @@ public static partial class Creative
         Defaults[player] = WithBoostStrength(restore, applied);
         var next = WithBoostStrength(set.Rules, applied);
         if (next != set.Rules) Update(set, next);
-        RulesRuntime.Log(LogLevel.Info, $"creative: glider boost strength for {NameOf(player)}: x{applied:0}" +
-                                        (applied < wanted ? $" (picked x{wanted:0}, the creative preset's maxStrength holds it)" : ""));
+        var used = BoostInUse(player, restore);
+        if (wanted != before)  // a resync of the same pick is not news
+            RulesRuntime.Log(LogLevel.Info, $"creative: glider boost strength for {NameOf(player)}: x{used:0}" +
+                                            (used < wanted ? $" (picked x{wanted:0}; the server's cap holds it)" : ""));
         if (restore.GlideBoost is null) return new(true, true, "Kept; the creative preset leaves the glider boost out on this server.");
-        return new(true, true, applied < wanted
-            ? $"Glider boost strength x{applied:0}: this server allows up to x{applied:0}."
-            : $"Glider boost strength x{applied:0}.");
+        return new(true, true, used < wanted
+            ? $"Glider boost strength x{used:0}: this server allows up to x{used:0}."
+            : $"Glider boost strength x{used:0}.");
     }
 
     // /creative status: the players in creative mode whose boost strength is over x1, with what they picked
@@ -61,8 +76,8 @@ public static partial class Creative
         foreach (var (player, picked) in BoostWanted.OrderBy(kv => kv.Key.Value))
         {
             if (!Sets.TryGetValue(player, out var set) || !set.Active) continue;
-            var applied = BoostApplied(player, Defaults.GetValueOrDefault(player) ?? set.Rules);
-            if (applied > 1 || picked > applied) rows.Add((NameOf(player), picked, applied));
+            var used = BoostInUse(player, Defaults.GetValueOrDefault(player) ?? set.Rules);
+            if (used > 1 || picked > used) rows.Add((NameOf(player), picked, used));
         }
         return rows;
     }
@@ -71,8 +86,8 @@ public static partial class Creative
     // them; an older server sends neither, and the menu then shows no slider).
     internal static string BoostState(EntityId player, bool active, PlayerRules restore)
     {
-        var cap = active ? restore.GlideBoost?.StrengthCap ?? 1 : GlideBoostRule.StrengthLimit;
-        var strength = active ? BoostApplied(player, restore) : 1;
+        var cap = active ? BoostCap(restore) : GlideBoostRule.StrengthLimit;
+        var strength = active ? BoostInUse(player, restore) : 1;
         return string.Create(CultureInfo.InvariantCulture, $"; strength={strength:0}, maxStrength={cap:0}");
     }
 }

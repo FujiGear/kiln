@@ -51,14 +51,14 @@ internal static class CreativeStatusText
         return $"Map reveal (reported by each player's game): {Join(parts)}.";
     }
 
-    /// <summary>The glider boost strength part: each player's strength over x1 (and a pick the creative preset's cap holds);
+    /// <summary>The glider boost strength part: each player's strength over x1 (and a pick the server's cap holds);
     /// empty when every boost is at x1.</summary>
     public static string BoostLine(IReadOnlyList<(string Name, double Picked, double Applied)> rows)
     {
         if (rows.Count == 0) return "";
         static string X(double v) => v.ToString("0", CultureInfo.InvariantCulture);
         var parts = rows.Select(r => r.Applied < r.Picked
-            ? $"{r.Name} x{X(r.Applied)} (picked x{X(r.Picked)}; the creative preset's maxStrength holds it)"
+            ? $"{r.Name} x{X(r.Applied)} (picked x{X(r.Picked)}; the server's cap holds it)"
             : $"{r.Name} x{X(r.Applied)}").ToList();
         return $"Glider boost strength: {Join(parts)}.";
     }

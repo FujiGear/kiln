@@ -20,6 +20,9 @@ internal static unsafe class RulesNative
     public const uint NoGlider = 0x100000;  // since 0.2.0-dev.32.12. kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
 
     public const uint IgnoreActiveAltarRemoval = 0x200000; // kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
+    // since 0.2.0-dev.32.16: GlideBoost's values are a Creative boost strength's (over x1); natively held at 1750 m/s and 5000 m/s²
+    // instead of 120 m/s and 100 m/s². kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
+    public const uint GlideStrength = 0x800000;
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -199,7 +202,7 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
 
     // Every glide flag the player's game predicts: one missing here would reach a server-world hook while the game it
     // is held back from (no rules channel) glides without it.
-    private const uint GlideFlags = RulesNative.GlideUnlimited | RulesNative.GlideBoost | RulesNative.GlideSteer;
+    private const uint GlideFlags = RulesNative.GlideUnlimited | RulesNative.GlideBoost | RulesNative.GlideSteer | RulesNative.GlideStrength;
 
     /// <summary>Changes the glide (which the player's game predicts).</summary>
     public bool HasGlide => (Flags & GlideFlags) != 0 || GlideSink != 1f;

@@ -426,9 +426,12 @@ public sealed class RulesPolicy
     [Comment("Holding sprint may push a glider along the view (GlideBoost).")]
     public bool AllowGlideBoost { get; set; } = true;
 
-    /// <summary>The fastest a boosted glider may go, m/s, 0 to 120. Default 60.</summary>
-    [Comment("The fastest a boosted glider may go, m/s."), Range(0, 120)]
-    public double MaxGlideSpeed { get; set; } = 60;
+    /// <summary>The fastest a boosted glider may go, m/s, 0 to 120. Default 60. The default holds every rule set's
+    /// boost and a Creative player's boost strength may multiply it (up to the creative preset's
+    /// <c>glideBoost.maxStrength</c>); any other value also holds the final speed and climb, strength included (since
+    /// 0.2.0-dev.32.16).</summary>
+    [Comment("The fastest a boosted glider may go, m/s. At the default 60, a Creative player's boost strength may still multiply it (cap that with glideBoost.maxStrength in rules/creative.json); any other value holds every glider to it, strength included."), Range(0, 120)]
+    public double MaxGlideSpeed { get; set; } = RulesLimits.DefaultMaxGlideSpeed;
 
     /// <summary>The glider's own nose may be steered for a player (<see cref="PlayerRules.GlideSteer"/>). It applies only for a player whose game confirms it steers too; others glide as before. Default true.</summary>
     [Comment("The glider's own nose may be steered for a player (GlideSteer): S raises it, letting go holds it, W dives. Applied only for a player whose game confirms it steers too; others glide as before.")]

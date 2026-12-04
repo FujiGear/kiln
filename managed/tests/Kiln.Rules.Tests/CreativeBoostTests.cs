@@ -31,10 +31,68 @@ public sealed unsafe class CreativeBoostTests : IDisposable
         var n = e.Native;
         Assert.Equal((15f, 35f, 0f, 8f, 15f), (n.GlideThrust, n.GlideMaxSpeed, n.GlideLift, n.GlideCoast, n.GlideClimb));
         Assert.Equal(e.Native, Combine(PlayerRules.Creative with { GlideBoost = At(1) }).Native);
-        // a mod's boost at strength 1 flies as natively before: accelerations held at 100 m/s², speeds at maxGlideSpeed
-        var mod = Combine(new PlayerRules { GlideBoost = new GlideBoostRule { Thrust = 500, Coast = 300, Lift = 101, MaxSpeed = 120 } }).Native;
-        Assert.Equal((100f, 60f, 100f, 100f), (mod.GlideThrust, mod.GlideMaxSpeed, mod.GlideLift, mod.GlideCoast));
+        // a mod's boost at strength 1: the values 0.2.0-dev.32.15 gave (only maxGlideSpeed holds the speeds; the native
+        // side holds the accelerations at 100 m/s², as before, since nothing marks them a strength's)
+        var mod = Combine(new PlayerRules { GlideBoost = new GlideBoostRule { Thrust = 500, Coast = 300, Lift = 101, MaxSpeed = 120 } });
+        Assert.Equal((500, 60, 101, 300), (mod.GlideBoost!.Thrust, mod.GlideBoost.MaxSpeed, mod.GlideBoost.Lift, mod.GlideBoost.Coast));
+        Assert.Equal((500f, 60f, 101f, 300f), (mod.Native.GlideThrust, mod.Native.GlideMaxSpeed, mod.Native.GlideLift, mod.Native.GlideCoast));
+        Assert.Equal(0u, mod.Native.Flags & RulesNative.GlideStrength);
+        Assert.Equal(0u, e.Native.Flags & RulesNative.GlideStrength);
         Assert.DoesNotContain("strength", Combine(PlayerRules.Creative).ToString(), StringComparison.Ordinal);
+    }
+
+    private static RulesLimits Explicit(double maxGlideSpeed) => RulesLimits.Default with { MaxGlideSpeed = maxGlideSpeed };
+
+    private static EffectiveRules Held(RulesLimits limits, params PlayerRules[] rules) =>
+        RulesMath.Combine(P, rules.Select(r => ((RuleSet?)null, r)).ToList(), limits);
+
+    [Fact]
+    public void AnExplicitMaxGlideSpeedHoldsTheFinalSpeed_TheDefaultLeavesOnlyTheStrengthCap()
+    {
+        Assert.False(RulesLimits.Default.GlideSpeedExplicit);  // rules.json's default 60 m/s
+        Assert.True(Explicit(100).GlideSpeedExplicit);
+        Assert.True(Explicit(59.5).GlideSpeedExplicit);
+        // the default holds the strength-1 boost as before, and the strength multiplies it with only its own cap on top
+        Assert.Equal(1750, Held(RulesLimits.Default, PlayerRules.Creative with { GlideBoost = At(50) }).GlideBoost!.MaxSpeed);
+        // an explicit 100 m/s: the strength stops where the boost's top speed reaches it (x2 of 35 m/s), every value with it
+        var x = Held(Explicit(100), PlayerRules.Creative with { GlideBoost = At(50) }).GlideBoost!;
+        Assert.Equal((2, 30, 70, 16, 30), (x.Strength, x.Thrust, x.MaxSpeed, x.Coast, x.Climb));
+        // an explicit limit under the boost's own top: x1, exactly the strength-1 boost held as before
+        var low = Held(Explicit(30), PlayerRules.Creative with { GlideBoost = At(50) });
+        Assert.Equal(Held(Explicit(30), PlayerRules.Creative), low);
+        Assert.Equal((1, 30, 15), (low.GlideBoost!.Strength, low.GlideBoost.MaxSpeed, low.GlideBoost.Climb));
+        Assert.Equal(0u, low.Native.Flags & RulesNative.GlideStrength);
+        // whatever the boosts, strengths and limit: never faster, nor climbing faster, than an explicit maxGlideSpeed
+        var boosts = new[]
+        {
+            GlideBoostRule.Default, new GlideBoostRule { Thrust = 400, MaxSpeed = 120, Climb = 120, Coast = 300, Lift = 50 },
+            new GlideBoostRule { MaxSpeed = 0.3, Climb = 0 }, new GlideBoostRule { MaxSpeed = 0, Climb = 0, Thrust = 15 },
+        };
+        foreach (var limit in new[] { 0, 0.5, 10, 34.9, 35, 59.9, 60.1, 70, 100, 119.9, 120, 500 })
+            foreach (var strength in new double[] { 1, 2, 3, 7, 25, 50 })
+                foreach (var boost in boosts)
+                {
+                    var e = Held(Explicit(limit), new PlayerRules { GlideBoost = boost with { Strength = strength } },
+                        new PlayerRules { GlideBoost = GlideBoostRule.Default with { Strength = strength } });
+                    var top = Math.Clamp(limit, 0, GlideBoostRule.SpeedLimit);
+                    Assert.True(e.GlideBoost!.MaxSpeed <= top && e.GlideBoost.Climb <= top, $"{limit} m/s, x{strength}, {boost}: {e.GlideBoost}");
+                    Assert.True(e.Native.GlideMaxSpeed <= (float)top && e.Native.GlideClimb <= (float)top, $"{limit} m/s, x{strength}: {e.Native}");
+                    Assert.Equal(e.GlideBoost.Strength > 1 ? RulesNative.GlideStrength : 0u, e.Native.Flags & RulesNative.GlideStrength);
+                }
+    }
+
+    [Fact]
+    public void OnlyAStrongerBoostCarriesTheNativeStrengthFlag()
+    {
+        Assert.Equal(0x800000u, RulesNative.GlideStrength);  // kiln_rules.h KILN_RULES_GLIDE_STRENGTH
+        Assert.Equal(0u, Combine(new PlayerRules()).Native.Flags & RulesNative.GlideStrength);
+        Assert.Equal(0u, Combine(PlayerRules.Creative with { GlideBoost = At(1) }).Native.Flags & RulesNative.GlideStrength);
+        var x2 = Combine(PlayerRules.Creative with { GlideBoost = At(2) }).Native;
+        Assert.Equal(RulesNative.GlideStrength | RulesNative.GlideBoost, x2.Flags & (RulesNative.GlideStrength | RulesNative.GlideBoost));
+        // it rides kiln:rules to the player's prediction as every flag does, and goes with the rest of the glide
+        Assert.Equal(x2.Flags, RulesNet.PartOf(RulesNet.MessageOf(x2)).Flags);
+        Assert.Equal(0u, x2.WithoutGlide.Flags & RulesNative.GlideStrength);
+        Assert.Equal(0u, x2.WithoutPredicted.Flags & RulesNative.GlideStrength);
     }
 
     [Fact]
@@ -47,9 +105,12 @@ public sealed unsafe class CreativeBoostTests : IDisposable
         Assert.Contains("(strength x10)", x10.ToString(), StringComparison.Ordinal);
         var x50 = Combine(PlayerRules.Creative with { GlideBoost = At(50) }).Native;
         Assert.Equal((750f, 1750f, 400f, 750f), (x50.GlideThrust, x50.GlideMaxSpeed, x50.GlideCoast, x50.GlideClimb));
-        // rules.json's maxGlideSpeed holds the boost before the strength multiplies it
+        // rules.json's default maxGlideSpeed (60) holds the boost before the strength multiplies it
+        var mod = Combine(new PlayerRules { GlideBoost = new GlideBoostRule { MaxSpeed = 100, Climb = 100, Strength = 5 } }).GlideBoost!;
+        Assert.Equal((300, 300), (mod.MaxSpeed, mod.Climb));
+        // one the server set itself holds the final speed too (AnExplicitMaxGlideSpeedHoldsTheFinalSpeed)
         var held = RulesMath.Combine(P, [(null, PlayerRules.Creative with { GlideBoost = At(5) })], RulesLimits.Default with { MaxGlideSpeed = 10 });
-        Assert.Equal((50, 50), (held.GlideBoost!.MaxSpeed, held.GlideBoost.Climb));
+        Assert.Equal((10, 10, 1), (held.GlideBoost!.MaxSpeed, held.GlideBoost.Climb, held.GlideBoost.Strength));
         // the bounds: 50 x the strength-1 bounds (120 m/s, 100 m/s²) at most, whatever the values
         var most = Combine(new PlayerRules { GlideBoost = new GlideBoostRule { Thrust = 1e9, MaxSpeed = 120, Lift = 1e9, Coast = 1e9, Climb = 120, Strength = 50 } },
             new PlayerRules { GlideBoost = new GlideBoostRule() }).Native;
@@ -114,7 +175,7 @@ public sealed unsafe class CreativeBoostTests : IDisposable
         private readonly object? _previousTable, _started, _limits, _retiring;
         private readonly Func<CreativeManagedSupport>? _managedProbe;
 
-        public Server(PlayerRules? preset = null)
+        public Server(PlayerRules? preset = null, RulesLimits? limits = null)
         {
             Creative.Forget();
             _managedProbe = CreativeEffects.ManagedProbe;
@@ -124,7 +185,7 @@ public sealed unsafe class CreativeBoostTests : IDisposable
             _limits = Field(typeof(RulesRuntime), "_limits").GetValue(null);
             Field(typeof(RulesRuntime), "_retiring").SetValue(null, 1);
             Field(typeof(RulesRuntime), "_started").SetValue(null, false);
-            Field(typeof(RulesRuntime), "_limits").SetValue(null, RulesLimits.Default);
+            Field(typeof(RulesRuntime), "_limits").SetValue(null, limits ?? RulesLimits.Default);
             _previousTable = Field(typeof(RulesNative), "_t").GetValue(null);
             _table = (RulesNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(RulesNative.Table));
             _table->GetStatus = &Status;
@@ -140,6 +201,9 @@ public sealed unsafe class CreativeBoostTests : IDisposable
         }
 
         public CreativeEffectState Row => Creative.Effects(P).Single(e => e.Name == "glider-boost");
+
+        // rules.json changed (the runtime follows the file within a second)
+        public static void Limits(RulesLimits limits) => Field(typeof(RulesRuntime), "_limits").SetValue(null, limits);
 
         public void Dispose()
         {
@@ -195,7 +259,41 @@ public sealed unsafe class CreativeBoostTests : IDisposable
         Assert.Equal(10, s.Set.Rules.GlideBoost!.Strength);
         Assert.Equal(350f, RulesRuntime.Fresh(P).Native.GlideMaxSpeed);
         Assert.Equal((10, 10), CreativeText.Boost(s.Row.Effective));
-        Assert.Contains(" x10 (picked x50; the creative preset's maxStrength holds it).", Creative.Status(), StringComparison.Ordinal);
+        Assert.Contains(" x10 (picked x50; the server's cap holds it).", Creative.Status(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheCapNeverPassesWhatTheServerLimitsExplicitly()
+    {
+        using (var s = new Server(limits: Explicit(100)))
+        {
+            // rules.json's maxGlideSpeed 100: no strength past x2 of Creative's 35 m/s, and the panel says so
+            Assert.Equal((1, 2), CreativeText.Boost(s.Row.Effective));
+            var r = Creative.SetBoostStrength(P, 50);
+            Assert.True(r.Ok, r.Message);
+            Assert.Equal("Glider boost strength x2: this server allows up to x2.", r.Message);
+            Assert.Equal((2, 70f), (RulesRuntime.Fresh(P).GlideBoost!.Strength, RulesRuntime.Fresh(P).Native.GlideMaxSpeed));
+            Assert.Equal((2, 2), CreativeText.Boost(s.Row.Effective));
+            Assert.Contains(" x2 (picked x50; ", Creative.Status(), StringComparison.Ordinal);
+            // the owner takes the limit out again: the pick applies in full, with nothing to ask again
+            Server.Limits(RulesLimits.Default);
+            Assert.Equal((50, 1750f), (RulesRuntime.Fresh(P).GlideBoost!.Strength, RulesRuntime.Fresh(P).Native.GlideMaxSpeed));
+            Assert.Equal((50, 50), CreativeText.Boost(s.Row.Effective));
+            // and lowers it under Creative's own top: x1, today's boost held as before
+            Server.Limits(Explicit(20));
+            Assert.Equal((1, 20f), (RulesRuntime.Fresh(P).GlideBoost!.Strength, RulesRuntime.Fresh(P).Native.GlideMaxSpeed));
+            Assert.Equal((1, 1), CreativeText.Boost(s.Row.Effective));
+            // the boost not allowed at all: x1
+            Server.Limits(RulesLimits.Default with { AllowGlideBoost = false });
+            Assert.Equal((1, 1), CreativeText.Boost(s.Row.Effective));
+        }
+        // the preset's maxStrength and an explicit maxGlideSpeed: the lower of the two
+        using (var s = new Server(PlayerRules.Creative with { GlideBoost = GlideBoostRule.Default with { MaxStrength = 10 } }, Explicit(120)))
+        {
+            Assert.Equal((1, 3), CreativeText.Boost(s.Row.Effective));
+            Assert.True(Creative.SetBoostStrength(P, 10).Ok);
+            Assert.Equal(105f, RulesRuntime.Fresh(P).Native.GlideMaxSpeed);
+        }
     }
 
     [Fact]
@@ -277,7 +375,7 @@ public sealed unsafe class CreativeBoostTests : IDisposable
     public void StatusSaysNothingWhileEveryBoostIsAtOne()
     {
         Assert.Equal("", CreativeStatusText.BoostLine([]));
-        Assert.Equal("Glider boost strength: Alice x10 and Bob x5 (picked x50; the creative preset's maxStrength holds it).",
+        Assert.Equal("Glider boost strength: Alice x10 and Bob x5 (picked x50; the server's cap holds it).",
             CreativeStatusText.BoostLine([("Alice", 10, 10), ("Bob", 50, 5)]));
     }
 
