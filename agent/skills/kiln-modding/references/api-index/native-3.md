@@ -91,7 +91,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 80 bytes
+### KilnQueriesApi — 104 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -101,6 +101,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.ray_voxels_by` @56 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
 - kiln_queries.h `KilnQueriesApi.entities_by` @64 `0.2.33`
 - kiln_queries.h `KilnQueriesApi.water` @72 `0.2.42` — since 0.2.0-dev.32.14.
+- kiln_queries.h `KilnQueriesApi.water_add` @80 `upcoming` — since 0.2.0-dev.32.18.
+- kiln_queries.h `KilnQueriesApi.water_remove` @88 `upcoming`
+- kiln_queries.h `KilnQueriesApi.water_clear_box` @96 `upcoming`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
