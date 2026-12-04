@@ -676,13 +676,29 @@ internal sealed partial class InstanceStore
 
     /// <summary>A player's item read in a holder without identity while the player's entity has no inventory any more: the
     /// leave's teardown, not a move. The player entity goes first (its item entities live on until the next step), and an
-    /// item in a bag the player wore then reads as in the bag's own inventory (PepegaJedi's kiln.prev.log, 2026-12-04: the
-    /// shutdown save after a quit found an item "in entity 8452: the holder has no persistent identity", 8452 being in the
-    /// player's worn links). It keeps its place with the player, as an item placed nowhere does.</summary>
+    /// item in a bag the player wore then reads as in the bag's own inventory (a player's log, 2026-12-04: the shutdown save
+    /// after a quit found an item "in entity 8452: the holder has no persistent identity", 8452 being in the player's worn
+    /// links). It keeps its place with the player, as an item placed nowhere does.</summary>
     /// <exception cref="KilnUnavailableException">The reads cannot tell now.</exception>
     private static bool LeftByTeardown(IInstanceWorld w, LiveItem live, InstancePlace to, in HolderIdentity identity) =>
         live.Holder.Kind == HolderKind.Player && identity.Kind == HolderKind.None && !live.Place.Holder.IsNone &&
         to.Holder != live.Place.Holder && !w.HasInventory(live.Place.Holder);
+
+    /// <summary><see cref="LeftByTeardown"/> for the last place of an item that went: the tracker's last read, which saw the
+    /// item in the worn bag (kiln.items reports the move before Kiln.Saves keeps the place). False when the reads cannot
+    /// tell.</summary>
+    private bool LeftByTeardownAt(LiveItem live, InstancePlace last)
+    {
+        if (_world is not { } w || live.Holder.Kind != HolderKind.Player || last.Holder == live.Place.Holder) return false;
+        try
+        {
+            return LeftByTeardown(w, live, last, HolderOf(w, last.Holder));
+        }
+        catch (KilnUnavailableException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>A holder identity read again. While the item stays in the same holder entity (ids are never used twice in a
     /// world), a known identity is never replaced by a lesser one: none, or a player without a full character (a leaving
@@ -702,7 +718,9 @@ internal sealed partial class InstanceStore
         if (LiveOf(item) is not { } live) return;
         _live.Remove(item.Entity.Id.Value);
         Unfollow(live);
-        if (!last.Holder.IsNone) live.Place = last;  // an unplaced last read keeps the last placed location
+        // An unplaced last read keeps the last placed location; so does a last read in a worn bag's own inventory after the
+        // player's entity went (the teardown, as in OnMoved), so the record keeps the states of the player's inventory.
+        if (!last.Holder.IsNone && !LeftByTeardownAt(live, last)) live.Place = last;
         if (live.Holder.Kind == HolderKind.Player)
         {
             if (live.Holder.Character.IsNone || live.Holder.Character.IsAccountOnly)
@@ -1016,7 +1034,8 @@ internal sealed partial class InstanceStore
 
     /// <summary>What a record of this item in this holder is written with: its newest observation in this holder (slot and
     /// seen from one read; none when no save read it here), and for a player its slot at every other state of the visit
-    /// the client may bring back: -1 not there, -2 not known (a save that read neither the inventory nor the item there).
+    /// the client may bring back: -1 not there, <see cref="InstanceMatcher.NotReadSlot"/> not known (a save that read
+    /// neither the inventory nor the item there; a Kiln before 0.2.0-dev.32.18 wrote <see cref="InstanceMatcher.LegacyNotReadSlot"/>).
     /// A state whose list was not read but which read the item there gives its slot, with no witness.</summary>
     private static (uint Seen, int Slot, List<(uint Seen, int Slot)> Alt) Observe(LiveItem live, HolderEntry e)
     {
@@ -1027,7 +1046,7 @@ internal sealed partial class InstanceStore
             foreach (var st in e.States)
                 if (st.Entity == live.Place.Holder && st.Id != seen)
                     alt.Add((st.Id, st.SlotOf is null
-                        ? st.Known is { } known && known.TryGetValue(live.Ref.Entity.Id.Value, out var read) ? read : -2
+                        ? st.Known is { } known && known.TryGetValue(live.Ref.Entity.Id.Value, out var read) ? read : InstanceMatcher.NotReadSlot
                         : st.SlotOf.TryGetValue(live.Ref.Entity.Id.Value, out var at) ? at : -1));
         return (seen, slot, alt);
     }
@@ -1648,8 +1667,8 @@ internal sealed partial class InstanceStore
                         {
                             // No inventory at all: the entity is gone (its leave's teardown) while kiln.players' list, a
                             // step old, still shows the player. Nothing is sent to that client, so this save is no state it
-                            // may come back as. A hosted world paused at its menu runs the leave save and the shutdown save
-                            // in one step (PepegaJedi's kiln.prev.log, 2026-12-04: both at step 149740).
+                            // may come back as. A world hosted offline, paused at its menu, runs the leave save and the
+                            // shutdown save in one step (a player's log, 2026-12-04: both at step 149740).
                             if (!w.HasInventory(entity)) continue;
                             list = null;
                         }

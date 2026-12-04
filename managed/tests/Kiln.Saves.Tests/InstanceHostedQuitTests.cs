@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Leaving a world whose saves can come after the player's entity is gone while kiln.players' list still shows the player
-// in game: single player and a hosting client quitting from the pause menu (the pause menu stops the world, so the leave save
-// and the shutdown save run at one step and kiln.players never scans in between: PepegaJedi's kiln.prev.log, 2026-12-04,
+// in game: single player and a hosting client quitting from the pause menu (the pause menu stops a world hosted offline, so
+// the leave save and the shutdown save run at one step and kiln.players never scans in between: a player's log, 2026-12-04,
 // "save #225 accepted (player left ... step 149740" and "save #227 accepted (shutdown ... step 149740", "players: left" only
 // after the world stopped), and a dedicated server's crash leave saved before the next scan. Such a save must not add a state
 // "the client may come back as" (nothing is sent for an entity that is gone), and must not move the player's items to a bag
@@ -32,7 +32,7 @@ public sealed class InstanceHostedQuitTests : IDisposable
         foreach (var p in players) _h.World.SendCharacter(p);
     }
 
-    /// <summary>Quit from the pause menu of a world hosted offline (single player), in the order of PepegaJedi's log. The world
+    /// <summary>Quit from the pause menu of a world hosted offline (single player), in the order of the player's log. The world
     /// does not step from here on: no tick, no snapshot staging, no kiln.players scan.</summary>
     private void PausedQuit(EntityId player, uint leave, uint shutdown, Action? afterDestroy = null)
     {
@@ -88,7 +88,7 @@ public sealed class InstanceHostedQuitTests : IDisposable
         var record = _h.Bundle(3, $"character-instances/{Hero.Text}/sword-mod")!["holders"]![0]!["records"]![0]!;
         Assert.Equal(2, record["seen"]!.GetValue<int>());           // read last at the leave save
         var alt = record["alt"]?.AsArray().Select(a => (a![0]!.GetValue<uint>(), a[1]!.GetValue<int>())).ToList() ?? [];
-        Assert.DoesNotContain(alt, a => a.Item2 == -2);              // no state nobody read
+        Assert.DoesNotContain(alt, a => a.Item2 < -1);               // no state nobody read
         Assert.DoesNotContain(alt, a => a.Item1 == 3);              // the shutdown save sent nothing
     }
 
@@ -96,7 +96,7 @@ public sealed class InstanceHostedQuitTests : IDisposable
     public void AnItemInABagThePlayerWoreStaysWithTheCharacterAtTheQuit()
     {
         // At the teardown the bag's own inventory setup still holds its pages for a step, so the item reads as in the bag
-        // (PepegaJedi's log: "instance data of 1 item(s) in entity 8452: the holder has no persistent identity ... kept for
+        // (the player's log: "instance data of 1 item(s) in entity 8452: the holder has no persistent identity ... kept for
         // this session only" at the shutdown save; 8452 is in the player's worn links at the join).
         var w = _h.World;
         var p = w.Join(Hero);
@@ -153,7 +153,7 @@ public sealed class InstanceHostedQuitTests : IDisposable
     [Fact]
     public void ASinglePlayerQuitBackToTheMenuAndHostingAgainInTheSameProcessGivesTheItemsBack()
     {
-        // The next world's load can find its world file a revision ahead of Kiln's data (PepegaJedi's log: "file revision
+        // The next world's load can find its world file a revision ahead of Kiln's data (the player's log: "file revision
         // 10449: mod data generation 10448 (Older"); the one item of its kind still comes back.
         var w = _h.World;
         var p = w.Join(Hero);
@@ -222,6 +222,31 @@ public sealed class InstanceHostedQuitTests : IDisposable
         Assert.Equal(1, _h.Count(w.At(back, 10)));
         Assert.Equal(2, _h.Count(w.At(back, 12)));
         Assert.Empty(_h.Parked());
+    }
+
+    [Fact]
+    public void AWornBagItemOfACrashLeaveKeepsTheOtherStatesTheClientMayComeBackAs()
+    {
+        // A crash on a dedicated server: the player entity goes, kiln.items sees the item in the worn bag's own inventory
+        // (it reports that move), and the item goes a step later, last seen there. The record waits with the character and
+        // keeps the join, a state the client may come back as when it never got the last save: there a look-alike stood
+        // where the item was not. Before, the record kept only its last observation and the look-alike got the value.
+        var w = _h.World;
+        w.CharacterFiles[Hero] = [(11, Sword)];
+        var p = w.Join(Hero);
+        _h.Tick();                                                  // the join: a sword in slot 11, without data
+        w.Destroy(w.At(p, 11));                                     // gone; another sword comes into a worn bag
+        var sword = w.Give(p, 300, Sword);
+        _h.Tag(sword, 1);
+        _h.Save(1);                                                 // read by Kiln; the client never got it
+        w.DestroyPlayerEntity(p);
+        w.Move(sword, w.Bag(), 0);                                  // seen in the bag's own inventory
+        w.Destroy(sword);                                           // the next step: gone, last seen in the bag
+        _h.Tick();
+        var back = w.Join(Hero);                                    // with the file of the join
+        _h.Tick();
+        Assert.Null(_h.Count(w.At(back, 11)));                       // never the look-alike's
+        Assert.Equal(ParkedState.Waiting, Assert.Single(_h.Parked()).State);
     }
 
     [Fact]
@@ -299,8 +324,9 @@ public sealed class InstanceHostedQuitTests : IDisposable
 
     /// <summary>A save as 0.2.0-dev.32.17 left it after a single player quit and the next join: the character's records
     /// set aside only because of a state with no list in which the item was not read either (-2), as the shutdown save
-    /// after the teardown left one.</summary>
-    private void LegacyAside(string reason = LegacyUnreadReason)
+    /// after the teardown left one. <paramref name="aside"/> false: as that quit left them, before any join matched them
+    /// (the last session before the update).</summary>
+    private void LegacyAside(string reason = LegacyUnreadReason, bool aside = true)
     {
         var w = _h.World;
         var p = w.PlayerOf(Hero);
@@ -312,11 +338,52 @@ public sealed class InstanceHostedQuitTests : IDisposable
         _h.Tick();
         foreach (var r in PlayerEntries().SelectMany(h => h.Records))
         {
-            r.Alt = r.Alt.Select(a => a.Seen == 2 ? (a.Seen, -2) : a).ToList();   // 32.17 wrote no slot for it
+            r.Alt = r.Alt.Select(a => a.Seen == 2 ? (a.Seen, InstanceMatcher.LegacyNotReadSlot) : a).ToList();   // 32.17 wrote no slot for it
+            if (!aside) continue;
             r.Aside = true;                                         // what 32.17's join did with them
             r.Reason = reason;
         }
         _h.Save(3);
+    }
+
+    [Fact]
+    public void ARecordSavedBy3217WithAStateNotReadComesBackAtItsFirstMatch()
+    {
+        // The last session before the update: 32.17's quit saved every record with the state nobody read, and the first
+        // join comes on this Kiln. Before, those records were set aside at that join, never to be checked again.
+        var w = _h.World;
+        var p = w.Join(Hero);
+        var sword = w.Give(p, 10, Sword);
+        var ring = w.Give(p, 257, Ring);
+        _h.Tag(sword, 1);
+        _h.Tag(ring, 2);
+        _h.Tick();
+        LegacyAside(aside: false);
+        var saved = _h.Bundle(3, $"character-instances/{Hero.Text}/sword-mod")!["holders"]![0]!["records"]!.AsArray();
+        Assert.All(saved, r => Assert.NotEqual("aside", r!["state"]!.GetValue<string>()));
+        var back = Reload(3);
+        Assert.Equal(1, _h.Count(_h.World.At(back, 10)));
+        Assert.Equal(2, _h.Count(_h.World.At(back, 257)));
+        Assert.Empty(_h.Parked());
+        Assert.DoesNotContain(_h.Of<InstanceDataLostEvent>(), e => e.Reason == InstanceLossReason.Ambiguous);
+    }
+
+    [Fact]
+    public void TwinsSavedBy3217WithAStateNotReadAreSetAsideAndNotCheckedAgain()
+    {
+        var w = _h.World;
+        var p = w.Join(Hero);
+        var s1 = w.Give(p, 10, Sword);
+        var s2 = w.Give(p, 11, Sword);
+        _h.Tag(s1, 1);
+        _h.Tag(s2, 2);
+        _h.Tick();
+        LegacyAside(aside: false);
+        var back = Reload(3);
+        Assert.Null(_h.Count(_h.World.At(back, 10)));
+        Assert.Null(_h.Count(_h.World.At(back, 11)));
+        Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside));
+        Assert.All(PlayerEntries().SelectMany(h => h.Records), r => Assert.StartsWith(InstanceMatcher.LegacyCheckedPrefix, r.Reason));
     }
 
     [Fact]

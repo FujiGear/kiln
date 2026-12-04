@@ -121,8 +121,8 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
     public readonly HashSet<uint> Unreadable = [];
 
     /// <summary>Players kiln.players still lists in game although their entity is gone: its list is the last step's, and a
-    /// hosted world paused at its pause menu does not step between the leave save and the shutdown save (PepegaJedi's
-    /// kiln.prev.log, 2026-12-04: both saves at step 149740, "players: left" only after the world stopped).</summary>
+    /// world hosted offline, paused at its pause menu, does not step between the leave save and the shutdown save (a
+    /// player's log, 2026-12-04: both saves at step 149740, "players: left" only after the world stopped).</summary>
     public readonly Dictionary<uint, HolderIdentity> StaleInGame = new();
 
     public IDisposable Follow(ItemInstanceRef item)
