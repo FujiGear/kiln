@@ -1377,8 +1377,11 @@ Host regression checks (no game required): `bash native/services/rules/test-glid
 `bash native/services/rules/test-rules.sh`; managed rules tests: `dotnet test managed/tests/Kiln.Rules.Tests`.
 The native guard checks cover coherent rule publication, old ABI inputs, Shroud floors on slow steps, invalid ray
 endpoints, and bit-for-bit preservation of normal rays. With executable copies,
-`python native/services/rules/rules_sigdb_test.py --server <server.exe> --client <client.exe>` checks signatures,
-mid-hook instruction boundaries and failure cases for the client guards (requires Capstone).
+`python native/services/rules/rules_sigdb_test.py --server <server.exe> --client <client.exe>` (either or both) checks
+signatures, mid-hook instruction boundaries and failure cases for the client guards (requires Capstone). It checks every
+search pattern of a signature the way the resolver does, and each exe against its build record
+(`sigdb/builds/<side>/<sha256>.json`): a feature the record lists off must be off there and is not exercised, and the
+rules addresses and values must match the record; an exe with no record must resolve every rules feature.
 
 ### Creative mode review follow-up
 Creative Mode is reserved while kiln-flame reports it pending or entered; once seen, Kiln stays idle even if that

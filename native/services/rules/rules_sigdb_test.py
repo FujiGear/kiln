@@ -2,15 +2,18 @@
 # SPDX-License-Identifier: MIT
 """Check rules signatures and failure cases against explicit, read-only game executable copies.
 
-    python native/services/rules/rules_sigdb_test.py --server <server.exe> --client <client.exe>
+    python native/services/rules/rules_sigdb_test.py [--server <server.exe>] [--client <client.exe>]
 
-Requires Capstone. No executable is launched or modified; failure cases change an in-memory image only.
+Requires Capstone. No executable is launched or modified; failure cases change an in-memory image only. Each exe is
+checked against its build record (sigdb/builds/<side>/<sha256>.json): a feature the record lists off must be off and is
+not exercised; with no record, every rules feature must resolve.
 """
 import argparse
 import copy
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -20,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tools" / "sigport"))
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64  # noqa: E402
 from defs import Tree  # noqa: E402
 from peimg import Image  # noqa: E402
-from sigdb_check import Resolver, WIDTH, parse  # noqa: E402
+from sigdb_check import HOLE, Resolver, WIDTH, parse  # noqa: E402
 
 
 def check(ok, message):
@@ -29,17 +32,119 @@ def check(ok, message):
     print("PASS " + message, flush=True)
 
 
-def matches(image, symbols, spec):
-    lo, hi = image.text_va, image.text_va + len(image.text)
-    if "scope" in spec:
-        scope = symbols[spec["scope"]["symbol"]]
-        check(scope["ok"], "mutation scope resolves: " + spec["scope"]["symbol"])
-        lo = scope["rva"]
-        hi = min(hi, lo + spec["scope"]["size"])
-    rx, holes, _ = parse(spec["pattern"])
-    hits = Resolver(image, {}).scan(rx, lo, hi)
-    check(len(hits) == 1, "pattern has one match in its scope")
-    return hits[0], holes
+def build_record(side, path):
+    """The exe's build record (sigdb/builds/<side>/<sha256>.json), or None when sigdb has none. Its features and symbols
+    are the offline resolve on that exe, kept as data: a feature it lists off is expected off here, a symbol it lists is
+    expected at its address. With no record, every rules feature must resolve."""
+    sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    record = ROOT / "sigdb" / "builds" / side / (sha + ".json")
+    return json.loads(record.read_text()) if record.is_file() else None
+
+
+def needs(side, off, *features):
+    """False (and says so) when the build record lists one of `features` off: a check of that feature has nothing to
+    check on this build. run() has already asserted that the resolve turns it off too."""
+    held = [f for f in features if f in off]
+    if held:
+        print(f"SKIP {side}: {', '.join(held)} off on this build, as its build record says", flush=True)
+    return not held
+
+
+def expected_missing(doc, off, symbols, name):
+    """True (and says so) when `name` did not resolve and a feature the build record lists off reads it."""
+    if symbols.get(name, {}).get("ok"):
+        return False
+    held = sorted(f for f in off if name in doc["features"].get(f, {}).get("symbols", []))
+    if held:
+        print(f"SKIP {name}: missing on this build, as its build record says ({', '.join(held)} off)", flush=True)
+    return bool(held)
+
+
+def scans(image, symbols, definition):
+    """Every strategy of a definition, scanned the way sigdb_check.Resolver.resolve scans it: in its scope (a strategy
+    whose scope did not resolve is skipped, as the resolver skips it), overlapping matches, at most two.
+    -> [(spec, lo, hi, hits)]"""
+    text_lo, text_hi = image.text_va, image.text_va + len(image.text)
+    out = []
+    for spec in definition["find"]:
+        lo, hi = text_lo, text_hi
+        if "scope" in spec:
+            scope = symbols.get(spec["scope"]["symbol"], {})
+            if not scope.get("ok") or not text_lo <= scope.get("rva", -1) < text_hi:
+                continue
+            lo = scope["rva"]
+            hi = min(text_hi, lo + spec["scope"]["size"])
+        out.append((spec, lo, hi, Resolver(image, {}).scan(parse(spec["pattern"])[0], lo, hi)))
+    return out
+
+
+def strategy(image, doc, symbols, name):
+    """-> (spec, at, holes) of the strategy the resolver takes for `name`, checked against the resolve.
+    A symbol: the first strategy with exactly one match, at the resolved address; every other strategy with one match
+    names the same address (the agreement rule, Resolver.disagreeing). A probe (@name): every strategy has one match
+    (the resolver's rule for probes); the first is returned."""
+    check(symbols.get(name, {}).get("ok"), name + " resolves")
+    once = [(spec, hits[0]) for spec, _, _, hits in scans(image, symbols, doc["symbols"][name]) if len(hits) == 1]
+    if name.startswith("@"):
+        check(len(once) == len(doc["symbols"][name]["find"]), name + ": every strategy has one match in its scope")
+    else:
+        rva = symbols[name]["rva"]
+        check(bool(once) and once[0][1] + once[0][0].get("offset", 0) == rva,
+              f"{name}: the strategy the resolver takes has one match in its scope, at {rva:#x}")
+        check(all(at + spec.get("offset", 0) == rva for spec, at in once),
+              name + ": every strategy with one match names the same address")
+    spec, at = once[0]
+    return spec, at, parse(spec["pattern"])[1]
+
+
+def first_literal(pattern):
+    """Offset of a pattern's first literal byte: changing a wildcard or a hole takes no match away."""
+    n = 0
+    for token in re.findall(r"\{[^}]+\}|\?\?|\?|[0-9A-Fa-f]{2}", pattern):
+        hole = HOLE.fullmatch(token)
+        if hole:
+            n += WIDTH[hole.group(2)]
+        elif token.startswith("?"):
+            n += 1
+        else:
+            return n
+    raise AssertionError("pattern has no literal byte: " + pattern)
+
+
+def single(image, doc, symbols, name):
+    """[(spec, lo, hi, at)] of the strategies of `name` a mutation must break: a symbol resolves from any strategy with
+    one match, so all of them; a probe needs every strategy, so its first."""
+    found = [(spec, lo, hi, hits[0]) for spec, lo, hi, hits in scans(image, symbols, doc["symbols"][name]) if len(hits) == 1]
+    return found[:1] if name.startswith("@") else found
+
+
+def missing(image, doc, symbols, name):
+    """Edits that take the match away from each strategy of `name` that has one (single()), as a game update that
+    changed that code would: the first literal byte of the match changes. A strategy with no match or two already gives
+    the resolver nothing."""
+    edits = []
+    for spec, _, _, at in single(image, doc, symbols, name):
+        at += first_literal(spec["pattern"])
+        edits.append((at, b"\xcc" if image.img[at] == 0x90 else b"\x90"))
+    check(bool(edits), name + " has a match to take away")
+    return edits
+
+
+def ambiguous(image, doc, symbols, name):
+    """Edits that give each strategy of `name` with one match (single()) a second one in its scope: a copy of the
+    matched bytes at the end of the scope (of .text for a strategy with no scope), copies back to back, none over a
+    match or another copy."""
+    found = [(spec, lo, hi, at, parse(spec["pattern"])[2]) for spec, lo, hi, at in single(image, doc, symbols, name)]
+    edits, ends, taken = [], {}, [(at, at + size) for _, _, _, at, size in found]
+    for _, lo, hi, at, size in found:
+        copy_at = ends.get(hi, hi) - size
+        ends[hi] = copy_at
+        check(copy_at >= lo and all(copy_at + size <= a or b <= copy_at for a, b in taken),
+              name + " mutation does not overlap its original pattern")
+        taken.append((copy_at, copy_at + size))
+        edits.append((copy_at, image.img[at:at + size]))
+    check(bool(edits), name + " has a match to duplicate")
+    return edits
 
 
 def changed(image, edits):
@@ -60,21 +165,18 @@ def guard_document(doc):
     }
 
 
-def check_boundaries(side, image, doc, symbols):
+def check_boundaries(side, image, doc, symbols, off):
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
     names = ["rules/FlyGate", "rules/ZoneFlag", "rules/CursorFlagsStored", "rules/CursorFlagsOccupied", "rules/CursorReported",
              "rules/ShroudDrain", "rules/GlideGravity", "rules/GlideStamina", "rules/LocoStateWrite", "rules/FlightGravity"]
     if side == "client":
         names += ["rules/client.HealthbarRay", "rules/client.CameraInput"]
     for name in names:
+        if expected_missing(doc, off, symbols, name):
+            continue
         site = symbols[name]["rva"]
-        found = None
-        for spec in doc["symbols"][name]["find"]:
-            start, _ = matches(image, symbols, spec)
-            if start + spec.get("offset", 0) != site:
-                continue
-            found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
-            break
+        _, start, _ = strategy(image, doc, symbols, name)
+        found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
         check(found is not None, f"{side} {name}: mid hook is on an instruction boundary ({site:#x})")
         print(f"     {found.mnemonic} {found.op_str}")
         if name == "rules/ShroudDrain":
@@ -91,13 +193,13 @@ def check_guard_failures(image, doc, symbols, constants):
     ]:
         edits = []
         for definition in guards["symbols"].values():
-            for spec in definition["find"]:
-                if not any(h[0] == field for h in parse(spec["pattern"])[1]):
+            # every strategy that captures the field (one match: what the resolver captures from)
+            for spec, _, _, hits in scans(image, symbols, definition):
+                if len(hits) != 1:
                     continue
-                at, holes = matches(image, symbols, spec)
-                for name, kind, offset in holes:
+                for name, kind, offset in parse(spec["pattern"])[1]:
                     if name == field:
-                        edits.append((at + offset, (constants[field]["value"] + 4).to_bytes(WIDTH[kind], "little")))
+                        edits.append((hits[0] + offset, (constants[field]["value"] + 4).to_bytes(WIDTH[kind], "little")))
         check(bool(edits), field + " has captured layout fields to mutate")
         syms, consts, features = Resolver(changed(image, edits), guards).run()
         check(all(syms[n]["ok"] for n in guards["features"][feature]["symbols"]), field + " mismatch preserves pattern matches")
@@ -109,9 +211,7 @@ def check_guard_failures(image, doc, symbols, constants):
         ("@rules/client.LineOfSight.check", "rules.healthbar_guard", "rules.camera_check"),
         ("rules/client.CameraInput", "rules.camera_check", "rules.healthbar_guard"),
     ]:
-        spec = guards["symbols"][name]["find"][0]
-        at, _ = matches(image, symbols, spec)
-        syms, _, features = Resolver(changed(image, [(at, b"\x90")]), guards).run()
+        syms, _, features = Resolver(changed(image, missing(image, guards, symbols, name)), guards).run()
         check(not syms[name]["ok"] and not features[feature], name + " missing pattern disables its guard")
         check(features[unaffected], unaffected + " remains available with the other guard's pattern missing")
 
@@ -123,10 +223,8 @@ def check_glide_stick(side, image, doc, symbols, constants, baseline):
     check(constants["rules/input.stick"]["ok"] and constants["rules/input.stick"]["value"] == 0x2C0,
           side + " movement stick resolves to PlayerInput+0x2c0 from both captures")
     check(symbols["@rules/Input.stick"]["ok"], side + " the control program's stick capture resolves (any build shape)")
-    spec = doc["symbols"]["@rules/Input.stick"]["find"][0]
-    at, holes = matches(image, symbols, spec)
-    loco_spec = doc["symbols"]["@rules/Loco.input"]["find"][0]
-    loco_at, loco_holes = matches(image, symbols, loco_spec)
+    _, at, holes = strategy(image, doc, symbols, "@rules/Input.stick")
+    _, loco_at, loco_holes = strategy(image, doc, symbols, "@rules/Loco.input")
     for site, captures in [(at, holes), (loco_at, loco_holes)]:
         offset = next(offset for name, kind, offset in captures if name == "rules/input.stick" and kind == "d32")
         check(int.from_bytes(image.img[site + offset:site + offset + 4], "little") == 0x2C0,
@@ -154,7 +252,7 @@ def check_glide_stick(side, image, doc, symbols, constants, baseline):
     check(consts["rules/input.stick"]["ok"] and not features["rules.glide_stick"] and
           all(features[n] == ok for n, ok in baseline.items() if n != "rules.glide_stick"),
           side + " agreeing base captures cannot drift away from the pinned forward-axis field")
-    syms, consts, features = Resolver(changed(image, [(site, b"\x90")]), doc).run()
+    syms, consts, features = Resolver(changed(image, missing(image, doc, symbols, "rules/InputStickRead")), doc).run()
     check(not features["rules.glide_stick"] and features["rules.glide"] and features["rules.glide_view"],
           side + " without the stick pattern only rules.glide_stick is off (the camera pitch stands)")
     hole = next((offset, kind) for name, kind, offset in loco_holes if name == "rules/input.stick")
@@ -172,8 +270,7 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
     check(baseline.get(feature) is True, side + " " + feature + " resolves")
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
     site = symbols["rules/GlideSteer"]["rva"]
-    spec = doc["symbols"]["rules/GlideSteer"]["find"][0]
-    at, _ = matches(image, symbols, spec)
+    _, at, _ = strategy(image, doc, symbols, "rules/GlideSteer")
     code = list(decoder.disasm(image.img[at:site + 16], at))
     hooked = next((i for i in code if i.address == site), None)
     check(hooked is not None and hooked.mnemonic == "movss" and hooked.op_str.startswith("xmm2, dword ptr [rdi + "),
@@ -193,11 +290,15 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
               f"{side} nothing writes xmm6 or xmm14 between the hook and their use ({i.address:#x} {i.mnemonic} {i.op_str})")
     check(use is not None, side + " the rebuilt orientation takes pitch + xmm6 (addss xmm6, xmm14)")
 
-    expected = {"rules/glider.yaw_speed": 0x4D0, "rules/glider.pitch_speed": 0x4D4, "rules/glider.roll_speed": 0x4D8,
-                "rules/rot.actor_input": 0xD8, "rules/rot.player_input": 0x10, "rules/rot.move_z": 0x194,
+    expected = {"rules/rot.actor_input": 0xD8, "rules/rot.player_input": 0x10, "rules/rot.move_z": 0x194,
                 "rules/input.stick_mode": 0x2C8, "rules/rot.ctx": 0x1670}
     for name, value in expected.items():
         check(constants[name]["ok"] and constants[name]["value"] == value, f"{side} {name} = {value:#x}")
+    # The glider's three rates move with GliderSettings between builds (the build record pins each one, run() compares
+    # it); here only their order: yaw, pitch and roll, one float each.
+    yaw, pitch, roll = (constants["rules/glider." + n + "_speed"] for n in ("yaw", "pitch", "roll"))
+    check(yaw["ok"] and pitch["ok"] and roll["ok"] and pitch["value"] == yaw["value"] + 4 and roll["value"] == pitch["value"] + 4,
+          f"{side} the glider's yaw, pitch and roll rates are three floats in a row (+{yaw['value']:#x})")
     check(constants["rules/input.stick_mode"]["value"] == constants["rules/input.stick"]["value"] + 8,
           side + " the stick's input mode follows movementStick (PlayerInput.fromClient)")
     check(symbols["rules/GlideSteerEntityId"]["ok"] and
@@ -213,18 +314,16 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
     sub = next(i for i in code if i.mnemonic == "subss" and i.op_str == "xmm6, xmm14")
     only_steer_off([(sub.address + len(sub.bytes) - 1, bytes([sub.bytes[-1] - 1]))], "a changed pitch register at the site")
     # a register byte of the mode-0 target: addss xmm8, xmm14 -> addss xmm8, xmm13
-    target = doc["symbols"]["rules/GlideSteerInput"]["find"][0]
-    tat, _ = matches(image, symbols, target)
+    target, tat, _ = strategy(image, doc, symbols, "rules/GlideSteerInput")
     tcode = list(decoder.disasm(image.img[tat:tat + parse(target["pattern"])[2]], tat))
     add = next(i for i in tcode if i.mnemonic == "addss" and i.op_str == "xmm8, xmm14")
     only_steer_off([(add.address + len(add.bytes) - 1, bytes([add.bytes[-1] - 1]))], "a changed pitch register in the target")
     # the pitch rate read by the target and the step disagree
-    mov = next(i for i in code if i.mnemonic == "movss" and i.op_str.startswith("xmm2, dword ptr [rdi + 0x4d4]"))
-    only_steer_off([(mov.address + 4, (0x4D0).to_bytes(4, "little"))], "a disagreeing pitch-rate offset")
+    mov = next(i for i in code if i.mnemonic == "movss" and i.op_str.startswith(f"xmm2, dword ptr [rdi + {pitch['value']:#x}]"))
+    only_steer_off([(mov.address + 4, yaw["value"].to_bytes(4, "little"))], "a disagreeing pitch-rate offset")
     # the context slot's call goes elsewhere: the resolver cannot compare two symbols, kiln.rules' install does
     # (steer.cpp: rules/GlideSteerEntityId must be rules/CurrentEntityId, or the hook stays off)
-    ctx = doc["symbols"]["@rules/GlideSteer.ctx"]["find"][0]
-    cat, choles = matches(image, symbols, ctx)
+    _, cat, choles = strategy(image, doc, symbols, "@rules/GlideSteer.ctx")
     rel = next(offset for name, kind, offset in choles if kind == "rel32")
     old = int.from_bytes(image.img[cat + rel:cat + rel + 4], "little", signed=True)
     syms, _, features = Resolver(changed(image, [(cat + rel, (old + 16).to_bytes(4, "little", signed=True))]), doc).run()
@@ -232,12 +331,9 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
     check(not usable and all(features[n] == ok for n, ok in baseline.items() if n != feature),
           side + " a context slot passed to another function is refused by the install check only")
     for name in ["rules/GlideSteerInput", "rules/GlideSteer", "@rules/GlideSteer.ctx"]:
-        s = doc["symbols"][name]["find"][0]
-        sat, _ = matches(image, symbols, s)
-        only_steer_off([(sat, b"\x90")], "a missing " + name)
-        if "scope" not in s:
-            size = parse(s["pattern"])[2]
-            only_steer_off([(image.text_va + len(image.text) - size, image.img[sat:sat + size])], "an ambiguous " + name)
+        only_steer_off(missing(image, doc, symbols, name), "a missing " + name)
+        if not any("scope" in s for s in doc["symbols"][name]["find"]):
+            only_steer_off(ambiguous(image, doc, symbols, name), "an ambiguous " + name)
 
 
 def disp(v):
@@ -292,11 +388,9 @@ def check_falls(side, image, doc, symbols, constants, baseline):
               side + " " + why + " turns only " + feature + " off")
 
     for name, feature in (("rules/GliderAllowed", "rules.no_glider"), ("rules/FallLimit", "rules.fall_speed")):
-        spec = doc["symbols"][name]["find"][0]
-        sat, _ = matches(image, symbols, spec)
-        only_off(feature, [(sat, b"\x90")], "a missing " + name)
-        size = parse(spec["pattern"])[2]
-        only_off(feature, [(image.text_va + len(image.text) - size, image.img[sat:sat + size])], "an ambiguous " + name)
+        strategy(image, doc, symbols, name)
+        only_off(feature, missing(image, doc, symbols, name), "a missing " + name)
+        only_off(feature, ambiguous(image, doc, symbols, name), "an ambiguous " + name)
 
 
 def check_tuning(side, image, doc, symbols, constants, baseline):
@@ -323,10 +417,9 @@ def check_tuning(side, image, doc, symbols, constants, baseline):
     readers = sorted(n for n, f in doc["features"].items() if "rules/TerrainDamage" in f.get("symbols", ()))
     check(readers == ["rules.dig", "rules.mine_any"], side + " only rules.dig and rules.mine_any read rules/TerrainDamage")
 
-    spec = doc["symbols"]["rules/TerrainDamage"]["find"][0]
-    sat, _ = matches(image, symbols, spec)
-    size = parse(spec["pattern"])[2]
-    for edits, why in (([(sat, b"\x90")], "a missing"), ([(image.text_va + len(image.text) - size, image.img[sat:sat + size])], "an ambiguous")):
+    strategy(image, doc, symbols, "rules/TerrainDamage")
+    for edits, why in ((missing(image, doc, symbols, "rules/TerrainDamage"), "a missing"),
+                       (ambiguous(image, doc, symbols, "rules/TerrainDamage"), "an ambiguous")):
         _, _, features = Resolver(changed(image, edits), doc).run()
         check(not features["rules.dig"] and not features["rules.mine_any"] and features["rules.tool_radius"] == baseline["rules.tool_radius"] and
               all(features[n] == ok for n, ok in baseline.items() if n not in ("rules.dig", "rules.mine_any")),
@@ -342,20 +435,17 @@ def check_storage(side, image, doc, symbols, constants):
         "features": {"rules.storage": doc["features"]["rules.storage"],
                      "rules.costs": {"symbols": ["rules/ApplyMaterials"]}},
     }
-    spec = doc["symbols"][name]["find"][0]
-    at, _ = matches(image, symbols, spec)
+    strategy(image, doc, symbols, name)
     ret = symbols[name]["rva"]
     call = next(Cs(CS_ARCH_X86, CS_MODE_64).disasm(image.img[ret - 5:ret], ret - 5))
     check(call.mnemonic == "call" and int(call.op_str, 16) == symbols["rules/InventoryPay"]["rva"],
           side + " storage return address follows the resolved inventory payment call")
     _, _, base = Resolver(image, subset).run()
     check(base["rules.storage"] and base["rules.costs"], side + " isolated storage baseline resolves")
-    _, _, missing = Resolver(changed(image, [(at, b"\x90")]), subset).run()
-    check(not missing["rules.storage"] and missing["rules.costs"], side + " missing storage pattern disables only storage")
-    size = parse(spec["pattern"])[2]
-    duplicate = image.text_va + len(image.text) - size
-    _, _, ambiguous = Resolver(changed(image, [(duplicate, image.img[at:at + size])]), subset).run()
-    check(not ambiguous["rules.storage"] and ambiguous["rules.costs"], side + " ambiguous storage pattern disables only storage")
+    _, _, gone = Resolver(changed(image, missing(image, doc, symbols, name)), subset).run()
+    check(not gone["rules.storage"] and gone["rules.costs"], side + " missing storage pattern disables only storage")
+    _, _, twice = Resolver(changed(image, ambiguous(image, doc, symbols, name)), subset).run()
+    check(not twice["rules.storage"] and twice["rules.costs"], side + " ambiguous storage pattern disables only storage")
     no_operator = copy.deepcopy(subset)
     no_operator["constants"]["items/tx.operator"] = {"min_votes": 1}
     _, _, absent = Resolver(image, no_operator).run()
@@ -369,22 +459,21 @@ def check_time_scale(side, image, doc, symbols):
         "features": {k: v for k, v in doc["features"].items() if k.startswith("time.")},
     }
     name = "time/SetTimeScale"
-    spec = time["symbols"][name]["find"][0]
-    at, _ = matches(image, symbols, spec)
+    strategy(image, time, symbols, name)
     _, _, base = Resolver(image, time).run()
     check(base["time.scale"] and base["time.read"] and base["time.set"], side + " clock read/set/scale baseline resolves")
-    size = parse(spec["pattern"])[2]
-    for edits, reason in [([(at, b"\x90")], "missing"),
-                          ([(image.text_va + len(image.text) - size, image.img[at:at + size])], "ambiguous")]:
+    for edits, reason in [(missing(image, time, symbols, name), "missing"),
+                          (ambiguous(image, time, symbols, name), "ambiguous")]:
         _, _, features = Resolver(changed(image, edits), time).run()
         check(not features["time.scale"] and features["time.read"] and features["time.set"],
               side + " " + reason + " scale hook preserves the existing time API")
 
 
-def check_creative(side, image, doc, symbols):
+def check_creative(side, image, doc, symbols, off):
     names = ["rules.storage", "rules.craft", "rules.consume", "rules.consume_buff", "items.pide_options"]
     if side == "client":
         names += ["rules.map_reveal", "rules.craft_ui"]
+    names = [n for n in names if needs(side, off, n)]
     selected = set()
     for name in names:
         selected.update(doc["features"][name].get("symbols", []))
@@ -403,24 +492,27 @@ def check_creative(side, image, doc, symbols):
     _, _, baseline = Resolver(image, subset).run()
     check(all(baseline.values()), side + " creative hooks and gear options resolve independently")
 
-    calls = [("rules/RecipePaid", "rules/InventoryPay", 0),
-             ("rules/RecipePaid", "rules/RecipePayAlt", 7),
-             ("rules/AmmoConsumed", "items/InventoryRemoveItems", 0),
-             ("rules/CostConsumed", "items/InventoryRemoveItems", 0),
-             ("rules/BuffConsumed", "items/InventoryRemoveItems", 0)]
+    calls = [("rules/RecipePaid", "rules/InventoryPay", 0, "rules.craft"),
+             ("rules/RecipePaid", "rules/RecipePayAlt", 7, "rules.craft"),
+             ("rules/AmmoConsumed", "items/InventoryRemoveItems", 0, "rules.consume"),
+             ("rules/CostConsumed", "items/InventoryRemoveItems", 0, "rules.consume"),
+             ("rules/BuffConsumed", "items/InventoryRemoveItems", 0, "rules.consume_buff")]
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
-    for name, target, delta in calls:
+    for name, target, delta, feature in calls:
+        if feature not in names:
+            continue
         ret = symbols[name]["rva"] + delta
         instruction = next(decoder.disasm(image.img[ret - 5:ret], ret - 5))
         check(instruction.mnemonic == "call" and int(instruction.op_str, 16) == symbols[target]["rva"],
               side + " " + name + f"+{delta}: direct call returns from the expected target")
-    spawn = symbols["items/PideSpawn"]["rva"]
-    start = symbols["items/CreatePide"]["rva"]
-    check(any(i.address == spawn for i in decoder.disasm(image.img[start:spawn + 16], start)),
-          side + " gear options mid hook is on an instruction boundary inside createPide")
-    current = int.from_bytes(image.img[symbols["items/PideLevelIndex"]["rva"]:][:4], "little")
-    maximum = int.from_bytes(image.img[symbols["items/PideLevelMaxIndex"]["rva"]:][:4], "little")
-    check({current, maximum} == {0, 1}, side + " the Level override has distinct in-bounds current and max indices")
+    if "items.pide_options" in names:
+        spawn = symbols["items/PideSpawn"]["rva"]
+        start = symbols["items/CreatePide"]["rva"]
+        check(any(i.address == spawn for i in decoder.disasm(image.img[start:spawn + 16], start)),
+              side + " gear options mid hook is on an instruction boundary inside createPide")
+        current = int.from_bytes(image.img[symbols["items/PideLevelIndex"]["rva"]:][:4], "little")
+        maximum = int.from_bytes(image.img[symbols["items/PideLevelMaxIndex"]["rva"]:][:4], "little")
+        check({current, maximum} == {0, 1}, side + " the Level override has distinct in-bounds current and max indices")
 
     cases = [("rules/UpgradeStoragePaid", "rules.storage"), ("rules/RecipePaid", "rules.craft"),
              ("rules/AmmoConsumed", "rules.consume"), ("rules/CostConsumed", "rules.consume"),
@@ -431,22 +523,18 @@ def check_creative(side, image, doc, symbols):
                   ("@rules/client.FogDiscover.caller", "rules.map_reveal"),
                   ("rules/client.CraftableAmount", "rules.craft_ui")]
     for name, feature in cases:
-        spec = subset["symbols"][name]["find"][0]
-        at, _ = matches(image, symbols, spec)
-        size = parse(spec["pattern"])[2]
-        duplicate = image.text_va + len(image.text) - size
-        if "scope" in spec:
-            duplicate = symbols[spec["scope"]["symbol"]]["rva"] + spec["scope"]["size"] - size
-        check(duplicate >= at + size or duplicate + size <= at, name + " mutation does not overlap its original pattern")
-        for edits, reason in [([(at, b"\x90")], "missing"),
-                              ([(duplicate, image.img[at:at + size])], "ambiguous")]:
+        if feature not in names:
+            continue
+        strategy(image, subset, symbols, name)
+        for edits, reason in [(missing(image, subset, symbols, name), "missing"),
+                              (ambiguous(image, subset, symbols, name), "ambiguous")]:
             _, _, features = Resolver(changed(image, edits), subset).run()
             check(not features[feature] and all(ok for n, ok in features.items() if n != feature),
                   side + " " + reason + " " + name + " disables only " + feature)
 
 
-def check_character_flight(side, image, doc, symbols):
-    names = ["rules.flight", "rules.consume_buff", "rules.costs"]
+def check_character_flight(side, image, doc, symbols, off):
+    names = [n for n in ("rules.flight", "rules.consume_buff", "rules.costs") if n == "rules.flight" or needs(side, off, n)]
     selected = {s for n in names for s in doc["features"][n].get("symbols", [])}
     selected.add("@rules/FlyGate.entity")  # supplies the shared CurrentEntityId capture
     pending = list(selected)
@@ -460,22 +548,18 @@ def check_character_flight(side, image, doc, symbols):
               "constants": {n: doc["constants"][n] for name in names for n in doc["features"][name].get("constants", [])},
               "features": {n: doc["features"][n] for n in names}}
     # Building's unrelated program-table constants are resolved outside this focused pattern-mutation test.
-    subset["features"]["rules.costs"] = {"symbols": ["rules/ApplyMaterials"]}
+    if "rules.costs" in subset["features"]:
+        subset["features"]["rules.costs"] = {"symbols": ["rules/ApplyMaterials"]}
     _, _, baseline = Resolver(image, subset).run()
     check(all(baseline.values()), side + " isolated flight, consume and building patterns resolve")
     for name in ["rules/LocoStateWrite", "rules/FlightGravity", "rules/FlightMover", "@rules/FlightGravity.actor",
                  "@rules/FlightMover.dynloco", "@rules/FlightMover.actor", "@rules/FlightMover.locomotion",
                  "@rules/FlightMover.rows"]:
-        spec = subset["symbols"][name]["find"][0]
-        at, _ = matches(image, symbols, spec)
-        size = parse(spec["pattern"])[2]
-        duplicate = image.text_va + len(image.text) - size
-        if "scope" in spec:
-            duplicate = symbols[spec["scope"]["symbol"]]["rva"] + spec["scope"]["size"] - size
-        for edits, reason in [([(at, b"\x90")], "missing"),
-                              ([(duplicate, image.img[at:at + size])], "ambiguous")]:
+        strategy(image, subset, symbols, name)
+        for edits, reason in [(missing(image, subset, symbols, name), "missing"),
+                              (ambiguous(image, subset, symbols, name), "ambiguous")]:
             _, _, features = Resolver(changed(image, edits), subset).run()
-            check(not features["rules.flight"] and features["rules.consume_buff"] and features["rules.costs"],
+            check(not features["rules.flight"] and all(features[n] for n in names if n != "rules.flight"),
                   side + " " + reason + " " + name + " disables flight while keeping consumption and building")
 
 
@@ -561,14 +645,9 @@ def check_noclip(side, image, doc, symbols, constants):
     check(end[0] == "add rsp, 0x6c8" and end[-1].strip() == "ret" and all(t.startswith("pop ") for t in end[1:-1]) and len(end) == 10,
           side + " and that place is the function's epilogue: the frame released, eight pops, ret")
     for name in ["rules/ResolveActorCollider", "@rules/ResolveActorCollider.dynloco"]:
-        spec = subset["symbols"][name]["find"][0]
-        at, _ = matches(image, symbols, spec)
-        size = parse(spec["pattern"])[2]
-        duplicate = image.text_va + len(image.text) - size
-        if "scope" in spec:
-            duplicate = symbols[spec["scope"]["symbol"]]["rva"] + spec["scope"]["size"] - size
-        for edits, reason in [([(at, b"\x90")], "missing"),
-                              ([(duplicate, image.img[at:at + size])], "ambiguous")]:
+        strategy(image, subset, symbols, name)
+        for edits, reason in [(missing(image, subset, symbols, name), "missing"),
+                              (ambiguous(image, subset, symbols, name), "ambiguous")]:
             _, _, features = Resolver(changed(image, edits), subset).run()
             check(not features["rules.noclip"] and features["rules.flight"],
                   side + " " + reason + " " + name + " disables NoClip while keeping character flight")
@@ -601,8 +680,7 @@ def check_landing(side, path, image, doc, symbols, constants, baseline):
     check(constants["rules/collider.ready"]["ok"] and constants["rules/collider.ready"]["value"] == 4,
           side + " collision step: isWorldColliderReady at MovementCollider +4")
     step = symbols["rules/ResolveActorCollider"]["rva"]
-    spec = doc["symbols"]["@rules/ResolveActorCollider.ready"]["find"][0]
-    at, _ = matches(image, symbols, spec)
+    _, at, _ = strategy(image, doc, symbols, "@rules/ResolveActorCollider.ready")
     md = Cs(CS_ARCH_X86, CS_MODE_64)
     code = list(md.disasm(image.img[step:at + 0x60], step))
     text = [f"{i.mnemonic} {i.op_str}" for i in code]
@@ -624,10 +702,8 @@ def check_landing(side, path, image, doc, symbols, constants, baseline):
         check(not features["rules.landing"] and all(features[n] == ok for n, ok in baseline.items() if n != "rules.landing"),
               side + " " + why + " turns only rules.landing off")
 
-    size = parse(spec["pattern"])[2]
-    duplicate = step + spec["scope"]["size"] - size
-    only_landing_off([(at, b"\x90")], "a missing @rules/ResolveActorCollider.ready")
-    only_landing_off([(duplicate, image.img[at:at + size])], "an ambiguous @rules/ResolveActorCollider.ready")
+    only_landing_off(missing(image, doc, symbols, "@rules/ResolveActorCollider.ready"), "a missing @rules/ResolveActorCollider.ready")
+    only_landing_off(ambiguous(image, doc, symbols, "@rules/ResolveActorCollider.ready"), "an ambiguous @rules/ResolveActorCollider.ready")
 
     # The teleport count a game reads is the client world's (landing.cpp "Worlds"): the game's usage rule, pinned by
     # rules/ComponentUsage and its two probes, gives a type the registry's replication bit when a server program writes
@@ -656,24 +732,21 @@ def check_landing(side, path, image, doc, symbols, constants, baseline):
     check(usage & 1 and usage & 0x10, side + f" TeleportCount on {sha[:8]}: usage 0x{usage:x} ({', '.join(who)}): "
           "the replication bit, so the client world's copy follows the server's")
 
-    rule = doc["symbols"]["@rules/ComponentUsage.replicated"]["find"][0]
-    at, _ = matches(image, symbols, rule)
+    _, at, _ = strategy(image, doc, symbols, "@rules/ComponentUsage.replicated")
     test = image.img.index(b"\xa8\x10", at)
     check(test - at == 0xF, side + " the replication rule tests usage 0x10 first")
     only_landing_off([(test + 1, b"\x20")], "a replication rule that no longer asks for a server program's write")
-    bits = doc["symbols"]["@rules/ComponentUsage.bits"]["find"][0]
-    at, _ = matches(image, symbols, bits)
+    _, at, _ = strategy(image, doc, symbols, "@rules/ComponentUsage.bits")
     read = image.img.index(b"\xb8\x08\x00\x00\x00", at)
     only_landing_off([(read + 1, b"\x01")], "a usage pass that no longer tells a server program's read")
 
 
 # Building Tools 0.34.0 (github.com/AleksanderWojtal-CC/Enshrouded-BuildingTools, src/main.cpp SIG_CURSOR_FLAGS and
 # SIG_MISSING_CALL) finds rules/CursorFlags by its first 42 bytes, once, 4 s after it loads, then redirects the game's
-# calls to it (four on the client, two on the server); its MissingCall signature is the material check's call and the store after it (entry + 0xe2 ..
-# + 0xfa). Kiln's cursor waivers hook below both (cursor.cpp), so the two work in either load order.
+# calls to it (four on the client, two on the server); its MissingCall signature is the material check's call and the
+# store after it, up to the waivers' site (entry + 0xe2 .. + 0xfa on 26430253; read from the code below on each build).
+# Kiln's cursor waivers hook below both (cursor.cpp), so the two work in either load order.
 BT_ENTRY = 42
-BT_MISSING = (0xE2, 0xFA)
-MATERIAL_CHECK = {"server": 0x99750, "client": 0x28AB60}
 
 
 def kiln_patch(image, site):
@@ -699,32 +772,37 @@ def calls_to(image, target):
 
 def check_cursor(side, image, doc, symbols):
     entry, site = symbols["rules/CursorFlags"]["rva"], symbols["rules/CursorFlagsStored"]["rva"]
-    check(site == entry + 0xFA, f"{side} the cursor waivers' site is rules/CursorFlags + 0xfa ({site:#x})")
+    occ = symbols["rules/CursorFlagsOccupied"]["rva"]
+    check(entry < site < occ, f"{side} the cursor waivers' site is inside rules/CursorFlags (+{site - entry:#x}), before the "
+          f"AreaOccupied waiver's (+{occ - entry:#x})")
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
-    body = list(decoder.disasm(image.img[entry:entry + 0x2A0], entry))
+    # the function up to its first ret (+0x29b on 26430253, +0x2b4 on 27094742)
+    body = list(decoder.disasm(image.img[entry:occ + 0x100], entry))
     ret = next(i for i in body if i.mnemonic == "ret")
+    body = body[:body.index(ret) + 1]
     before = [i for i in body if i.address < site]
     after = [i for i in body if site <= i.address <= ret.address]
     text = lambda i: f"{i.mnemonic} {i.op_str}"
     check(text(before[-1]) == "mov dword ptr [rbx], edx", f"{side} the site follows the store of the final flags")
-    check(text(after[0]) == "cmp byte ptr [rdi + 0x54], r15b" and after[1].mnemonic == "jne",
+    check(after[0].mnemonic == "cmp" and after[0].size == 4 and after[0].op_str.startswith("byte ptr [rdi + ") and
+          after[0].op_str.endswith("], r15b") and after[1].mnemonic == "jne" and after[1].size == 6,
           f"{side} the site's instructions: cmp (4 bytes) and jne rel32 (moved by safetyhook)")
     regs = ("rbx", "ebx", "bx", "bl", "rsi", "esi", "si", "sil")
     writes = [text(i) for i in before if i.op_str.split(",")[0] in regs and i.mnemonic not in ("cmp", "test", "push", "bt")]
     check(writes == ["mov rsi, rdx", "mov rbx, rcx"], f"{side} rbx (the flags) and rsi (the cursor context) are set once at the entry")
     call = next(i for i in reversed(before) if i.mnemonic == "call")
-    check(int(call.op_str, 16) == MATERIAL_CHECK[side] and text(before[before.index(call) - 1]) == "mov rcx, rsi",
-          f"{side} the material check takes rsi as the cursor context, right before the store")
+    check(call.op_str.startswith("0x") and text(before[before.index(call) - 1]) == "mov rcx, rsi",
+          f"{side} the material check (a direct call) takes rsi as the cursor context, right before the store")
+    # Building Tools' MissingCall: that call up to the site
+    bt_missing = (call.address - entry, site - entry)
     over = [text(i) for i in before if i.mnemonic.startswith("j") and i.op_str.startswith("0x") and int(i.op_str, 16) > site]
     check(not over, f"{side} no branch before the site jumps over it: every path passes it")
     stores = [text(i) for i in after if i.op_str.startswith("dword ptr [rbx]") and i.mnemonic not in ("cmp", "test", "bt")]
     check(stores == ["or dword ptr [rbx], 0x100"], f"{side} after the site the game only sets bit 8 (AreaOccupied, the collider query)")
     check(not any(i.mnemonic == "ret" for i in before), f"{side} the function does not return before the site")
 
-    # EMBER #12 (0.2.0-dev.32.2): that bit 8 is waived right after its OR, at rules/CursorFlagsOccupied (entry + 0x252),
-    # where the OR and the path without it meet; rbx and rsi are still the flags and the cursor context there.
-    occ = symbols["rules/CursorFlagsOccupied"]["rva"]
-    check(occ == entry + 0x252, f"{side} the AreaOccupied waiver's site is rules/CursorFlags + 0x252 ({occ:#x})")
+    # EMBER #12 (0.2.0-dev.32.2): that bit 8 is waived right after its OR, at rules/CursorFlagsOccupied (entry + 0x252
+    # on 26430253), where the OR and the path without it meet; rbx and rsi are still the flags and the cursor context there.
     upto = [i for i in body if i.address < occ]
     check(text(upto[-1]) == "or dword ptr [rbx], 0x100" and upto[-2].mnemonic == "je" and int(upto[-2].op_str, 16) == occ,
           f"{side} the occupied site follows the collider's `or [rbx], 0x100`, and the je that skips the OR lands on it too")
@@ -740,15 +818,15 @@ def check_cursor(side, image, doc, symbols):
     collider_or = upto[-1].address
     skip = [i for i in upto if i.mnemonic.startswith("j") and i.op_str.startswith("0x") and int(i.op_str, 16) > occ]
     check(bool(skip) and all(site <= i.address < collider_or for i in skip),
-          f"{side} the paths that skip the occupied site leave after the +0xfa waiver and before the collider's OR")
+          f"{side} the paths that skip the occupied site leave after the first waiver and before the collider's OR")
     patched, moved_n = kiln_patch(image, occ)
     check(moved_n == 7, f"{side} Kiln's patch covers 7 bytes at the occupied site")
-    bt_sig, bt_missing = bytes(image.img[entry:entry + BT_ENTRY]), bytes(image.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]])
+    bt_sig, bt_bytes = bytes(image.img[entry:entry + BT_ENTRY]), bytes(image.img[entry + bt_missing[0]:entry + bt_missing[1]])
     lo, hi = image.text_va, image.text_va + len(image.text)
-    check(patched.img.find(bt_sig, lo, hi) == entry and bytes(patched.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]]) == bt_missing,
+    check(patched.img.find(bt_sig, lo, hi) == entry and bytes(patched.img[entry + bt_missing[0]:entry + bt_missing[1]]) == bt_bytes,
           f"{side} with the occupied hook in, Building Tools still finds CursorFlags and its MissingCall bytes")
     signature = bytes(image.img[entry:entry + BT_ENTRY])
-    missing = bytes(image.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]])
+    missing_call = bytes(image.img[entry + bt_missing[0]:entry + bt_missing[1]])
     raw, lo, hi = image.img, image.text_va, image.text_va + len(image.text)
     check(raw.find(signature, lo, hi) == entry and raw.find(signature, entry + 1, hi) == -1,
           f"{side} Building Tools' 42-byte entry signature has one match, at the entry")
@@ -759,7 +837,7 @@ def check_cursor(side, image, doc, symbols):
     check(moved == 10, f"{side} Kiln's patch covers 10 bytes at the site")
     raw = patched.img
     check(raw.find(signature, lo, hi) == entry and raw.find(signature, entry + 1, hi) == -1 and
-          bytes(raw[entry + BT_MISSING[0]:entry + BT_MISSING[1]]) == missing and calls_to(patched, entry) == calls,
+          bytes(raw[entry + bt_missing[0]:entry + bt_missing[1]]) == missing_call and calls_to(patched, entry) == calls,
           f"{side} with Kiln's hook in, Building Tools still finds CursorFlags, the calls to it and its MissingCall bytes")
     # Until 0.2.0-dev.31.13 the hook was at the entry: the signature then misses, as XHL saw (overlap objects off).
     old, _ = kiln_patch(image, entry)
@@ -771,10 +849,11 @@ def check_cursor_reported(side, image, doc, symbols, constants):
     # (AreaOccupied) of the player's game's ClientCursorInput into ServerCursor's flags after rules/CursorFlags; the
     # reported-flags waiver is on the instruction after the last OR, rax the ServerCursor, rbp + cctx the cursor context.
     entry, site = symbols["rules/CursorFlags"]["rva"], symbols["rules/CursorReported"]["rva"]
-    for name, value in {"rules/cursor.cctx": 0x520, "rules/cursor.primary": 0xC, "rules/cursor.secondary": 0x10}.items():
+    for name, value in {"rules/cursor.primary": 0xC, "rules/cursor.secondary": 0x10}.items():
         check(constants[name]["ok"] and constants[name]["value"] == value, f"{side} {name} = {value:#x}")
-    spec = doc["symbols"]["rules/CursorReported"]["find"][0]
-    at, _ = matches(image, symbols, spec)
+    # the cursor context's frame slot moves between builds (0x520 on 26430253, 0x570 on 27054986): the build record pins it
+    check(constants["rules/cursor.cctx"]["ok"], f"{side} rules/cursor.cctx resolves ({constants['rules/cursor.cctx'].get('value', 0):#x})")
+    _, at, _ = strategy(image, doc, symbols, "rules/CursorReported")
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
     code = list(decoder.disasm(image.img[at:site + 7], at))
     text = lambda i: f"{i.mnemonic} {i.op_str}"
@@ -783,9 +862,16 @@ def check_cursor_reported(side, image, doc, symbols, constants):
     calls = [i for i in code if i.mnemonic == "call"]
     check(int(calls[0].op_str, 16) == entry and text(code[0]) == f"lea rdx, [rbp + {constants['rules/cursor.cctx']['value']:#x}]",
           f"{side} the pattern starts at the second rules/CursorFlags call, its cursor context rbp + cctx")
+    # The reported bits are 0, 10, 15, 8 on 26430253 and 0, 10, 16, 8 from 27054986 (CursorFlag renumbered); each
+    # strategy pins its build's bits literally. Here: each OR sets the bit the program just tested in ebx (the client's
+    # flags: test bl, 1, then bt ebx, n), the same four into both flags.
+    tested = [1 if i.mnemonic == "test" else 1 << int(i.op_str.split(",")[1], 0) for i in code
+              if (i.mnemonic, i.op_str) == ("test", "bl, 1") or i.mnemonic == "bt" and i.op_str.startswith("ebx, ")]
     ors = [text(i) for i in code if i.mnemonic == "or"]
-    want = [f"or dword ptr [rax + {o:#x}], {b}" for o in (0xC, 0x10) for b in ("1", "0x400", "0x8000", "0x100")]
-    check(ors == want, f"{side} between that call and the site the game ORs the reported bits 0, 10, 15, 8 into both flags")
+    want = [f"or dword ptr [rax + {o:#x}], {disp(b)}" for o, group in ((0xC, tested[:4]), (0x10, tested[4:])) for b in group]
+    check(len(tested) == 8 and tested[:4] == tested[4:] and len(set(tested[:4])) == 4 and 1 << 8 in tested[:4] and ors == want,
+          f"{side} between that call and the site the game ORs the reported bits "
+          f"{', '.join(str(b.bit_length() - 1) for b in tested[:4])} into both flags")
     loads = [text(i) for i in code if i.op_str.startswith("rax,")]
     check(len(loads) == 2 and all(l.startswith("mov rax, qword ptr [rbp + ") for l in loads) and loads[0] == loads[1],
           f"{side} rax is the ServerCursor (one frame slot) at each OR group, and nothing else writes it")
@@ -804,26 +890,27 @@ def check_cursor_failures(side, image, doc, symbols, baseline):
     # Review #12: a changed/ambiguous late site must switch off only its own feature, not the original waiver or its peer.
     for name, feature in [("rules/CursorFlagsOccupied", "rules.cursor_occupied"),
                           ("rules/CursorReported", "rules.cursor_reported")]:
-        spec = doc["symbols"][name]["find"][0]
-        at, _ = matches(image, symbols, spec)
-        size = parse(spec["pattern"])[2]
-        duplicate = image.text_va + len(image.text) - size
-        if "scope" in spec:
-            duplicate = symbols[spec["scope"]["symbol"]]["rva"] + spec["scope"]["size"] - size
-        check(duplicate >= at + size or duplicate + size <= at, name + " mutation does not overlap its pattern")
-        for edits, reason in [([(at, b"\x90")], "missing"),
-                              ([(duplicate, image.img[at:at + size])], "ambiguous")]:
+        strategy(image, doc, symbols, name)
+        for edits, reason in [(missing(image, doc, symbols, name), "missing"),
+                              (ambiguous(image, doc, symbols, name), "ambiguous")]:
             _, _, features = Resolver(changed(image, edits), doc).run()
             check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
                   side + " " + reason + " " + name + " disables only " + feature)
 
 
+# (site, feature, the instruction at the site); the addresses are each build's record's (26430625: hooks 0xbe3915,
+# 0xb6d763, 0x2bb577, 0x2bb7be)
 VIEW_SITES = [
-    ("rules/client.PlayerCompassDistance", "rules.player_compass", 0xBE3915, 0xBE34C0, "xor", "ebx, ebx"),
-    ("rules/client.PlayerNameplateDistance", "rules.player_nameplate", 0xB6D763, 0xB6D5B0, "mulss", "xmm6, xmm6"),
-    ("rules/client.PlayerNearDistance", "rules.player_near", 0x2BB577, 0x2B8430, "comiss", "xmm0, xmm6"),
-    ("rules/client.PlayerNearDistanceExtra", "rules.player_near_extra", 0x2BB7BE, 0x2B8430, "comiss", "xmm0, xmm6"),
+    ("rules/client.PlayerCompassDistance", "rules.player_compass", "xor", "ebx, ebx"),
+    ("rules/client.PlayerNameplateDistance", "rules.player_nameplate", "mulss", "xmm6, xmm6"),
+    ("rules/client.PlayerNearDistance", "rules.player_near", "comiss", "xmm0, xmm6"),
+    ("rules/client.PlayerNearDistanceExtra", "rules.player_near_extra", "comiss", "xmm0, xmm6"),
 ]
+
+
+def recorded(record, name, rva):
+    """True when the build record lists symbol `name` at `rva` (or there is no record to compare with)."""
+    return record is None or record["symbols"].get(name) == hex(rva)
 
 
 def view_document(doc):
@@ -841,14 +928,14 @@ def view_document(doc):
             "features": features}
 
 
-def check_view_ranges(side, path, image):
+def check_view_ranges(side, path, image, record, off):
     # Apply the client definitions to BOTH exes. Scan all executable sections, not only the pinned function's scope.
     import struct
     client = Tree(ROOT / "sigdb" / "symbols" / "client.json").doc
     subset = view_document(client)
     syms, _, baseline = Resolver(image, subset).run()
-    check(all(baseline.values()) if side == "client" else not any(baseline.values()),
-          side + " client-only view-distance features all resolve / all stay off")
+    check(all(ok == (side == "client" and f not in off) for f, ok in baseline.items()),
+          side + " client-only view-distance features all resolve (but those the build record lists off) / all stay off")
     raw = path.read_bytes()
     pe = struct.unpack_from("<I", raw, 0x3C)[0]
     count = struct.unpack_from("<H", raw, pe + 6)[0]
@@ -861,25 +948,33 @@ def check_view_ranges(side, path, image):
             executable.append((rva, rva + size))
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
     patched = image
-    for name, feature, expected, entry, mnemonic, operands in VIEW_SITES:
-        spec = client["symbols"][name]["find"][0]
-        rx, _, size = parse(spec["pattern"])
-        hits = [hit for lo, hi in executable for hit in Resolver(image, {}).scan(rx, lo, hi)]
-        check(len(hits) == (1 if side == "client" else 0), side + " " + name + ": one client / zero server executable-section matches")
+
+    def everywhere(spec):
+        rx = parse(spec["pattern"])[0]
+        return [hit for lo, hi in executable for hit in Resolver(image, {}).scan(rx, lo, hi)]
+
+    for name, feature, mnemonic, operands in VIEW_SITES:
         if side != "client":
+            check(not any(everywhere(spec) for spec in client["symbols"][name]["find"]),
+                  side + " " + name + ": zero server executable-section matches")
             continue
-        site = syms[name]["rva"]
-        check(site == expected and syms[spec["scope"]["symbol"]]["rva"] == entry,
-              f"client {name}: pinned entry {entry:#x}, hook {site:#x}")
+        if feature in off:
+            print(f"SKIP {name}: {feature} off on this build, as its build record says", flush=True)
+            continue
+        spec, at, _ = strategy(image, subset, syms, name)
+        size = parse(spec["pattern"])[2]
+        check(everywhere(spec) == [at], side + " " + name + ": one client executable-section match")
+        site, scope = syms[name]["rva"], spec["scope"]["symbol"]
+        entry = syms[scope]["rva"]
+        check(recorded(record, name, site) and recorded(record, scope, entry),
+              f"client {name}: hook {site:#x} in {scope} {entry:#x}, as the build record says")
         ins = next(decoder.disasm(image.img[site:site + 16], site))
         check(ins.mnemonic == mnemonic and ins.op_str == operands, name + ": intended instruction and register")
-        at = hits[0]
         check(any(i.address == site for i in decoder.disasm(image.img[at:site + 16], at)), name + ": instruction boundary")
-        duplicate = entry + spec["scope"]["size"] - size
         outside = image.text_va + len(image.text) - size
-        for edits, why in [([(at, b"\x90")], "missing"),
-                           ([(duplicate, image.img[at:at + size])], "ambiguous in its function"),
-                           ([(at, b"\x90"), (outside, image.img[at:at + size])], "only outside its function")]:
+        for edits, why in [(missing(image, subset, syms, name), "missing"),
+                           (ambiguous(image, subset, syms, name), "ambiguous in its function"),
+                           (missing(image, subset, syms, name) + [(outside, image.img[at:at + size])], "only outside its function")]:
             _, _, features = Resolver(changed(image, edits), subset).run()
             check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
                   name + ": " + why + " refuses only this hook")
@@ -890,25 +985,29 @@ def check_view_ranges(side, path, image):
         check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
               name + ": changed helper/literal target refuses only this hook")
         patched, _ = kiln_patch(patched, site)
-    if side != "client":
+    if side != "client" or any(f in off for _, f, *_ in VIEW_SITES):
         return
-    for name, expected, value in [("CompassLiteral", 0x13D6B98, 40000.0), ("NameplateBaseLiteral", 0x15181EC, 50.0),
-                                  ("NameplateExtraLiteral", 0x1527F98, 20.0), ("NearLiteral", 0x13D528C, 2500.0),
-                                  ("NearExtraLiteral", 0x13D528C, 2500.0)]:
+    for name, value in [("CompassLiteral", 40000.0), ("NameplateBaseLiteral", 50.0), ("NameplateExtraLiteral", 20.0),
+                        ("NearLiteral", 2500.0), ("NearExtraLiteral", 2500.0)]:
         at = syms["rules/client." + name]["rva"]
-        check(at == expected and struct.unpack_from("<f", image.img, at)[0] == value,
-              f"{name}: target {at:#x} contains {value} (also checked at hook install)")
+        check(recorded(record, "rules/client." + name, at) and struct.unpack_from("<f", image.img, at)[0] == value,
+              f"{name}: target {at:#x} (the build record's) contains {value} (also checked at hook install)")
         check(patched.img[at:at + 4] == image.img[at:at + 4], name + ": four mid-hook patches leave the literal untouched")
-    for helper, affected in [(0xE96C40, {"rules.player_nameplate"}),
-                             (0xE96C50, {"rules.player_near", "rules.player_near_extra"})]:
+    near = syms["rules/client.NearSquared"]["rva"]
+    check(syms["rules/client.NearExtraSquared"]["rva"] == near, f"both near distances read one getter ({near:#x})")
+    for helper, affected in [(syms["rules/client.NameplateBase"]["rva"], {"rules.player_nameplate"}),
+                             (near, {"rules.player_near", "rules.player_near_extra"})]:
         check(patched.img[helper:helper + 9] == image.img[helper:helper + 9],
               f"shared getter {helper:#x} untouched (inventory transfer and fade preserved)")
         for edits in [[(helper, b"\x90")], [(helper + 4, b"\x00\x00\x00\x00")]]:
             _, _, features = Resolver(changed(image, edits), subset).run()
             check(all(ok == (f not in affected) for f, ok in features.items()),
                   f"getter {helper:#x}: changed fingerprint / literal target refuses exactly its consumers")
-    # The nameplate site's pattern begins 62 bytes before its square: pin the entire intervening sequence too.
-    _, _, features = Resolver(changed(image, [(0xB6D766, b"\xf5")]), subset).run()
+    # The nameplate site's pattern begins 62 bytes before its square: pin the entire intervening sequence too
+    # (mulss xmm6, xmm6 -> mulss xmm6, xmm5: its ModRM byte, the instruction's last).
+    site = syms["rules/client.PlayerNameplateDistance"]["rva"]
+    square = site + next(decoder.disasm(image.img[site:site + 16], site)).size - 1
+    _, _, features = Resolver(changed(image, [(square, bytes([image.img[square] - 1]))]), subset).run()
     check(not features["rules.player_nameplate"] and all(ok for f, ok in features.items() if f != "rules.player_nameplate"),
           "changed nameplate square register refuses only the nameplate hook")
 
@@ -918,6 +1017,10 @@ def run(side, path):
     check(not tree.problems, side + " definition tree has no duplicate entries")
     image = Image(path)
     symbols, constants, features = Resolver(image, tree.doc).run()
+    record = build_record(side, path)
+    if record is None:
+        print(f"NOTE {side}: sigdb has no build record of this exe; every rules feature must resolve", flush=True)
+    off = {name for name, ok in (record or {"features": {}})["features"].items() if not ok}
     rules = {name: ok for name, ok in features.items() if name.startswith("rules.")}
     required = {"rules." + name for name in ("fly", "zone", "cursor", "cursor_occupied", "cursor_reported", "shroud", "glide",
                                              "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip",
@@ -927,36 +1030,69 @@ def run(side, path):
                      "rules.player_near", "rules.player_near_extra"}
     check(required.issubset(rules), side + " defines every expected rules feature")
     for name, ok in rules.items():
-        check(ok, side + " " + name + " resolves")
+        if name not in off:
+            check(ok, side + " " + name + " resolves")
+            continue
+        need = [n for n in tree.doc["features"][name].get("symbols", []) if not symbols.get(n, {}).get("ok")]
+        need += [n for n in tree.doc["features"][name].get("constants", []) if not constants.get(n, {}).get("ok")]
+        check(not ok, f"{side} {name} is off, as the build record says (needs {', '.join(need) or '?'})")
+    if record is not None:
+        # The record is this build's offline resolve, kept as data: the rules names must still resolve to it. This is
+        # what pins each build's addresses and layout values (the checks below compare code with code).
+        for name in sorted(n for n in set(tree.doc["symbols"]) | set(symbols) if n.startswith("rules/")):
+            r = symbols.get(name, {})
+            check(record["symbols"].get(name) == (hex(r["rva"]) if r.get("ok") else None),
+                  f"{side} {name} resolves as its build record says ({record['symbols'].get(name, 'missing')})")
+        for name in sorted(n for n in set(tree.doc.get("constants", {})) | set(constants) if n.startswith("rules/")):
+            r = constants.get(name, {})
+            check(record["constants"].get(name) == (hex(r["value"]) if r.get("ok") else None),
+                  f"{side} {name} resolves as its build record says ({record['constants'].get(name, 'missing')})")
+        check(all(features.get(name) == ok for name, ok in record["features"].items() if name.startswith("rules.")),
+              f"{side} every rules feature is on or off as its build record says")
     check(symbols["@rules/ShroudDrain.delta"]["ok"] and symbols["rules/StepDelta"]["ok"],
           side + " Shroud duration capture agrees with the glider's StepDelta")
-    check_storage(side, image, tree.doc, symbols, constants)
+    if needs(side, off, "rules.storage", "rules.costs"):
+        check_storage(side, image, tree.doc, symbols, constants)
     check_time_scale(side, image, tree.doc, symbols)
-    check_creative(side, image, tree.doc, symbols)
-    check_character_flight(side, image, tree.doc, symbols)
-    check_flight_rows(side, image, symbols, constants)
-    check_noclip(side, image, tree.doc, symbols, constants)
-    check_landing(side, path, image, tree.doc, symbols, constants, features)
-    check_boundaries(side, image, tree.doc, symbols)
-    check_cursor(side, image, tree.doc, symbols)
-    check_cursor_reported(side, image, tree.doc, symbols, constants)
-    check_cursor_failures(side, image, tree.doc, symbols, features)
-    check_glide_stick(side, image, tree.doc, symbols, constants, features)
-    check_glide_steer(side, image, tree.doc, symbols, constants, features)
-    check_falls(side, image, tree.doc, symbols, constants, features)
-    check_tuning(side, image, tree.doc, symbols, constants, features)
-    check_view_ranges(side, path, image)
-    if side == "client":
+    check_creative(side, image, tree.doc, symbols, off)
+    if needs(side, off, "rules.flight"):
+        check_character_flight(side, image, tree.doc, symbols, off)
+        check_flight_rows(side, image, symbols, constants)
+    if needs(side, off, "rules.noclip", "rules.flight"):
+        check_noclip(side, image, tree.doc, symbols, constants)
+    if needs(side, off, "rules.landing"):
+        check_landing(side, path, image, tree.doc, symbols, constants, features)
+    check_boundaries(side, image, tree.doc, symbols, off)
+    if needs(side, off, "rules.cursor", "rules.cursor_occupied"):
+        check_cursor(side, image, tree.doc, symbols)
+    if needs(side, off, "rules.cursor_reported"):
+        check_cursor_reported(side, image, tree.doc, symbols, constants)
+    if needs(side, off, "rules.cursor_occupied", "rules.cursor_reported"):
+        check_cursor_failures(side, image, tree.doc, symbols, features)
+    if needs(side, off, "rules.glide_stick", "rules.glide", "rules.glide_view"):
+        check_glide_stick(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.glide_steer"):
+        check_glide_steer(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.no_glider", "rules.fall_speed"):
+        check_falls(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.mine_any", "rules.dig"):
+        check_tuning(side, image, tree.doc, symbols, constants, features)
+    check_view_ranges(side, path, image, record, off)
+    if side == "client" and needs(side, off, "rules.healthbar_guard", "rules.camera_check"):
         check_guard_failures(image, tree.doc, symbols, constants)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server", type=Path, required=True)
-    parser.add_argument("--client", type=Path, required=True)
+    parser.add_argument("--server", type=Path)
+    parser.add_argument("--client", type=Path)
     args = parser.parse_args()
-    run("server", args.server)
-    run("client", args.client)
+    if not args.server and not args.client:
+        parser.error("give --server, --client or both")
+    if args.server:
+        run("server", args.server)
+    if args.client:
+        run("client", args.client)
     print("rules signatures: all checks passed")
 
 
