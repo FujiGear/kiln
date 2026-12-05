@@ -49,22 +49,30 @@ public sealed class InstanceSnapshotTests : IDisposable
         Assert.Equal(crowded, _h.Bundle(1, "instances/sword-mod")!["holders"]![0]!["crowded"]?.GetValue<bool>() ?? false);
     }
 
-    [Fact]
-    public void SceneCaptureFollowsAllItemReadsIncludingSynchronousCallbacks()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SceneCaptureFollowsAllItemReadsIncludingSynchronousCallbacks(bool moveExisting)
     {
         var w = _h.World;
         var a = w.Chest(ChestTemplate, A);
         var b = w.Chest(ChestTemplate, B);
+        var candidate = moveExisting ? w.Chest(ChestTemplate, new WorldPosition(100, 0, 10)) : EntityId.None;
         _h.Tag(w.Give(a, 0, Rec.Of(Rec.Sword)), 1);
         _h.Tag(w.Give(b, 0, Rec.Of(Rec.Sword)), 2);
         w.BeforeReadHolder = holder =>
         {
             if (holder != b) return;
             w.BeforeReadHolder = null;
-            w.Chest(ChestTemplate, new WorldPosition(A.X + 0.1, A.Y, A.Z));
+            var near = new WorldPosition(A.X + 0.1, A.Y, A.Z);
+            if (moveExisting) w.Holders[candidate.Value].Identity = w.Holders[candidate.Value].Identity with { Position = near };
+            else w.Chest(ChestTemplate, near);
         };
-        _h.Save(1);
-        Assert.True(_h.Bundle(1, "instances/sword-mod")!["holders"]![0]!["crowded"]!.GetValue<bool>());
+        // Exactly one staging: a second staging would conceal an early scene capture by finding the new neighbor.
+        Store.Stage(1, SaveReason.Autosave, late: false, snapshot: true);
+        Written();
+        Assert.True(_h.Bundle(1, "instances/sword-mod")!["holders"]![0]!["crowded"]?.GetValue<bool>() ?? false,
+            "error the one staging missed a neighbor created or moved during the last holder read");
     }
 
     [Fact]
