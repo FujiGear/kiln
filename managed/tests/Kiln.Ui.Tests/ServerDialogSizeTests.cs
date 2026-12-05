@@ -96,4 +96,79 @@ public sealed class ServerDialogSizeTests : IDisposable
         Assert.Equal((ServerDialogSize.MinW, ServerDialogSize.MinH), ServerDialogSize.Drag(800, 600, ServerDialogSize.Edge.Corner, -5000, -5000, 3840, 2160, U));
         Assert.Equal(((1920 - 80 * U) / U, (1080 - 160 * U) / U), ServerDialogSize.Drag(800, 600, ServerDialogSize.Edge.Corner, 5000, 5000, 1920, 1080, U));
     }
+
+    [Fact]
+    public void A_click_on_a_grip_is_no_resize_until_the_pointer_moves()
+    {
+        // (review) a press that does not move would have pinned the window's size: its height no longer followed its rows
+        Assert.False(ServerDialogSize.Moved(0, 0));
+        Assert.False(ServerDialogSize.Moved(ServerDialogSize.DragStart - 1, -(ServerDialogSize.DragStart - 1)));
+        Assert.True(ServerDialogSize.Moved(ServerDialogSize.DragStart, 0));
+        Assert.True(ServerDialogSize.Moved(0, -ServerDialogSize.DragStart));
+    }
+
+    [Fact]
+    public void A_size_the_player_gives_is_never_shorter_than_the_dialogs_own_parts()
+    {
+        // (review) 240 units is less than the head, a two-line title and the foot: the rows ran under the foot's buttons
+        const float least = 500 * U;
+        Assert.Equal(least / U, ServerDialogSize.Drag(800, 600, ServerDialogSize.Edge.Bottom, 0, -5000, 3840, 2160, U, least).H);
+        Assert.Equal(least, ServerDialogSize.Fit((900, 300), 635 * U, 400, 3840, 2160, U, least).H);
+        // the default height is the rows' own (as before); the screen still wins over both
+        Assert.Equal(400f, ServerDialogSize.Fit(null, 635 * U, 400, 3840, 2160, U, least).H);
+        Assert.Equal(720 - 160 * U, ServerDialogSize.Fit((900, 300), 635 * U, 400, 1280, 720, U, least).H);
+    }
+
+    [Fact]
+    public void Numbers_that_are_not_numbers_never_reach_the_dialog()
+    {
+        // a NaN or infinite screen size, unit, default height or least height: a finite size of at least 1 pixel
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            var sizes = new[]
+            {
+                ServerDialogSize.Fit(null, bad, bad, 3840, 2160, U),
+                ServerDialogSize.Fit((900, 700), 635 * U, 400, bad, bad, U),
+                ServerDialogSize.Fit((900, 700), 635 * U, 400, 3840, 2160, bad, bad),
+                ServerDialogSize.Drag(800, 600, ServerDialogSize.Edge.Corner, bad, bad, 3840, 2160, U, bad),
+                ServerDialogSize.Drag(bad, bad, ServerDialogSize.Edge.Corner, 10, 10, bad, bad, bad),
+            };
+            foreach (var (w, h) in sizes) Assert.True(float.IsFinite(w) && float.IsFinite(h) && w >= 1 && h >= 1, $"{bad}: {w} x {h}");
+        }
+    }
+
+    [Fact]
+    public void A_hand_edited_placement_file_gives_no_bad_size()
+    {
+        // ui-placement.json edited by hand: a negative, zero, text or overflowing size is no size (the default); a huge one
+        // is clamped to the screen when drawn
+        var p = ServerDialogSize.PlacementPrefix;
+        File.WriteAllText(Path.Combine(_root, "config", UiPlacements.FileName), $$"""
+            { "version": 1, "mods": { "kiln": { "windows": {
+              "{{p}}neg": { "x": 0.5, "y": 0.5, "width": -900, "height": 700 },
+              "{{p}}zero": { "x": 0.5, "y": 0.5, "width": 900, "height": 0 },
+              "{{p}}text": { "x": 0.5, "y": 0.5, "width": "wide", "height": 700 },
+              "{{p}}over": { "x": 0.5, "y": 0.5, "width": 1e39, "height": 700 },
+              "{{p}}sum": { "x": 0.5, "y": 0.5, "width": 3e38, "height": 3e38 },
+              "{{p}}huge": { "x": 0.5, "y": 0.5, "width": 1e30, "height": 1e30 }
+            } } } }
+            """);
+        UiPlacements.Forget();
+        foreach (var k in new[] { "neg", "zero", "text", "over", "sum" }) Assert.Null(ServerDialogSize.Remembered(k));
+        var huge = ServerDialogSize.Remembered("huge");
+        Assert.NotNull(huge);
+        Assert.Equal((1920 - 80 * U, 1080 - 160 * U), ServerDialogSize.Fit(huge, 635 * U, 400, 1920, 1080, U));
+    }
+
+    [Fact]
+    public void A_window_key_with_odd_characters_is_remembered_as_it_is()
+    {
+        // a key is the server's mod name (any text up to 64 characters) and the window's id: the file escapes it
+        const string odd = "mod \"x\"\\ü\n##/{}:setup";
+        ServerDialogSize.Remember(odd, (700, 500));
+        UiPlacements.Flush();
+        UiPlacements.Forget();
+        Assert.Equal((700f, 500f), ServerDialogSize.Remembered(odd));
+        Assert.Null(ServerDialogSize.Remembered("mod \"x\""));
+    }
 }

@@ -36,9 +36,12 @@ internal sealed class PageServer : IKilnPage
     private bool _hasFoot;                     // the open window's page had buttons last frame
     private bool _typedBefore;                 // a field of the dialog had the keyboard last frame
     // the sizes the player gave the dialog (kiln#185, ServerDialogSize): per window key, in units (null: none, the default);
-    // the grip held now, the pointer and the dialog's size in pixels when it was pressed, and the left button last frame
+    // the grip held now, the window it resizes, whether the pointer moved far enough to resize, the pointer and the dialog's
+    // size in pixels when it was pressed, and the left button last frame
     private readonly Dictionary<string, (float W, float H)?> _sizes = new(StringComparer.Ordinal);
     private ServerDialogSize.Edge _grip;
+    private string? _gripKey;
+    private bool _gripMoved;
     private (float X, float Y, float W, float H) _gripFrom;
     private bool _heldBefore;
     private ulong _lastFrame;
@@ -520,6 +523,8 @@ internal sealed class PageServer : IKilnPage
         _menus = true;
         _dialog = true;
         _dialogAppearing = true;
+        EndGrip();
+        _heldBefore = true;  // a drag starts with a press while the dialog shows (not the one that opened it)
         UiGameLook.PlaySound(UiSound.Open);
     }
 
@@ -531,7 +536,7 @@ internal sealed class PageServer : IKilnPage
         ServerSection.Pick?.Invoke(ui, key);
         _dialog = true;
         _dialogAppearing = true;
-        _grip = ServerDialogSize.Edge.None;
+        EndGrip();
         _heldBefore = true;  // a drag starts with a press while the dialog shows (not the one that opened it)
         UiGameLook.PlaySound(UiSound.Open);
     }
@@ -540,6 +545,7 @@ internal sealed class PageServer : IKilnPage
     {
         if (!_dialog) return;
         _dialog = false;
+        EndGrip();  // closed while a grip was held: the size it gave is kept, and the drag ends with the window
         if (_menus) ShroudlinkMenu.Open = false;
         else ServerSection.Pick?.Invoke(ui, null);
         _menus = false;
@@ -588,8 +594,10 @@ internal sealed class PageServer : IKilnPage
         var titleH = _titleH > 0 ? _titleH : d.U(TitleSize * 1.1f);
         var key = _menus ? "#shroudlink-menus" : state.Picked ?? "";
         if (!_sizes.TryGetValue(key, out var player)) _sizes[key] = player = ServerDialogSize.Remembered(key);
-        var (pw, ph) = ServerDialogSize.Fit(player, d.U(DialogW),
-            d.U(PadTop + HeadH + TitleTop) + titleH + d.U(TitleUnder) + rows + foot + d.U(PadBottom), w, h, d.U(1));
+        // everything but the rows; a size the player gives keeps the rows' region at its least (60 units, below) over the foot
+        var parts = d.U(PadTop + HeadH + TitleTop) + titleH + d.U(TitleUnder) + foot + d.U(PadBottom);
+        var least = parts + d.U(60) + 2;
+        var (pw, ph) = ServerDialogSize.Fit(player, d.U(DialogW), parts + rows, w, h, d.U(1), least);
         float x0 = MathF.Round((w - pw) / 2), y0 = MathF.Round((h - ph) / 2), x1 = x0 + pw, y1 = y0 + ph;
         ui.PlaceNextWidget(x0, y0, x1, y1);
         if (!ui.BeginGamePanel("##kiln.server.dialog", UiPanelStyle.Framed)) return true;
@@ -665,33 +673,46 @@ internal sealed class PageServer : IKilnPage
         {
             ui.EndGamePanel();
         }
-        if (keep) Grips(d, key, x0, y0, x1, y1, w, h);
+        if (keep) Grips(d, key, x0, y0, x1, y1, w, h, least);
         return keep;
     }
 
     // The dialog's resize grips (kiln#185): its right edge, its bottom edge and its bottom right corner, half outside the
     // panel (this full-screen window has the pointer there) and half over its padding (no widget of the panel's there). A
-    // press on one starts a drag that sets this window's size (the dialog stays centred); the release remembers it. The
-    // pointer and the left button are read, no widget is made: navigation never lands on a grip. Mouse only.
-    private void Grips(SystemDraw d, string key, float x0, float y0, float x1, float y1, float w, float h)
+    // press on one starts a drag that sets this window's size (the dialog stays centred) once the pointer moves; the release
+    // (or the dialog closing) remembers it. The pointer and the left button are read, no widget is made: navigation never
+    // lands on a grip. Mouse only. Called right after the panel ends (its child window is the item drawn last).
+    private void Grips(SystemDraw d, string key, float x0, float y0, float x1, float y1, float w, float h, float leastH)
     {
         var ui = d.Ui;
+        var g = d.U(ServerDialogSize.Grip);
+        // ImGui's hover says the pointer is on the dialog itself: on its panel (the item drawn last) or on this full-screen
+        // window's scrim (an empty item over the dialog and its grips); not on a pop-up (a drop-down's list running past the
+        // panel), the link question, the shell's confirmation or another window over it, nor while a pop-up is open (that
+        // press only closes it) or a widget holds the mouse. A press anywhere else is never a grip's.
+        var onPanel = ui.ItemHovered;
+        d.At(x0, y0);
+        ui.Space(MathF.Max(1, MathF.Min(w, x1 + g) - x0), MathF.Max(1, MathF.Min(h, y1 + g) - y0));
+        var onDialog = onPanel || ui.ItemHovered;
         var held = ui.ButtonHeld();
         var p = ui.Pointer;
-        var over = p is { } q ? ServerDialogSize.EdgeAt(q.X, q.Y, x0, y0, x1, y1, d.U(ServerDialogSize.Grip)) : ServerDialogSize.Edge.None;
+        var over = onDialog && p is { } q ? ServerDialogSize.EdgeAt(q.X, q.Y, x0, y0, x1, y1, g) : ServerDialogSize.Edge.None;
         if (held && !_heldBefore && over != ServerDialogSize.Edge.None && p is { } at)
         {
             _grip = over;
+            _gripKey = key;
+            _gripMoved = false;
             _gripFrom = (at.X, at.Y, x1 - x0, y1 - y0);
         }
-        else if (!held && _grip != ServerDialogSize.Edge.None)
-        {
-            _grip = ServerDialogSize.Edge.None;
-            if (_sizes.GetValueOrDefault(key) is { } given) ServerDialogSize.Remember(key, given);
-        }
+        else if (_grip != ServerDialogSize.Edge.None && (!held || _gripKey != key)) EndGrip();
         _heldBefore = held;
         if (_grip != ServerDialogSize.Edge.None && p is { } now)
-            _sizes[key] = ServerDialogSize.Drag(_gripFrom.W, _gripFrom.H, _grip, now.X - _gripFrom.X, now.Y - _gripFrom.Y, w, h, d.U(1));
+        {
+            float dx = now.X - _gripFrom.X, dy = now.Y - _gripFrom.Y;
+            // a click on a grip (no move) keeps the size it had: a window that follows its rows' height still does
+            _gripMoved |= ServerDialogSize.Moved(dx, dy);
+            if (_gripMoved) _sizes[key] = ServerDialogSize.Drag(_gripFrom.W, _gripFrom.H, _grip, dx, dy, w, h, d.U(1), leastH);
+        }
         // the corner's mark: six dots in a step over the padding, gold while a grip is under the pointer or held
         var c = d.C(_grip != ServerDialogSize.Edge.None || over != ServerDialogSize.Edge.None ? UiToken.CaptionGold : UiToken.Rule);
         float dot = MathF.Max(2, d.U(3)), step = d.U(5);
@@ -701,6 +722,17 @@ internal sealed class PageServer : IKilnPage
                 float cx = x1 - d.U(9) - j * step, cy = y1 - d.U(9) - (i - j) * step;
                 d.Rect(cx - dot / 2, cy - dot / 2, cx + dot / 2, cy + dot / 2, c);
             }
+    }
+
+    // Ends a grip's drag (the release, the dialog closing or another opening): the size it gave, when the pointer moved,
+    // remembered for the window it resized.
+    private void EndGrip()
+    {
+        if (_grip != ServerDialogSize.Edge.None && _gripMoved && _gripKey is { } k && _sizes.GetValueOrDefault(k) is { } given)
+            ServerDialogSize.Remember(k, given);
+        _grip = ServerDialogSize.Edge.None;
+        _gripKey = null;
+        _gripMoved = false;
     }
 }
 
