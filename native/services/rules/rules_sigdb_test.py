@@ -888,22 +888,24 @@ def check_cursor_reported(side, image, doc, symbols, constants):
 
 def check_cursor_failures(side, image, doc, symbols, baseline):
     # Review #12: a changed/ambiguous late site must switch off only its own feature, not the original waiver or its peer.
-    # Features that need the mutated site themselves go off with it (rules.active_altar_placement needs
-    # rules/CursorReported), and so do those whose site an ambiguous copy lands on (rules/AltarPlacementFinal ends the
-    # scope rules/CursorFlagsOccupied's copy goes to the end of): neither is the failure this check looks for.
-    for name, feature in [("rules/CursorFlagsOccupied", "rules.cursor_occupied"),
-                          ("rules/CursorReported", "rules.cursor_reported")]:
+    # Other features whose own names the mutation changes go off with it, and are not the failure this check looks for:
+    # those that need the mutated site (rules.active_altar_placement needs rules/CursorReported), one whose site an
+    # ambiguous copy lands on (rules/AltarPlacementFinal ends the scope rules/CursorFlagsOccupied's copy goes to), and one
+    # whose probe the copied bytes hold a second time (client.cursor_verdict's @client/HostedCursorMerge, on clients).
+    pair = {"rules/CursorFlagsOccupied": "rules.cursor_occupied", "rules/CursorReported": "rules.cursor_reported"}
+    for name, feature in pair.items():
+        kept = {"rules.cursor"} | (set(pair.values()) - {feature})   # the waiver and the peer never go off
         strategy(image, doc, symbols, name)
         for edits, reason in [(missing(image, doc, symbols, name), "missing"),
                               (ambiguous(image, doc, symbols, name), "ambiguous")]:
-            _, _, features = Resolver(changed(image, edits), doc).run()
-            hit = {name} | {n for n, r in symbols.items()
-                            if r.get("ok") and "rva" in r and any(at <= r["rva"] < at + len(data) for at, data in edits)}
-            needs = {n for n, f in doc["features"].items() if n != feature and hit & set(f.get("symbols", []))}
+            resolved, _, features = Resolver(changed(image, edits), doc).run()
+            hit = {name} | {n for n, r in symbols.items() if r.get("ok") != resolved.get(n, {}).get("ok")}
+            needs = {n for n, f in doc["features"].items()
+                     if n != feature and n not in kept and hit & set(f.get("symbols", []))}
             check(not features[feature] and all(features[n] == ok for n, ok in baseline.items()
                                                 if n != feature and n not in needs),
                   side + " " + reason + " " + name + " disables only " + feature
-                  + (" (and what needs that site: " + ", ".join(sorted(needs)) + ")" if needs else ""))
+                  + (" (and what needs a name it changed: " + ", ".join(sorted(needs)) + ")" if needs else ""))
 
 
 # (site, feature, the instruction at the site); the addresses are each build's record's (26430625: hooks 0xbe3915,
