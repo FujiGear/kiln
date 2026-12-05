@@ -119,4 +119,5 @@ if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
 else
   python3 -I "$here/map_delete_sigdb_test.py" --no-exe || fail=1
 fi
+python3 -I "$here/map_identity_sigdb_test.py" || fail=1
 exit "$fail"

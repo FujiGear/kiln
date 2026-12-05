@@ -37,6 +37,7 @@ struct MapLayout {
     uint32_t label = 0;        // the text view {const char*, u64 length} (markers/entry.label); 0: no text is written
     uint32_t label_hash = 0;   // its hash, u64 (markers/entry.label_hash)
     uint32_t color = 0;        // the pin colour's scheme byte, u8 (markers/entry.color); 0: no colour is written
+    int64_t entity = -1, name_loca = -1; // optional identity/name fields; only read behind their per-build guards
     bool valid() const;        // offsets inside the entry, sizes the measured ones; a text layout when label is set, a
                                // colour layout when color is set
     bool has_label() const;    // label set, the view and the hash inside the entry and apart from every other field

@@ -161,6 +161,11 @@ enum: None, Unavailable, NotInWorld, StaleSession, NotSeen, NotOnClient, WrongTh
 ## MapGameMarkerAction `0.2.41` — What a `MapGameMarkerRule` does.
 enum: Hide, Show, Retype
 
+## MapGameMarkerDetail `upcoming` — A game-map marker with its entity identity and a nonempty display name, from the same native snapshot.
+- `DisplayName { get; } -> string` — Never null or empty: localized game text, catalog name, then a derived readable name.
+- `Entity { get; } -> EntityId` — The associated entity, or `EntityId.None` when it has none.
+- `Marker { get; } -> MapGameMarkerRow` — The game's original row and any presentation rules applied to it.
+
 ## MapGameMarkerRow `0.2.41` — One of the game's own markers on its map at the last client step, as the game wrote it, with what the rules did to it.
 - `MapGameMarkerRow(MarkerIcon Type, MarkerIcon ShownAs, MapGameMarkerVisibility Visibility, WorldPosition Position, uint LocaId)`
 - `DisplayName { get; } -> string` — Its name for players: the game's text of `MapGameMarkerRow.LocaId`, else its type's...
@@ -190,6 +195,7 @@ enum: Hide, Show, Retype
 - `static CanShowHidden { get; } -> bool` — `MapGameMarkerAction.Show` rules draw the hidden markers here (capability `markers.game_hidden`).
 - `static ClearRules() -> void` — Drops this mod's rules: the game's own markers come back at the next client step.
 - `static Current { get; } -> IReadOnlyList<MapGameMarkerRow>` — The game's own markers on the map list at the last client step, as the game wrote them, with what the rules did...
+- `static Details { get; } -> IReadOnlyList<MapGameMarkerDetail>` `upcoming` — The same native snapshot with entity identities and nonempty display names.
 - `const MaxRules = 256 -> int` — The most rules one mod may set.
 - `static RulesAvailable { get; } -> bool` — Nonempty `MapGameMarkers.SetRules` works here: the rows, their per-build visibility translation, the shared...
 - `static RulesUnavailableReason { get; } -> string` — Why nonempty rules (including Retype) are refused here, or "" when available.

@@ -2,6 +2,7 @@
 // kiln.markers.map v2: rules on the game's own map rows (game_rows.h). Pure: no game memory is reached from here except
 // through the pointer the glue hands apply_game_rules under its fault guard.
 #include "game_rows.h"
+#include <cstdio>
 
 #include <algorithm>
 #include <cstring>
@@ -134,7 +135,13 @@ uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const Ma
         if (tag + 4 <= size) std::memcpy(&loca, e + tag, 4);
         uint32_t vis = 0;
         visibility.from_game(e[l.visibility], &vis); // preflight above succeeded; snapshots expose public ordinals
-        GameRowInfo row{type, type, vis, 0, loca, unfixed(e + l.position), unfixed(e + l.position + 8), unfixed(e + l.z)};
+        GameRowInfo row{type, type, vis, 0, loca, unfixed(e + l.position), unfixed(e + l.position + 8), unfixed(e + l.z), 0, 0, false, {}};
+        if (l.entity >= 0 && static_cast<uint64_t>(l.entity) + 4 <= size) {
+            std::memcpy(&row.entity, e + l.entity, 4);
+            row.identity_known = true;
+        }
+        if (l.name_loca >= 0 && static_cast<uint64_t>(l.name_loca) + 4 <= size)
+            std::memcpy(&row.name_loca, e + l.name_loca, 4);
         const GameRule* r = rules.find(type);
         bool keep = true;
         if (r && r->action == KILN_MARKER_GAME_HIDE) {
@@ -207,6 +214,50 @@ uint64_t GameRowPass::apply(uint8_t* data, uint64_t game, uint64_t total, const 
 
 void GameRowPass::clear() {
     source_.clear(); after_.clear(); looks_.clear(); info_.clear(); have_after_ = false;
+}
+
+std::string game_row_display_name(uint32_t type, std::string_view localized, std::string_view alias) {
+    if (!localized.empty()) return std::string(localized);
+    if (!alias.empty()) {
+        std::string name(alias);
+        bool upper = true;
+        for (char& c : name) {
+            if (c == '_' || c == '-') c = ' ';
+            else if (upper && c >= 'a' && c <= 'z') c -= 'a' - 'A';
+            upper = c == ' ';
+        }
+        return name;
+    }
+    char derived[48];
+    std::snprintf(derived, sizeof derived, "Map marker %08x", type);
+    return derived;
+}
+
+KilnResult GameRowsSnapshot::copy_detail(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step) const {
+    if (!count || (capacity && (!rows || rows[0].size < sizeof(KilnMarkerGameRowDetail)))) return KILN_ERR_INVALID_ARGUMENT;
+    std::shared_ptr<const List> l;
+    { std::lock_guard lk(mu_); l = list_; }
+    *count = 0;
+    if (step) *step = l ? l->step : 0;
+    if (!l) return KILN_OK;
+    for (const auto& row : l->rows) if (!row.identity_known) return KILN_ERR_UNAVAILABLE;
+    *count = static_cast<uint32_t>(l->rows.size());
+    if (!capacity) return KILN_OK;
+    const uint32_t stride = rows[0].size;
+    for (uint32_t i = 0; i < capacity && i < *count; ++i) {
+        const auto& r = l->rows[i];
+        KilnMarkerGameRowDetail v{};
+        v.size = stride;
+        v.entity = r.entity;
+        v.marker = {sizeof(KilnMarkerGameRow), r.type, r.shown_type, r.visibility, r.flags, r.loca_id, {r.x, r.y, r.z}};
+        const std::string name = game_row_display_name(r.type, r.display_name, {});
+        size_t n = std::min(name.size(), sizeof(v.display_name) - 1);
+        if (n < name.size()) while (n && (static_cast<unsigned char>(name[n]) & 0xc0u) == 0x80u) --n;
+        std::memcpy(v.display_name, name.data(), n);
+        auto* out = reinterpret_cast<uint8_t*>(rows) + size_t(i) * stride;
+        std::memcpy(out, &v, sizeof v);
+    }
+    return KILN_OK;
 }
 
 void GameRowsSnapshot::publish(std::vector<GameRowInfo> rows, uint64_t step) {

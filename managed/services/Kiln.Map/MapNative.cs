@@ -202,6 +202,7 @@ internal static unsafe class MapNative
         // v2 (0.2.0-dev.32.13, lane gel-native-map): check Header.Size first (MarkersV2Size)
         public delegate* unmanaged[Cdecl]<ulong, GameRule*, uint, int> SetGameRules;
         public delegate* unmanaged[Cdecl]<GameRow*, uint, uint*, ulong*, int> GameRows;
+        public delegate* unmanaged[Cdecl]<GameRowDetail*, uint, uint*, ulong*, int> GameRowsDetail;
     }
 
     public const int MarkersRulesMax = 256;
@@ -221,7 +222,15 @@ internal static unsafe class MapNative
     }
 
     /// <summary>kiln.markers.map's table size with its v2 members.</summary>
-    public static readonly int MarkersV2Size = sizeof(MarkersTable);
+    public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GameRowDetail
+    {
+        public uint Size, Entity;
+        public GameRow Marker;
+        public fixed byte DisplayName[256];
+    }
 
     /// <summary>kiln.markers.map's table when it has v2, else null.</summary>
     public static MarkersTable* M2

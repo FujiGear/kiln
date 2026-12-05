@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Map entry entity at +0 of the measured 0xa0 MapEntry (docs/re/map.md section 7). Gated separately so v2 rows still work without identity. Reuses the existing entry/stride/type guards; only the measured builds below admit the fixed identity field.",
+  "symbols": {},
+  "constants": {
+    "markers/entry.entity": {
+      "value": 0
+    }
+  },
+  "features": {
+    "markers.game_identity": {
+      "symbols": [
+        "@markers/Entry",
+        "@markers/EntryStride",
+        "@markers/EntryType"
+      ],
+      "constants": [
+        "markers/entry.entity",
+        "markers/entry.size"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "markers/entry.entity": 0,
+              "markers/entry.size": 160
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "markers/entry.entity": 0,
+              "markers/entry.size": 160
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "markers/entry.entity": 0,
+              "markers/entry.size": 160
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "markers/entry.entity": 0,
+              "markers/entry.size": 160
+            }
+          }
+        ],
+        "runtime_requirement": "kiln-markers translates in both directions between its public visibility protocol and these per-build game bytes. Missing, duplicate or unknown values refuse the game-row feature before any row is written; there is never an ordinal fallback."
+      }
+    }
+  }
+}

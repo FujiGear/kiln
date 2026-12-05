@@ -5,7 +5,7 @@ use crate::*;
 pub const KILN_MARKERS_MAP_ROWS_MAX: u32 = 1024;
 pub const KILN_MARKERS_MAP_RULES_MAX: u32 = 256;
 pub const KILN_MARKERS_MAP_SERVICE: &[u8] = b"kiln.markers.map\0";
-pub const KILN_MARKERS_MAP_VERSION: u32 = 2;
+pub const KILN_MARKERS_MAP_VERSION: u32 = 3;
 pub const KILN_MARKER_GAME_COMPLETED: i32 = 3;
 pub const KILN_MARKER_GAME_HIDDEN: i32 = 0;
 pub const KILN_MARKER_GAME_HIDE: i32 = 1;
@@ -53,9 +53,19 @@ pub struct KilnMarkerGameRow {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMarkerGameRowDetail {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub marker: KilnMarkerGameRow,
+    pub display_name: [core::ffi::c_char; 256],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMarkersMapApi {
     pub header: KilnServiceHeader,
     pub rows: Option<unsafe extern "C" fn(*mut KilnMarkerMapRow, u32, *mut u32, *mut u64) -> KilnResult>,
     pub set_game_rules: Option<unsafe extern "C" fn(KilnOwner, *const KilnMarkerGameRule, u32) -> KilnResult>,
     pub game_rows: Option<unsafe extern "C" fn(*mut KilnMarkerGameRow, u32, *mut u32, *mut u64) -> KilnResult>,
+    pub game_rows_detail: Option<unsafe extern "C" fn(*mut KilnMarkerGameRowDetail, u32, *mut u32, *mut u64) -> KilnResult>,
 }

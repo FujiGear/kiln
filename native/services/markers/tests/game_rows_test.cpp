@@ -32,6 +32,8 @@ static MapLayout layout() {
     l.z = 0x20;
     l.type = 0x30;
     l.visibility = 0x34;
+    l.entity = 0;
+    l.name_loca = 0x38;
     return l;
 }
 constexpr uint32_t kTag = 8;
@@ -45,6 +47,9 @@ static void put(std::vector<uint8_t>& d, uint64_t i, uint32_t type, uint8_t vis,
     std::memcpy(e + 0x30, &type, 4);
     e[0x34] = vis;
     std::memcpy(e + kTag, &loca, 4);
+    const uint32_t entity = type + 100;
+    std::memcpy(e, &entity, 4);
+    std::memcpy(e + 0x38, &loca, 4);
 }
 static uint32_t type_at(const std::vector<uint8_t>& d, uint64_t i) {
     uint32_t t = 0;
@@ -149,6 +154,8 @@ static void test_apply() {
     apply_game_rules(d.data(), 1, 1, l, kTag, *r.get(), kVisibility, &kept, nullptr);
     CHECK(d == before, "apply: an unknown game visibility is refused before any row is written");
 
+    CHECK(info[0].identity_known && info[0].entity == info[0].type + 100 && info[0].name_loca == info[0].loca_id, "v3: guarded engine fields captured");
+    for (auto& row : info) { row.entity = 400; row.identity_known = true; row.display_name = "Shrine"; }
     GameRowsSnapshot snap;
     snap.publish(info, 42);
     KilnMarkerGameRow rows[8] = {};
@@ -159,6 +166,24 @@ static void test_apply() {
               rows[1].size == sizeof rows[0] && rows[5].position.x == 6.0,
           "snapshot: copied at the caller's stride");
     CHECK(snap.copy(nullptr, 0, &count, &step) == KILN_OK && count == 6, "snapshot: the count alone");
+    CHECK(game_row_display_name(1, "Sanctuaire", "well_plant") == "Sanctuaire", "name: game text first");
+    CHECK(game_row_display_name(1, "", "well_plant") == "Well Plant", "name: readable catalog alias second");
+    CHECK(game_row_display_name(1, "", "") == "Map marker 00000001", "name: nonempty derived fallback");
+    KilnMarkerGameRowDetail details[8]{};
+    details[0].size = sizeof details[0];
+    CHECK(snap.copy_detail(details, 8, &count, &step) == KILN_OK && count == 6 && details[0].entity == 400 &&
+          std::string(details[0].display_name) == "Shrine" && details[0].marker.type == info[0].type,
+          "v3: entity and never-null display name without changing v2 rows");
+    details[0].size = 8;
+    CHECK(snap.copy_detail(details, 8, &count, &step) == KILN_ERR_INVALID_ARGUMENT, "v3: short stride refused");
+    details[0].size = sizeof details[0];
+    CHECK(snap.copy_detail(nullptr, 0, &count, &step) == KILN_OK && count == 6, "v3: count-only read");
+    info[0].identity_known = false;
+    snap.publish(info, 43);
+    CHECK(snap.copy_detail(details, 8, &count, &step) == KILN_ERR_UNAVAILABLE && count == 0,
+          "v3: missing qualified identity never fabricates entity zero");
+    snap.clear();
+    CHECK(snap.copy_detail(details, 8, &count, &step) == KILN_OK && count == 0, "v3: world stop drops details");
     rows[0].size = 8;
     CHECK(snap.copy(rows, 8, &count, &step) == KILN_ERR_INVALID_ARGUMENT, "snapshot: a stride too small");
 }

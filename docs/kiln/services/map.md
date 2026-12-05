@@ -12,6 +12,7 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | `kiln.map` v2 | the same table's tail (since 0.2.0-dev.32.11, GitHub issue 178) | the map's screen state; close, open, the menu's tab |
 | `kiln.map` v3 | the same table's tail (since 0.2.0-dev.32.13, lane gel-native-map) | the explored map (fog of war): read, reveal, discovery range; the map's zoom steps |
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
+| `kiln.markers.map` v3 | appended `game_rows_detail` (upcoming native API) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
 | `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers` |
 
@@ -608,3 +609,25 @@ closer zooms, a pan clamp, and the explored map's colour and alpha: Worst Map sh
 sites are not measured on the three clients Kiln supports yet (or need code Worst Map does not show), so they are not
 in 0.2.0-dev.32.13. They read more of the same view block; `MapView`, `MapClick` and `MapFog` gain members, nothing
 changes.
+
+### Detailed native game-map rows (upcoming)
+
+`KilnMarkersMapApi.game_rows_detail` is appended after the v2 slots, at byte 32 of
+`native/core/abi/services/kiln_markers_map.h`. The v2 `KilnMarkerGameRow` stays 48 bytes. The new
+`KilnMarkerGameRowDetail` is 312 bytes: a caller-sized stride, the entity (0 for an entity-less row), the unchanged
+v2 values, and a NUL-terminated `display_name[256]` that is never empty. Names prefer the game's localized text
+when its name-tag field is qualified, then the icon catalog's readable alias, then `Map marker <type id>`.
+The new managed counterpart is `MapGameMarkers.Details` (`MapGameMarkerDetail.Marker`, `.Entity`, `.DisplayName`).
+
+The call is read-only and any-thread, from the same lazy, session-only snapshot as v2. It sets `*count` to the total
+rows, copies up to capacity at `rows[0].size`, and accepts a null buffer with capacity 0 to count. Short strides or a
+null count are `KILN_ERR_INVALID_ARGUMENT`; the dedicated server or missing `markers.game_identity` /
+`markers.game_rows` returns `KILN_ERR_UNAVAILABLE`, never fabricated entity-zero rows. World teardown clears both
+views. Existing v1/v2 callers remain valid. No new owner quota or request limit is introduced; the normal game list
+has its existing physical capacity of 1024 entries.
+
+Identity reads are gated by `qualified/markers.game_identity` and its `markers/entry.entity` constant, plus the
+existing measured entry/stride/type guards. The independent name-tag read uses `qualified/map.hover` and
+`map/entry.loca`. This lane reused the recorded static MapEntry evidence; real-executable/fptool qualification and
+client display are reserved for the merged pass. Host coverage: `game_rows_test`, `MapRowDetailsTests`, and EMF's
+`test_game_markers` / `test_types`.

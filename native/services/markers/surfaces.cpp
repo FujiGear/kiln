@@ -32,6 +32,7 @@
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_map.h"
+#include "services/kiln_content.h"
 #include "services/kiln_render.h"
 #include "services/kiln_ui.h"
 
@@ -542,6 +543,7 @@ constexpr uintptr_t kHiddenJeEnd = 10;
 // kiln-game-value: not a game value: Kiln's own bound in milliseconds (a game_rows() reader keeps the snapshot alive)
 constexpr uint64_t kSnapshotKeepMs = 2000;
 std::atomic<bool> g_game_on{false}; // markers.game_rows: measured list, step link and visibility translation
+bool g_game_identity = false;
 uint32_t g_game_tag = 0;             // markers/entry.tag, resolved (never a guessed offset)
 GameVisibility g_game_visibility;   // qualified per-build bytes in public-ordinal order
 std::atomic<uint64_t> g_game_asked_ms{0};
@@ -604,6 +606,7 @@ void update_game_rules_row() {
 void game_setup(bool steps) {
     auto unavailable = [&](const char* why) {
         report(kGameRows, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, why);
+        report("markers.game_identity", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
         report(kGameHidden, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "needs markers.game_rows");
         update_game_rules_row();
     };
@@ -618,6 +621,15 @@ void game_setup(bool steps) {
         return;
     }
     g_game_tag = static_cast<uint32_t>(tag);
+    int64_t entity = -1, name_loca = -1;
+    g_game_identity = g.api->feature(str("qualified/markers.game_identity")) &&
+                      constant("markers/entry.entity", &entity) && entity >= 0 && entity + 4 <= g_layout.entry_size;
+    g_layout.entity = g_game_identity ? entity : -1;
+    report("markers.game_identity", g_game_identity ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+           g_game_identity ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING,
+           g_game_identity ? "" : "the map entry's entity field is not qualified on this build");
+    if (g.api->feature(str("qualified/map.hover")) && constant("map/entry.loca", &name_loca) &&
+        name_loca >= 0 && name_loca + 4 <= g_layout.entry_size) g_layout.name_loca = name_loca;
     const char* names[] = {"markers/visibility.hidden", "markers/visibility.hint", "markers/visibility.visible",
                            "markers/visibility.completed"};
     bool visibility = g.api->feature(str("qualified/markers.game_visibility"));
@@ -743,7 +755,23 @@ void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
         if (!g_map_cache || g_map_cache->invalidate_markers(1) != KILN_OK) update_game_rules_row();
     }
     g_had_game_rules = !rules.rules.empty();
-    if (c.done && snapshot) game_snapshot().publish(g_game_pass.info(), ++g_game_step);
+    if (c.done && snapshot) {
+        auto rows = g_game_pass.info();
+        const auto* content = static_cast<const KilnContentApi*>(g.api->service(str(KILN_CONTENT_SERVICE), 1));
+        const auto catalog = g.catalog ? g.catalog->get() : nullptr;
+        for (auto& row : rows) {
+            char name[256]{};
+            size_t needed = 0;
+            if (row.name_loca && content && content->header.size >= offsetof(KilnContentApi, text) + sizeof content->text &&
+                content->text) {
+                const KilnResult rc = content->text(row.name_loca, name, sizeof name, &needed);
+                if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) name[0] = 0;
+            }
+            const auto* icon = catalog ? catalog->by_id(row.type) : nullptr;
+            row.display_name = game_row_display_name(row.type, name, icon ? icon->alias : std::string_view{});
+        }
+        game_snapshot().publish(std::move(rows), ++g_game_step);
+    }
 }
 
 // ---- the drawn surfaces: world labels and the compass strip (S6) -------------------------------------------------------
@@ -1080,7 +1108,7 @@ KilnEntity local_player() {
 void surfaces_ready() {
     if (g.side != KILN_SIDE_CLIENT) {
         static const char kSide[] = "drawn and native map surfaces are a game client's; a server sends markers (markers.send)";
-        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
+        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden, "markers.game_identity"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
         return;
     }
     g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), 1));
@@ -1218,6 +1246,13 @@ KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint
     }
     return game_rules().set(owner, rules, count); // retired check and publication share the retirement/drop mutex
 
+}
+
+KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {
+    if (!count || (capacity && (!rows || rows[0].size < sizeof(KilnMarkerGameRowDetail)))) return KILN_ERR_INVALID_ARGUMENT;
+    if (g.side != KILN_SIDE_CLIENT || !g_game_on || !g_game_identity) { *count = 0; return KILN_ERR_UNAVAILABLE; }
+    g_game_asked_ms = steady_ms();
+    return game_snapshot().copy_detail(rows, capacity, count, step);
 }
 
 KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {

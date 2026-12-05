@@ -6,6 +6,7 @@
 #ifndef KILN_MARKERS_GAME_ROWS_H
 #define KILN_MARKERS_GAME_ROWS_H
 #include <array>
+#include <string>
 #include <cstdint>
 #include <unordered_set>
 #include <memory>
@@ -63,6 +64,9 @@ private:
 struct GameRowInfo {
     uint32_t type, shown_type, visibility, flags, loca_id;
     double x, y, z;
+    uint32_t entity = 0, name_loca = 0;
+    bool identity_known = false;
+    std::string display_name;
 };
 
 // Public visibility ordinals are Kiln's protocol, never game bytes. The glue fills this table from the running
@@ -105,12 +109,16 @@ private:
     bool have_after_ = false;
 };
 
+// Display-name priority for the detailed snapshot: localized text, catalog alias made readable, derived type name.
+std::string game_row_display_name(uint32_t type, std::string_view localized, std::string_view alias);
+
 // The snapshot game_rows() copies out (any thread).
 class GameRowsSnapshot {
 public:
     void publish(std::vector<GameRowInfo> rows, uint64_t step);
     void clear();
     KilnResult copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step) const;
+    KilnResult copy_detail(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step) const;
 
 private:
     struct List {
