@@ -158,7 +158,8 @@ foreach (var q in Journal.States(player.Entity)) if (q.Started) Log.Info(q.ToStr
 Changes return `Task<KnowledgeResult>` (`Ok`, `Status`, `Before`, `After`, `Changed`, `Steps`, `Reason`, `Request`):
 applied in the next server-world step inside the game's knowledge update, completed on the tick thread right after
 (~40-80 ms; while the world loads, at its first knowledge update). Game reasons (player left, already set: `Changed` false) come back in the result; unknown ids, missing
-flags, query names and bad arguments throw.
+flags, query names and bad arguments throw. Requests still queued when the world stops complete with an unavailable
+result; new submissions after the stop are refused as unavailable rather than left waiting in the queue.
 
 ### Which NPC runs which workshop
 Already readable (confirmed for the GreeneyeDS ports in 0.2.0-dev.32.12; nothing new was needed). `KnowledgeNpc.Workshop` is

@@ -9,7 +9,7 @@ namespace {
 std::mutex read_mu;
 std::condition_variable read_cv;
 const void* watched_read = nullptr;
-bool read_entered = false, read_release = false;
+bool read_entered = false, read_release = false, stop_entered = false;
 thread_local bool pause_read = false;
 }
 extern "C" void* __real_memcpy(void*, const void*, size_t);
@@ -38,7 +38,11 @@ void survivors_main(const KilnApi*, KilnOwner) {}
 void survivors_ready() {}
 }
 namespace kiln::knowledge {
-void catalog_clear() {}
+void catalog_clear() {
+    std::lock_guard lock(read_mu);
+    stop_entered = true;
+    read_cv.notify_all();
+}
 void catalog_build(uintptr_t, uintptr_t) {}
 static bool cat_ready = false;  // the quest-reward refusal asks the journal (kf-quest-xp)
 bool catalog_ready() { return cat_ready; }
@@ -240,6 +244,60 @@ void admission_world_lifetime() {
     stopping.get();
     watched_read = nullptr;
     world_reset();
+}
+// Stop after the last admission read began but before it can enqueue, for both world and player requests.
+void submit_world_lifetime() {
+    static const uint8_t type = KILN_KNOW_BOOL;
+    for (const KilnEntity target : {0u, 1u}) {
+        Block block;
+        Registry reg;
+        setup(block, reg);
+        L.static_type = 0;
+        F.world_find = F.player_find = [](const void*, uint32_t) { return &type; };
+        const KilnKnowledgeRequest req{sizeof req, KILN_KNOW_OP_GRANT, target, 19, 1, 0, nullptr, nullptr};
+        watched_read = target ? static_cast<const void*>(&block.valid) : &type;
+        read_entered = read_release = stop_entered = false;
+        uint64_t id = 0;
+        auto submission = std::async(std::launch::async, [&] {
+            pause_read = true;
+            return t_submit(0, &req, &id);
+        });
+        {
+            std::unique_lock lock(read_mu);
+            CHECK(read_cv.wait_for(lock, std::chrono::seconds(2), [] { return read_entered; }));
+        }
+        // The queue/drain mutex must already protect this memory read, not just the later push_back.
+        const bool stop_can_pass = g_mu.try_lock();
+        CHECK(!stop_can_pass);
+        if (stop_can_pass) g_mu.unlock();
+        auto stopping = std::async(std::launch::async, [] { world_reset(); });
+        {
+            std::unique_lock lock(read_mu);
+            CHECK(read_cv.wait_for(lock, std::chrono::seconds(2), [] { return stop_entered; }));
+        }
+        // On the old code stop can finish here: force the stale enqueue to occur after its drain, without sleeps.
+        if (stop_can_pass) stopping.get();
+        {
+            std::lock_guard lock(read_mu);
+            read_release = true;
+        }
+        read_cv.notify_all();
+        CHECK(submission.get() == KILN_OK && id != 0);
+        if (stopping.valid()) stopping.get();
+        watched_read = nullptr;
+        {
+            std::lock_guard lock(g_mu);
+            CHECK(g_pending.empty());
+            const auto done = std::find_if(g_done.begin(), g_done.end(), [&](const Done& d) { return d.res.request == id; });
+            CHECK(done != g_done.end() && done->res.status == KILN_ERR_UNAVAILABLE &&
+                  std::strstr(done->res.reason, "the world stopped"));
+        }
+        const auto submitted = c_submitted.load();
+        uint64_t late_id = 0;
+        CHECK(t_submit(0, &req, &late_id) == KILN_ERR_UNAVAILABLE && late_id == 0 && c_submitted == submitted);
+        world_reset();
+    }
+    F.world_find = nullptr;
 }
 void single_block_record() {
     Block block;
@@ -719,6 +777,7 @@ int main() {
     single_block_record();
     left_before_first_shadow();
     admission_world_lifetime();
+    submit_world_lifetime();
     quest_rewards_guarded();
     guard_after_faults();
     list_states_types();
