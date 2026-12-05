@@ -178,12 +178,18 @@ fn write_refused(e: Error) -> Error {
 fn path_reply_code(code: u16, text: &str, otherwise: ErrorCode) -> ErrorCode {
     let lower = text.to_ascii_lowercase();
     let has = |phrases: &[&str]| phrases.iter().any(|p| lower.contains(p));
-    if has(&["denied", "forbidden", "not permitted", "not allowed", "not authorized", "insufficient privilege", "no permission", "insufficient permission", "permission required"]) {
+    if has(&["denied", "forbidden", "not permitted", "not allowed", "not authorized", "not authorised", "insufficient privilege", "no access", "permission"]) {
         return if code == 550 { ErrorCode::Permission } else { otherwise };
     }
     // A missing command/option or certificate is not a missing file, even on a path command.
-    if lower.split_ascii_whitespace().any(|w| matches!(w.trim_matches([':', '.', ',']),
-        "syntax" | "command" | "parameter" | "argument" | "option" | "tls" | "ssl" | "ssl/tls" | "certificate")) {
+    let missing_subject = ["command", "parameter", "argument", "option", "certificate"].iter().any(|subject| {
+        lower.match_indices(subject).any(|(i, word)| {
+            let rest = &lower[i + word.len()..];
+            lower[..i].ends_with("no such ") || [" not found", " was not found", " doesn't exist", " does not exist"].iter().any(|s| rest.starts_with(s))
+        })
+    });
+    if missing_subject || has(&["unknown command", "invalid parameter", "invalid argument"])
+        || lower.split_ascii_whitespace().any(|w| matches!(w.trim_matches([':', '.', ',']), "syntax" | "tls" | "ssl" | "ssl/tls")) {
         return otherwise;
     }
     if code == 550 || has(&["no such file", "no such directory", "no such folder", "no such path", "not found", "does not exist", "doesn't exist", "cannot find"]) {
@@ -910,7 +916,7 @@ mod tests {
                 assert_eq!(reply_error(cmd, 550, text).code, ErrorCode::NotFound, "{cmd}: {text}");
             }
             for code in [501, 450, 553] {
-                for text in ["No such directory.", "File NOT FOUND", "Directory doesn't exist", "CANNOT FIND the path", "Directory does not exist"] {
+                for text in ["No such directory.", "File NOT FOUND", "Directory doesn't exist", "CANNOT FIND the path", "Directory does not exist", "MLSD command failed: No such directory"] {
                     assert_eq!(reply_error(cmd, code, text).code, ErrorCode::NotFound, "{cmd}: {code} {text}");
                 }
             }
@@ -920,6 +926,7 @@ mod tests {
                 (501, "Command not found", ErrorCode::Io),
                 (550, "Operation not permitted", ErrorCode::Permission),
                 (550, "Access is forbidden", ErrorCode::Permission),
+                (550, "No access", ErrorCode::Permission),
                 (550, "Access error\n Win32 error: Access is denied.\nEnd", ErrorCode::Permission),
                 (550, "TLS required", ErrorCode::Io),
                 (550, "SSL certificate was not found", ErrorCode::Io),
