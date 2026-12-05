@@ -53,6 +53,45 @@ fn play_waits_for_the_pending_profile_before_asking_steam() {
     assert_eq!(opened.recv().unwrap(), Some(p.id));
 }
 
+/// A second window must not move profile.json to backups while Play is handing it to Steam.
+#[test]
+fn deactivation_waits_for_the_steam_handoff() {
+    use kiln_manage::profile;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let root = std::env::temp_dir().join(format!("km-deactivate-play-{}", std::process::id()));
+    let dirs = DataDirs::at(root.join("data"));
+    let game = root.join("game");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    let inst = GameInstall { id: "g-play".into(), kind: GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+    let p = profile::create(&dirs, "My mods", None).unwrap();
+    profile::activate(&dirs, &p.id, &inst).unwrap();
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: Some(p.id), skip_backup: true, unverified_build: None };
+    let (go, wait) = mpsc::channel();
+    let (began, entered) = mpsc::channel();
+    let (done, finished) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let (dirs, inst) = (&dirs, &inst);
+        scope.spawn(move || {
+            wait.recv().unwrap();
+            began.send(()).unwrap();
+            profile::deactivate_report_as(dirs, inst, "profile_deactivate").unwrap();
+            done.send(()).unwrap();
+        });
+        launch::play_with(dirs, inst, &req, Some(&[]), &|_| {
+            go.send(()).unwrap();
+            entered.recv().unwrap();
+            assert!(matches!(finished.recv_timeout(Duration::from_millis(200)), Err(mpsc::RecvTimeoutError::Timeout)),
+                "deactivation overtook the Steam handoff");
+            Ok(())
+        }).unwrap();
+    });
+    assert!(profile::read_game_profile(&game).unwrap().is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_profile_write_failure_refuses_play_instead_of_starting_without_mods() {
     use kiln_manage::profile;

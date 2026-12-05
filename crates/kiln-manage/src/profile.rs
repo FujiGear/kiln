@@ -2583,6 +2583,12 @@ pub fn deactivate_report(dirs: &DataDirs, install: &GameInstall) -> Result<crate
 /// As [`deactivate_report`], with the command or internal action named in launcher.log. The audit contains ids,
 /// resolved paths and the outcome code only, never mod settings or the error's potentially sensitive details.
 pub fn deactivate_report_as(dirs: &DataDirs, install: &GameInstall, caller: &str) -> Result<crate::engine_mods::PlacementCleanup> {
+    let _quick = crate::quick::hold(dirs)?;
+    deactivate_locked(dirs, install, caller)
+}
+
+/// The quick add's rollback already owns quick.lock; it must not acquire it a second time.
+pub(crate) fn deactivate_locked(dirs: &DataDirs, install: &GameInstall, caller: &str) -> Result<crate::engine_mods::PlacementCleanup> {
     let previous = match read_game_profile(&install.path) {
         Ok(Some(f)) => f.id,
         Ok(None) => "(none)".into(),
