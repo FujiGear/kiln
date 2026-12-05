@@ -49,7 +49,8 @@ Vfx.Preload(Boom);                                                              
 `Slot` values and the relay's slot byte are stable Kiln identifiers. Before client playback, all 36 slots
 (`Root` through `Generic19`) are looked up by name in the running game's `keen::AttachmentSlot` through `kiln.types`.
 A missing, ambiguous, unreadable or out-of-range name refuses that attachment, returns `VfxHandle.None` locally and
-logs the missing name; Kiln does not guess a joint from an old number. Position-only effects do not need this lookup.
+logs each distinct refusal reason once per game process; Kiln does not guess a joint from an old number.
+Position-only effects do not need this lookup.
 The relay keeps Kiln's identifiers, so the receiving client uses its own game's numbers, not the server's.
 Generated block programs that ask for a chest or VFX attachment transform also resolve the slot at content readiness.
 An unresolved slot leaves that program unregistered and reports the block and missing attachment name.

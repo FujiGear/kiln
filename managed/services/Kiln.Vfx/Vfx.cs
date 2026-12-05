@@ -635,6 +635,7 @@ internal static unsafe class VfxCore
     public const uint RemoteBit = 0x8000_0000;
     private static readonly object Lock = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> WarnedAttachments = new(StringComparer.Ordinal);
     private static int _warnedOff;
 
     static VfxCore() => VfxStartup.Ensure();
@@ -736,7 +737,8 @@ internal static unsafe class VfxCore
         uint nativeSlot = 0;
         if ((flags & VfxNative.On) != 0 && !VfxSlots.TryNative(slot, out nativeSlot, out var slotWhy))
         {
-            VfxLog.Warn($"VFX attachment refused: {slotWhy}");
+            if (WarnedAttachments.TryAdd(slotWhy, 0))
+                VfxLog.Warn($"VFX attachment refused: {slotWhy}");
             return VfxHandle.None;
         }
         // Parameters go into the block the VFX starts with (kiln.vfx), so what it spawns at once has them. The play waits until they are all
