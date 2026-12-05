@@ -42,10 +42,14 @@ public static unsafe class ProtectedTeleportAvailabilityScenario
     private const BindingFlags Static = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
     private static bool _health, _falls, _teleport, _states = true;
     private static int _healthOffset, _fallsOffset, _teleportOffset, _statesOffset;
+    private static int _combatReads, _worldReads, _statesReads, _rulesReads;
+    private static uint _hooks = RulesNative.HookLanding | RulesNative.HookNoGlider | RulesNative.HookFallSpeed;
+    private static (int Rules, int Combat, int World, int States) Reads => (_rulesReads, _combatReads, _worldReads, _statesReads);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int CombatStatus(void* status)
     {
+        _combatReads++;
         ((byte*)status)[_healthOffset] = _health ? (byte)1 : (byte)0;
         ((byte*)status)[_fallsOffset] = _falls ? (byte)1 : (byte)0;
         return 0;
@@ -54,6 +58,7 @@ public static unsafe class ProtectedTeleportAvailabilityScenario
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int WorldStatus(void* status)
     {
+        _worldReads++;
         ((byte*)status)[_teleportOffset] = _teleport ? (byte)1 : (byte)0;
         return 0;
     }
@@ -61,6 +66,7 @@ public static unsafe class ProtectedTeleportAvailabilityScenario
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int StatesStatus(void* status)
     {
+        _statesReads++;
         ((byte*)status)[_statesOffset] = _states ? (byte)1 : (byte)0;
         return 0;
     }
@@ -68,7 +74,8 @@ public static unsafe class ProtectedTeleportAvailabilityScenario
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int RulesStatus(RulesNative.Status* status)
     {
-        status->Hooks = RulesNative.HookLanding | RulesNative.HookNoGlider | RulesNative.HookFallSpeed;
+        _rulesReads++;
+        status->Hooks = _hooks;
         return 0;
     }
 
@@ -132,6 +139,12 @@ public static unsafe class ProtectedTeleportAvailabilityScenario
             var rows = (object)RulesCaps.Rows;
             rows.GetType().GetMethod("Ensure")!.Invoke(rows, null);
             Check(false, "combat.falls", "world.teleport");
+            var changes = new List<CapabilityChangedEvent>();
+            using var subscription = Events.On<CapabilityChangedEvent>(e =>
+            {
+                if (e.Name == ProtectedTeleport.Capability) changes.Add(e);
+            });
+            QuietPeriod(false);
 
             _health = true;
             _falls = fallsFirst;
@@ -164,6 +177,48 @@ public static unsafe class ProtectedTeleportAvailabilityScenario
             _states = true;
             kiln.Step(25);
             Check(true);
+            QuietPeriod(true);
+            // Health and falls both being off have the same reason: no event for a prerequisite swap alone.
+            Assert.Equal(6, changes.Count);
+
+            // The native hooks are prerequisites too; losing any one lowers the row and restoring it lifts it.
+            foreach (var (hook, name) in new[]
+            {
+                (RulesNative.HookLanding, "rules.landing"),
+                (RulesNative.HookNoGlider, "rules.no_glider"),
+                (RulesNative.HookFallSpeed, "rules.fall_speed"),
+            })
+            {
+                _hooks &= ~hook;
+                kiln.Step(25);
+                Check(false, name);
+                _hooks |= hook;
+                kiln.Step(25);
+                Check(true);
+            }
+            QuietPeriod(true);
+            Assert.Equal(12, changes.Count);
+
+            void QuietPeriod(bool available)
+            {
+                // Drain the preceding change, then cross two refresh boundaries with fixed inputs.
+                kiln.Step(25);
+                var snapshotField = typeof(Capabilities).GetField("_snapshot", Static)!;
+                var snapshot = snapshotField.GetValue(null);
+                var count = changes.Count;
+                var logs = kiln.FindLogs("capabilit").Count;
+                var reads = Reads;
+                kiln.Step(24);
+                Check(available);
+                Assert.Equal(reads, Reads);  // no native work on the other 24 steps, or in Available/Get
+                kiln.Step();
+                Check(available);
+                Assert.Equal((reads.Rules + 1, reads.Combat + 1, reads.World + 1, reads.States + 1), Reads);
+                kiln.Step(25);
+                Assert.Same(snapshot, snapshotField.GetValue(null));  // unchanged rows are not written at all
+                Assert.Equal(count, changes.Count);
+                Assert.Equal(logs, kiln.FindLogs("capabilit").Count);
+            }
         }
         finally
         {

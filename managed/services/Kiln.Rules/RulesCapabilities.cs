@@ -103,7 +103,8 @@ internal static unsafe class RulesCaps
 
     private static bool SafeFalls()
     {
-        try { return Combat.Available && Combat.Status is { Falls: true }; }
+        // Available reads Status too: use one native snapshot for both prerequisites.
+        try { return Combat.Status is { Health: true, Falls: true }; }
         catch (Exception e) when (e is FileNotFoundException or TypeLoadException or InvalidOperationException) { return false; }
     }
 
