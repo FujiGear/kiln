@@ -5581,7 +5581,7 @@
       "version": "0.2.0-dev.32.18",
       "status": "next",
       "title": "Building undo, item data, protection and FTP fixes",
-      "summary": "Undo in building mods brings removed props back with their size, items and loot settings, and big edits and undos no longer freeze the server. Mods' item changes such as Reward Overhaul's affixes are kept after a single-player quit, base protection on servers also covers item, container and Flame Altar actions, and the launcher installs Kiln over FTP on rented servers such as G-Portal.",
+      "summary": "Undo in building mods brings removed props back with their size, items and loot settings, and big edits and undos no longer freeze the server. Mods' item changes such as Reward Overhaul's affixes are kept after a single-player quit, base protection on servers also covers item, container and Flame Altar actions, and the launcher installs Kiln over FTP on rented servers such as G-Portal. Mod API 0.2.46.",
       "patch": true,
       "features": [
         {
