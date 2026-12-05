@@ -93,9 +93,24 @@ sys.exit(0 if '\\kiln\\kiln-core.dll'.encode('utf-16-le') in b else 1)
 PY
 }
 
-launch_options() {  # read-only: Steam's per-user localconfig.vdf, app 1203620
-  local f
-  for f in "$STEAM"/userdata/*/config/localconfig.vdf; do
+launch_options() {  # read-only: explicitly selected lab Steam config, never the owner's Steam config
+  local f steam owner resolved
+  if [[ -z ${STEAM_ROOT:-} ]]; then
+    echo "skipped (no lab STEAM_ROOT set)"
+    return
+  fi
+  steam=$(readlink -m "$STEAM_ROOT")
+  owner=$(readlink -m "$HOME/.local/share/Steam")
+  if [[ $steam == "$owner" || $steam == "$owner/"* ]]; then
+    echo "skipped (STEAM_ROOT points to the owner's Steam config; use a lab root)"
+    return
+  fi
+  for f in "$steam"/userdata/*/config/localconfig.vdf; do
+    resolved=$(readlink -m "$f")
+    if [[ $resolved != "$steam/"* || $resolved == "$owner" || $resolved == "$owner/"* ]]; then
+      echo "skipped (config points outside the lab Steam root)"
+      continue
+    fi
     [[ -f $f ]] || continue
     python3 - "$f" <<'PY'
 import re, sys
