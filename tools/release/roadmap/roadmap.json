@@ -1,6 +1,22 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.20",
+      "date": "2026-12-05",
+      "title": "Server windows wrap and resize",
+      "summary": "Server windows wrap their long lines and players can resize them. Mod API 0.2.46.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Server windows wrap and resize",
+          "text": "Server windows (like Kilnwarden's setup) now wrap long lines instead of running off the edge, and you can resize them (kiln#185).",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.19",
       "date": "2026-12-04",
       "title": "ShroudForge spawning fix",
@@ -5391,24 +5407,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.20",
-      "status": "next",
-      "title": "Server windows wrap and resize",
-      "summary": "Server windows wrap their long lines and players can resize them. Mod API 0.2.46.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Server windows wrap and resize",
-          "text": "Server windows (like Kilnwarden's setup) now wrap long lines instead of running off the edge, and you can resize them (kiln#185).",
-          "area": "servers",
-          "kind": "fix",
-          "gamePending": true
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
