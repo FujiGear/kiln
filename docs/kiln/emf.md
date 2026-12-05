@@ -179,7 +179,9 @@ Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
   attacks or walks, and an order with `damage` or a move with the peaceful or clear options is refused with its reason.
 
 For the next release after 32.21, map clicks and cursor queries, fog sampling and the game's map-marker list now
-use Kiln's native services. Cursor and fog queries use snapshots; the exact differences and host-test evidence are in
+use Kiln's native services. `marker_types` now lists the types observed in this world, not the entire icon catalog
+(and gives 0 on the dedicated server). Marker pictures, minimap drawing and graphical bars remain unavailable.
+Cursor and fog queries use snapshots; the exact differences and host-test evidence are in
 [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068). This is not a client gameplay check.
 
 Not yet: character names, changing hits (`on_hit_before`, hit rules), map actions and ground lookup, canvases,

@@ -8,6 +8,8 @@
 // - Each EMF mod is one kiln.markers publisher: its KilnOwner ("emf:<id>", mods.cpp) bound to the namespace
 //   "emf:<id>". Two mods never share keys. EMF's Lua host is one EMF mod ("lua"); its scripts' ids are already
 //   "<script>:<id>" and it removes a script's markers itself when the script goes, as on EMF.
+// - marker_types: id-only rows of this world's observed original game-map types (kiln.markers.map), not the icon
+//   catalog. Dedicated server: 0. Its remaining native-row identity difference is in emf-parity.md.
 // - marker_set / marker_remove / marker_clear: the local store (set_local, remove_local, clear_local) of the client
 //   world. The dedicated server draws nothing (false, as EMF). marker_send / marker_unsend: the server layers (send,
 //   unsend, suppress_sent) of the server world; player 0 = the broadcast layer.
@@ -40,11 +42,13 @@
 #include <cstdio>
 #include <deque>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "emf_internal.h"
+#include "map_services.h"
 #include "services/kiln_markers.h"
 
 namespace kemf {
@@ -109,6 +113,17 @@ std::deque<Op> g_ops;
 KilnHandle g_sub = 0;
 uint64_t g_icons_gen = ~0ull;
 std::vector<Icon> g_icons;           // the catalog's rows, by id
+std::set<uint32_t> g_seen_types;     // this client world's own map, not the icon catalog
+bool g_types_stopped = false;
+std::atomic<bool> g_capture_types{false};
+
+void remember_types() {  // g_mu held; native snapshot, never an engine read
+    if (g_types_stopped || g_side == KILN_SIDE_SERVER) return;
+    std::vector<KilnMarkerGameRow> rows;
+    if (!map_services::game_rows(&rows)) return;
+    for (const auto& row : rows)
+        if (row.type && g_seen_types.size() < 256) g_seen_types.insert(row.type);  // EMF's kMapSeenTypesMax
+}
 std::atomic<bool> g_work{false};     // retries or queued calls exist: markers_after_step has something to do
 
 // ---------------------------------------------------------------------------------------------- EMF's rules ----
@@ -599,28 +614,20 @@ uint32_t api_marker_clear() {
     return n;
 }
 
-// The catalog's types usable on Kiln's map (id, EMF_MAP_TYPE_CUSTOM for the game's pin types, the alias as the name):
-// how many there are, `out` filled up to `cap`. 0 while the catalog warms up (a dedicated server: until the first
-// verified Kiln player). Fast-travel types are not listed: Kiln refuses them on the map.
+// Upstream api_markers.cpp lists ids only, ascending: the types this world's own map used so far, including
+// fast-travel types. Do not advertise every type of the icon catalog, or synthesize flags/names upstream leaves zero.
 uint32_t api_marker_types(EmfMapMarkerType* out, uint32_t cap) {
-    Mod* m = caller_mod(_ReturnAddress());
     note_call("marker_types");
+    if (g_side == KILN_SIDE_SERVER || !g_api || !g_api->world || !g_api->world(KILN_WORLD_CLIENT)) return 0;
+    g_capture_types.store(true);
     std::lock_guard lock(g_mu);
-    const KilnMarkersApi* k = km();
-    if (!k) {
-        unsupported(m, "marker_types", kNoService);
-        return 0;
-    }
-    if (!icons_ready(k)) return 0;
+    remember_types();
     uint32_t n = 0;
-    for (const Icon& i : g_icons) {
-        if (!(i.surfaces & KILN_MARKER_MAP)) continue;
+    for (const uint32_t type : g_seen_types) {
         if (out && n < cap) {
             EmfMapMarkerType t{};
             t.size = sizeof t;
-            t.id = i.id;
-            t.flags = (i.flags & KILN_MARKER_ICON_CUSTOM) ? EMF_MAP_TYPE_CUSTOM : 0u;
-            copy_cstr(t.name, sizeof t.name, i.alias);
+            t.id = type;
             out[n] = t;
         }
         ++n;
@@ -705,6 +712,7 @@ uint32_t api_marker_unsend(uint32_t player, const char* id) {
 }  // namespace
 
 void fill_markers(EmfApi* t) {
+    g_capture_types.store(true);
     t->marker_set = &api_marker_set;
     t->marker_remove = &api_marker_remove;
     t->marker_clear = &api_marker_clear;
@@ -716,6 +724,13 @@ void fill_markers(EmfApi* t) {
 // After each step of a world, on its thread: the server's queued calls and the retries of that world's markers
 // (a followed entity that was not known yet, the map once the icon catalog is ready).
 void markers_after_step(EmfWorld*, uint8_t kind) {
+    // Keep the game's lazy native snapshot alive from the first client step. Upstream remembers types even before
+    // marker_types is first called, and never reads the dedicated server's catalog for it.
+    if (kind == KILN_WORLD_CLIENT && g_side != KILN_SIDE_SERVER && g_capture_types.load()) {
+        std::lock_guard lock(g_mu);
+        g_types_stopped = false;
+        remember_types();
+    }
     if (!g_work.load(std::memory_order_relaxed)) return;
     std::lock_guard lock(g_mu);
     const KilnMarkersApi* k = g_km;
@@ -759,6 +774,10 @@ void markers_after_step(EmfWorld*, uint8_t kind) {
 
 void markers_world_stopping(uint8_t kind) {
     std::lock_guard lock(g_mu);
+    if (kind == KILN_WORLD_CLIENT) {
+        g_seen_types.clear();
+        g_types_stopped = true;
+    }
     for (auto& [mod, st] : g_state) {
         if (kind == EMF_WORLD_CLIENT) st.local.clear();  // kiln.markers clears the client world's records itself
         if (kind == EMF_WORLD_SERVER) st.sent.clear();   // ... and the sent ones when the server world stops
@@ -776,6 +795,9 @@ void markers_shutdown() {
         k = g_km;
         for (const auto& [mod, st] : g_state) owners.push_back(mod->owner);
         g_state.clear();
+        g_seen_types.clear();
+        g_types_stopped = false;
+        g_capture_types.store(false);
         g_ops.clear();
         sub = g_sub;
         g_sub = 0;

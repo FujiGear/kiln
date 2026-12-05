@@ -4,6 +4,7 @@
 // lookup happens once).
 #include "emf_internal.h"
 #include "services/kiln_markers.h"
+#include "services/kiln_markers_map.h"
 
 #include <algorithm>
 #include <cmath>
@@ -354,6 +355,13 @@ static KilnResult KILN_CALL f_unsubscribe(KilnHandle h) {
     return KILN_OK;
 }
 
+static KilnMarkersMapApi fake_map{};
+static std::vector<KilnMarkerGameRow> game_rows;
+static KilnResult KILN_CALL f_game_rows(KilnMarkerGameRow* out, uint32_t cap, uint32_t* n, uint64_t*) {
+    *n = static_cast<uint32_t>(game_rows.size());
+    for (uint32_t i = 0; out && i < cap && i < *n; ++i) out[i] = game_rows[i];
+    return KILN_OK;
+}
 static KilnMarkersApi fake{};
 static bool service_present = true;
 static int lookups = 0;
@@ -362,6 +370,7 @@ static bool KILN_CALL on_tick_thread() { return tick_thread; }
 static uintptr_t KILN_CALL world_of(uint32_t kind) { return kind < 3 ? worlds[kind] : 0; }
 static const void* KILN_CALL service(KilnStr name, uint32_t version) {
     ++lookups;
+    if (service_present && str(name) == KILN_MARKERS_MAP_SERVICE) return &fake_map;
     return service_present && str(name) == KILN_MARKERS_SERVICE && version == KILN_MARKERS_VERSION ? &fake : nullptr;
 }
 
@@ -412,6 +421,7 @@ static void fresh() {
     markers_shutdown();
     local.clear();
     sent.clear();
+    game_rows.clear();
     suppressed.clear();
     calls.clear();
     bound.clear();
@@ -705,17 +715,38 @@ static void test_degrade(const EmfApi& t) {
 
 static void test_types(const EmfApi& t) {
     fresh();
-    // the catalog's types usable on the map (fast-travel types are refused on Kiln's map: not listed)
-    CHECK(t.marker_types(nullptr, 0) == 4);
-    EmfMapMarkerType out[8];
+    // EMF lists types seen on this world's own map, not the whole icon catalog; upstream fills only the ids.
+    CHECK(t.marker_types(nullptr, 0) == 0);
+    for (const uint32_t type : {0x20000001u, 0xffe5e444u, 0x20000001u}) {
+        KilnMarkerGameRow row{};
+        row.size = sizeof row;
+        row.type = type;
+        game_rows.push_back(row);
+    }
+    CHECK(t.marker_types(nullptr, 0) == 2);
+    EmfMapMarkerType out[4];
     std::memset(out, 0x5a, sizeof out);
-    CHECK(t.marker_types(out, 2) == 4);
-    CHECK(out[0].size == sizeof(EmfMapMarkerType) && out[0].id == 0x10000001u && out[0].flags == EMF_MAP_TYPE_CUSTOM &&
-          std::string(out[0].name) == "custom_a" && out[1].id == 0x10000002u);
-    CHECK(out[2].size == 0x5a5a5a5au);  // past cap: untouched
-    CHECK(t.marker_types(out, 8) == 4 && out[3].id == 0xffe5e444u && out[3].flags == 0 && std::string(out[3].name) == "well_plant");
-    catalog.clear();
-    CHECK(t.marker_types(out, 8) == 0);
+    CHECK(t.marker_types(out, 1) == 2);
+    CHECK(out[0].size == sizeof *out && out[0].id == 0x20000001u && out[0].flags == 0 && out[0].name[0] == 0);
+    CHECK(out[1].size == 0x5a5a5a5au);
+    CHECK(t.marker_types(out, 4) == 2 && out[1].id == 0xffe5e444u);
+    // A type stays known after its last marker leaves the map. A step captures types before anyone queries them.
+    game_rows.clear();
+    CHECK(t.marker_types(nullptr, 0) == 2);
+    KilnMarkerGameRow row{};
+    row.size = sizeof row;
+    row.type = 123;
+    game_rows.push_back(row);
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    game_rows.clear();
+    CHECK(t.marker_types(out, 4) == 3 && out[0].id == 123);
+    catalog.clear();  // marker_types does not depend on the icon catalog's readiness
+    CHECK(t.marker_types(nullptr, 0) == 3);
+    g_side = KILN_SIDE_SERVER;
+    CHECK(t.marker_types(nullptr, 0) == 0);
+    g_side = KILN_SIDE_CLIENT;
+    markers_world_stopping(KILN_WORLD_CLIENT);
+    CHECK(t.marker_types(nullptr, 0) == 0);
 }
 
 // ---------------------------------------------------------------------------------------------- server markers ---
@@ -883,7 +914,7 @@ static int test_no_service() {
     EmfMapMarkerType mt{};
     CHECK(!t.marker_set(&m) && !t.marker_remove("m") && t.marker_clear() == 0 && t.marker_types(&mt, 1) == 0);
     CHECK(t.marker_send(0, &m, 1) == 0 && t.marker_unsend(0, "m") == 0);
-    CHECK(!unsupported_log.empty() && lookups == 1);
+    CHECK(!unsupported_log.empty() && lookups == 2);
     std::printf("markers_test (no kiln.markers): %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
@@ -894,6 +925,8 @@ int main(int argc, char** argv) {
     api.world = &world_of;
     api.service = &service;
     g_api = &api;
+    fake_map.header = {sizeof fake_map, KILN_MARKERS_MAP_VERSION};
+    fake_map.game_rows = &f_game_rows;
     fake.header.size = sizeof fake;
     fake.header.version = KILN_MARKERS_VERSION;
     fake.bind_owner = &f_bind;
