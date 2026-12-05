@@ -176,6 +176,7 @@ def deploy_fixture(root):
         repo / "native/core/compat-rules.json": b"{}\n",
         repo / "runtime/locales/en.json": b"{}\n",
         repo / "sigdb/symbols/server.json": b"{}\n",
+        repo / "sigdb/engine/server/fixture.json": b"{}\n",
         repo / "regmap/common/items.json": b"{}\n",
         repo / ".cache/dotnet-win-x64/root/dotnet.exe": b"MZ fixture",
         out / "cmake/bin/dinput8.dll": b"MZ fixture",

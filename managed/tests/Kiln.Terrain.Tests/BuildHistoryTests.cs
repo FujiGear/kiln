@@ -32,13 +32,21 @@ public sealed class BuildHistoryTests
     {
         FakeBuildTable.Use();
         var kiln = new KilnHarness(); kiln.Step(2); FakeBuildTable.Reset();
+        // These small reversals are awaited without stepping: do not inherit a prior test's two-cell budget.
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings()));
         return kiln;
     }
 
-    [Fact]
-    public async Task A_transaction_groups_overlapping_cells_and_props_and_replays_actual_changes_only()
+    [Theory]
+    [InlineData(8192)]
+    [InlineData(2)]
+    public async Task A_transaction_groups_overlapping_cells_and_props_and_replays_actual_changes_only(int previousBudget)
     {
+        // BuildJobsTests and BuildJobGroupingTests leave their process-wide budget behind when their harness ends.
+        using (var previous = Start())
+            previous.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = previousBudget }));
         using var kiln = Start();
+        Assert.Equal(new BuildJobSettings(), Build.JobSettings);
         const string owner = "player:91003";
         EntityId prop = default;
         var tx = kiln.Run(() =>
