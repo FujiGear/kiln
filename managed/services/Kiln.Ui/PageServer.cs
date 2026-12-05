@@ -35,6 +35,12 @@ internal sealed class PageServer : IKilnPage
     private const float FootGap = 24, FootPad = 19, ButtonH = 49;
     private bool _hasFoot;                     // the open window's page had buttons last frame
     private bool _typedBefore;                 // a field of the dialog had the keyboard last frame
+    // the sizes the player gave the dialog (kiln#185, ServerDialogSize): per window key, in units (null: none, the default);
+    // the grip held now, the pointer and the dialog's size in pixels when it was pressed, and the left button last frame
+    private readonly Dictionary<string, (float W, float H)?> _sizes = new(StringComparer.Ordinal);
+    private ServerDialogSize.Edge _grip;
+    private (float X, float Y, float W, float H) _gripFrom;
+    private bool _heldBefore;
     private ulong _lastFrame;
 
     public ShellSection Section => ShellSection.Server;
@@ -525,6 +531,8 @@ internal sealed class PageServer : IKilnPage
         ServerSection.Pick?.Invoke(ui, key);
         _dialog = true;
         _dialogAppearing = true;
+        _grip = ServerDialogSize.Edge.None;
+        _heldBefore = true;  // a drag starts with a press while the dialog shows (not the one that opened it)
         UiGameLook.PlaySound(UiSound.Open);
     }
 
@@ -572,13 +580,16 @@ internal sealed class PageServer : IKilnPage
     {
         var ui = d.Ui;
         d.Rect(0, 0, w, h, d.C(UiToken.Scrim));
-        // plate 14: 635 units wide, as tall as the window's rows (last frame's), at most the screen less 160 units; its rows
-        // scroll inside it beyond that
+        // plate 14: 635 units wide, as tall as the window's rows (last frame's), at most the screen less 80 units across and
+        // 160 down; its rows scroll inside it beyond that. The player resizes it by its grips (kiln#185): then the size they
+        // gave this window, kept inside the screen the same way
         var rows = (_dialogRows > 0 ? _dialogRows : d.U(160)) + 2;  // 2 px over the rows: ImGui truncates a child's size
         var foot = _hasFoot ? d.U(FootGap + 1 + FootPad + ButtonH) : 0;
         var titleH = _titleH > 0 ? _titleH : d.U(TitleSize * 1.1f);
-        float pw = Math.Min(w - d.U(80), d.U(DialogW)),
-              ph = Math.Clamp(d.U(PadTop + HeadH + TitleTop) + titleH + d.U(TitleUnder) + rows + foot + d.U(PadBottom), d.U(240), h - d.U(160));
+        var key = _menus ? "#shroudlink-menus" : state.Picked ?? "";
+        if (!_sizes.TryGetValue(key, out var player)) _sizes[key] = player = ServerDialogSize.Remembered(key);
+        var (pw, ph) = ServerDialogSize.Fit(player, d.U(DialogW),
+            d.U(PadTop + HeadH + TitleTop) + titleH + d.U(TitleUnder) + rows + foot + d.U(PadBottom), w, h, d.U(1));
         float x0 = MathF.Round((w - pw) / 2), y0 = MathF.Round((h - ph) / 2), x1 = x0 + pw, y1 = y0 + ph;
         ui.PlaceNextWidget(x0, y0, x1, y1);
         if (!ui.BeginGamePanel("##kiln.server.dialog", UiPanelStyle.Framed)) return true;
@@ -654,7 +665,42 @@ internal sealed class PageServer : IKilnPage
         {
             ui.EndGamePanel();
         }
+        if (keep) Grips(d, key, x0, y0, x1, y1, w, h);
         return keep;
+    }
+
+    // The dialog's resize grips (kiln#185): its right edge, its bottom edge and its bottom right corner, half outside the
+    // panel (this full-screen window has the pointer there) and half over its padding (no widget of the panel's there). A
+    // press on one starts a drag that sets this window's size (the dialog stays centred); the release remembers it. The
+    // pointer and the left button are read, no widget is made: navigation never lands on a grip. Mouse only.
+    private void Grips(SystemDraw d, string key, float x0, float y0, float x1, float y1, float w, float h)
+    {
+        var ui = d.Ui;
+        var held = ui.ButtonHeld();
+        var p = ui.Pointer;
+        var over = p is { } q ? ServerDialogSize.EdgeAt(q.X, q.Y, x0, y0, x1, y1, d.U(ServerDialogSize.Grip)) : ServerDialogSize.Edge.None;
+        if (held && !_heldBefore && over != ServerDialogSize.Edge.None && p is { } at)
+        {
+            _grip = over;
+            _gripFrom = (at.X, at.Y, x1 - x0, y1 - y0);
+        }
+        else if (!held && _grip != ServerDialogSize.Edge.None)
+        {
+            _grip = ServerDialogSize.Edge.None;
+            if (_sizes.GetValueOrDefault(key) is { } given) ServerDialogSize.Remember(key, given);
+        }
+        _heldBefore = held;
+        if (_grip != ServerDialogSize.Edge.None && p is { } now)
+            _sizes[key] = ServerDialogSize.Drag(_gripFrom.W, _gripFrom.H, _grip, now.X - _gripFrom.X, now.Y - _gripFrom.Y, w, h, d.U(1));
+        // the corner's mark: six dots in a step over the padding, gold while a grip is under the pointer or held
+        var c = d.C(_grip != ServerDialogSize.Edge.None || over != ServerDialogSize.Edge.None ? UiToken.CaptionGold : UiToken.Rule);
+        float dot = MathF.Max(2, d.U(3)), step = d.U(5);
+        for (var i = 0; i < 3; i++)
+            for (var j = 0; j <= i; j++)
+            {
+                float cx = x1 - d.U(9) - j * step, cy = y1 - d.U(9) - (i - j) * step;
+                d.Rect(cx - dot / 2, cy - dot / 2, cx + dot / 2, cy + dot / 2, c);
+            }
     }
 }
 
@@ -712,20 +758,22 @@ internal static class ServerDialogLook
         ui.Selectable("##kiln.sui.notice", false, width, Math.Max(1, lines.Length * step + (NoticeUnder - ItemGap) * S), UiSelectableFlags.Disabled);
     }
 
-    /// <summary>A field's label over it: 19 units in the secondary ink, 7 units over the field. Without kiln.ui.theme: a
-    /// plain line.</summary>
+    /// <summary>A field's label over it: 19 units in the secondary ink, wrapped to the rows' width (kiln#185: a label is up
+    /// to 128 characters), 7 units over the field. Without kiln.ui.theme: ImGui's wrapped text.</summary>
     public static void FieldLabel(UiDraw ui, string text)
     {
         var c = ui.Cursor;
         if (ui.MeasureStyledText(text, GameTextStyle.UiSecondary, LabelSize).Height <= 0)
         {
-            ui.Text(text);
+            ui.TextWrapped(text);
             return;
         }
         var h = LabelSize * SystemDraw.LineEm * S;  // the face's line (SystemDraw.Line)
+        var lines = c.AvailWidth > 0 ? TextFit.Wrap(text, c.AvailWidth, x => ui.MeasureStyledText(x, GameTextStyle.UiSecondary, LabelSize).Width) : [text];
         using (ui.TokenOverride(SystemDraw.InkOf(UiGameLook.Tokens, GameTextStyle.UiSecondary, UiToken.Sub)))
-            ui.StyledText(c.ScreenX, c.ScreenY, text, GameTextStyle.UiSecondary, LabelSize);
-        ui.SetCursor(c.X, c.Y + h + LabelUnder * S);
+            for (var i = 0; i < lines.Length; i++)
+                ui.StyledText(c.ScreenX, c.ScreenY + i * h, lines[i], GameTextStyle.UiSecondary, LabelSize);
+        ui.SetCursor(c.X, c.Y + lines.Length * h + LabelUnder * S);
     }
 
     /// <summary>The scope a dialog's text field draws in: its text at the label's 19 units (style.css: the field takes its

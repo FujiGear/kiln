@@ -79,6 +79,13 @@ buttons do nothing until the page is right.
 **Kiln menu > Server** lists the windows the server this game is on offers to this player. A window opens only when the
 player picks it there: a server can never pop one up (`Hint` is a toast). Kiln draws the rows with its own widgets:
 
+- Every line wraps at the window's width (since 0.2.0-dev.32.20, kiln#185): text rows of every style, checklist lines and
+  details, field labels and hints, table cells (at their column's width) and a link row's line (a long link breaks
+  anywhere; the row's buttons go on the line under it). A heading wider than the window is its text, wrapped, over a plain
+  line.
+- The player resizes the window by its right edge, bottom edge or bottom right corner. It opens 635 units wide and as tall
+  as its rows; after a resize it opens at the size the player gave that window (kept in `ui-placement.json`, as Kiln's
+  other windows keep theirs). It always stays inside the screen.
 - A page with a Secret field always shows Kiln's own line "Never type your Steam, Discord or game password here."
 - A Secret field is masked (no copy or cut, no undo); what is typed lives in a pinned buffer of Kiln's, sealed when the
   button is pressed and cleared right after, when the window closes or another is picked, and when the section is not

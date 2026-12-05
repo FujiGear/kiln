@@ -5,7 +5,7 @@
 // over a pinned buffer of this view (never a string), cleared after a submit, when the window closes or another is picked,
 // when its row goes away, and when the section was not drawn for a frame. A page with a Secret field always shows Kiln's own
 // warning line. A link opens only through Client.OpenUrl (the player confirms the host); a Sensitive link shows its host and
-// "…" until the player presses Show.
+// "…" until the player presses Show. Every line of text wraps at the width of the rows (Say; kiln#185).
 using System.Security.Cryptography;
 using System.Text;
 
@@ -99,7 +99,7 @@ internal static class ServerUiView
         }
         if (client.Get(_selected) is not { } shown)
         {
-            ui.TextDisabled(KilnText.T("server_windows.opening"));
+            Say(ui, TextInk.Muted, KilnText.T("server_windows.opening"));
             return true;
         }
         _look = UiWidgets.Available;
@@ -204,14 +204,14 @@ internal static class ServerUiView
             }
         }
         ui.Separator();
-        if (_selected is null) { ui.TextDisabled(KilnText.T("server_windows.pick")); return; }
-        if (client.Get(_selected) is not { } shown) { ui.TextDisabled(KilnText.T("server_windows.opening")); return; }
+        if (_selected is null) { Say(ui, TextInk.Muted, KilnText.T("server_windows.pick")); return; }
+        if (client.Get(_selected) is not { } shown) { Say(ui, TextInk.Muted, KilnText.T("server_windows.opening")); return; }
         Page(ui, client, shown);
     }
 
     private static void Page(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown, bool title = true)
     {
-        if (title) ui.Text(shown.Title);  // the shell's dialog has the title in its own head
+        if (title) Say(ui, TextInk.Plain, shown.Title);  // the shell's dialog has the title in its own head
         if (shown.Closed is { } why)
         {
             ui.TextWrapped(why);
@@ -235,9 +235,9 @@ internal static class ServerUiView
             if (_look) ServerDialogLook.Notice(ui, notice);  // plate 14: the notice in the dialog's paragraph type
             else ui.TextWrapped(notice);
         }
-        if (shown.Rows.Any(r => r is { Type: "field", Kind: "secret" })) ui.Text(Color.Orange, KilnText.T("server_windows.never_password"));
-        if (shown.Waiting) ui.TextDisabled(KilnText.T("server_windows.sending"));
-        else if (shown.LastReply is { } reply) ui.Text(shown.LastOk ? Color.Green : Color.Red, reply);
+        if (shown.Rows.Any(r => r is { Type: "field", Kind: "secret" })) Say(ui, TextInk.Orange, KilnText.T("server_windows.never_password"));
+        if (shown.Waiting) Say(ui, TextInk.Muted, KilnText.T("server_windows.sending"));
+        else if (shown.LastReply is { } reply) Say(ui, shown.LastOk ? TextInk.Green : TextInk.Red, reply);
         foreach (var r in shown.Rows) Row(ui, client, shown, r);
     }
 
@@ -248,28 +248,28 @@ internal static class ServerUiView
         {
             case "text":
                 var text = r.Text ?? "";
-                switch (ServerUiWire.StyleOf(r.Style))
+                if (InkOf(ServerUiWire.StyleOf(r.Style)) is { } ink) Say(ui, ink, text);
+                // a heading: ImGui's separator line with its text, unless the text is wider than the rows (it does not
+                // wrap): then the text wrapped over a plain separator
+                else if (ui.MeasureText(text).Width <= ui.Cursor.AvailWidth) ui.Separator(text);
+                else
                 {
-                    case ServerTextStyle.Heading: ui.Separator(text); break;
-                    case ServerTextStyle.Muted: ui.TextDisabled(text); break;
-                    case ServerTextStyle.Success: ui.Text(Color.Green, text); break;
-                    case ServerTextStyle.Warning: ui.Text(Color.Orange, text); break;
-                    case ServerTextStyle.Error: ui.Text(Color.Red, text); break;
-                    default: ui.TextWrapped(text); break;
+                    Say(ui, TextInk.Plain, text);
+                    ui.Separator();
                 }
                 break;
             case "checklist":
                 foreach (var c in r.Items ?? [])
                 {
-                    var (mark, color) = ServerUiWire.CheckOf(c.State) switch
+                    var (mark, checkInk) = ServerUiWire.CheckOf(c.State) switch
                     {
-                        ServerCheckState.Done => ("[ok]", Color.Green),
-                        ServerCheckState.Working => ("[..]", Color.Yellow),
-                        ServerCheckState.Failed => ("[x]", Color.Red),
-                        _ => ("[ ]", Color.Gray),
+                        ServerCheckState.Done => ("[ok]", TextInk.Green),
+                        ServerCheckState.Working => ("[..]", TextInk.Yellow),
+                        ServerCheckState.Failed => ("[x]", TextInk.Red),
+                        _ => ("[ ]", TextInk.Gray),
                     };
-                    ui.Text(color, mark + " " + c.Label);
-                    if (c.Detail is { Length: > 0 } d) ui.TextDisabled("     " + d);
+                    Say(ui, checkInk, mark + " " + c.Label);
+                    if (c.Detail is { Length: > 0 } d) Say(ui, TextInk.Muted, "     " + d);
                 }
                 break;
             case "field":
@@ -305,7 +305,7 @@ internal static class ServerUiView
                 }
                 if (r.Kind == "number") value = new string(value.Where(ch => ch is '-' or (>= '0' and <= '9')).ToArray());
                 dr.Text = value;
-                if (!_look && r.Hint is { Length: > 0 } hint && value.Length == 0) ui.TextDisabled("  " + hint);
+                if (!_look && r.Hint is { Length: > 0 } hint && value.Length == 0) Say(ui, TextInk.Muted, "  " + hint);
                 break;
             case "choice":
                 var opts = r.Options ?? [];
@@ -337,7 +337,13 @@ internal static class ServerUiView
                 if (cols.Length == 0) break;
                 if (ui.BeginTable("kiln.sui.t." + r.Id, cols))
                 {
-                    foreach (var line in r.Cells ?? []) ui.Row(line.Take(cols.Length).ToArray());
+                    // each cell wrapped at its column's width (the columns share the table's width)
+                    foreach (var line in r.Cells ?? [])
+                    {
+                        ui.NextRow();
+                        foreach (var cell in line.Take(cols.Length))
+                            if (ui.NextColumn()) Say(ui, TextInk.Plain, cell);
+                    }
                     ui.EndTable();
                 }
                 break;
@@ -421,19 +427,71 @@ internal static class ServerUiView
             // the URL becomes a string only for Show, Open and Copy
             if (ServerUiClient.Shared.LinkHost(shown.Key, r.Id) is not { } host) return;
             var show = ShownLinks.Contains(r.Id);
-            ui.Text($"{label}: {(show ? Plain(shown, r.Id) : host + " …")}");
-            ui.SameLine();
+            // the line wrapped (a long link breaks anywhere), its buttons on a line of their own under it: after a wrapped
+            // line, SameLine would put them past its last line's end, over the window's edge
+            Say(ui, TextInk.Plain, LinkLine(label, show ? Plain(shown, r.Id) ?? "" : host + " …"));
             if (ui.SmallButton((show ? KilnText.T("server_windows.hide") : KilnText.T("server_windows.show")) + id + ".show"))
                 if (!ShownLinks.Add(r.Id)) ShownLinks.Remove(r.Id);
+            ui.SameLine();
         }
-        else ui.Text($"{label}: {url}");
-        ui.SameLine();
+        else Say(ui, TextInk.Plain, LinkLine(label, url));
         if (ui.SmallButton(KilnText.T("server_windows.open_browser") + id + ".open") && (url ?? Plain(shown, r.Id)) is { } open) _ = Client.OpenUrl(open);
         ui.SameLine();
         // the clipboard gets the link's ASCII form, as Client.OpenUrl's Copy does
         if (ui.SmallButton(KilnText.T("server_windows.copy") + id + ".copy") && (url ?? Plain(shown, r.Id)) is { } copy)
             Hud.Toast(ClipboardText.Set(UrlRules.Canonical(copy) ?? copy) ? KilnText.T("server_windows.copied") : KilnText.T("server_windows.copy_failed"), ToastKind.Info, 3);
     }
+
+    // ---- text: every line wraps -------------------------------------------------------------------------------------
+
+    /// <summary>The ink of a line of text the view draws. Every line goes through <see cref="Say"/>, which wraps it at the
+    /// width of the rows (kiln#185, since 0.2.0-dev.32.20: muted, coloured and link lines were one ImGui line each and ran
+    /// past the window's right edge).</summary>
+    internal enum TextInk { Plain, Muted, Green, Yellow, Orange, Red, Gray }
+
+    /// <summary>The ink of a text row's style; null for a heading (a separator line).</summary>
+    internal static TextInk? InkOf(ServerTextStyle style) => style switch
+    {
+        ServerTextStyle.Heading => null,
+        ServerTextStyle.Muted => TextInk.Muted,
+        ServerTextStyle.Success => TextInk.Green,
+        ServerTextStyle.Warning => TextInk.Orange,
+        ServerTextStyle.Error => TextInk.Red,
+        _ => TextInk.Plain,
+    };
+
+    /// <summary>The colour an ink pushes over the look's text colour; null: the look's own. Muted is the disabled text of
+    /// Kiln's look (the Muted token at 75 %, as ImGui's TextDisabled draws it there).</summary>
+    internal static Color? ColorOf(TextInk ink)
+    {
+        switch (ink)
+        {
+            case TextInk.Muted:
+                var m = UiGameLook.Tokens[UiToken.Muted];
+                return m.WithAlpha((byte)(m.A * 3 / 4));
+            case TextInk.Green: return Color.Green;
+            case TextInk.Yellow: return Color.Yellow;
+            case TextInk.Orange: return Color.Orange;
+            case TextInk.Red: return Color.Red;
+            case TextInk.Gray: return Color.Gray;
+            default: return null;
+        }
+    }
+
+    /// <summary>A line of text in its ink, wrapped at the width of the rows (ImGui breaks a word longer than the line, a long
+    /// link too, anywhere). The one way the view draws text.</summary>
+    private static void Say(UiDraw ui, TextInk ink, string text)
+    {
+        if (ColorOf(ink) is not { } c)
+        {
+            ui.TextWrapped(text);
+            return;
+        }
+        using (ui.PushColor(UiColorSlot.Text, c)) ui.TextWrapped(text);
+    }
+
+    /// <summary>A link row's line: its label and the link (or its host and "…" until Show).</summary>
+    internal static string LinkLine(string label, string shown) => $"{label}: {shown}";
 
     private static string? Plain(ServerUiClient.Shown shown, string row)
     {
