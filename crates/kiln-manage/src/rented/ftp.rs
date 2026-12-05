@@ -173,9 +173,23 @@ fn write_refused(e: Error) -> Error {
     if e.code == ErrorCode::NotFound { Error { code: ErrorCode::Permission, ..e } } else { e }
 }
 
+/// Hosts sometimes answer a missing path with 501, 450 or 553 instead of 550. Only path reads get that meaning:
+/// a syntax error, a refused write or a busy file must keep its error (and the session's retry rules).
+fn missing_path_reply(what: &str, code: u16, text: &str) -> bool {
+    if !matches!(what.split_whitespace().next(), Some("MLSD" | "MLST" | "LIST" | "NLST" | "CWD" | "SIZE" | "RETR")) {
+        return false;
+    }
+    let text = text.to_ascii_lowercase();
+    if text.contains("permission") || text.contains("denied") || text.contains("syntax") {
+        return false;
+    }
+    code == 550 || (matches!(code, 501 | 450 | 553) && ["no such", "not found", "doesn't exist", "cannot find"].iter().any(|s| text.contains(s)))
+}
+
 /// An FTP reply as an error, with the code the session's retries understand.
 fn reply_error(what: &str, code: u16, text: &str) -> Error {
     let e = match code {
+        c if missing_path_reply(what, c, text) => ErrorCode::NotFound,
         421 | 425 | 426 => ErrorCode::Network,
         450 | 451 => ErrorCode::Busy,
         530 | 532 => ErrorCode::AuthFailed,
@@ -423,8 +437,10 @@ impl Ftp {
         let (code, text) = self.cmd(&format!("CWD {abs}"))?;
         match code {
             250 | 200 => Ok(true),
-            550 => Ok(false),
-            _ => Err(reply_error("CWD", code, &text)),
+            _ => {
+                let e = reply_error("CWD", code, &text);
+                if e.code == ErrorCode::NotFound { Ok(false) } else { Err(e) }
+            },
         }
     }
 
@@ -499,8 +515,10 @@ impl Transport for Ftp {
             let (code, text) = self.cmd(&format!("MLST {abs}"))?;
             let e = match code {
                 250 => text.lines().skip(1).find_map(|l| parse_mlsd(l.trim_start())).map(|e| Entry { name, ..e }),
-                550 | 501 => None,
-                _ => return Err(reply_error("MLST", code, &text)),
+                _ => {
+                    let e = reply_error("MLST", code, &text);
+                    if e.code == ErrorCode::NotFound { None } else { return Err(e) }
+                },
             };
             // a folder by MLST may be a link (see list): the Unix listing of the folder above says
             if let Some(d) = &e
@@ -537,8 +555,10 @@ impl Transport for Ftp {
                 };
                 Ok(Some(Entry { name, kind: Kind::File, size, mtime }))
             }
-            550 => Ok(None),
-            _ => Err(reply_error("SIZE", code, &text)),
+            _ => {
+                let e = reply_error("SIZE", code, &text);
+                if e.code == ErrorCode::NotFound { Ok(None) } else { Err(e) }
+            },
         }
     }
 
@@ -863,6 +883,34 @@ mod tests {
         let d = parse_list("11-28-26  12:34PM       <DIR>          kiln\r\n11-28-26  09:05AM            1,234 a b.txt\r\n", now);
         assert_eq!(d.iter().map(|e| (e.name.as_str(), e.kind, e.size)).collect::<Vec<_>>(), vec![("kiln", Kind::Dir, 0), ("a b.txt", Kind::File, 1234)]);
         assert_eq!(d[0].mtime, Some(crate::util::days_from_civil(2026, 11, 28) * 86400 + 12 * 3600 + 34 * 60));
+    }
+
+    #[test]
+    fn path_reply_codes_require_missing_path_text_except_for_550() {
+        for cmd in ["MLSD", "LIST", "NLST", "CWD", "SIZE", "RETR", "MLST"] {
+            assert_eq!(reply_error(cmd, 550, "Unavailable").code, ErrorCode::NotFound, "{cmd}");
+            for code in [501, 450, 553] {
+                for text in ["No such directory.", "File NOT FOUND", "Directory doesn't exist", "CANNOT FIND the path"] {
+                    assert_eq!(reply_error(cmd, code, text).code, ErrorCode::NotFound, "{cmd}: {code} {text}");
+                }
+            }
+            for (code, text, want) in [
+                (501, "Syntax error", ErrorCode::Io),
+                (550, "Permission denied", ErrorCode::Permission),
+                (501, "Permission denied: cannot find path", ErrorCode::Io),
+                (450, "File busy", ErrorCode::Busy),
+                (553, "Forbidden filename", ErrorCode::Permission),
+                (530, "Path not found", ErrorCode::AuthFailed),
+            ] {
+                assert_eq!(reply_error(cmd, code, text).code, want, "{cmd}: {code} {text}");
+            }
+        }
+        // A missing-path phrase on a non-read command must not change its error or retries.
+        for cmd in ["STOR", "APPE", "MKD", "RNTO", "REST", "TYPE", "PASV"] {
+            assert_eq!(reply_error(cmd, 450, "No such path").code, ErrorCode::Busy, "{cmd}");
+            assert_eq!(reply_error(cmd, 501, "No such command").code, ErrorCode::Io, "{cmd}");
+            assert_eq!(reply_error(cmd, 553, "Path not found").code, ErrorCode::Permission, "{cmd}");
+        }
     }
 
     #[test]

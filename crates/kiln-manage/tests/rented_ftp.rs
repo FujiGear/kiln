@@ -4,10 +4,11 @@
 //! the transfer answered 425) and a passive port that stops answering (the EPSV answer names a port nobody listens
 //! on). Every fault is counted, never timed, so the tests do not depend on the runner's speed. No Docker: it runs on
 //! the Windows runner too. The client side is the launcher's own: `ops::open`, `kiln::plan_at` and `kiln::apply_at`.
+use kiln_manage::rented::ftp::Ftp;
 use kiln_manage::rented::mirror::Layout;
 use kiln_manage::rented::path::RPath;
 use kiln_manage::rented::quirks::Quirks;
-use kiln_manage::rented::transport::{Session, ATTEMPTS};
+use kiln_manage::rented::transport::{Session, Transport, ATTEMPTS};
 use kiln_manage::rented::{kiln, ops, Auth, Protocol, RentedSpec, Secret};
 use kiln_manage::task::NoProgress;
 use kiln_manage::ErrorCode;
@@ -39,6 +40,10 @@ struct Rules {
     /// The first `n` STORs of a path for which this says yes: the data connection is dropped and the transfer answered
     /// 425 (a host over its limit of data connections).
     drop_stor: Option<(fn(&str) -> bool, u32)>,
+    /// The reply to a path read when nothing is there (some hosts use 501, not 550).
+    missing_reply: Option<&'static str>,
+    /// Only LIST, CWD and SIZE, without MLSD/MLST.
+    no_mlsd: bool,
 }
 
 /// Faults set while the server runs (shared by every control connection).
@@ -61,6 +66,7 @@ struct Seen {
     /// EPSV commands answered, and of those the ones that named the dead port.
     epsv: u32,
     dead: u32,
+    missing: Vec<String>,
 }
 
 struct Server {
@@ -132,6 +138,11 @@ impl<'a> Conn<'a> {
         self.w.write_all(format!("{s}\r\n").as_bytes())
     }
 
+    fn missing(&mut self, cmd: &str, arg: &str) -> std::io::Result<()> {
+        self.seen.lock().unwrap().missing.push(format!("{cmd} {arg}"));
+        self.say(self.rules.missing_reply.unwrap_or("550 not found"))
+    }
+
     fn path(&self, arg: &str) -> PathBuf {
         let rel = arg.trim_start_matches('/');
         assert!(!rel.split('/').any(|s| s == ".."), "{arg}");
@@ -172,6 +183,7 @@ impl<'a> Conn<'a> {
         match cmd {
             "USER" => self.say("331 password")?,
             "PASS" => self.say("230 in")?,
+            "FEAT" if self.rules.no_mlsd => self.say("211-Features:\r\n EPSV\r\n SIZE\r\n211 End")?,
             "FEAT" => self.say("211-Features:\r\n MLST type*;size*;\r\n EPSV\r\n SIZE\r\n UTF8\r\n REST STREAM\r\n211 End")?,
             "OPTS" | "TYPE" | "NOOP" => self.say("200 ok")?,
             "PWD" => self.say("257 \"/\" is the current directory")?,
@@ -190,24 +202,24 @@ impl<'a> Conn<'a> {
                 let port = if dead { self.dead } else { self.data.local_addr()?.port() };
                 self.say(&format!("229 Entering Extended Passive Mode (|||{port}|)"))?
             }
-            "CWD" => self.say(if p.is_dir() { "250 ok" } else { "550 no such folder" })?,
+            "CWD" => if p.is_dir() { self.say("250 ok")? } else { self.missing(cmd, arg)? },
             "MLST" => {
                 if p.exists() {
                     let l = mlsd_line(&p, arg);
                     self.say(&format!("250-Listing\r\n {l}\r\n250 End"))?
                 } else {
-                    self.say("550 not found")?
+                    self.missing(cmd, arg)?
                 }
             }
             "SIZE" => match std::fs::metadata(&p) {
                 Ok(m) if m.is_file() => self.say(&format!("213 {}", m.len()))?,
-                _ => self.say("550 not found")?,
+                _ => self.missing(cmd, arg)?,
             },
             "MLSD" | "LIST" => {
                 let p = self.path(arg.trim_start_matches("-a").trim_start());
                 if !p.is_dir() {
                     drop(self.take()?);
-                    return self.say("550 not found").map(|_| true);
+                    return self.missing(cmd, arg).map(|_| true);
                 }
                 let Some(mut d) = self.accept(false)? else { return Ok(true) };
                 for e in std::fs::read_dir(&p)? {
@@ -254,7 +266,7 @@ impl<'a> Conn<'a> {
             "RETR" => {
                 if !p.is_file() {
                     drop(self.take()?);
-                    return self.say("550 not found").map(|_| true);
+                    return self.missing(cmd, arg).map(|_| true);
                 }
                 let Some(mut d) = self.accept(false)? else { return Ok(true) };
                 d.write_all(&std::fs::read(&p)?)?;
@@ -367,6 +379,51 @@ impl Host {
 fn no_temp_names(h: &Host) {
     let f = h.files();
     assert!(f.iter().all(|p| ![".kiln-up-", ".kiln-old-", ".kiln-rm-"].iter().any(|t| p.contains(t))), "{f:?}");
+}
+
+#[test]
+fn a_missing_optional_mod_root_answered_501_does_not_break_reading_the_server() {
+    let h = Host::new("missing-root", Rules { missing_reply: Some("501 No such directory."), ..Default::default() });
+    put(&h.game(), "mods/keep/config.json", b"{}");
+    let st = ops::status_at(&h.dirs, "ftp501", &spec(h.srv.port), h.layout.clone(), &mut session(h.srv.port), &mut NoProgress).unwrap();
+    assert_eq!(st.pulled.files, 1);
+    assert_eq!(std::fs::read(h.layout.mirror().join("mods/keep/config.json")).unwrap(), b"{}");
+    assert!(h.srv.seen.lock().unwrap().missing.contains(&"MLSD /kiln".to_string()), "the missing optional root was listed");
+}
+
+#[test]
+fn missing_path_replies_agree_for_listing_stat_and_downloads() {
+    for (i, reply) in ["550 not found", "501 No such directory.", "450 File doesn't exist", "553 Cannot find the file"].iter().enumerate() {
+        for no_mlsd in [false, true] {
+            let h = Host::new(&format!("missing-{i}-{no_mlsd}"), Rules { missing_reply: Some(reply), no_mlsd, ..Default::default() });
+            let mut f = Ftp::connect(&spec(h.srv.port), &Secret::new("pw")).unwrap();
+            let p = RPath::new("absent").unwrap();
+            assert!(f.list(&p).unwrap().is_none(), "{reply}, LIST only: {no_mlsd}");
+            assert!(f.stat(&p).unwrap().is_none(), "{reply}, LIST only: {no_mlsd}");
+            assert_eq!(f.get(&p, 0, &mut Vec::new()).unwrap_err().code, ErrorCode::NotFound, "{reply}");
+            let seen = h.srv.seen.lock().unwrap();
+            let cmds: &[&str] = if no_mlsd { &["CWD /absent", "SIZE /absent", "RETR /absent"] } else { &["MLSD /absent", "MLST /absent", "RETR /absent"] };
+            assert!(cmds.iter().all(|c| seen.missing.iter().any(|s| s == c)), "{:?}", seen.missing);
+        }
+    }
+}
+
+#[test]
+fn non_missing_path_errors_are_not_hidden() {
+    for (i, (reply, code)) in [
+        ("501 Syntax error", ErrorCode::Io),
+        ("550 Permission denied", ErrorCode::Permission),
+        ("530 Login incorrect", ErrorCode::AuthFailed),
+    ].iter().enumerate() {
+        for no_mlsd in [false, true] {
+            let h = Host::new(&format!("path-error-{i}-{no_mlsd}"), Rules { missing_reply: Some(reply), no_mlsd, ..Default::default() });
+            let mut f = Ftp::connect(&spec(h.srv.port), &Secret::new("pw")).unwrap();
+            let p = RPath::new("absent").unwrap();
+            assert_eq!(f.list(&p).unwrap_err().code, *code, "{reply}, LIST only: {no_mlsd}");
+            assert_eq!(f.stat(&p).unwrap_err().code, *code, "{reply}, LIST only: {no_mlsd}");
+            assert_eq!(f.get(&p, 0, &mut Vec::new()).unwrap_err().code, *code, "{reply}");
+        }
+    }
 }
 
 #[test]
