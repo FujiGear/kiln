@@ -37,8 +37,9 @@ default export also works on its own route (`withAdmin` adds a provider from `us
 The Spawn page's **Seen near players** scan rounds its centre to the nearest 16 m grid point, so small live player
 movements do not create a new query. Its radius is padded by the maximum 3D snap error (8√3 m), to about 94 m, so
 all enemies within 80 m of the player stay covered anywhere in the cell. Its previous rows stay visible while a new scan
-loads, including when the player crosses a grid boundary. This applies to both the launcher and Kilnwarden through
-`@kiln/admin-ui`; spawning itself still uses the exact selected position.
+loads, including when the player crosses a grid boundary, but are not carried over when switching players, servers
+or sessions. This applies to both the launcher and Kilnwarden through `@kiln/admin-ui`; spawning itself still uses
+the exact selected position.
 
 **Kilnwarden-only pages (0.2.0-dev.31.33).** These are in `@kiln/admin-ui` for Kilnwarden's panel and are listed
 nowhere in the Kiln Launcher (the host decides which pages it lists):

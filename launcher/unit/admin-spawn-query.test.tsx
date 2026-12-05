@@ -26,22 +26,23 @@ afterEach(() => {
 });
 
 /** Server rendering creates the same query/options as a live page, but does not fetch or acquire a connection. */
-function pageQuery(qc: QueryClient, pos?: AdminPos) {
+function pageQuery(qc: QueryClient, pos?: AdminPos, identity: { player?: number; server?: string; session?: string } = {}) {
+  const serverId = identity.server ?? SERVER;
   // Zustand's server snapshot reads its initial state instead of the live store.
-  useAdminHub.getInitialState().conns = { [SERVER]: {
-    serverId: SERVER, status: "ready", want: "auto", error: null,
-    session: { session: "test-session", serverId: SERVER, transport: "ws", ops: ["enemies", "spawn"], topics: [], kiln: null, server: {} },
-    state: { clock: 1, kiln: "test", ready: true, players: [{ entity: 1, name: "Player", admin: true, permissions: "admin", pos }] },
+  useAdminHub.getInitialState().conns = { [serverId]: {
+    serverId, status: "ready", want: "auto", error: null,
+    session: { session: identity.session ?? "test-session", serverId, transport: "ws", ops: ["enemies", "spawn"], topics: [], kiln: null, server: {} },
+    state: { clock: 1, kiln: "test", ready: true, players: [{ entity: identity.player ?? 1, name: "Player", admin: true, permissions: "admin", pos }] },
     stateSeq: 1, stateAt: 1, connectedAt: 1, attempt: 0, retryAt: null, gaps: 0,
   } };
   useAdminHub.setState({ conns: useAdminHub.getInitialState().conns });
   const html = renderToStaticMarkup(
     <QueryClientProvider client={qc}>
-      <StaticRouter location="/"><AdminProvider serverId={SERVER}><AdminSpawnPage /></AdminProvider></StaticRouter>
+      <StaticRouter location="/"><AdminProvider serverId={serverId}><AdminSpawnPage /></AdminProvider></StaticRouter>
     </QueryClientProvider>,
   );
   // Find the latest key, not an older cell still in the cache.
-  const latest = qc.getQueryCache().getAll().filter((q) => q.queryKey[2] === "enemies").at(-1)!;
+  const latest = qc.getQueryCache().getAll().filter((q) => q.queryKey[1] === serverId && q.queryKey[2] === "enemies").at(-1)!;
   return { html, key: latest.queryKey, options: latest.options as QueryObserverOptions<EnemiesResult, KilnError> };
 }
 
@@ -109,6 +110,36 @@ test("crossing grid cells keeps the previous seen rows instead of flashing Not s
     expect(observer.getCurrentResult().isPlaceholderData).toBe(false);
     expect(results.length).toBeGreaterThan(0);
     expect(results.every((data) => data !== undefined)).toBe(true);
+  } finally {
+    unsubscribe();
+    observer.destroy();
+  }
+});
+
+test.each([
+  ["player", { player: 2 }],
+  ["server", { server: "other-spawn-server" }],
+  ["session", { session: "new-session" }],
+] as const)("changing %s does not present the previous scan as current", async (_name, identity) => {
+  const qc = client();
+  const first = pageQuery(qc, { x: 160, y: 64, z: -320 });
+  qc.setQueryData(first.key, previous);
+  let resolve!: (data: EnemiesResult) => void;
+  const pending = new Promise<EnemiesResult>((done) => { resolve = done; });
+  const observer = new QueryObserver(qc, { ...first.options, staleTime: Infinity, queryFn: () => pending });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    expect(observer.getCurrentResult().data?.catalog).toEqual(previous.catalog);
+    const changed = pageQuery(qc, { x: 480, y: 64, z: -320 }, identity);
+    observer.setOptions({ ...changed.options, staleTime: Infinity, queryFn: () => pending });
+    expect(observer.getCurrentResult().isFetching).toBe(true);
+    expect(observer.getCurrentResult().data).toBeUndefined();
+    expect(observer.getCurrentResult().isPlaceholderData).toBe(false);
+    const refreshed = observer.refetch();
+    const next: EnemiesResult = { near: [], catalog: [{ guid: "boar", name: "Boar", seen: 1 }], total: 1 };
+    resolve(next);
+    await refreshed;
+    expect(observer.getCurrentResult().data).toEqual(next);
   } finally {
     unsubscribe();
     observer.destroy();
