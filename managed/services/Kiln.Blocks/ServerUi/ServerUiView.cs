@@ -127,7 +127,10 @@ internal static class ServerUiView
         var labels = new List<string>();
         foreach (var r in shown.Rows)
             if (r.Type == "button") labels.Add(r.Label ?? r.Id);
-        return ServerDialogLook.FootFits(ui, labels, ui.Cursor.AvailWidth);
+        // A short server label can ask a question whose translated answers are wider than the foot.
+        return ServerDialogLook.FootFits(ui, labels, ui.Cursor.AvailWidth)
+            && (_confirming is null || ServerDialogLook.FootFits(ui,
+                [KilnText.T("server_windows.confirm_no"), KilnText.T("server_windows.confirm_yes")], ui.Cursor.AvailWidth));
     }
 
     private static readonly List<ServerUiWire.Row> Foot = [];
@@ -215,7 +218,7 @@ internal static class ServerUiView
         if (shown.Closed is { } why)
         {
             ui.TextWrapped(why);
-            if (ui.Button(KilnText.T("server_windows.open_again") + "###kiln.sui.again"))
+            if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.open_again"), "###kiln.sui.again", _look))
             {
                 var key = shown.Key;
                 Close();
@@ -269,23 +272,22 @@ internal static class ServerUiView
                         _ => ("[ ]", TextInk.Gray),
                     };
                     Say(ui, checkInk, mark + " " + c.Label);
-                    if (c.Detail is { Length: > 0 } d) Say(ui, TextInk.Muted, "     " + d);
+                    if (c.Detail is { Length: > 0 } d)
+                    {
+                        var cursor = ui.Cursor;
+                        ui.SetCursor(cursor.X + ui.MeasureText(mark + " ").Width, cursor.Y);
+                        Say(ui, TextInk.Muted, d);
+                        ui.SetCursor(cursor.X, ui.Cursor.Y);
+                    }
                 }
                 break;
             case "field":
                 var max = Math.Clamp(r.MaxBytes ?? 128, ServerUiWire.MinFieldBytes, ServerUiWire.MaxFieldBytes);
+                FieldLabel(ui, r.Label ?? r.Id);
                 if (r.Kind == "secret")
                 {
                     var buf = SecretOf(r.Id, max);
-                    if (_look)
-                    {
-                        // the dialog's look: the label over the masked field (ImGui's own), as wide as the dialog
-                        ServerDialogLook.FieldLabel(ui, r.Label ?? r.Id);
-                        ui.SecretField(id, buf, ui.Cursor.AvailWidth, out var ls);
-                        if ((ls & UiItemState.Active) != 0) Typing(ui);
-                        break;
-                    }
-                    ui.SecretField((r.Label ?? r.Id) + id, buf, 0, out var st);
+                    ui.SecretField(id, buf, ui.Cursor.AvailWidth, out var st);
                     if ((st & UiItemState.Active) != 0) Typing(ui);
                     break;
                 }
@@ -294,13 +296,12 @@ internal static class ServerUiView
                 if (_look)
                 {
                     // the game's field under its label (plate 14), as wide as the dialog, its text at the label's size
-                    ServerDialogLook.FieldLabel(ui, r.Label ?? r.Id);
                     using (ServerDialogLook.FieldType(ui)) ui.TextBox(id, ref value, r.Hint ?? "", max, new UiWidgetOptions { Width = -1 });
                     if (ui.LastWidget.Active) Typing(ui);
                 }
                 else
                 {
-                    ui.TextField((r.Label ?? r.Id) + id, ref value, max);
+                    ui.TextField(id, ref value, max, width: ui.Cursor.AvailWidth);
                     if ((ui.LastItemState & UiItemState.Active) != 0) Typing(ui);
                 }
                 if (r.Kind == "number") value = new string(value.Where(ch => ch is '-' or (>= '0' and <= '9')).ToArray());
@@ -312,18 +313,20 @@ internal static class ServerUiView
                 if (opts.Length == 0) break;
                 var dc = DraftOf(r);
                 var index = Math.Clamp(dc.Choice, 0, opts.Length - 1);
-                if (_look)
+                FieldLabel(ui, r.Label ?? r.Id);
+                if (_look) ui.Dropdown(id, ref index, opts.Select(o => o.Label).ToList(), new UiWidgetOptions { Width = -1 });
+                else
                 {
-                    ServerDialogLook.FieldLabel(ui, r.Label ?? r.Id);
-                    ui.Dropdown(id, ref index, opts.Select(o => o.Label).ToList(), new UiWidgetOptions { Width = -1 });
+                    ui.NextItemWidth(-1);
+                    ui.Combo(id, ref index, opts.Select(o => o.Label).ToList());
                 }
-                else ui.Combo((r.Label ?? r.Id) + id, ref index, opts.Select(o => o.Label).ToList());
                 dc.Choice = index;
                 break;
             case "toggle":
                 var dt = DraftOf(r);
-                if (_look) ui.Toggle((r.Label ?? r.Id) + id, ref dt.On);
-                else ui.Checkbox((r.Label ?? r.Id) + id, ref dt.On);
+                FieldLabel(ui, r.Label ?? r.Id);
+                if (_look) ui.Toggle(id, ref dt.On);
+                else ui.Checkbox(id, ref dt.On);
                 break;
             case "button":
                 if (_foot) Foot.Add(r);  // the shell's dialog: the server's buttons go in its foot (DrawPickedFoot)
@@ -350,37 +353,36 @@ internal static class ServerUiView
         }
     }
 
+    private static void FieldLabel(UiDraw ui, string text)
+    {
+        if (_look) ServerDialogLook.FieldLabel(ui, text);
+        else Say(ui, TextInk.Plain, text);
+    }
+
     private static void Button(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown, ServerUiWire.Row r, string id)
     {
         if (_confirming == r.Id)
         {
             ui.TextWrapped(r.Confirm ?? "");
+            // Each answer gets a whole line even in a long translation; keep each look's answer order.
             if (_look)
             {
-                // the safe choice first and focused, the asked one red when it is dangerous
-                if (ui.ActionButton(KilnText.T("server_windows.confirm_no") + id + ".no", UiButtonKind.Secondary, new UiWidgetOptions { DefaultFocus = true }))
+                if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.confirm_no"), id + ".no", true, defaultFocus: true))
                     _confirming = null;
-                ui.SameLine();
-                if (ui.ActionButton(KilnText.T("server_windows.confirm_yes") + id + ".yes", r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary))
+                if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.confirm_yes"), id + ".yes", true,
+                    r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary))
                 {
                     _confirming = null;
                     Send(client, shown, r);
                 }
                 return;
             }
-            if (ui.Button(KilnText.T("server_windows.confirm_yes") + id + ".yes")) { _confirming = null; Send(client, shown, r); }
-            ui.SameLine();
-            if (ui.Button(KilnText.T("server_windows.confirm_no") + id + ".no")) _confirming = null;
+            if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.confirm_yes"), id + ".yes", false)) { _confirming = null; Send(client, shown, r); }
+            if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.confirm_no"), id + ".no", false)) _confirming = null;
             return;
         }
-        bool pressed;
-        if (_look)  // more buttons than the dialog's foot holds: each on its own line, full width
-            pressed = ui.ActionButton((r.Label ?? r.Id) + id, r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Secondary,
-                new UiWidgetOptions { Disabled = shown.Waiting, Width = -1 });
-        else if (r.Danger == true)
-            using (ui.PushColor(UiColorSlot.Button, Color.Red.WithAlpha(170)))
-                pressed = ui.Button((r.Label ?? r.Id) + id);
-        else pressed = ui.Button((r.Label ?? r.Id) + id);
+        var pressed = ServerDialogLook.RowButton(ui, r.Label ?? r.Id, id, _look,
+            r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Secondary, disabled: shown.Waiting);
         if (!pressed || shown.Waiting) return;
         if (r.Confirm is { Length: > 0 }) _confirming = r.Id;
         else Send(client, shown, r);
@@ -430,15 +432,13 @@ internal static class ServerUiView
             // the line wrapped (a long link breaks anywhere), its buttons on a line of their own under it: after a wrapped
             // line, SameLine would put them past its last line's end, over the window's edge
             Say(ui, TextInk.Plain, LinkLine(label, show ? Plain(shown, r.Id) ?? "" : host + " …"));
-            if (ui.SmallButton((show ? KilnText.T("server_windows.hide") : KilnText.T("server_windows.show")) + id + ".show"))
+            if (ServerDialogLook.RowButton(ui, show ? KilnText.T("server_windows.hide") : KilnText.T("server_windows.show"), id + ".show", false))
                 if (!ShownLinks.Add(r.Id)) ShownLinks.Remove(r.Id);
-            ui.SameLine();
         }
         else Say(ui, TextInk.Plain, LinkLine(label, url));
-        if (ui.SmallButton(KilnText.T("server_windows.open_browser") + id + ".open") && (url ?? Plain(shown, r.Id)) is { } open) _ = Client.OpenUrl(open);
-        ui.SameLine();
+        if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.open_browser"), id + ".open", false) && (url ?? Plain(shown, r.Id)) is { } open) _ = Client.OpenUrl(open);
         // the clipboard gets the link's ASCII form, as Client.OpenUrl's Copy does
-        if (ui.SmallButton(KilnText.T("server_windows.copy") + id + ".copy") && (url ?? Plain(shown, r.Id)) is { } copy)
+        if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.copy"), id + ".copy", false) && (url ?? Plain(shown, r.Id)) is { } copy)
             Hud.Toast(ClipboardText.Set(UrlRules.Canonical(copy) ?? copy) ? KilnText.T("server_windows.copied") : KilnText.T("server_windows.copy_failed"), ToastKind.Info, 3);
     }
 

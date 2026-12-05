@@ -852,6 +852,37 @@ internal static class ServerDialogLook
         return i < 0 ? label : label[..i];
     }
 
+    /// <summary>A button in the rows: wrap inside its padding and grow vertically, with a separate stable widget id.
+    /// Foot buttons need no wrapping: FootFits only puts them there when their full labels fit.</summary>
+    internal static bool RowButton(UiDraw ui, string label, string id, bool gameLook, UiButtonKind kind = UiButtonKind.Secondary,
+        bool disabled = false, bool defaultFocus = false)
+    {
+        var width = Math.Max(1, ui.Cursor.AvailWidth);
+        var pad = (gameLook ? ButtonPad * S : 10 * ui.Scale);
+        var tokens = UiGameLook.Tokens;
+        var font = tokens.TypeOf(GameTextStyle.UiButton).Size * S;
+        var styled = gameLook && ui.MeasureStyledText("Ag", GameTextStyle.UiButton).Height > 0;
+        float Measure(string s) => styled ? ui.MeasureStyledText(s, GameTextStyle.UiButton).Width
+                                         : ui.MeasureText(s, gameLook ? font : 0).Width;
+        var text = string.Join('\n', UiTooltipWrap.Wrap([TextFit.NoId(label)], Math.Max(1, width - 2 * pad), Measure));
+        if (!gameLook)
+        {
+            // ImGui fits a multiline label's height. Fix the padding here so the wrap and the drawn button agree.
+            using var padding = ui.PushVar(UiStyleVar.FramePadding, pad, 6 * ui.Scale);
+            using var danger = kind is UiButtonKind.Destructive or UiButtonKind.DestructivePlain
+                ? ui.PushColor(UiColorSlot.Button, Color.Red.WithAlpha(170)) : default;
+            width = Math.Min(width, Measure(text) + 2 * pad);
+            var pressed = ui.Button(text + id, width);
+            if (defaultFocus) ui.DefaultFocus();
+            return pressed && !disabled;
+        }
+        var line = styled ? ui.MeasureStyledText("Ag", GameTextStyle.UiButton).Height : ui.MeasureText("Ag", font).Height;
+        var height = styled ? ui.MeasureStyledText(text, GameTextStyle.UiButton).Height : ui.MeasureText(text, font).Height;
+        using var size = ui.TokenOverride(new UiTokenOverride().SetMetric(UiMetric.ButtonHeight,
+            tokens.Metric(UiMetric.ButtonHeight) + Math.Max(0, height - line) / S));
+        return ui.ActionButton(text + id, kind, new UiWidgetOptions { Width = -1, Disabled = disabled, DefaultFocus = defaultFocus });
+    }
+
     /// <summary>A foot button's width in pixels (kiln.ui.widgets' button: its label and 19 units each side, at least 170).</summary>
     public static float ButtonWidth(UiDraw ui, string label) =>
         Math.Max(ButtonMin * S, ui.MeasureStyledText(Shown(label), GameTextStyle.UiButton, ButtonLabel).Width + 2 * ButtonPad * S);
