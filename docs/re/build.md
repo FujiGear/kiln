@@ -576,7 +576,15 @@ so the skipped chunks are scattered over the whole record, its centre included. 
 candidate chunks: 4,096 saved, 2,402 skipped. 16 x 16 x 16 chunks is a 256 m cube: a zone side under
 240 m touches at most 16 chunk positions per axis wherever it lies; a side of exactly 240 m touches 17 when a face lies
 on the 16 m grid (a lab altar with 4,352 candidates lost 256). The game's own zones stop at 160 m; larger ones come from
-mods that enlarge zones. The loader has no count limit, and the writer is the same for every record, Kiln's boxes too.
+mods that enlarge zones. This is a per-record writer limit; the writer is the same for Kiln's boxes.
+
+**Separate loader limits (client, static disassembly).** `0x14106d3b1` accepts a container blob count of at most
+`0x100`, including the non-base blobs. In the base-record reader `0x140e1a320`, each of the two spans following the
+bounds has a u32 byte length: `0x140e1a721` and `0x140e1a7ae` reject lengths above `0x00a00000` separately. The
+load caller passes the first span to `0x1410d5910` (error: “Failed to load terraforming data”), and the second with
+the bounds to `0x141168380` (“Failed to load water data”). These are encoded payload lengths, not chunk counts or
+an outer compressed file size. The current [box budget and size estimates](../kiln/services/build.md#limits) apply
+before either payload exists.
 
 **Load (C `0xe63fb0`).** Case 5 reads the records (BaseId + bounds) into a list and hands their bounds to water
 (`0x1165ef0`); case 6 applies each record's voxel and water blobs, and after the last one hands the list to `0x9f3a70`,

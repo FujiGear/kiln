@@ -17,11 +17,14 @@
 // get the game's list as its builder wrote it. When a game update breaks the world save's call-site pattern, every
 // caller gets the boxes, as up to 0.2.0-dev.30.8: a lost edit is worse than extra altars. The game's voxel writer keeps
 // at most 4,096 stored chunks per record, so a base that touches more chunks does not count as saving any. The loader
-// also rejects either section over 10 MiB: Kiln splits its own boxes to fit even worst-case encoded blocks (below).
+// accepts at most 256 records in total. Kiln counts the game's entries and reserves 32 more for non-base data (below).
+// Pack exact neighbours first; for many records try spatial groups, normally <=512 chunk positions, <=1,024 under
+// slot pressure. These are estimates for the separately limited terrain and water sections, not byte guarantees.
+// If still short of slots keep groups saving the most uncovered chunks; break ties by lowest (x,y,z).
 // A box's 0.05 m inset rounds half away from zero to chunk faces in the save's 0.5 m cells: min = 32*lo, max = 32*(hi+1).
 // The loader requires min < max, every bound > -1000, y < 9192 and x/z < 21480 (all strict). Only chunks with
 // x/z in [-31,670], y in [-31,286] can have boxes: others are left out before merging, with one warning per save.
-// Their records stay in the JSON; edits there are not saved. The same filter applies when other callers get boxes.
+// Skipped chunks stay in the JSON. Every caller that gets boxes uses the same budget and filters.
 // Thanks bisdat (kiln#136) for the covered-chunk filter and its bounds checks.
 #ifdef _WIN32
 #include <windows.h>
@@ -66,22 +69,22 @@ constexpr int kBlock = 8;               // cells per edge of the blocks the save
 constexpr int kBlocks = kChunk / kBlock;  // blocks per chunk edge: 4, 64 blocks per chunk
 constexpr uint64_t kWholeChunk = ~uint64_t{0};
 constexpr size_t kEntry = 0x30;         // one entry of the game's region list
-constexpr uint64_t kMaxGameEntries = 256;  // far more than the game's base limit: a larger list is not read
+constexpr size_t kContainerRecords = 256;  // client 0x14106d3b1: the entire container, not just baseNN
+// This hook sees the bases but not metadata, settings, entities, etc. Observed: 10-11 other records. Reserve 32
+// (roughly triple that) for those and variation; never subtract from an unsigned count that may exceed the limit.
+constexpr size_t kBaseSlots = kContainerRecords - 32;
+size_t box_budget(uint64_t entries) { return entries < kBaseSlots ? kBaseSlots - static_cast<size_t>(entries) : 0; }
 // The game's voxel writer collects a record's stored chunks into a fixed scratch array of 4,096 keys on its stack and
 // skips every chunk past it without a word, in hash order, so the loss is scattered over the whole record (server
 // 0x83d200, the array set up at 0x83d2f8, grow callback 0x832de0; client 0x10b89b0, 0x10b8aa8, 0x10ae690;
 // docs/re/build.md §12).
 constexpr double kWriterChunks = 4096;
-// Separately, the base-record loader rejects either blob over 10 MiB (client 0x140e1a320). The voxel save writes an
-// 8-byte chunk key and 64 blocks; a compressed block's two-byte tag has 14 length bits (0xc0..0xff, then the low byte).
-// Budget the full representable payload, not a compression ratio: 8 + 64*(2 + 0x3fff) bytes per chunk, plus a generous
-// 8 KiB for the material table/header. Nine chunks fit; ten need more than 10 MiB. Water is smaller even budgeting
-// 255 layers (the source's byte count) at 3 bytes each plus a 4-byte column word: <= 1024 columns per chunk, a bit per
-// column and a 22-byte header (server 27054986 0x8f8f40). At nine chunks that is < 7 MiB. Neither bound needs compressibility.
-constexpr uint64_t kSectionBytes = 0x00a00000;
-constexpr uint64_t kVoxelHeaderBytes = 8192;
-constexpr uint64_t kVoxelChunkBytes = 8 + 64 * (2 + 0x3fff);
-constexpr uint64_t kBoxChunks = (kSectionBytes - kVoxelHeaderBytes) / kVoxelChunkBytes;
+// The base reader checks two encoded byte lengths, terrain then water (client 0x140e1a721, 0x140e1a7ae).
+// Here we have positions, not stored blocks, water columns or encoded lengths. At the observed ~1.1 KB/chunk,
+// 512 positions cost ~0.55 MB, 1,024 ~1.1 MB vs 10 MiB *per section*. Include gaps in the volume. Splitting for
+// worst-case encoding instead would itself make ordinary building-heavy saves exceed the hard container limit.
+constexpr int kBoxChunks = 512, kPressureChunks = 1024;
+static_assert(kPressureChunks <= kWriterChunks);
 constexpr int64_t kLoadMin = -1000;
 constexpr int64_t kLoadMax[3] = {21480, 9192, 21480};
 
@@ -393,20 +396,27 @@ std::atomic<bool> g_unknown_told{false}, g_foreign_told{false}, g_unwalked_told{
     g_header_told{false};
 
 // What one save needs from Kiln, and the last one logged (under g_mu).
+struct Omissions {
+    size_t outside = 0, over_budget = 0;
+    size_t total() const { return outside + over_budget; }
+    bool operator==(const Omissions&) const = default;
+};
 struct SavePlan {
     std::vector<Box> boxes;
     size_t kept = 0, covered = 0;  // kept chunks; those the game's entries of the same list save whole already
-    size_t skipped = 0;            // uncovered kept chunks whose boxes the game's loader would reject
-    bool bounds = false;          // false: the game's entries could not be read; all loadable kept chunks get boxes
+    Omissions omitted;
+    bool bounds = false;  // false: unreadable bounds do not count as game coverage
 };
 struct LoggedPlan {
-    uint64_t added = ~uint64_t{0}, wanted = 0, kept = 0, covered = 0, skipped = 0, entries = 0;
+    uint64_t added = ~uint64_t{0}, wanted = 0, kept = 0, covered = 0, entries = 0;
+    Omissions omitted;
     bool bounds = false;
     bool operator==(const LoggedPlan&) const = default;
 };
 struct PlanCache {
     bool valid = false, bounds = false;
     std::vector<RegionBounds> native;
+    size_t budget = 0;
     SavePlan plan;
 };
 PlanCache g_plan;
@@ -537,40 +547,82 @@ bool chunk_loadable(const std::array<int32_t, 3>& c) {
     }
     return true;
 }
-// A Kiln box is a record of its own, and its bounds sit 0.05 m inside its chunks, so the chunks it covers are the
-// positions it touches. Cut boxes at the section-safe chunk count (also below the writer's 4,096), into slabs across
-// the longest axis, as thick as the other two axes allow (a slab still too large is cut again).
-void split_for_writer(const Box& b, std::vector<Box>& out) {
-    double extent[3], volume = 1;
-    for (int k = 0; k < 3; ++k) volume *= extent[k] = static_cast<double>(b.hi[k]) - b.lo[k] + 1;
-    if (volume <= kBoxChunks) {
-        out.push_back(b);
+// Exact runs tile the uncovered chunks without overlapping. Pack their solid boxes into slabs, counting the
+// actual uncovered chunks in each. All geometry below is after the coordinate filter (volume <= 702*318*702).
+int box_volume(const Box& b) {
+    return (b.hi[0] - b.lo[0] + 1) * (b.hi[1] - b.lo[1] + 1) * (b.hi[2] - b.lo[2] + 1);
+}
+int longest_axis(const Box& b) {
+    int axis = 0;
+    for (int k = 1; k < 3; ++k) if (b.hi[k] - b.lo[k] > b.hi[axis] - b.lo[axis]) axis = k;
+    return axis;
+}
+struct Group { Box box; size_t kept; };
+void split_solid(const Box& b, int cap, std::vector<Group>& out) {
+    const int volume = box_volume(b);
+    if (volume <= cap) {
+        out.push_back({b, static_cast<size_t>(volume)});
         return;
     }
-    const int axis = extent[0] >= extent[1] && extent[0] >= extent[2] ? 0 : extent[1] >= extent[2] ? 1 : 2;
-    const double cross = volume / extent[axis];
-    const int64_t step = cross >= kBoxChunks ? 1 : static_cast<int64_t>(kBoxChunks / cross);
-    for (int64_t lo = b.lo[axis]; lo <= b.hi[axis]; lo += step) {
+    const int axis = longest_axis(b), cross = volume / (b.hi[axis] - b.lo[axis] + 1);
+    const int step = std::max(1, cap / cross);
+    for (int lo = b.lo[axis]; lo <= b.hi[axis]; lo += step) {
         Box slab = b;
-        slab.lo[axis] = static_cast<int32_t>(lo);
-        slab.hi[axis] = static_cast<int32_t>(std::min<int64_t>(lo + step - 1, b.hi[axis]));
-        split_for_writer(slab, out);
+        slab.lo[axis] = lo;
+        slab.hi[axis] = std::min(lo + step - 1, b.hi[axis]);
+        split_solid(slab, cap, out);
     }
 }
-
-// Greedy boxes over loadable chunks only: runs along x, merged across z when equal, then across y. Filtering before
-// any merging/coarse bounding keeps every face inside the loader's limits, even after splitting for section sizes.
-// Only the selection changes: never erase a kept chunk from g_chunks or its JSON.
-std::vector<Box> boxes_for_chunks(const ChunkSet& chunks, size_t* skipped = nullptr) {
-    if (skipped) *skipped = 0;
-    std::map<std::pair<int32_t, int32_t>, std::vector<int32_t>> rows;  // (y, z) -> sorted x
-    for (const auto& c : chunks) {
-        if (!chunk_loadable(c)) {
-            if (skipped) ++*skipped;
-            continue;
-        }
-        rows[{c[1], c[2]}].push_back(c[0]);
+using Points = std::vector<ChunkSet::value_type>;
+void include_point(Box& b, const Points::value_type& c) {
+    for (int k = 0; k < 3; ++k) {
+        b.lo[k] = std::min(b.lo[k], c[k]);
+        b.hi[k] = std::max(b.hi[k], c[k]);
     }
+}
+Box point_bounds(const Points& points) {  // nonempty
+    Box b{};
+    for (int k = 0; k < 3; ++k) b.lo[k] = b.hi[k] = points.front()[k];
+    for (const auto& c : points) include_point(b, c);
+    return b;
+}
+// Try the midpoint of each non-flat axis. Prefer the cut with the smallest combined occupied bounds, not
+// necessarily the longest axis: a cut between two long builds can save both, while a cut across both wastes slots.
+// Children are nonempty and disjoint: empty gaps never need separate records and each kept chunk counts once.
+void pack_points(Points::iterator first, Points::iterator last, const Box& b, int cap, std::vector<Group>& out) {
+    const int volume = box_volume(b);
+    if (volume <= cap) {
+        out.push_back({b, static_cast<size_t>(last - first)});
+        return;
+    }
+    const int longest = longest_axis(b);
+    int axis = longest, mid = 0, best = volume + 1;
+    Box children[2];
+    for (int i = 0; i < 3; ++i) {
+        const int k = (longest + i) % 3;
+        if (b.lo[k] == b.hi[k]) continue;
+        const int plane = b.lo[k] + (b.hi[k] - b.lo[k]) / 2;
+        Box halves[2] = {b, b};
+        for (Box& h : halves) std::swap(h.lo, h.hi);  // inverse bounds; both halves receive at least one point
+        for (auto it = first; it != last; ++it) include_point(halves[(*it)[k] > plane], *it);
+        const int cost = box_volume(halves[0]) + box_volume(halves[1]);
+        if (cost < best) {
+            best = cost;
+            axis = k;
+            mid = plane;
+            children[0] = halves[0];
+            children[1] = halves[1];
+        }
+    }
+    auto cut = std::partition(first, last, [=](const auto& c) { return c[axis] <= mid; });
+    pack_points(first, cut, children[0], cap, out);
+    pack_points(cut, last, children[1], cap, out);
+}
+
+// Runs along x, merged across z when equal, then across y.
+std::vector<Box> exact_runs(const Points& points) {
+    std::map<std::pair<int32_t, int32_t>, std::vector<int32_t>> rows;  // (y, z) -> sorted x
+    for (const auto& c : points) rows[{c[1], c[2]}].push_back(c[0]);
     std::vector<Box> runs;
     for (auto& [yz, xs] : rows) {
         std::sort(xs.begin(), xs.end());
@@ -607,47 +659,76 @@ std::vector<Box> boxes_for_chunks(const ChunkSet& chunks, size_t* skipped = null
         return out;
     };
     runs = merge_axis(std::move(runs), 2);
-    runs = merge_axis(std::move(runs), 1);
-    // far too many boxes (scattered single edits): fall back to one bounding box per 8x8 chunk area (128 m)
-    if (runs.size() > 64) {
-        std::map<std::pair<int32_t, int32_t>, Box> coarse;
-        for (const Box& b : runs) {
-            auto key = std::make_pair(b.lo[0] >> 3, b.lo[2] >> 3);
-            auto [it, fresh] = coarse.emplace(key, b);
-            if (!fresh)
-                for (int k = 0; k < 3; ++k) it->second.lo[k] = std::min(it->second.lo[k], b.lo[k]),
-                                            it->second.hi[k] = std::max(it->second.hi[k], b.hi[k]);
-        }
-        runs.clear();
-        for (auto& [k, b] : coarse) runs.push_back(b);
-    }
-    std::vector<Box> boxes;
-    for (const Box& b : runs) split_for_writer(b, boxes);
-    return boxes;
+    return merge_axis(std::move(runs), 1);
 }
-std::vector<Box> boxes_locked(size_t* skipped = nullptr) { return boxes_for_chunks(g_chunks, skipped); }
+
+// Never erase skipped chunks from g_chunks or its JSON. Try exact and spatial plans; prefer full coverage,
+// then fewer altars, then exact bounds. Only try the larger size target if the normal plans cannot fit.
+std::vector<Box> boxes_for_chunks(const ChunkSet& chunks, size_t budget = kBaseSlots, Omissions* omitted = nullptr) {
+    Points points;
+    Omissions loss;
+    for (const auto& c : chunks) {
+        if (!chunk_loadable(c)) ++loss.outside;
+        else if (budget) points.push_back(c);
+    }
+    loss.over_budget = chunks.size() - loss.outside;
+    std::vector<Box> best;
+    if (!points.empty()) {
+        const auto runs = exact_runs(points);
+        auto consider = [&](std::vector<Group>& groups) {
+            size_t missed = 0;
+            if (groups.size() > budget) {
+                std::partial_sort(groups.begin(), groups.begin() + budget, groups.end(), [](const Group& a, const Group& b) {
+                    if (a.kept != b.kept) return a.kept > b.kept;
+                    return std::lexicographical_compare(a.box.lo, a.box.lo + 3, b.box.lo, b.box.lo + 3);
+                });
+                for (size_t i = budget; i < groups.size(); ++i) missed += groups[i].kept;
+                groups.resize(budget);
+            }
+            if (missed < loss.over_budget || (missed == loss.over_budget && groups.size() < best.size())) {
+                loss.over_budget = missed;
+                best.clear();
+                for (const Group& g : groups) best.push_back(g.box);
+            }
+        };
+        for (int cap : {kBoxChunks, kPressureChunks}) {
+            std::vector<Group> groups;
+            for (const Box& b : runs) split_solid(b, cap, groups);
+            consider(groups);
+            if (!loss.over_budget && best.size() <= 64) break;  // no need to include gaps in a small exact plan
+            groups.clear();
+            pack_points(points.begin(), points.end(), point_bounds(points), cap, groups);
+            consider(groups);
+            if (!loss.over_budget) break;
+        }
+    }
+    if (omitted) *omitted = loss;
+    return best;
+}
 
 bool same_bounds(const std::vector<RegionBounds>& a, const std::vector<RegionBounds>& b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(RegionBounds)) == 0);
 }
 // The boxes this save needs: over the kept chunks the game's entries do not save whole, or over every kept chunk when the
-// entries could not be read (`native` null). Kept until the chunk set or the entries' bounds change.
-const SavePlan& plan_locked(const std::vector<RegionBounds>* native) {
+// entries could not be read (`native` null). The header's count still costs slots when its bounds are unreadable.
+const SavePlan& plan_locked(const std::vector<RegionBounds>* native, size_t budget) {
     const bool bounds = native != nullptr;
-    if (g_boxes_stale || !g_plan.valid || g_plan.bounds != bounds || (bounds && !same_bounds(g_plan.native, *native))) {
+    if (g_boxes_stale || !g_plan.valid || g_plan.budget != budget || g_plan.bounds != bounds ||
+        (bounds && !same_bounds(g_plan.native, *native))) {
         SavePlan p;
         p.kept = g_chunks.size();
         p.bounds = bounds;
         if (bounds) {
             const ChunkSet outside = chunks_outside_regions(g_chunks, *native);
             p.covered = p.kept - outside.size();
-            p.boxes = boxes_for_chunks(outside, &p.skipped);
+            p.boxes = boxes_for_chunks(outside, budget, &p.omitted);
             g_plan.native = *native;
         } else {
-            p.boxes = boxes_locked(&p.skipped);
+            p.boxes = boxes_for_chunks(g_chunks, budget, &p.omitted);
             g_plan.native.clear();
         }
         g_plan.plan = std::move(p);
+        g_plan.budget = budget;
         g_plan.bounds = bounds;
         g_plan.valid = true;
         g_boxes_stale = false;
@@ -824,7 +905,7 @@ bool guarded_append(HookCtx* c) {
 // The game's own entries, the ones its builder just wrote; false when the list is implausible or cannot be read.
 bool read_game_entries(const GameArray& head, std::vector<RegionBounds>* out) {
     out->clear();
-    if (head.count > kMaxGameEntries || head.count > head.capacity || (head.count && !head.data)) return false;
+    if (head.count > kContainerRecords) return false;
     std::vector<uint8_t> raw(static_cast<size_t>(head.count) * kEntry);
     if (!raw.empty() && !guarded_copy(raw.data(), head.data, raw.size())) return false;
     for (uint64_t i = 0; i < head.count; ++i) {
@@ -867,9 +948,9 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
     if (!regions_lifecycle_safe() || !F.persist) return;
     if (!r || r[0] != 0 || !list) return;  // the game failed itself: leave it alone
     GameArray head{};
-    if (!guarded_copy(&head, list, sizeof head)) {
+    if (!guarded_copy(&head, list, sizeof head) || head.count > head.capacity || (head.capacity && !head.data)) {
         if (!g_header_told.exchange(true))
-            KB_E("save regions: the game's region list could not be read; this save keeps only the game's own regions");
+            KB_E("save regions: the game's region list header is unreadable or inconsistent; this save keeps only the game's own regions");
         return;
     }
     std::vector<RegionBounds> native;
@@ -880,22 +961,15 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
         std::lock_guard lock(g_mu);
         load_locked();
         if (g_world.empty() || g_chunks.empty()) return;
-        const SavePlan& p = plan_locked(bounds ? &native : nullptr);
+        const SavePlan& p = plan_locked(bounds ? &native : nullptr, box_budget(head.count));
         boxes = p.boxes;
         now.wanted = p.boxes.size();
         now.kept = p.kept;
         now.covered = p.covered;
-        now.skipped = p.skipped;
+        now.omitted = p.omitted;
         now.bounds = p.bounds;
         if (g_dirty) save_locked();
     }
-    // Do not deduplicate this with g_last_log: an unchanged/cached plan still leaves these edits out at every save.
-    // Known ECS callers can receive boxes in fallback mode, but are not themselves world saves. An unplaced call may
-    // be the world save, so report it too when the call-site patterns or stack walk cannot identify it.
-    if (now.skipped && who.kind != Caller::BaseZones && who.kind != Caller::BaseQuery)
-        KB_W("save regions: left out %llu kept chunk(s) because they are outside the area the game can load back "
-             "(below 500 m under the world floor, or past the world's edges); edits there are not saved",
-             static_cast<unsigned long long>(now.skipped));
     now.entries = head.count;
     HookCtx c{list, &boxes, 0};
     if (!boxes.empty() && !guarded_append(&c)) {
@@ -905,6 +979,24 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
     }
     g_boxes_added.fetch_add(c.added, std::memory_order_relaxed);
     now.added = c.added;
+    // Not deduplicated with the plan: each affected save (including a call we cannot distinguish from a save)
+    // gets one omission warning. Known ECS calls can use the same fallback plan but are not saves.
+    if ((now.omitted.total() || c.added < boxes.size()) && who.kind != Caller::BaseZones && who.kind != Caller::BaseQuery) {
+        std::string why;
+        if (now.omitted.outside)
+            why = std::to_string(now.omitted.outside) + " outside the area the game can load (too low, too high or past the map edge)";
+        if (now.omitted.over_budget) {
+            if (!why.empty()) why += "; ";
+            why += std::to_string(now.omitted.over_budget) + " would need more save records than the game has room for";
+        }
+        if (!why.empty()) why = "left out " + std::to_string(now.omitted.total()) + " kept chunk(s): " + why + ". Edits there are not saved.";
+        if (c.added < boxes.size()) {
+            if (!why.empty()) why += " ";
+            why += "The game's list took only " + std::to_string(c.added) + " of " + std::to_string(boxes.size()) +
+                   " Kiln boxes. Edits in the remaining boxes may not be saved.";
+        }
+        KB_W("save regions: %s", why.c_str());
+    }
     bool tell = false;
     {
         std::lock_guard lock(g_mu);
@@ -913,19 +1005,15 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
             tell = true;
         }
     }
-    if (!tell) return;
-    if (c.added < boxes.size())
-        KB_W("save regions: the game's list took only %u of %zu Kiln box(es); %llu kept chunk(s) its %llu base "
-             "region(s) do not save whole may not be in this save", c.added, boxes.size(),
-             static_cast<unsigned long long>(now.kept - now.covered - now.skipped), static_cast<unsigned long long>(head.count));
-    else if (!now.bounds)
+    if (!tell || c.added < boxes.size()) return;
+    if (!now.bounds)
         KB_I("save regions: the game's save now writes %u Kiln box(es) for %llu loadable kept chunk(s) after its %llu base "
-             "region(s), whose bounds could not be read", c.added, static_cast<unsigned long long>(now.kept - now.skipped),
+             "region(s), whose bounds could not be read", c.added, static_cast<unsigned long long>(now.kept - now.omitted.total()),
              static_cast<unsigned long long>(head.count));
     else
         KB_I("save regions: the game's save now writes %u Kiln box(es) for %llu kept chunk(s) its %llu base region(s) "
              "do not save whole; the other %llu are saved with the bases", c.added,
-             static_cast<unsigned long long>(now.kept - now.covered - now.skipped), static_cast<unsigned long long>(head.count),
+             static_cast<unsigned long long>(now.kept - now.covered - now.omitted.total()), static_cast<unsigned long long>(head.count),
              static_cast<unsigned long long>(now.covered));
 }
 

@@ -98,7 +98,7 @@ int main() {
     keep(32); bind("B");
     check(bytes("A") == expected("A", "0,0,0,1,0,0"), "changed identity flushes dirty earlier world");
     check(kb::g_chunks == std::set<std::array<int32_t, 3>>{{2,0,0}}, "known-identity switch isolates chunk sets");
-    check(kb::boxes_locked().size() == 1, "loaded chunk still supplies a save box");
+    check(kb::boxes_for_chunks(kb::g_chunks).size() == 1, "loaded chunk still supplies a save box");
     // A close event must flush even when kiln.saves still reports the old GUID.
     keep(96); kb::close_locked();
     check(bytes("B") == expected("B", "2,0,0,3,0,0"), "world close flushes dirty chunks before unbinding");
@@ -311,7 +311,13 @@ int main() {
         store2.resize(300 * 0x30);
         l2.a.data = store2.data();
         kb::after_save_regions(0x1000, ok, &l2.a, sites);
-        check(l2.a.count == 300 + all, "an implausible list is not read: Kiln boxes for every kept chunk");
+        check(l2.a.count == 300, "a game list already over the container limit never gets additional records");
+        std::vector<uint8_t> store3;
+        FakeList bad = regions_test::make_list(store3);
+        regions_test::add_entry(bad, base_id, alo, ahi);
+        bad.a.capacity = 0;  // backed by a real entry, but the header is inconsistent
+        kb::after_save_regions(0x1000, ok, &bad.a, sites);
+        check(bad.a.count == 1, "a malformed list header is not an appendable list with unknown bounds");
     }
     {
         std::vector<uint8_t> store;
@@ -726,19 +732,19 @@ int main() {
                 for (int k = 0; k < 3; ++k) within = within && b.lo[k] >= lo[k] && b.hi[k] <= hi[k];
             }
             check(boxes.size() > 1 && most <= kb::kBoxChunks && volume == solid.size() && within,
-                  "a solid block of 17 x 16 x 16 kept chunks: section-safe boxes, together exactly the block");
+                  "a solid block of 17 x 16 x 16 kept chunks: size-limited boxes, together exactly the block");
             std::vector<uint8_t> store;
             FakeList l = save_with(solid, nullptr, nullptr, store);
             check(regions_test::max_kiln_positions(l.a) <= kb::kBoxChunks && regions_test::every_chunk_saved(l.a, solid, false),
-                  "world save: no Kiln box over the section-safe chunk count, every chunk of the block saved");
-            // the coarse boxes too (over 64 runs: one box per 128 m column), here 8 x 131 x 8 chunks high
+                  "world save: no Kiln box over the normal box size target, every chunk of the block saved");
+            // the coarse boxes too (over 64 runs), here scattered up a tall column
             kb::ChunkSet scattered;
             for (int32_t k = 0; k < 66; ++k) scattered.insert({k % 8, 2 * k, (k / 8) % 8});
             std::vector<uint8_t> store2;
             FakeList l2 = save_with(scattered, nullptr, nullptr, store2);
             check(regions_test::kiln_entries(l2.a) >= 3 && regions_test::max_kiln_positions(l2.a) <= kb::kBoxChunks &&
                       regions_test::every_chunk_saved(l2.a, scattered, false),
-                  "scattered edits in one 128 m column: its coarse box is cut into section-safe boxes, every chunk saved");
+                  "scattered edits in one 128 m column: its coarse box is cut into size-limited boxes, every chunk saved");
         }
         kb::g_chunks = kept;
         kb::g_boxes_stale = true;
@@ -934,9 +940,8 @@ int main() {
         kb::g_dirty = kb::g_boxes_stale = true;
         kb::regions_flush();
         const auto records = bytes("LOAD-LIMITS");
-        const std::string warning = "save regions: left out 6 kept chunk(s) because they are outside the area the game "
-                                    "can load back (below 500 m under the world floor, or past the world's edges); "
-                                    "edits there are not saved";
+        const std::string warning = "save regions: left out 6 kept chunk(s): 6 outside the area the game can load "
+                                    "(too low, too high or past the map edge). Edits there are not saved.";
         for (int save = 0; save < 2; ++save) {
             std::vector<uint8_t> store;
             FakeList l = regions_test::make_list(store);
@@ -1011,26 +1016,119 @@ int main() {
             kb::after_save_regions(0x1000, ok, &l.a, sites);
             loads = loads && kiln_entries_load(l.a);
             saved = saved && regions_test::every_chunk_saved(l.a, wanted, false);
-            capped = capped && regions_test::max_kiln_positions(l.a) <= 9;
+            capped = capped && regions_test::max_kiln_positions(l.a) <= 512;
         }
         check(loads, "random mixed sets: every exact, merged, coarse and split Kiln box satisfies the loader's strict limits");
         check(saved, "random mixed sets: filtering loses no loadable kept chunk");
-        check(capped, "random mixed sets: no Kiln box exceeds the section-safe nine-chunk cap");
-        // At 4,096 varied chunks a voxel section can exceed 10 MiB; splitting must also apply well inside the world.
-        // Budget the entire 14-bit block payload, not typical compression. Water: even 255 three-byte layers per column.
-        check(kb::kBoxChunks == 9 && 8192 + 9 * (8 + 64 * (2 + 16383)) <= 10 * 1024 * 1024 &&
-                  8192 + 10 * (8 + 64 * (2 + 16383)) > 10 * 1024 * 1024 &&
-                  22 + 9 * 1024 / 8 + 9 * 1024 * (4 + 255 * 3) < 10 * 1024 * 1024,
-              "the box cap fits worst-case voxel and water sections under 10 MiB without relying on compression");
+        check(capped, "random mixed sets that fit the budget stay within the normal 512-position target");
         kb::ChunkSet line;
-        for (int x = 0; x < 10; ++x) line.insert({x, 0, 0});
+        for (int x = 0; x < 174; ++x) line.insert({x, 0, 0});
         std::vector<uint8_t> store;
         FakeList l = regions_test::make_list(store);
         for (const auto& b : kb::boxes_for_chunks(line)) kb::append(&l.a, b, 0);
-        check(l.a.count == 2 && regions_test::max_kiln_positions(l.a) <= 9 &&
-                  regions_test::every_chunk_saved(l.a, line, false),
-              "ten adjacent chunks split into two section-safe boxes without dropping edits");
+        check(l.a.count == 1 && regions_test::every_chunk_saved(l.a, line, false),
+              "174 adjacent kept chunks share one record rather than adding twenty Flame Altars");
         bind("SAVE");
+    }
+    {
+        // Inspect the actual appended entries, not the planner's own coverage counters. Limit the oracle's work
+        // before expanding any box, including when testing a broken implementation.
+        auto represented = [&](const kb::GameArray& list) {
+            kb::ChunkSet found;
+            if (list.count > 224 || !kiln_entries_load(list) || regions_test::max_kiln_positions(list) > 1024) return found;
+            for (uint64_t i = 0; i < list.count; ++i) {
+                const uint8_t* e = list.data + i * 0x30;
+                if (!regions_test::is_kiln(e)) continue;
+                float lo[3], hi[3];
+                std::memcpy(lo, e + 0x10, sizeof lo);
+                std::memcpy(hi, e + 0x20, sizeof hi);
+                for (int x = std::floor(lo[0] / 16); x <= std::floor(hi[0] / 16); ++x)
+                    for (int y = std::floor(lo[1] / 16); y <= std::floor(hi[1] / 16); ++y)
+                        for (int z = std::floor(lo[2] / 16); z <= std::floor(hi[2] / 16); ++z)
+                            if (kb::g_chunks.count({x, y, z})) found.insert({x, y, z});
+            }
+            return found;
+        };
+        auto with_bases = [&](std::vector<uint8_t>& store, int n, bool readable = true) {
+            FakeList l = regions_test::make_list(store);
+            const float lo[3] = {8000, 160, 8000}, hi[3] = {8016, 176, 8016};
+            for (int i = 0; i < n; ++i) regions_test::add_entry(l, base_id, readable ? lo : hi, readable ? hi : lo);
+            return l;
+        };
+        for (int spacing : {1, 2}) {
+            kb::g_chunks.clear();
+            for (int i = 0; i < 8212; ++i) kb::g_chunks.insert({spacing * (i % 32), i / 1024, spacing * (i / 32 % 32)});
+            kb::g_boxes_stale = true;
+            for (int n : {16, 128}) {
+                std::vector<uint8_t> store;
+                FakeList l = with_bases(store, n);
+                const int warnings = kb::warnings;
+                kb::after_save_regions(0x1000, ok, &l.a, sites);
+                check(l.a.count + 32 <= 256 && represented(l.a) == kb::g_chunks && kb::warnings == warnings,
+                      "8,212 compact or scattered kept chunks plus 16 or 128 bases fit with 32 other records reserved");
+            }
+        }
+        // Two long thin builds with a gap in each. Splitting only the longest axis cuts both in half,
+        // even though the two rows easily fit in two records. Only their endpoints are kept.
+        kb::g_chunks = {{0, 0, 0}, {500, 0, 0}, {0, 100, 200}, {500, 100, 200}};
+        kb::g_boxes_stale = true;
+        {
+            std::vector<uint8_t> store;
+            FakeList l = with_bases(store, 222);
+            kb::after_save_regions(0x1000, ok, &l.a, sites);
+            check(l.a.count == 224 && represented(l.a) == kb::g_chunks,
+                  "two slots cover two long scattered builds without cutting through both and dropping their ends");
+        }
+        // Far enough apart that even a 1,024-position box can't hold enough points to keep all 8,212.
+        kb::g_chunks.clear();
+        for (int i = 0; i < 8212; ++i) kb::g_chunks.insert({24 * (i % 26), 22 * (i / 676), 24 * (i / 26 % 26)});
+        kb::g_boxes_stale = true;
+        for (int n : {16, 128}) {
+            std::vector<uint8_t> store;
+            FakeList l = with_bases(store, n);
+            const int warnings = kb::warnings;
+            kb::after_save_regions(0x1000, ok, &l.a, sites);
+            const auto found = represented(l.a);
+            check(l.a.count == 224 && !found.empty() && found.size() < 8212 && kb::warnings == warnings + 1 &&
+                      kb::last_warning.find(std::to_string(8212 - found.size()) + " would need") != std::string::npos,
+                  "far-scattered builds use the available slots, stay in bounds, and report exactly the uncovered chunks");
+        }
+        kb::g_chunks = {{0, 0, 0}, {150, 150, 150}, {280, 280, 280}};
+        kb::g_boxes_stale = true;
+        {
+            std::vector<uint8_t> store;
+            FakeList l = with_bases(store, 222);
+            kb::after_save_regions(0x1000, ok, &l.a, sites);
+            check(represented(l.a) == kb::ChunkSet{{0, 0, 0}, {150, 150, 150}},
+                  "equally useful boxes get scarce slots in order of lowest corner");
+        }
+        kb::g_chunks.clear();
+        for (int x = 0; x < 513; ++x) kb::g_chunks.insert({x, 10, 0});
+        const auto dense = kb::g_chunks;
+        kb::g_chunks.insert({666, 260, 666});  // cannot share the dense box, even with coarser packing
+        kb::g_chunks.insert({0, -32, 0});
+        kb::g_boxes_stale = true;
+        // Same unreadable bounds on every call. The count, not the number of decoded bounds, sets the budget.
+        // Check cache invalidation, selection under pressure and the two non-save callers in fallback mode.
+        for (int n : {16, 223, 224, 223}) {
+            std::vector<uint8_t> save_entries;
+            for (uintptr_t ret : {uintptr_t{0x1000}, uintptr_t{0x2000}, uintptr_t{0x3000}}) {
+                std::vector<uint8_t> store;
+                FakeList l = with_bases(store, n, false);
+                int warnings = kb::warnings;
+                kb::after_save_regions(ret, ok, &l.a, kb::CallSites{0, 0x2000, 0x3000});
+                auto found = represented(l.a);
+                check(l.a.count <= 224 && (n == 224 ? found.empty() : n == 223 ? found == dense : found.size() == 514),
+                      "a tight budget coarsens the 513-chunk build first, drops the isolated chunk last, and saturates at zero slots");
+                std::vector<uint8_t> appended(l.a.data + n * 0x30, l.a.data + l.a.count * 0x30);
+                if (ret == 0x1000) save_entries = appended;
+                check(appended == save_entries && kb::warnings == warnings + (ret == 0x1000),
+                      "save, ECS publish and entity fallback get identical entries; only a possible save warns, once");
+                if (n >= 223 && ret == 0x1000)
+                    check(kb::last_warning.find(n == 224 ? "514 would need" : "1 would need") != std::string::npos,
+                          "one omission warning includes the count lost to the record budget as well as the world edge");
+            }
+        }
     }
     kb::g_chunks = kept;
     kb::g_boxes_stale = true;
