@@ -6,7 +6,7 @@ runtime only" keeps the SDK of the patch before it. The release notes are in the
 `docs/kiln/release-notes/`; the dated wiki page https://frostdev.io/kiln/wiki/status is the source for what has
 been seen in a game.
 
-**Current:** Kiln 0.2.0-dev.32.21, mod API 0.2.46, MDK packs 0.2.0-dev.32.18.
+**Current:** Kiln 0.2.0-dev.32.22, mod API 0.2.46, MDK packs 0.2.0-dev.32.18.
 The native checks are measured on client builds 27063612 and 27054636 and dedicated-server builds 27054986 and 26430253.
 Availability still depends on the capability row for the API you use.
 
@@ -93,6 +93,7 @@ Availability still depends on the capability row for the API you use.
 | dev.32.19 | 0.2.46 | dev.32.18 | runtime and launcher only (a hosted game's ShroudForge reads Kiln's own code changes as the game file's bytes, so ShroudForge spawn mods work again in hosted games; no API change) |
 | dev.32.20 | 0.2.46 | dev.32.18 | runtime and launcher only (server windows wrap long lines and players can resize them, kiln#185; no API change) |
 | dev.32.21 | 0.2.46 | dev.32.18 | runtime and launcher only (fixes: hosting stutter, chest Undo and Redo, graphics-setting freezes, profiles starting without mods; HDR menus and low graphics memory handling; no API change) |
+| dev.32.22 | 0.2.46 | dev.32.18 | runtime and launcher only (fix: worlds that stopped loading after Kiln tools edited far underground or past the map's edge; Kiln's save boxes stay inside what the game can load; no API change) |
 | dev.32.10 | 0.2.38 | dev.32.10 | Skill-point rewards for Shroud Roots, Elixir Wells and level-ups, by data pack; `RegistryStage.Knowledge`, `KnowledgeRewardEntry` and `BalanceEntry.SkillPoints` are experimental registry APIs. Also: generator links open a launcher review, spell/ammo hooks on the updated client, and `MapActionRequest.FindGround` returns a real surface crossing. |
 
 Every API bump since dev.27 was additive: no public member was removed or changed.
