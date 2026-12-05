@@ -66,6 +66,69 @@ public sealed class ServerUiViewWrapTests
         Assert.Matches(@"private static void Say\(UiDraw ui, TextInk ink, string text\)[\s\S]*?ui\.TextWrapped\(text\)", code);
     }
 
+    [Theory]
+    [InlineData("TextField")]
+    [InlineData("SecretField")]
+    [InlineData("Combo")]
+    [InlineData("Checkbox")]
+    public void Classic_controls_use_hidden_ids_below_wrapped_labels(string widget)
+    {
+        var row = Regex.Match(Code(), @"private static void Row\([\s\S]*?\n    }\n").Value;
+        Assert.DoesNotMatch(@"ui\." + widget + @"\(\(r\.Label", row);
+        Assert.Contains("ui." + widget + "(id,", row);
+        Assert.Equal(3, Regex.Matches(row, @"FieldLabel\(ui, r\.Label \?\? r\.Id\)").Count);
+        Assert.Matches(@"private static void FieldLabel\([\s\S]*?Say\(ui, TextInk\.Plain, text\)", Code());
+    }
+
+    [Fact]
+    public void Short_game_toggles_and_short_link_actions_keep_their_original_layout()
+    {
+        var code = Code();
+        Assert.Contains("\"###kiln.sui.again\", false)", code);  // reopen was an ImGui button in either look
+        Assert.Contains("if (_look) ui.Toggle((r.Label ?? r.Id) + id, ref dt.On)", code);
+        var link = Regex.Match(code, @"private static void Link\([\s\S]*?\n    }\n").Value;
+        Assert.Contains("small: true", link);
+        Assert.Contains("ServerDialogLook.SameLineButton(", link);
+        var button = Regex.Match(code, @"private static void Button\([\s\S]*?\n    }\n").Value;
+        Assert.Contains("ServerDialogLook.AnswersFit(", button);
+        Assert.Contains("if (inline) ui.SameLine()", button);
+    }
+
+    [Fact]
+    public void Row_buttons_wrap_and_grow_in_both_looks()
+    {
+        var button = Regex.Match(Code(), @"private static void Button\([\s\S]*?\n    }\n").Value;
+        Assert.Contains("ServerDialogLook.RowButton(", button);
+        Assert.DoesNotMatch(@"ui\.(?:ActionButton|Button)\(", button);
+        Assert.DoesNotMatch(@"\bui\.(?:SmallButton|Button)\(", Code());  // link and reopen buttons too
+        Assert.DoesNotMatch(@"(?m)^            ui\.SameLine\(", button);  // answers share a line only after checking their combined width
+        var fits = Regex.Match(Code(), @"private static bool FootFits\([\s\S]*?\n    }\n").Value;
+        Assert.Contains("KilnText.T(\"server_windows.confirm_no\")", fits);
+        Assert.Contains("KilnText.T(\"server_windows.confirm_yes\")", fits);
+        var look = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(ViewPath())!, "../../Kiln.Ui/PageServer.cs")));
+        var draw = Regex.Match(look, @"internal static bool RowButton\([\s\S]*?\n    }\n").Value;
+        var wrap = Regex.Match(look, @"private static ButtonWrap WrapButton\([\s\S]*?\n    }\n").Value;
+        Assert.Contains("UiTooltipWrap.Wrap(", wrap);  // splits long unspaced words, not ellipses
+        Assert.Contains("UiStyleVar.FramePadding", draw);
+        Assert.Contains("UiMetric.ButtonHeight", wrap);
+        Assert.Contains("MeasureStyledText(text, GameTextStyle.UiButton)", wrap);
+        Assert.Contains("ui.Button(b.Widget, width)", draw);  // ImGui fits the multiline height
+    }
+
+    private static string ViewPath([CallerFilePath] string self = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "../../services/Kiln.Blocks/ServerUi/ServerUiView.cs"));
+
+    [Fact]
+    public void Checklist_details_indent_the_whole_wrapped_block_not_just_its_first_line()
+    {
+        var row = Regex.Match(Code(), @"private static void Row\([\s\S]*?\n    }\n").Value;
+        Assert.DoesNotMatch(@"Say\(ui, TextInk\.Muted, "" +"" \+ d\)", row);
+        Assert.Contains("ui.SetCursor(cursor.X + ui.MeasureText(mark + \" \").Width, cursor.Y)", row);
+        Assert.Contains("Say(ui, TextInk.Muted, d)", row);
+        Assert.Contains("ui.SetCursor(cursor.X, ui.Cursor.Y)", row);
+    }
+
     [Fact]
     public void The_link_row_wraps_its_line_and_puts_its_buttons_under_it()
     {

@@ -82,7 +82,10 @@ player picks it there: a server can never pop one up (`Hint` is a toast). Kiln d
 - Every line wraps at the window's width (since 0.2.0-dev.32.20, kiln#185): text rows of every style, checklist lines and
   details, field labels over their fields and hint lines, table cells (at their column's width) and a link row's line (a
   long link breaks anywhere; the row's buttons go on the line under it). A heading too wide for its separator line (the
-  line pads it on both sides) is its text, wrapped, over a plain line.
+  line pads it on both sides) is its text, wrapped, over a plain line. Labels sit above fields and choices in both looks,
+  and above switches in the classic menu. Long button labels wrap inside their buttons, which grow taller to fit; long
+  confirmation answers stay in the rows when they do not fit in the dialog's foot. Checklist details align under their
+  label, including wrapped lines.
 - The player resizes the window by its right edge, bottom edge or bottom right corner (a press there that the window's
   own pop-ups, the link question or another window cover is theirs, not a resize; a click without a drag changes nothing).
   It opens 635 units wide and as tall as its rows; after a resize it opens at the size the player gave that window (kept

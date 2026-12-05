@@ -852,6 +852,78 @@ internal static class ServerDialogLook
         return i < 0 ? label : label[..i];
     }
 
+    /// <summary>A button in the rows: wrap inside its padding and grow vertically, with a separate stable widget id.
+    /// Foot buttons need no wrapping: FootFits only puts them there when their full labels fit.</summary>
+    internal static bool RowButton(UiDraw ui, string label, string id, bool gameLook, UiButtonKind kind = UiButtonKind.Secondary,
+        bool disabled = false, bool defaultFocus = false, bool fit = false, bool small = false)
+    {
+        var c = ui.Cursor;
+        var width = Math.Max(1, c.AvailWidth);
+        var scale = gameLook ? S : ui.Scale;
+        var tokens = UiGameLook.Tokens;
+        // The token look uses Space3 + 1 horizontally; older looks use at most 10. Leave short buttons' padding alone.
+        var pad = (gameLook ? ButtonPad : Math.Max(10, tokens.Metric(UiMetric.Space3) + 1)) * scale;
+        var font = gameLook ? tokens.TypeOf(GameTextStyle.UiButton).Size * scale : 0;
+        var sample = gameLook ? ui.MeasureStyledText("Ag", GameTextStyle.UiButton) : default;
+        var styled = sample.Height > 0;
+        if (!styled) sample = ui.MeasureText("Ag", font);
+        var key = (id, gameLook);
+        if (!Buttons.TryGetValue(key, out var b) || b.Label != label || b.Width != width || b.Scale != scale || b.Tokens != tokens
+            || b.Sample != sample || b.Styled != styled)
+        {
+            if (Buttons.Count >= 1024) Buttons.Clear();
+            b = WrapButton(ui, label, id, width, scale, pad, tokens, font, styled, sample);
+            Buttons[key] = b;
+        }
+        if (!gameLook)
+        {
+            // Short buttons keep the active look's padding and natural height; only wrapped ones fix their padding.
+            using var padding = b.Text.Contains('\n') ? ui.PushVar(UiStyleVar.FramePadding, pad, 6 * scale) : default;
+            using var danger = kind is UiButtonKind.Destructive or UiButtonKind.DestructivePlain
+                ? ui.PushColor(UiColorSlot.Button, Color.Red.WithAlpha(170)) : default;
+            width = b.Text.Contains('\n') ? Math.Min(width, b.TextWidth + 2 * pad) : 0;
+            var pressed = small ? ui.SmallButton(b.Widget) : ui.Button(b.Widget, width);
+            if (defaultFocus) ui.DefaultFocus();
+            return pressed && !disabled;
+        }
+        using var size = b.Height is { } height ? ui.TokenOverride(height) : default;
+        return ui.ActionButton(b.Widget, kind, new UiWidgetOptions { Width = fit && b.Height is null ? 0 : -1,
+            Disabled = disabled, DefaultFocus = defaultFocus });
+    }
+
+    private sealed record ButtonWrap(string Label, float Width, float Scale, UiTokens Tokens, (float Width, float Height) Sample,
+        bool Styled, string Text, string Widget, float TextWidth, UiTokenOverride? Height);
+    private static readonly Dictionary<(string Id, bool GameLook), ButtonWrap> Buttons = [];
+
+    // Keep both wrapping and its measuring closure off the unchanged-frame path, as for LabelLines above.
+    private static ButtonWrap WrapButton(UiDraw ui, string label, string id, float width, float scale, float pad, UiTokens tokens,
+        float font, bool styled, (float Width, float Height) sample)
+    {
+        float Measure(string s) => styled ? ui.MeasureStyledText(s, GameTextStyle.UiButton).Width : ui.MeasureText(s, font).Width;
+        var text = label;
+        // Breaking a run such as "###" once can leave another "##" at the replacement's boundary.
+        while (text.Contains("##", StringComparison.Ordinal)) text = TextFit.NoId(text);
+        var room = Math.Max(1, width - 2 * pad);
+        if (Measure(text) > room)
+            text = string.Join('\n', UiTooltipWrap.Wrap(text.Replace("\r", "").Split('\n'), room, Measure));
+        var h = styled ? ui.MeasureStyledText(text, GameTextStyle.UiButton).Height : ui.MeasureText(text, font).Height;
+        var height = font > 0 && h > sample.Height ? new UiTokenOverride().SetMetric(UiMetric.ButtonHeight,
+            tokens.Metric(UiMetric.ButtonHeight) + (h - sample.Height) / scale) : null;
+        return new(label, width, scale, tokens, sample, styled, text, text + id, Measure(text), height);
+    }
+
+    internal static bool AnswersFit(UiDraw ui, string first, string second, bool gameLook) => gameLook
+        ? ButtonWidth(ui, first) + ButtonWidth(ui, second) + ButtonGap * S <= ui.Cursor.AvailWidth
+        : ui.MeasureText(first).Width + ui.MeasureText(second).Width + (4 * 13 + 12) * ui.Scale <= ui.Cursor.AvailWidth;
+
+    // Compact link actions share a line as before while the next one fits; otherwise it starts its own wrapped line.
+    internal static void SameLineButton(UiDraw ui, string label)
+    {
+        var c = ui.Cursor;
+        if (ui.LastItem.MaxX + (12 + 2 * 13) * ui.Scale + ui.MeasureText(label).Width <= c.ScreenX + c.AvailWidth)
+            ui.SameLine();
+    }
+
     /// <summary>A foot button's width in pixels (kiln.ui.widgets' button: its label and 19 units each side, at least 170).</summary>
     public static float ButtonWidth(UiDraw ui, string label) =>
         Math.Max(ButtonMin * S, ui.MeasureStyledText(Shown(label), GameTextStyle.UiButton, ButtonLabel).Width + 2 * ButtonPad * S);
