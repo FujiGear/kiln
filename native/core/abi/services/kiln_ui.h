@@ -412,7 +412,7 @@ enum {
 
 /* wheel limits */
 enum {
-    KILN_UI_WHEEL_MAX_ITEMS = 64,  /* entries in one wheel */
+    KILN_UI_WHEEL_MAX_ITEMS = 64,  /* former entry limit, retained for source compatibility */
     KILN_UI_WHEEL_PAGE_ITEMS = 8,  /* entries on one page: the mouse wheel turns the page */
 };
 
@@ -422,7 +422,7 @@ typedef struct KilnUiWheel {
     uint32_t flags;         /* 0 (reserved; other bits are refused) */
     KilnStr title;          /* shown in the middle of the wheel; empty = none */
     const KilnStr* items;   /* `count` labels. "Name (details)" shows the details on a second line */
-    uint32_t count;         /* 1..KILN_UI_WHEEL_MAX_ITEMS */
+    uint32_t count;         /* 1..INT32_MAX (the signed selection index) */
     uint32_t hold_key;      /* 0, or a keyboard key's generic virtual-key code (VK_SHIFT, VK_CONTROL, VK_MENU, a letter...;
                                no mouse buttons, no VK_LSHIFT-style codes: refused) that the player holds while the wheel is
                                open: releasing it picks the highlighted entry (in the centre: cancels). A tap (released within

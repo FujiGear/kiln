@@ -191,6 +191,21 @@ public sealed class WheelTests : IDisposable
     }
 
     [Fact]
+    public void Marshaling_only_copies_the_native_display_prefix_on_UTF8_boundaries()
+    {
+        var label = new string('x', 255) + "€" + new string('y', 2000);
+        using var w = OpenWheel(Enumerable.Repeat(label, 65).ToArray(), options: new() { Title = new string('t', 63) + "€" });
+        Assert.NotNull(w);
+        Assert.Equal(label, w.Entries[^1]);
+        Assert.Equal(new string('x', 255), FakeKilnUi.Labels[^1]);
+        Assert.Equal(new string('t', 63), FakeKilnUi.Title);
+    }
+
+    [Fact]
+    public void The_legacy_constant_remains_usable_without_compiler_diagnostics() =>
+        Assert.False(typeof(UiWheel).GetField(nameof(UiWheel.MaxEntries))!.IsDefined(typeof(ObsoleteAttribute), false));
+
+    [Fact]
     public void PagesAreEightEntriesEach()
     {
         Assert.Equal(0, UiWheel.PageCount(0));

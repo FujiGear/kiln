@@ -3,7 +3,6 @@
 // (native/services/ui/wheel.cpp; its rules are wheel_math.h). Usage: docs/kiln/ui.md (Radial wheel).
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Kiln;
 
@@ -37,7 +36,6 @@ public sealed unsafe class UiWheel : IDisposable
     public const int Cancelled = -1;
 
     /// <summary>The former entry-count limit, no longer enforced.</summary>
-    [Obsolete("Kiln no longer limits the number of wheel entries.")]
     public const int MaxEntries = 64;
     /// <summary>How many entries a page of the wheel shows.</summary>
     public const int PageEntries = 8;
@@ -122,36 +120,34 @@ public sealed unsafe class UiWheel : IDisposable
         UiModCalls.Watch(owner);
         var w = new UiWheel(entries.ToArray(), options?.Title, options?.HoldKey ?? 0, onResult, owner);
 
-        // every label and the title in one pinned buffer, the pointers in a pinned array: kiln.ui copies them during the call
-        var enc = Encoding.UTF8;
-        var title = enc.GetBytes(w.Title ?? "");
-        var labels = new byte[w.Entries.Count][];
-        var total = title.Length;
-        for (var i = 0; i < labels.Length; i++)
+        // kiln.ui copies at most 256 UTF-8 bytes per label and 64 for the title. Keep only complete code points,
+        // in pinned slabs: the combined size of the labels need not fit an Int32 or one managed byte array.
+        var slabs = new List<byte[]>();
+        byte[] slab = [];
+        int at = 0;
+        NativeStr Copy(string text, int maxBytes)
         {
-            labels[i] = enc.GetBytes(w.Entries[i]);
-            total += labels[i].Length;
+            if (slab.Length - at < maxBytes)
+            {
+                slab = GC.AllocateArray<byte>(Math.Min(w.Entries.Count, 256) * 256, pinned: true);
+                slabs.Add(slab);
+                at = 0;
+            }
+            System.Text.Unicode.Utf8.FromUtf16(text, slab.AsSpan(at, maxBytes), out _, out var n);
+            var result = new NativeStr { Ptr = (byte*)Unsafe.AsPointer(ref slab[at]), Len = (nuint)n };
+            at += n;
+            return result;
         }
-        var bytes = GC.AllocateArray<byte>(Math.Max(total, 1), pinned: true);
-        var strs = GC.AllocateArray<NativeStr>(labels.Length, pinned: true);
-        var at = 0;
-        var basePtr = (byte*)Unsafe.AsPointer(ref bytes[0]);
-        title.CopyTo(bytes, at);
-        var titleStr = new NativeStr { Ptr = basePtr + at, Len = (nuint)title.Length };
-        at += title.Length;
-        for (var i = 0; i < labels.Length; i++)
-        {
-            labels[i].CopyTo(bytes, at);
-            strs[i] = new NativeStr { Ptr = basePtr + at, Len = (nuint)labels[i].Length };
-            at += labels[i].Length;
-        }
+        var titleStr = Copy(w.Title ?? "", 64);
+        var strs = GC.AllocateArray<NativeStr>(w.Entries.Count, pinned: true);
+        for (var i = 0; i < strs.Length; i++) strs[i] = Copy(w.Entries[i], 256);
         var def = new UiNative.WheelDef
         {
             Size = (uint)sizeof(UiNative.WheelDef),
             Flags = 0,
             Title = titleStr,
             Items = (NativeStr*)Unsafe.AsPointer(ref strs[0]),
-            Count = (uint)labels.Length,
+            Count = (uint)strs.Length,
             HoldKey = w.HoldKey,
         };
         lock (Lock)
@@ -171,7 +167,7 @@ public sealed unsafe class UiWheel : IDisposable
             }
             w._handle = h;
         }
-        GC.KeepAlive(bytes);
+        GC.KeepAlive(slabs);
         GC.KeepAlive(strs);
         return w;
     }
