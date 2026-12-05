@@ -29,6 +29,26 @@ public sealed unsafe class WaterTests
     }
 
     [Fact]
+    public void The_legacy_constants_remain_usable_without_compiler_diagnostics()
+    {
+        foreach (var name in new[] { nameof(Queries.MaxWaterRise), nameof(Queries.MaxWaterPoints) })
+            Assert.False(typeof(Queries).GetField(name)!.IsDefined(typeof(ObsoleteAttribute), false));
+    }
+
+    [Fact]
+    public void An_unavailable_water_read_does_not_allocate_the_whole_requested_grid()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        kiln.Run(() =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Throws<KilnUnavailableException>(() => Queries.WaterArea(A, 512, 1));
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 512_000);
+        });
+    }
+
+    [Fact]
     public void Water_reads_accept_more_than_sixteen_metres_and_1024_points()
     {
         using var kiln = new KilnHarness();

@@ -32,10 +32,8 @@ public sealed record WaterAreaReading(bool Ok, string? Reason, IReadOnlyList<Wat
 public static unsafe partial class Queries
 {
     /// <summary>The former water rise limit, no longer enforced.</summary>
-    [Obsolete("Kiln no longer limits water rise; only the game coordinate range applies.")]
     public const double MaxWaterRise = 16;
     /// <summary>The former water grid point limit, no longer enforced.</summary>
-    [Obsolete("Kiln no longer limits water grid points; the result must fit one .NET array.")]
     public const int MaxWaterPoints = 1024;
 
     /// <summary>True when the water questions work here: kiln.queries has them and <c>queries.water</c> is on.</summary>
@@ -81,7 +79,7 @@ public static unsafe partial class Queries
         var sides = Math.Floor(2 * halfExtent / spacing) + 1;
         if (!(sides * sides <= Array.MaxLength)) throw new ArgumentException($"{api}: {sides} x {sides} points are more than one .NET array can hold", nameof(spacing));
         var side = (long)sides;
-        var samples = new List<WaterReading>((int)(side * side));
+        var samples = new List<WaterReading>();
         for (var j = 0; j < side; j++)
             for (var i = 0; i < side; i++)
             {

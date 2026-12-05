@@ -173,7 +173,7 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
  * reaches above it. The question is the game's own in-water test (Town Portals 2.0.4 by GreeneyeDS, MIT, found it and
  * its level search), asked at `at` and, with max_rise above 0, up from there in 0.25 m steps to at.y + max_rise, the
  * last step halved four times (about 2 cm). The water writes are below (since 0.2.0-dev.32.17). */
-#define KILN_QUERY_WATER_MAX_RISE 16.0        /* metres */
+#define KILN_QUERY_WATER_MAX_RISE 16.0        /* former rise limit in metres; no longer enforced */
 #define KILN_QUERY_WATER_PROBES_PER_STEP 4096u /* no longer a limit: until 0.2.0-dev.32.17 the in-water tests per server
                                                   step, every caller together; Kiln counts none now (kept so code that
                                                   names it still builds) */
@@ -182,7 +182,7 @@ typedef struct KilnQueryWaterRequest { /* 40 bytes */
     uint32_t size;     /* sizeof(KilnQueryWaterRequest) */
     uint32_t reserved; /* 0 */
     KilnVec3 at;       /* metres, finite and within the game's coordinate range (2^31 m) */
-    double max_rise;   /* 0: only whether `at` is under water; up to KILN_QUERY_WATER_MAX_RISE: also the depth above it */
+    double max_rise;   /* 0: only whether `at` is under water; positive: also the depth above it (at.y + max_rise must fit the game coordinate range) */
 } KilnQueryWaterRequest;
 
 typedef struct KilnQueryWaterResult { /* 48 bytes */
@@ -193,7 +193,7 @@ typedef struct KilnQueryWaterResult { /* 48 bytes */
     uint32_t surface;  /* 1: the surface is within max_rise above `at` (depth is its height); 0 with wet and max_rise:
                           the water goes on above at.y + max_rise (depth = max_rise) */
     double depth;      /* metres from `at` up to the surface; 0 when dry or when max_rise is 0 */
-    uint32_t probes;   /* in-water tests this answer took */
+    uint32_t probes;   /* in-water tests this answer took, saturated at UINT32_MAX */
     uint32_t reserved;
 } KilnQueryWaterResult;
 
@@ -274,8 +274,8 @@ typedef struct KilnQueriesApi {
      * hosting game client may; ask from the server's own thread). "BudgetExceeded": no longer answered since
      * 0.2.0-dev.32.17 (Kiln counts no in-water tests; an older Kiln meant "ask next step"). "FrameBudget": over
      * `owner`'s strict frame-read budget (one read a call, as ray_voxels_by; owner 0 counts for nobody).
-     * KILN_ERR_INVALID_ARGUMENT: a request or result NULL or short, `at` not finite or out of range, max_rise outside
-     * 0..KILN_QUERY_WATER_MAX_RISE, reserved not 0.
+     * KILN_ERR_INVALID_ARGUMENT: a request or result NULL or short, `at` not finite or out of range, max_rise negative or non-finite,
+     * at.y + max_rise out of range, reserved not 0.
      * KILN_ERR_WRONG_THREAD: not the tick thread; with reason "InsideProgram" inside a Kiln world program's update, a
      * wrap stage or a system hook (the world is mid-step). KILN_ERR_UNAVAILABLE: "queries.water" is off (not on this
      * build, or the game's test faulted: off for the process). */
