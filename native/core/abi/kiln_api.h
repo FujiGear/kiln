@@ -206,7 +206,7 @@ typedef struct KilnApi {
     uintptr_t(KILN_CALL* singleton)(uintptr_t world, KilnStr name);
 
     /* ---- sides and worlds (appended for client support: check `size` before use) ----
-     * side: KILN_SIDE_* of this process (from the exe's identity), also when hooks are off.
+     * side: KILN_SIDE_* of this process (from the exe's identity), also when hooks are off or a world tick has faulted.
      * world: the live world of a kind (KILN_WORLD_*), 0 when there is none (main menu, loading, a joined client's
      *   missing server world). world(KILN_WORLD_SERVER) == server_world(). Game memory: on that world's thread.
      * on_world_thread: true on the thread that steps worlds of `kind` (the server world: the tick thread; the client and
@@ -217,7 +217,9 @@ typedef struct KilnApi {
      * post_world: run `fn` once on that world's thread before its next Pre (KILN_WORLD_SERVER: same as post).
      * subscribe_world: world lifecycle (KilnWorldEvent: STARTED, STOPPING). STOPPING needs the "world.lifecycle"
      *   feature; without it a world just stops stepping. Remove with unsubscribe.
-     * session: what runs in this process (KilnSessionInfo; set out->size first). Any thread. */
+     * session: what runs in this process (KilnSessionInfo; set out->size first). Any thread. After a world tick fault,
+     *   returns KILN_ERR_UNAVAILABLE and leaves *out untouched. Check for KILN_OK before reading any output field;
+     *   a zero-initialized out->side is not evidence of a server. side() still gives this process's side after a fault. */
     uint32_t(KILN_CALL* side)(void);
     uintptr_t(KILN_CALL* world)(uint32_t kind);
     bool(KILN_CALL* on_world_thread)(uint32_t kind);

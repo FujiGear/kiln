@@ -117,6 +117,8 @@ tools/client/client.sh logs [n] | report [n] | check | backup-saves
 ```
 - The default target is the Steam folder (`~/.local/share/Steam/steamapps/common/Enshrouded`). Writing there needs
   `--real`. `--dir <folder>` targets a copy instead; a copy only needs `enshrouded.exe`, not the 40 GB of data.
+- Status reads launch options only from an explicitly set `STEAM_ROOT` for the lab's own Steam client. Without it,
+  that section is skipped. The owner's `~/.local/share/Steam` config (including symlink aliases) is never read.
 - Deploy writes only `<client>/dinput8.dll` and `<client>/kiln/` (core, services, Kiln's own plugins such as
   kiln-emf, recorded in `kiln/.kiln-plugins`, sigdb, .NET, host). A `dinput8.dll` that is not Kiln's (another loader) is
   copied to `~/.local/share/kiln/client-backups/<time>/` first, along with the previous `kiln.json`.
@@ -274,6 +276,11 @@ still intact) and `session(KilnSessionInfo*)`.
   - `DEDICATED`: a dedicated server with its world running.
   - `HOST`: a client hosting; the server world is here.
   - `REMOTE`: a client joined elsewhere; there is no server world here.
+- Set `out->size = sizeof(KilnSessionInfo)` before calling `session`. After a world tick fault it returns
+  `KILN_ERR_UNAVAILABLE` and leaves `*out` untouched, including `side`. Check for `KILN_OK` before reading any field:
+  a zero-initialized `side` is not evidence of a server. Unlike `session`, `side()` still returns the process's side
+  from its executable identity, even after a fault or with hooks off. This is not the filled-on-unavailable contract
+  of `kiln.client.state` below.
 - `KilnBuildInfo.side` is now real (0 server, 1 client).
 - `unsubscribe` removes these handles as well.
 

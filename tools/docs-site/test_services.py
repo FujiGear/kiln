@@ -219,6 +219,93 @@ class Generator(unittest.TestCase):
         self.assertEqual(by["Kiln.Chat"]["capabilities"], [])                  # obj/ is no source
         self.assertEqual(by["Kiln.Api"]["name"], None)
 
+    def test_capability_constants_keep_their_declaring_type_and_namespace(self):
+        source = self.root / "managed/Kiln.Api/Constants.cs"
+        source.write_text('''namespace Kiln;
+class EntityRef { internal const string Capability = "identity.entities"; }
+class TaskRun { internal const string Capability = "tasks.pool"; }
+class Foo { public static class Bar { public const string Baz = "nested.cap"; } }
+class Aliased { const string Alias = Next; const string Next = TaskRun.Capability;
+    [RequiresCapability(Alias)] void A() {}
+}
+class Consumer {
+    [RequiresCapability(TaskRun.Capability)] void A() {}
+    [RequiresCapability(Kiln.TaskRun.Capability)] void B() {}
+    [RequiresCapability(global::Kiln.TaskRun.Capability)] void C() {}
+    [RequiresCapability(Foo.Bar.Baz)] void D() {}
+    [RequiresCapability(Missing.Capability)] void E() {}
+}
+''')
+        subprocess.run(["git", "-C", str(self.root), "add", str(source)], check=True)
+        api = gen.generate(self.root)["services"][0]
+        self.assertEqual(api["capabilities"], [{"name": "nested.cap", "members": 1},
+                                               {"name": "tasks.pool", "members": 4}])
+
+    def test_local_constants_do_not_collide_across_types_or_namespaces(self):
+        source = self.root / "managed/Kiln.Api/Constants.cs"
+        source.write_text('''namespace One {
+class First { const string Cap = "first.cap"; [RequiresCapability(Cap)] void A() {} }
+class Second { const string Cap = "second.cap"; [RequiresCapability(Cap)] void B() {} }
+}
+namespace Two {
+class First { const string Cap = "other.cap"; [RequiresCapability(First.Cap)] void C() {} }
+}
+''')
+        subprocess.run(["git", "-C", str(self.root), "add", str(source)], check=True)
+        api = gen.generate(self.root)["services"][0]
+        self.assertEqual(api["capabilities"], [{"name": n, "members": 1}
+                                               for n in ("first.cap", "other.cap", "second.cap")])
+
+    def test_repository_tasks_use_tasks_pool_not_entity_identity(self):
+        api = gen.generate(REPO)["services"][0]
+        caps = {r["name"]: r["members"] for r in api["capabilities"]}
+        self.assertEqual(caps.get("tasks.pool"), 12)
+        self.assertNotIn("identity.entities", caps)
+
+    def test_comma_separated_constants_and_their_aliases_are_all_resolved(self):
+        source = self.root / "managed/Kiln.Api/Constants.cs"
+        source.write_text('''namespace Kiln;
+class Caps { const string First = "first.cap", Second = "second.cap",
+    Third = Second; }
+class Consumer {
+    const string Alias = Caps.Third;
+    [RequiresCapability(Caps.First)] void A() {}
+    [RequiresCapability(Caps.Second)] void B() {}
+    [RequiresCapability(Alias)] void C() {}
+}
+''')
+        subprocess.run(["git", "-C", str(self.root), "add", str(source)], check=True)
+        api = gen.generate(self.root)["services"][0]
+        self.assertEqual(api["capabilities"], [{"name": "first.cap", "members": 1},
+                                               {"name": "second.cap", "members": 2}])
+
+    def test_nested_string_quotes_and_apostrophe_do_not_mask_following_attributes(self):
+        source = self.root / "managed/Kiln.Api/Constants.cs"
+        source.write_text('''namespace Kiln;
+class Consumer {
+    string Message(string reason) => $"Error: {reason ?? "not on the world's thread"}";
+    [RequiresCapability("after.message")] void A() {}
+    // The world's state.
+}
+''')
+        subprocess.run(["git", "-C", str(self.root), "add", str(source)], check=True)
+        api = gen.generate(self.root)["services"][0]
+        self.assertEqual(api["capabilities"], [{"name": "after.message", "members": 1}])
+
+    def test_repository_capability_counts_keep_all_declared_requirements(self):
+        by = {s["assembly"]: {r["name"]: r["members"] for r in s["capabilities"]}
+              for s in gen.generate(REPO)["services"]}
+        expected = {
+            "Kiln.Api": {"tasks.pool": 12},
+            "Kiln.Blocks": {"blocks.affixes": 7, "blocks.affixes.effects": 1, "routines.decisions": 4},
+            "Kiln.Content": {"gamedata.buff_registration": 3},
+            "Kiln.Ui": {"ui.values.detail": 1, "ui.values.slot": 1, "ui.values.held": 1, "ui.values.hud": 1},
+        }
+        for assembly, caps in expected.items():
+            for name, count in caps.items():
+                with self.subTest(assembly=assembly, capability=name):
+                    self.assertEqual(by[assembly].get(name), count)
+
     def test_a_reworded_summary_is_kept(self):
         before = gen.generate(self.root)
         before["services"][1]["summary"] = "Reworded by hand."

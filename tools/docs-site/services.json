@@ -16,16 +16,16 @@
           "members": 1
         },
         {
-          "name": "identity.entities",
-          "members": 12
-        },
-        {
           "name": "mods.boot",
           "members": 1
         },
         {
           "name": "mods.boot.game_data",
           "members": 1
+        },
+        {
+          "name": "tasks.pool",
+          "members": 12
         },
         {
           "name": "types.impact_names",
@@ -110,10 +110,6 @@
           "members": 3
         },
         {
-          "name": "blocks.npc_body",
-          "members": 1
-        },
-        {
           "name": "gems.craft",
           "members": 4
         },
@@ -130,7 +126,11 @@
           "members": 2
         },
         {
-          "name": "kiln.decisions",
+          "name": "gems.triggers",
+          "members": 1
+        },
+        {
+          "name": "kiln.abilities",
           "members": 12
         },
         {
@@ -183,7 +183,7 @@
           "members": 2
         },
         {
-          "name": "kiln.decisions",
+          "name": "kiln.assets",
           "members": 5
         }
       ],
@@ -231,6 +231,14 @@
           "members": 5
         },
         {
+          "name": "blocks.affixes",
+          "members": 7
+        },
+        {
+          "name": "blocks.affixes.effects",
+          "members": 1
+        },
+        {
           "name": "blocks.animated_held",
           "members": 1
         },
@@ -255,6 +263,10 @@
           "members": 2
         },
         {
+          "name": "blocks.upgrade_station",
+          "members": 2
+        },
+        {
           "name": "blocks.vfx_registration",
           "members": 2
         },
@@ -263,12 +275,8 @@
           "members": 5
         },
         {
-          "name": "gems.sources",
+          "name": "crafting.sources",
           "members": 1
-        },
-        {
-          "name": "identity.entities",
-          "members": 26
         },
         {
           "name": "items.inventory_kinds",
@@ -291,12 +299,20 @@
           "members": 3
         },
         {
+          "name": "routines.decisions",
+          "members": 4
+        },
+        {
           "name": "saves.instance_data.sync",
           "members": 2
         },
         {
           "name": "stationmenus.store",
           "members": 2
+        },
+        {
+          "name": "stations.client_view",
+          "members": 4
         },
         {
           "name": "stations.control",
@@ -315,6 +331,10 @@
           "members": 28
         },
         {
+          "name": "ui.blocks.bindings",
+          "members": 1
+        },
+        {
           "name": "ui.blocks.state",
           "members": 2
         },
@@ -327,12 +347,20 @@
           "members": 2
         },
         {
+          "name": "ui.notices",
+          "members": 4
+        },
+        {
           "name": "world.loot_chests",
           "members": 8
         },
         {
           "name": "world.loot_chests.locks",
           "members": 1
+        },
+        {
+          "name": "world.places",
+          "members": 4
         },
         {
           "name": "worldtables.budgets",
@@ -493,7 +521,7 @@
       ],
       "capabilities": [
         {
-          "name": "kiln.decisions",
+          "name": "kiln.chat",
           "members": 9
         }
       ],
@@ -552,8 +580,12 @@
       ],
       "capabilities": [
         {
-          "name": "identity.entities",
-          "members": 6
+          "name": "client.building_input",
+          "members": 5
+        },
+        {
+          "name": "client.crosshair",
+          "members": 1
         }
       ],
       "samples": [
@@ -600,7 +632,7 @@
           "members": 1
         },
         {
-          "name": "kiln.decisions",
+          "name": "kiln.combat",
           "members": 7
         }
       ],
@@ -687,7 +719,7 @@
           "members": 1
         },
         {
-          "name": "kiln.decisions",
+          "name": "kiln.creature_control",
           "members": 4
         }
       ],
@@ -708,12 +740,12 @@
           "members": 3
         },
         {
-          "name": "identity.entities",
-          "members": 2
-        },
-        {
           "name": "kiln.creatures",
           "members": 71
+        },
+        {
+          "name": "villagers.combat",
+          "members": 2
         },
         {
           "name": "villagers.hold",
@@ -763,7 +795,7 @@
       "guides": [],
       "capabilities": [
         {
-          "name": "identity.entities",
+          "name": "kiln.example",
           "members": 1
         }
       ],
@@ -781,11 +813,15 @@
       ],
       "capabilities": [
         {
-          "name": "blocks.kinds",
+          "name": "gameplay.emit",
           "members": 1
         },
         {
-          "name": "gameplay.emit",
+          "name": "gameplay.hammer_material",
+          "members": 1
+        },
+        {
+          "name": "gameplay.kinds",
           "members": 1
         },
         {
@@ -798,10 +834,6 @@
         },
         {
           "name": "gameplay.spawn_replace",
-          "members": 1
-        },
-        {
-          "name": "identity.entities",
           "members": 1
         },
         {
@@ -842,7 +874,7 @@
           "members": 2
         },
         {
-          "name": "kiln.decisions",
+          "name": "kiln.hooks",
           "members": 8
         }
       ],
@@ -869,15 +901,11 @@
       ],
       "capabilities": [
         {
-          "name": "gameplay.transfer",
-          "members": 3
-        },
-        {
-          "name": "identity.entities",
+          "name": "items.client_moves",
           "members": 4
         },
         {
-          "name": "items.client_moves",
+          "name": "items.client_reads",
           "members": 4
         },
         {
@@ -953,16 +981,24 @@
           "members": 1
         },
         {
+          "name": "items.storage",
+          "members": 2
+        },
+        {
+          "name": "items.storage.client",
+          "members": 2
+        },
+        {
           "name": "items.tool_wear_debit",
           "members": 2
         },
         {
-          "name": "kiln.decisions",
-          "members": 9
+          "name": "items.transfer",
+          "members": 3
         },
         {
-          "name": "stations.read",
-          "members": 4
+          "name": "kiln.items",
+          "members": 9
         }
       ],
       "samples": [
@@ -1205,15 +1241,11 @@
       ],
       "capabilities": [
         {
-          "name": "identity.entities",
-          "members": 2
-        },
-        {
           "name": "identity.players",
           "members": 1
         },
         {
-          "name": "kiln.decisions",
+          "name": "kiln.players",
           "members": 12
         },
         {
@@ -1223,6 +1255,10 @@
         {
           "name": "labbot.join",
           "members": 4
+        },
+        {
+          "name": "players.aim",
+          "members": 2
         },
         {
           "name": "players.bans",
@@ -1357,12 +1393,12 @@
           "members": 1
         },
         {
-          "name": "stations.read",
-          "members": 4
-        },
-        {
           "name": "survivors.assign",
           "members": 5
+        },
+        {
+          "name": "survivors.read",
+          "members": 4
         },
         {
           "name": "survivors.recruit",
@@ -1396,16 +1432,16 @@
       ],
       "capabilities": [
         {
-          "name": "kiln.decisions",
-          "members": 11
-        },
-        {
           "name": "kiln.registry",
           "members": 9
         },
         {
           "name": "kiln.registry.live",
           "members": 4
+        },
+        {
+          "name": "kiln.registry.view",
+          "members": 11
         },
         {
           "name": "registry.abilities.add",
@@ -1526,12 +1562,12 @@
       ],
       "capabilities": [
         {
-          "name": "identity.entities",
-          "members": 2
-        },
-        {
           "name": "rules.altar_classes",
           "members": 4
+        },
+        {
+          "name": "rules.noclip",
+          "members": 2
         },
         {
           "name": "rules.zones",
@@ -1552,12 +1588,12 @@
       ],
       "capabilities": [
         {
-          "name": "identity.entities",
-          "members": 9
-        },
-        {
           "name": "kiln.saves",
           "members": 40
+        },
+        {
+          "name": "saves.instance_data",
+          "members": 9
         },
         {
           "name": "saves.instance_data.sync",
@@ -1586,7 +1622,7 @@
       ],
       "capabilities": [
         {
-          "name": "kiln.decisions",
+          "name": "kiln.settings",
           "members": 10
         }
       ],
@@ -1653,11 +1689,15 @@
           "members": 3
         },
         {
-          "name": "identity.entities",
-          "members": 8
+          "name": "kiln.skills",
+          "members": 5
         },
         {
-          "name": "kiln.skills",
+          "name": "skills.canvas",
+          "members": 3
+        },
+        {
+          "name": "skills.client_view",
           "members": 5
         }
       ],
@@ -1675,7 +1715,7 @@
       ],
       "capabilities": [
         {
-          "name": "kiln.decisions",
+          "name": "kiln.spawn",
           "members": 2
         },
         {
@@ -1691,7 +1731,7 @@
           "members": 3
         },
         {
-          "name": "ui.blocks.world",
+          "name": "spawn.world",
           "members": 9
         }
       ],
@@ -1778,11 +1818,11 @@
       ],
       "capabilities": [
         {
-          "name": "identity.entities",
+          "name": "kiln.terrain",
           "members": 1
         },
         {
-          "name": "kiln.terrain",
+          "name": "terrain.biome_map",
           "members": 1
         },
         {
@@ -1803,12 +1843,12 @@
       ],
       "capabilities": [
         {
-          "name": "identity.entities",
-          "members": 1
+          "name": "kiln.time",
+          "members": 9
         },
         {
-          "name": "kiln.decisions",
-          "members": 9
+          "name": "time.client",
+          "members": 1
         },
         {
           "name": "time.speed",
@@ -1886,7 +1926,7 @@
         },
         {
           "name": "ui.slots.inspect",
-          "members": 2
+          "members": 4
         },
         {
           "name": "ui.slots.tint",
@@ -1898,6 +1938,18 @@
         },
         {
           "name": "ui.values.detail",
+          "members": 1
+        },
+        {
+          "name": "ui.values.held",
+          "members": 1
+        },
+        {
+          "name": "ui.values.hud",
+          "members": 1
+        },
+        {
+          "name": "ui.values.slot",
           "members": 1
         },
         {
@@ -1965,16 +2017,28 @@
       ],
       "capabilities": [
         {
-          "name": "identity.entities",
-          "members": 8
+          "name": "events.component_net",
+          "members": 2
+        },
+        {
+          "name": "world.find",
+          "members": 5
         },
         {
           "name": "world.keep_area",
           "members": 1
         },
         {
+          "name": "world.program_budget",
+          "members": 1
+        },
+        {
           "name": "world.tracked_writes",
           "members": 5
+        },
+        {
+          "name": "world.transform_scale",
+          "members": 1
         }
       ],
       "samples": [

@@ -52,7 +52,10 @@ GUIDES = {
     "Kiln.Ui": ["docs/kiln/services/client-build-cursor.md"],
 }
 ATTRIBUTE = re.compile(r"\bRequiresCapability\s*\(\s*([^()]*?)\s*\)")
-CONSTANT = re.compile(r"\bconst\s+string\s+(\w+)\s*=\s*(\"(?:\\.|[^\"\\])*\")")
+CONSTANT_VALUE = r'(?:"(?:\\.|[^"\\])*"|(?:global::)?\w+(?:\.\w+)*)'
+CONSTANT_ITEM = rf'\w+\s*=\s*{CONSTANT_VALUE}'
+CONSTANT = re.compile(rf'\bconst\s+string\s+({CONSTANT_ITEM}(?:\s*,\s*{CONSTANT_ITEM})*)\s*;')
+CONSTANT_ASSIGNMENT = re.compile(rf'(\w+)\s*=\s*({CONSTANT_VALUE})')
 COMMENT = re.compile(r"<!--(.*?)-->", re.S)
 
 
@@ -105,17 +108,64 @@ def assemblies(repo, tracked):
     return [a for a in out if any(q.is_relative_to(repo / a[2]) for q in tracked)]
 
 
+# Mask comments and literals before following braces: neither XML docs nor a string's braces open a C# scope.
+LITERAL = re.compile(r'//[^\n]*|/\*.*?\*/|""".*?"""|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'
+                     r"'(?:\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{1,4}|[^\r\n])|[^'\\\r\n])'", re.S)
+SCOPE = re.compile(r'\bnamespace\s+([\w.]+)|\b(?:class|struct|interface|enum|record(?:\s+(?:class|struct))?)\s+(\w+)|[{};]')
+
+
+def scoped_matches(text, pattern):
+    """Matches with their namespace and nested declaring types (including partial and file-scoped types)."""
+    masked = LITERAL.sub(lambda m: " " * len(m.group()), text)
+    tokens = iter(SCOPE.finditer(masked))
+    token = next(tokens, None)
+    stack, file_namespace, pending, pending_namespace = [], "", "", False
+    for match in pattern.finditer(text):
+        while token is not None and token.start() < match.start():
+            word = token.group()
+            if token.group(1) or token.group(2):
+                pending = token.group(1) or token.group(2)
+                pending_namespace = token.group(1) is not None
+            elif word == "{":
+                stack.append(pending)
+                pending = ""
+            elif word == "}":
+                if stack:
+                    stack.pop()
+            elif word == ";":
+                if pending and pending_namespace:
+                    file_namespace = pending
+                pending = ""
+            token = next(tokens, None)
+        if masked[match.start():match.start() + 1].strip():
+            yield match, ".".join(s for s in [file_namespace, *stack] if s)
+
+
+def capability_name(arg, scope, constants):
+    """Resolve the whole name, nearest declaring scope first; never fall back to a qualified name's last word."""
+    if arg.startswith("global::"):
+        return constants.get(arg[len("global::"):])
+    parts = scope.split(".") if scope else []
+    for n in range(len(parts), -1, -1):
+        key = ".".join([*parts[:n], arg])
+        if key in constants:
+            return constants[key]
+    # An imported namespace can omit its prefix, but an ambiguous suffix must not pick an unrelated constant.
+    matches = [value for key, value in constants.items() if key.endswith("." + arg)]
+    return matches[0] if len(matches) == 1 else None
+
+
 def capabilities(repo, tracked, folder, constants):
     rows = {}
     for p in sorted(tracked):
         if p.suffix == ".cs" and p.is_relative_to(repo / folder) and not {"obj", "bin", "tests"} & set(p.parts):
             text = p.read_text(encoding="utf-8", errors="replace")
-            for m in ATTRIBUTE.finditer(text):
+            for m, scope in scoped_matches(text, ATTRIBUTE):
                 arg = m.group(1).strip()
                 if arg.startswith('"') and arg.endswith('"'):
                     name = json.loads(arg)
                 else:
-                    name = constants.get(arg.rsplit(".", 1)[-1])
+                    name = capability_name(arg, scope, constants)
                 if name:
                     rows[name] = rows.get(name, 0) + 1
     return [{"name": n, "members": c} for n, c in sorted(rows.items())]
@@ -127,14 +177,25 @@ def generate(repo, previous=None):
     tracked = sorted(sg.tracked_files(repo))
     names = {str(p.relative_to(repo)) for p in tracked}
     from_samples = load_samples().sample_services(repo)
-    constants = {}
+    constants, aliases = {}, {}
     for p in tracked:
         if p.suffix == ".cs" and p.is_relative_to(repo / "managed") and not {"obj", "bin", "tests"} & set(p.parts):
-            for m in CONSTANT.finditer(p.read_text(encoding="utf-8", errors="replace")):
-                try:
-                    constants.setdefault(m.group(1), json.loads(m.group(2)))
-                except ValueError:
-                    pass
+            for declaration, scope in scoped_matches(p.read_text(encoding="utf-8", errors="replace"), CONSTANT):
+                for m in CONSTANT_ASSIGNMENT.finditer(declaration.group(1)):
+                    key = ".".join(s for s in (scope, m.group(1)) if s)
+                    value = m.group(2)
+                    constants[key] = json.loads(value) if value.startswith('"') else None
+                    if constants[key] is None:
+                        aliases[key] = (value, scope)
+    # Capability declarations can forward to another constant (e.g. Assets.Caps.Service = AssetsNative.Service).
+    while aliases:
+        resolved = {key: capability_name(value, scope, constants) for key, (value, scope) in aliases.items()}
+        resolved = {key: value for key, value in resolved.items() if value is not None}
+        if not resolved:
+            break
+        constants.update(resolved)
+        for key in resolved:
+            del aliases[key]
     known = {s["assembly"]: s for s in (previous or {}).get("services", [])}
     services = []
     for assembly, name, folder in assemblies(repo, tracked):
