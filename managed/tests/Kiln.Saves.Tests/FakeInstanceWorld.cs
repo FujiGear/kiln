@@ -53,6 +53,7 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
     public int ReadHolderCalls { get; private set; }
     public int HolderCalls { get; private set; }
     public bool NotifyMovesOnRead { get; set; }
+    public Action<EntityId>? BeforeReadHolder;
     public int FindCalls { get; set; }
 
     public void ResetReadCounts() => ReadCalls = BatchReadCalls = ReadHolderCalls = HolderCalls = 0;
@@ -104,6 +105,7 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
     {
         Require();
         ReadHolderCalls++;
+        BeforeReadHolder?.Invoke(holder);
         if (Unreadable.Contains(holder.Value)) throw new KilnUnavailableException(OffCapability, "this holder cannot be read in the test");
         // a leaving player's inventory reads as long as its entity exists
         initialized = Holders.TryGetValue(holder.Value, out var h) && h.Initialized;
@@ -149,6 +151,14 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
         if (FindOff || SpawnOff) throw new KilnUnavailableException("kiln.spawn", "find unavailable in the test");
         return Holders.Values.Where(h => h.Identity.Kind == HolderKind.World && h.Identity.Template == template && h.Identity.Position.DistanceTo(near) <= radius)
             .OrderBy(h => h.Identity.Position.DistanceTo(near)).Select(h => h.Entity).ToList();
+    }
+
+    public IReadOnlyList<(EntityId Entity, WorldPosition Position)> CaptureHolders(Guid template)
+    {
+        FindCalls++;
+        if (FindOff || SpawnOff) throw new KilnUnavailableException("kiln.spawn", "find unavailable in the test");
+        return Holders.Values.Where(h => h.Identity.Kind == HolderKind.World && h.Identity.Template == template)
+            .Select(h => (h.Entity, h.Identity.Position)).ToArray();
     }
 
     public IReadOnlyList<(EntityId Entity, CharacterKey Character, ulong Visit)> PlayersInGame() =>

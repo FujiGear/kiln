@@ -69,6 +69,8 @@ internal sealed class InstanceGame : IInstanceWorld
 
     public IReadOnlyList<EntityId> FindHolders(Guid template, WorldPosition near, double radius) => SpawnLink.Find(template, near, radius, 16, required: true);
 
+    public IReadOnlyList<(EntityId Entity, WorldPosition Position)>? CaptureHolders(Guid template) => SpawnLink.CaptureHolders(template);
+
     public IReadOnlyList<(EntityId Entity, CharacterKey Character, ulong Visit)> PlayersInGame() =>
         Players.Available
             ? Players.All.Where(p => p.InGame && !p.Entity.IsNone).Select(p => (p.Entity, CharacterStore.KeyOf(p), ((PlayerRef)p).Entity.Serial)).ToList()

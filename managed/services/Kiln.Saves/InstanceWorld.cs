@@ -112,6 +112,10 @@ internal interface IInstanceWorld
     /// <summary>Entities of the template within <paramref name="radius"/> of the point, nearest first.</summary>
     IReadOnlyList<EntityId> FindHolders(Guid template, WorldPosition near, double radius);
 
+    /// <summary>Copies every positioned entity of one holder template for a staging's crowding checks. Null: this
+    /// adapter has no bulk capture; use FindHolders. Returned positions are values, never live game references.</summary>
+    IReadOnlyList<(EntityId Entity, WorldPosition Position)>? CaptureHolders(Guid template) => null;
+
     /// <summary>The players in game now, with their characters (account-only keys included; the store refuses those).</summary>
     IReadOnlyList<(EntityId Entity, CharacterKey Character, ulong Visit)> PlayersInGame();
 }

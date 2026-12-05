@@ -183,6 +183,9 @@ internal sealed partial class InstanceStore
 {
     internal const string Capability = "saves.instance_data";
 
+    /// <summary>Tests: observes the thread building the save's instance JSON, after its live values are captured.</summary>
+    internal static Action? EncodingHook;
+
     /// <summary>Kiln's own owner of the Gate's item marks (InstanceStore.Gate.cs): no mod id has a ':'.</summary>
     internal const string GateOwner = "kiln:gate", GateKeyName = "key";
     internal const string WorldPrefix = "instances/", CharacterPrefix = "character-instances/";
@@ -1470,7 +1473,12 @@ internal sealed partial class InstanceStore
     /// <param name="json">The mods' serializer options.</param>
     /// <param name="settled">This staging is the snapshot staging, or a shutdown save's: no simulation step comes between
     /// this read and the game's snapshot, so the witness taken now can vouch for the holder (rule 1).</param>
-    public List<(string Scope, byte[] Data)> Stage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false)
+    public List<(string Scope, byte[] Data)> Stage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false) =>
+        CaptureStage(gen, json, settled)();
+
+    /// <summary>Reads game state and freezes mod values on the tick. The returned encoder owns its holder, record,
+    /// witness and JSON-string copies: it may run later on the save writer, with no reference to mutable mod values.</summary>
+    internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false)
     {
         // Item reads can synchronously announce moves back to this store. Share the same identity cache with them.
         _stagingHolders = new();
@@ -1486,9 +1494,8 @@ internal sealed partial class InstanceStore
         }
     }
 
-    private List<(string Scope, byte[] Data)> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled)
+    private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled)
     {
-        var output = new List<(string Scope, byte[] Data)>();
         var w = _world;
         var reads = false;
         if (w is not null)
@@ -1567,7 +1574,8 @@ internal sealed partial class InstanceStore
         // 2. Per holder: its key, the witness of this save, and its live items as records.
         var playersRead = new HashSet<(uint Entity, CharacterKey Character, ulong Visit)>();
         var witnessed = new HashSet<HolderEntry>();
-        var liveWrites = new List<(LiveItem Item, HolderEntry Entry)>();
+        var liveWrites = new List<(LiveItem Item, HolderEntry Entry, uint Observation)>();
+        var crowding = new Dictionary<HolderEntry, (EntityId Holder, HolderKey Key)>();
         foreach (var (group, items) in byHolder.OrderBy(kv => kv.Key.Entity))
         {
             var holderId = group.Entity;
@@ -1606,8 +1614,7 @@ internal sealed partial class InstanceStore
                             playersRead.Add(group);
                         }
                     }
-                    if (key.Kind == HolderKind.World)
-                        entry.Crowded = w.FindHolders(key.Template, key.Position, key.Radius).Any(e => e != holder);
+                    if (key.Kind == HolderKind.World) crowding[entry] = (holder, key);
                 }
                 catch (KilnUnavailableException)
                 {
@@ -1628,13 +1635,9 @@ internal sealed partial class InstanceStore
             {
                 // A new observation only from a fresh, placed read in this save's list of this holder; otherwise the item keeps
                 // its newest observation in this holder (slot and seen from that one read), or has none here.
-                if (obs != 0 && live.Fresh)
-                {
-                    live.Seen = obs;
-                    live.SeenSlot = live.Place.FlatSlot;
-                    live.SeenEntry = entry;
-                }
-                liveWrites.Add((live, entry));
+                // Crowding is checked after all item reads, which may synchronously announce moves. Only then
+                // can the captured scene be shared by every holder of a template without hiding a later read's changes.
+                liveWrites.Add((live, entry, obs));
             }
         }
 
@@ -1688,12 +1691,44 @@ internal sealed partial class InstanceStore
             }
         }
 
+        // The only scene capture for each template in this staging. Radius checks use the copied positions, not
+        // another whole-world search per chest. No item read (and therefore no synchronous move callback) follows it.
+        var unobserved = new HashSet<HolderEntry>();
+        foreach (var group in crowding.GroupBy(c => c.Value.Key.Template))
+        {
+            try
+            {
+                var candidates = w!.CaptureHolders(group.Key);
+                foreach (var (entry, query) in group)
+                {
+                    try
+                    {
+                        entry.Crowded = candidates is null
+                            ? w.FindHolders(query.Key.Template, query.Key.Position, query.Key.Radius).Any(e => e != query.Holder)
+                            : candidates.Any(c => c.Entity != query.Holder && Near(c.Position, query.Key.Position, query.Key.Radius));
+                    }
+                    catch (KilnUnavailableException) { unobserved.Add(entry); }
+                }
+            }
+            catch (KilnUnavailableException)
+            {
+                foreach (var (entry, _) in group) unobserved.Add(entry);
+            }
+        }
+        foreach (var (live, entry, obs) in liveWrites)
+            if (obs != 0 && live.Fresh && !unobserved.Contains(entry))
+            {
+                live.Seen = obs;
+                live.SeenSlot = live.Place.FlatSlot;
+                live.SeenEntry = entry;
+            }
+
         // A snapshot witness replaces the first staging's list. It cannot vouch for an observation from that first
         // read when this read did not place the item. Include players re-read only by 2b, and pending leave notices.
         foreach (var live in _live.Values.Concat(_pending.Select(p => p.Item)))
             if (!live.Fresh && live.Seen == gen && live.SeenEntry is { } entry && witnessed.Contains(entry))
                 live.Seen = 0;
-        foreach (var (live, entry) in liveWrites)
+        foreach (var (live, entry, _) in liveWrites)
         {
             var (seen, slot, alt) = Observe(live, entry);
             Of(entry).Add(new WriteRec(live.RecordId, slot, live.Fields, seen, "live",
@@ -1754,20 +1789,68 @@ internal sealed partial class InstanceStore
                 b.Add((h, list));
             }
         }
+        var captured = new List<CapturedBundle>();
         foreach (var (scope, entries) in bundles)
         {
             var mod = scope[(scope.LastIndexOf('/') + 1)..];
             var opts = json.GetValueOrDefault(mod);
-            var doc = new JsonObject { ["format"] = Format, ["scope"] = scope };
+            var holders = new List<(HolderEntry, List<(WriteRec, SortedDictionary<string, InstanceSlot>)>)>();
+            foreach (var (h, recs) in entries)
+            {
+                var holder = new HolderEntry
+                {
+                    Key = h.Key, Name = h.Name, Missed = h.Missed, Crowded = h.Crowded, Aside = h.Aside,
+                    LastWitness = h.LastWitness, Joins = h.Joins,
+                };
+                foreach (var (generation, witness) in h.Witness)
+                    holder.Witness[generation] = new Witness(witness.Entries.ToArray(), witness.Settled);
+                var records = new List<(WriteRec, SortedDictionary<string, InstanceSlot>)>();
+                foreach (var (r, keys) in recs)
+                {
+                    var frozen = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
+                    foreach (var (key, slot) in keys)
+                    {
+                        if (slot.Session) continue;
+                        // Converters and arbitrary mod objects remain tick-affine. Only their immutable JSON leaves
+                        // this thread; the worker must never enumerate the live value or its dictionaries later.
+                        if (Serialize(slot, opts, mod, key, r.Id) is { } text) frozen[key] = new InstanceSlot { Json = text };
+                    }
+                    records.Add((r with { Values = new InstanceValues(), Alt = r.Alt.ToArray() }, frozen));
+                }
+                holders.Add((holder, records));
+            }
+            captured.Add(new CapturedBundle(scope, holders));
+        }
+        return () => Encode(captured);
+    }
+
+    private sealed record CapturedBundle(string Scope,
+        List<(HolderEntry Holder, List<(WriteRec Record, SortedDictionary<string, InstanceSlot> Keys)> Records)> Holders);
+
+    private static List<(string Scope, byte[] Data)> Encode(List<CapturedBundle> captured)
+    {
+        var output = new List<(string Scope, byte[] Data)>();
+        foreach (var bundle in captured)
+        {
+            EncodingHook?.Invoke();
+            var doc = new JsonObject { ["format"] = Format, ["scope"] = bundle.Scope };
             var arr = new JsonArray();
-            foreach (var (h, recs) in entries) arr.Add(WriteHolder(h, recs, mod, opts));
+            foreach (var (holder, records) in bundle.Holders) arr.Add(WriteHolder(holder, records));
             doc["holders"] = arr;
-            output.Add((scope, Encoding.UTF8.GetBytes(doc.ToJsonString())));
+            output.Add((bundle.Scope, Encoding.UTF8.GetBytes(doc.ToJsonString())));
         }
         return output;
     }
 
-    private JsonObject WriteHolder(HolderEntry h, List<(WriteRec r, SortedDictionary<string, InstanceSlot> keys)> recs, string mod, JsonSerializerOptions? opts)
+    private static bool Near(WorldPosition a, WorldPosition b, double radius)
+    {
+        var x = a.X - b.X;
+        var y = a.Y - b.Y;
+        var z = a.Z - b.Z;
+        return x * x + y * y + z * z <= radius * radius;  // the native Find's inclusive squared-distance test
+    }
+
+    private static JsonObject WriteHolder(HolderEntry h, List<(WriteRec r, SortedDictionary<string, InstanceSlot> keys)> recs)
     {
         var ho = h.Key.Kind == HolderKind.Player
             ? new JsonObject { ["kind"] = "character", ["character"] = h.Key.Character.Text }
@@ -1802,7 +1885,7 @@ internal sealed partial class InstanceStore
             foreach (var (k, s) in keys)
             {
                 if (s.Session) continue;
-                var text = Serialize(s, opts, mod, k, r.Id);
+                var text = s.Json;
                 if (text is null) continue;
                 ko[k] = JsonNode.Parse(text);
             }

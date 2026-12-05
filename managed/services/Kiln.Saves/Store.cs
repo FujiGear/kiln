@@ -595,11 +595,11 @@ internal sealed unsafe class WorldStore
         foreach (var (mod, data) in Entities.Stage(_json)) bundles.Add(("entity/" + mod, data));
         bundles.AddRange(gate);
         // Settled: nothing simulates between this read and the game's snapshot (the snapshot staging, a shutdown save).
-        bundles.AddRange(Instances.Stage(gen, _json, settled: !late && (snapshot || reason == SaveReason.Shutdown)));
+        var instances = Instances.CaptureStage(gen, _json, settled: !late && (snapshot || reason == SaveReason.Shutdown));
         var job = new SaveWriter.StageJob
         {
             Epoch = _epoch, Root = Root, WorldId = WorldId, Gen = gen, Reason = reason, Late = late, Snapshot = snapshot,
-            Bundles = bundles, CreatedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Kiln = Game.KilnVersion,
+            Bundles = bundles, PrepareBundles = instances, CreatedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Kiln = Game.KilnVersion,
             Hold = Followers(kind, reason) != Staging.None,
         };
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;

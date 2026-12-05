@@ -159,6 +159,9 @@ internal sealed unsafe class SaveWriter
         public required SaveReason Reason;
         public required bool Late, Snapshot;
         public required List<(string Scope, byte[] Data)> Bundles;
+        /// <summary>Encodes tick-captured instance records on this job's writer, before any blob or manifest is built.
+        /// No live game/mod references; consumed once, with the same generation, epoch and staging ticket.</summary>
+        public Func<List<(string Scope, byte[] Data)>>? PrepareBundles;
         public required long CreatedUnixMs;
         public required string Kiln;
         public int Replaced;  // earlier stagings of its generation it replaced before they were written
