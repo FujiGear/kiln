@@ -74,9 +74,10 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   `Saves.Request()`). An edit followed by a save survives `kill -9`; an edit after the last save is lost by `kill -9`
   like any player edit. Kiln's region list is written within a second of an edit and is harmless when the edit was lost.
 - **Props** are entities: Kiln places them with the components the game's building helper gives a placed prop
-  (CurrentTransform, DisableRandomLootOnDestroy, UsedItem = what dismantling gives back). The game saves props
-  everywhere; base mechanics (comfort, crafting stations in range, beds) count them like player-placed ones because the
-  game recomputes those from entities every step.
+  (CurrentTransform, DisableRandomLootOnDestroy, UsedItem = what dismantling gives back). The game keeps props placed
+  inside a base across a restart; props placed outside a base are not kept (seen on servers 27054986 and 27094742). Base
+  mechanics (comfort, crafting stations in range, beds) count them like player-placed ones because the game recomputes
+  those from entities every step.
 - **Ownership.** Voxels have no owner in the engine. A Kiln edit names an actor (the player it is for, or none) and its
   mod; neither is written into the world. Kiln's edits never pass the game's building programs, so
   `Gameplay.Protect` zones do not stop them unless the edit says `BuildFlags.RespectZones` (then the actor is checked
