@@ -121,6 +121,14 @@ public sealed unsafe class ServerUiButtonWrapTests : IDisposable
         ServerDialogLook.RowButton(_ui, label, "###row_b", false);
         Assert.EndsWith("###row_b", _label);
         _record = false;
+        // Warm both lookup-hit paths as well as inserting their cache entries before measuring.
+        for (var i = 0; i < 100; i++)
+        {
+            _room = 120;
+            ServerDialogLook.RowButton(_ui, label, "###row_a", false);
+            _room = 180;
+            ServerDialogLook.RowButton(_ui, label, "###row_b", false);
+        }
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 100; i++)
         {
