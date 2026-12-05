@@ -52,12 +52,28 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
    Before the overlay, subscribers of the pre-overlay callback (kiln.screen's full-screen effects) may submit their own work the same way: it waits
    on the game's semaphores, and the overlay and the present wait on its semaphore instead. `vkCreateSwapchainKHR` adds the usage they asked for
    (`TRANSFER_SRC` for kiln.screen) where the surface supports it.
-4. Swapchain recreation (resize, minimise, SDR↔HDR) destroys the old resources (after their fences); a format or output-transfer
+4. Swapchain recreation (resize, minimise, V-sync, SDR↔HDR) retires the old overlay target before the create attempt.
+   Old resources wait once for their fences (100 ms maximum); a timeout retains them and disables overlay drawing, not
+   presentation. Only outstanding image submits participate; for object lifetime Vulkan counts a submit returning
+   `DEVICE_LOST` as submitted too. The game's actual `vkDestroySwapchainKHR` waits once for those draws (including
+   a retained generation), up to five seconds. If the
+   deadline expires, Kiln logs and forwards the destroy without proving GPU completion; timeout is not device loss.
+   If a present was not enqueued due to host/device OOM, one empty submit on the same queue waits on the final
+   replacement semaphore and re-signals the original game waits for a retry, without a host wait. Recovery-submit
+   failure is logged once. Device loss is ambiguous and an enqueued presentation error must not get a second wait.
+   A submit fence alone cannot certify consumption of its own present semaphore. Kiln reclaims older
+   generations after a fenced draw on a reacquired successor image in the same swapchain chain and on the same queue
+   (the [Khronos recreation pattern](https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html)).
+   Without that proof it keeps the semaphores until device teardown. Active and retired semaphores are bounded to 128
+   per device; if no reservation fits, drawing stops rather than recycling a pending wait. OUT_OF_DATE/SUBOPTIMAL targets are skipped until recreated. Cached mod images and
+   face batches survive normal recreation. A format or output-transfer
    change rebuilds ImGui's pipeline (`ImGui_ImplVulkan_CreateMainPipeline`). HDR10 and floating-point scRGB select
    200-nit fragment variants for ImGui and world faces (`shaders/overlay_color.glsl`); SDR keeps the original shaders.
    The faces' pipeline cache keys on both the pass and output mode. `vkDestroyDevice` shuts the ImGui backend down.
-5. ImGui's texture uploads (font atlas) submit on the present queue and wait for it (`vkQueueWaitIdle`) — once at the
-   first frame, and when new glyphs are needed. The font atlas and images are RGBA32 (width × height × 4 bytes), with
+5. ImGui's texture uploads (font atlas and images) submit on the present queue. Its function loader replaces
+   `vkQueueWaitIdle` with an empty submit and a bounded 100 ms fence wait; timeout stops drawing and retains the upload
+   until game device teardown. Queue-family/device migration also disables drawing instead of waiting for device idle
+   inside present. Uploads run at the first frame and when images or new glyphs are needed. The font atlas and images are RGBA32 (width × height × 4 bytes), with
    a host-visible staging copy. Vertex/index buffers grow to the frame's geometry, aligned to the driver's requirements;
    the descriptor pool holds 1024 sampled-image sets plus ImGui's sampler reserve. The swapchain views/framebuffers do
    not allocate another full-screen colour image. With `VK_EXT_memory_budget` and memory-properties2 available, the
