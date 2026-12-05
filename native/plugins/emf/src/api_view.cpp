@@ -1,27 +1,12 @@
 // SPDX-License-Identifier: MIT
 // gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
-// The EmfApi table, v35 (EMF 0.6.5) "a minimap's parts": player_view since 0.2.0-dev.31.13; fog_at, map_markers and
-// the canvases are not carried yet.
+// The v35 player_view adapter. The complete EmfApi table's fill_map (api_map.cpp) replaces this file's safe
+// fog_at/map_markers defaults with kiln.map / kiln.markers.map snapshots. Canvas functions remain unavailable:
+// kiln.ui has basic drawing, but no native service exposes the map picture needed by EMF_CANVAS_MAP.
 //
-// player_view (EMF src/core/api_minimap.cpp): the local player's position, heading and camera yaw, and the map's size;
-// false on the dedicated server, at the main menu and before the player is known. Any thread.
-// On Kiln:
-//  - the player: kiln.client's local player and its CurrentTransform (keen::WorldTransform: 32.32 fixed position,
-//    orientation), read on the thread that may read it: the client world on the game's main thread, the server world
-//    on a host's tick thread (a host's ids are the same in both worlds). Any other thread gets the copy of the latest
-//    client step, kept while a mod asked within the last 10 s (the first such call answers false, as EMF's own first
-//    moments do); a copy of another world or player does not count.
-//  - heading: the orientation's forward (0, 0, 1) as degrees, 0 north (+z), 90 east (+x) (EMF's heading_from_quat).
-//  - camera_yaw: kiln.render's camera (the view the game renders with, any thread), the same way; EMF_VIEW_CAMERA only
-//    while that camera is valid (a frame in the last 500 ms).
-//  - world_size: 10240 m (Embervale's map), what EMF answers until its fog-of-war grid is read; Kiln reads no fog.
-//
-// Not carried yet, each answering EMF's documented failure (docs/kiln/emf-parity.md, v35):
-//  - fog_at: EMF copies the client world's FogOfWar singleton grid twice a second; Kiln has no service that reads the
-//    fog of war and its layout is not qualified on this build.
-//  - map_markers: EMF captures the game's own map list with its hooks; no Kiln service exposes that list.
-//  - canvas_set / canvas_draw: a drawing panel over kiln.render (corners, clipping, circles, images) is a piece of its
-//    own, and three of its commands (FOG, MARKERS, MAP) need the fog, the v33 markers and the game's map picture.
+// player_view: kiln.client's local player and CurrentTransform, on that world's thread, or the latest client-step
+// copy for other threads. Heading is the orientation's forward (0,0,1); camera yaw is kiln.render's camera.
+// world_size is still Embervale's default 10240 m; this adapter does not consume the optional fog copy.
 #include <intrin.h>
 
 #include <atomic>
@@ -36,8 +21,8 @@ void view_client_step(EmfWorld* client);
 
 namespace {
 
-constexpr const char* kFogWhy = "not available on Kiln yet: no Kiln service reads the fog of war";
-constexpr const char* kMarkersWhy = "not available on Kiln yet: no Kiln service lists the game's own map markers";
+constexpr const char* kFogWhy = "kiln.map fog snapshots are unavailable";
+constexpr const char* kMarkersWhy = "kiln.markers.map snapshots are unavailable";
 constexpr const char* kCanvasWhy = "not available on Kiln yet: canvases are not drawn on Kiln";
 constexpr uint64_t kKeepMs = 10000;
 

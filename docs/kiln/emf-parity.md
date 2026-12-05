@@ -11,13 +11,13 @@ API (`docs/modding/lua.md` in matenm/emf-enshrouded), with the Kiln service behi
 - **tested**: `probe` = the conformance probe (`mods/tests/emf-test/probe`, lab server), `host` = host test
   (`native/plugins/emf/tests/run.sh`), `client` = only a joined player can show it (client checklist in
   [emf.md](emf.md)), `lab-mod` = a shipped EMF mod uses it in the lab check (`tools/emf/lab-check.py`).
-- Counts: **93 full, 30 partial, 21 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
-  v40 append 45: fourteen full (`world_to_screen`; since 0.2.0-dev.31.13 `buff_types`, `buff_type`, `buffs_of`,
+- Counts: **94 full, 33 partial, 17 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
+  v40 append 45: fifteen full (`world_to_screen`; since 0.2.0-dev.31.13 `buff_types`, `buff_type`, `buffs_of`,
   `buff_remove`, `on_buff`, `marker_remove`, `marker_clear`, `marker_unsend`, `enemy_order_cancel`,
-  `enemy_move_cancel` and `enemy_moving`; since 0.2.0-dev.32.17 `on_player` and `game_language`), thirteen partial
+  `enemy_move_cancel` and `enemy_moving`; since 0.2.0-dev.32.17 `on_player` and `game_language`; next release `on_map_click`), sixteen partial
   (`chat_tell_ex`, `chat_broadcast_ex`, `on_hit` since 0.2.0-dev.30.3; since 0.2.0-dev.31.13 `buff_text`,
   `buff_apply`, `player_view`, `marker_set`, `marker_types`, `marker_send`, `enemy_order`, `enemy_target` and
-  `enemy_move`; since 0.2.0-dev.32.17 `item_name`) and 18 not yet
+  `enemy_move`; since 0.2.0-dev.32.17 `item_name`; next release `map_cursor`, `fog_at` and `map_markers`) and 14 not yet
   ([the table below](#v28-to-v40-emf-063-to-068)). v43 to v46 append 7: two full, two partial and three not yet
   ([their table](#v43-to-v46-emf-0613-to-0614)). v47 appends 2, both full (`spawn_facing`,
   `find_wall_ex`; [v47](#v47-emf-0619)); v48 and v49 append none ([v48](#v48-emf-0620), [v49](#v49-emf-0622)). Counts are C table slots, not
@@ -152,9 +152,13 @@ not carry yet. Host tests check every answer (`tests/glue_test.cpp`, `test_v40`;
 | `marker_types` (33) | Since 0.2.0-dev.31.13. Kiln's icon catalog: the game's marker types usable on Kiln's map (id, `EMF_MAP_TYPE_CUSTOM` for the game's pin types, the alias as `name`). 0 while the catalog warms up. | partial: every map type of this game build, not only those this world's map used so far; fast-travel types are not listed (Kiln refuses them on the map); a dedicated server answers once the first verified Kiln player sent the catalog (EMF: 0 there) | host; probe (not run yet) |
 | `marker_send` (33) | Since 0.2.0-dev.31.13. `kiln.markers`' server layers (`send`): player 0 = the broadcast layer (also players who join later), else that player's own value; a followed entity is a server anchor, so the player sees it move where their game does not know it. Answers how many players with Kiln it reached; players without Kiln get nothing, as EMF's answer for players without EMF. At most 256 a call; bad markers are left out. Off the server's tick thread: carried out at the next server step, in order, answering 0. | partial: the receiving game needs Kiln 0.2.0-dev.31.12 or later, not EMF (EMF's `emf/markers` channel is not spoken: a player with EMF but no Kiln sees none); 128 sent markers per mod across all players; the drawing differences of `marker_set` | host; probe (not run yet); client (a joined player sees them) |
 | `marker_unsend` (33) | Since 0.2.0-dev.31.13. One player: their own value goes (`unsend`); a marker sent to every player is hidden from that game (`suppress_sent`) until it is sent to every player again. Player 0: from every game (the broadcast and every player's own value or hiding). How many players it reached. | full | host; probe (not run yet) |
-| `map_cursor`, `on_map_click`, `map_action`, `ground_at` (34) | Answer: `false`; no callback. | not yet | host, probe |
+| `map_cursor` (34) | Next release: `kiln.map.view`'s cursor, only on an open, session-matching map, within world/clip bounds and a 120 ms fresh frame. Null outputs or no usable view: false, outputs untouched. | partial: the game's cursor from its last rendered UI frame, not a fresh OS-pointer read at the call | host (`map_test.cpp`, `test_cursor`); no client run |
+| `on_map_click` (34) | Next release: `kiln.ui.subscribe_pointer_press`; left/right mapped to EMF 0/1, Shift/Ctrl/Alt translated, press pixels converted with `kiln.map.view`'s viewport/scale/clip. Inline on the window thread, always passes the press; no world-callback privileges. Null callback or 16 listeners: false; a fault disables only that listener; shutdown unsubscribes outside the registry lock. | full | host (`map_test.cpp`, `test_clicks`); no client run |
+| `map_action`, `ground_at` (34) | Answer: `false`; no callback. The action registry/Shift-hold gesture exists only in managed Kiln.Map. Ground rays/loading exist natively, but the playable-area limits and worst surrounding shroud/deadly fraction EMF returns do not. No public native service was added in this lane. | not yet | host, probe; source trace of native/managed services |
 | `player_view` (35) | Since 0.2.0-dev.31.13. `kiln.client`'s local player and its CurrentTransform (position, heading from its orientation: 0 north, 90 east), read in the client world on the game's main thread or in the server world on a host's tick thread; `camera_yaw_deg` with `EMF_VIEW_CAMERA` from `kiln.render`'s camera while it is valid; `world_size` 10240 m. Another thread: the copy of the latest client step, kept while a mod asked in the last 10 s. False on the dedicated server, at the menu and before the player is known. | partial: off those two threads the first call (and the first in a new world) answers false; `world_size` is always 10240 (EMF reads it from its fog grid once it has one) | host (also native Windows); probe (dedicated server: false, not run yet); client check pending |
-| `fog_at`, `map_markers`, `canvas_set`, `canvas_draw` (35) | Answer: `false` / 0. No canvas is drawn. Why: no Kiln service reads the fog of war (EMF copies the client world's FogOfWar grid) or the game's own map list (EMF captures it with its hooks), and a canvas over `kiln.render` with the FOG, MARKERS and MAP commands needs both and the v33 markers. | not yet | host, probe |
+| `fog_at` (35) | Next release: `kiln.map.fog/fog_read`; a client-Post copy at most twice a second while a mod asked in the last 10 s, then any-thread sampling (north-up, byte / 255). False before the first copy, without a client world, after its stop, on a dedicated server or when unavailable; output untouched. Finite points outside the grid and non-finite coordinates sample 0, as EMF does. Session/generation checks prevent a previous world's copy leaking. | partial: the east boundary is the native grid's texel extent, not EMF's unrounded world-width header; a non-tile-aligned world's eastern padding can be sampled | host (`map_test.cpp`, `test_fog`, `test_fog_lifetime`); no client run |
+| `map_markers` (35) | Next release: `kiln.markers.map.game_rows`, the game's original normal map list before Kiln's presentation rules, not Kiln publishers' markers. Counts all available rows up to EMF's 512; fills up to cap, null allowed to count; type 0 skipped; SHOWN for Visible/Completed, not Hidden/Hint; coordinates retained. 0 on a dedicated server or without the native snapshot. | partial: the native snapshot does not expose the engine entity field, so entity-zero entries EMF filters out may also be returned; like the native snapshot, lazily available from the step after first request | host (`map_test.cpp`, `test_game_markers`); no client run |
+| `canvas_set`, `canvas_draw` (35) | Answer: `false`. Basic kiln.ui drawing exists, but no native service exposes the game's map picture for `EMF_CANVAS_MAP`; full canvas clipping/drawing and minimap marker integration are not implemented. | not yet | host; source trace of native services |
 | `remove_building` (36) | Answer: `false`, `refunded` 0, `why` "not available on Kiln yet". Nothing is removed. | not yet | host, probe |
 | `path_find`, `path_cancel` (37) | Answer: 0 / `false`; no callback. | not yet | host, probe |
 | `door_state`, `door_set`, `door_lock` (38) | Answer: `EMF_DOOR_NONE` / `false`. | not yet | host, probe |
@@ -436,9 +440,9 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.hit_rule`, `emf.hit_rule_remove` | v31 `hit_rule_add`, `hit_rule_remove` | not yet (`nil` / `false`) |
 | `emf.buff_types`, `emf.buff_type`, `emf.buffs`, `emf.apply_buff`, `emf.remove_buff`, `emf.on_buff` | v32 | since 0.2.0-dev.31.13: full, except `emf.apply_buff` with `{item = ...}` (false, logged) and a type's `name` / `description`, which are nil on the dedicated server (as EMF) and, off the game's main thread, until it looked them up |
 | `emf.marker`, `emf.remove_marker`, `emf.clear_markers`, `emf.marker_types`, `emf.send_marker`, `emf.unsend_marker` | v33 | since 0.2.0-dev.31.13: partial / full / full / partial / partial / full (as C) |
-| `emf.map_cursor`, `emf.on_map_click`, `emf.map_action`, `emf.remove_map_action`, `emf.ground_at` | v34 | not yet |
+| `emf.map_cursor`, `emf.on_map_click`, `emf.map_action`, `emf.remove_map_action`, `emf.ground_at` | v34 | next release: partial / full / not yet / not yet / not yet (as C; upstream Lua source traced, not executed for this lane) |
 | `emf.player_view` | v35 `player_view` | since 0.2.0-dev.31.13: partial (as C; `world_size` 10240) |
-| `emf.fog_at`, `emf.map_markers`, `emf.canvas`, `emf.canvas_draw` | v35 | not yet |
+| `emf.fog_at`, `emf.map_markers`, `emf.canvas`, `emf.canvas_draw` | v35 | next release: partial / partial / not yet / not yet (as C; upstream Lua source traced, not executed for this lane) |
 | `emf.remove_building` | v36 | not yet |
 | `emf.path_find`, `emf.path_cancel` | v37 | not yet |
 | `emf.door`, `emf.door_open`, `emf.door_close`, `emf.door_lock` | v38 | not yet |
@@ -477,6 +481,10 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
 - EMF's own console UI, debug bridge, save backups and profile manager are EMF's tooling, not API.
 
 ## Changelog
+
+- **Next release after 0.2.0-dev.32.21 (emf-map):** v34 cursor/clicks and v35 fog/game-map snapshots use existing native
+  Kiln services, with the exact snapshot/boundary/row differences above. Host-only ASan/UBSan evidence, no Windows
+  build or player check in the lane. Counts: 94 full, 33 partial, 17 not yet (was 93 / 30 / 21).
 
 - **0.2.0-dev.32.17:** v43 `player_permissions` / Lua `world:permissions` carried on `kiln.players`, with the
   one-Pre-snapshot timing difference documented above; `EMF_PERM_KICK_BAN` follows the game's admin bit, as in EMF.
