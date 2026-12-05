@@ -5665,8 +5665,24 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.19",
       "status": "next",
+      "title": "ShroudForge spawning fix",
+      "summary": "ShroudForge mods that place or remove things work again while Kiln changes the game's code for other mods. Mod API 0.2.46.",
+      "patch": true,
+      "features": [
+        {
+          "title": "ShroudForge mods place and remove things again",
+          "text": "ShroudForge mods that place or remove things (for example SpiderHook's grappling hook) work again when Kiln is changing game code for another mod (such as Kiln Auto Loot's bigger stacks).",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
