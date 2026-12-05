@@ -184,12 +184,14 @@ ENUM_DEF = re.compile(r'\b\w+\s*=\s*(\d+)(?![.\w\'])')
 # presence test, as offset 0). The name is the last word(s) of the identifier: ..hud, ..hud_screen(_type), ..screen,
 # ..screen_type, ..ui_state (snake or camel case).
 SCREEN_WORDS = (('hud',), ('hud', 'screen'), ('hud', 'screen', 'type'), ('screen',), ('screen', 'type'), ('ui', 'state'))
-INT = r'(0[xX][0-9a-fA-F]+|\d+)(?:[uU]?[lL]{0,2}|[lL]{1,2}[uU])(?![.\w\'])'  # a whole number, C suffixes allowed (4u)
+INT_SUFFIX = r'(?:[uU]?[lL]{0,2}|[lL]{1,2}[uU])(?![.\w\'])'
+INT = r'(0[xX][0-9a-fA-F]+|\d+)' + INT_SUFFIX  # a whole number, C suffixes allowed (4u)
+SCREEN_NUM = r'(?:0[xX][0-9a-fA-F]+|\d+)' + INT_SUFFIX
 SCREEN_CMP = re.compile(r'(?<!\w)([A-Za-z_]\w*)\s*(==|!=)\s*' + INT)
 SCREEN_CMP_REV = re.compile(r'(?<![\w.])' + INT + r'\s*(==|!=)\s*(?:[A-Za-z_]\w*\s*(?:\.|->)\s*)*([A-Za-z_]\w*)(?![\w(\[]|\s*(?:->|\.|\())')
-NUM_OR = r'(?:not\s+)?' + NUM + r'(?:\s+or\s+(?:not\s+)?' + NUM + r')*'  # C# patterns: `is 1 or 4`, `case 9 or 4:`
+NUM_OR = r'(?:not\s+)?' + SCREEN_NUM + r'(?:\s+or\s+(?:not\s+)?' + SCREEN_NUM + r')*'  # C# patterns: `is 1 or 4`
 SCREEN_IS = re.compile(r'(?<!\w)([A-Za-z_]\w*)\s+is\s+(' + NUM_OR + r')(?![\w.])')
-PATTERN_NUM = re.compile(r'(not\s+)?(' + NUM + r')')
+PATTERN_NUM = re.compile(r'(not\s+)?' + INT)
 SWITCH_STMT = re.compile(r'\bswitch\s*\(\s*(?:\(\s*[\w:]+\s*\)\s*|static_cast<[^<>()]*>\s*\(\s*)?(?:[A-Za-z_]\w*\s*(?:\.|->)\s*)*'
                          r'([A-Za-z_]\w*)\s*\)')
 SWITCH_EXPR = re.compile(r'([A-Za-z_]\w*)\s+switch\b(?!\s*\()')

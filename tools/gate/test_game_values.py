@@ -152,6 +152,16 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.scan('switch (hud) {\n    case 5: return 1;  // kiln-game-value: kiln.types keen::HudScreenType.Map\n'
                                    '    case 6: return 2;\n}\n'), [(3, 'enum', 'hud==6')])
 
+    def test_screen_patterns_with_integer_suffixes(self):
+        self.assertEqual(self.scan('switch (s.hud_screen) {\n'
+                                   '    case 4u: return true;\n'
+                                   '    case 0x16UL: return false;\n}\n'),
+                         [(2, 'enum', 'hud_screen==4'), (3, 'enum', 'hud_screen==0x16')])
+        self.assertEqual(self.line('var open = view.HudScreen is 1u or 4u;'),
+                         [('enum', 'HudScreen==1'), ('enum', 'HudScreen==4')])
+        self.assertEqual(self.scan('var open = view.HudScreen switch { 1u or 4u => true, _ => false };\n', 'x.cs'),
+                         [(1, 'enum', 'HudScreen==1'), (1, 'enum', 'HudScreen==4')])
+
     def test_float_comment_over_a_run(self):
         # backdrop.h: one comment over two constants covers both; widgets_list.cpp: each constant's own comment, not the
         # comments above the earlier ones in the run
