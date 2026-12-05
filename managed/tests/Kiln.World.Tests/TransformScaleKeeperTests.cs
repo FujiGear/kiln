@@ -68,6 +68,35 @@ public sealed class TransformScaleKeeperTests : IDisposable
     }
 
     [Fact]
+    public void An_unobserved_game_scale_does_not_make_an_explicit_scale_of_one_a_reset()
+    {
+        var e = new EntityId(1312);
+        // Build.PlaceProp supplies the requested scale at creation, so it never observes the template's own scale.
+        Assert.True(TransformScaleKeeper.Record(e, before: null, Scale3.One, "scale-mod"));
+        Assert.NotNull(Kept(1312));
+        Assert.Equal(Scale3.One, Kept(1312)!.Scale);
+        Assert.Null(Kept(1312)!.Base);
+        // Later writes must not mistake the explicitly placed scale for the game's original either.
+        Assert.True(TransformScaleKeeper.Record(e, Scale3.One, Scale3.Uniform(2f), "scale-mod"));
+        Assert.Null(Kept(1312)!.Base);
+        Assert.True(TransformScaleKeeper.Record(e, Scale3.Uniform(2f), Scale3.One, "scale-mod"));
+        Assert.Equal(Scale3.One, Kept(1312)!.Scale);
+        ServiceEntityData.RaiseWorldChanged();  // the sidecar value remains when session bookkeeping is cleared
+        Assert.Equal(Scale3.One, Kept(1312)!.Scale);
+    }
+
+    [Fact]
+    public void A_kept_scale_with_an_unknown_base_round_trips_and_an_invalid_known_base_is_refused()
+    {
+        const string json = """{"mod":"scale-mod","scale":{"x":1,"y":1,"z":1},"base":null}""";
+        var saved = TransformScaleKeeper.Parse(json);
+        Assert.NotNull(saved);
+        Assert.Null(saved.Base);
+        Assert.Equal(json, TransformScaleKeeper.Json(saved));
+        Assert.Null(TransformScaleKeeper.Parse(json.Replace("null", "{\"x\":0,\"y\":1,\"z\":1}")));
+    }
+
+    [Fact]
     public void Kilns_own_writes_and_session_only_entities_are_not_kept()
     {
         Assert.False(TransformScaleKeeper.Record(new EntityId(1400), Scale3.One, Scale3.Uniform(3f), modId: null));

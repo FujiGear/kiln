@@ -10,7 +10,8 @@
 // and only while that mod is loaded and lists CurrentTransform under "writes": removing the mod prevents replay on
 // the next load, but does not restore a scale already written in this session (the record stays for reinstall).
 // Setting the scale the entity had before Kiln's first write (its
-// game scale) forgets the record. Guide: docs/kiln/services/world.md "Transform scale".
+// game scale) forgets the record, when that scale is known. A scaled placement never observed it, so its explicit
+// scale is always kept. Guide: docs/kiln/services/world.md "Transform scale".
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -27,11 +28,12 @@ internal static class TransformScaleKeeper
     internal const string Key = "transform-scale";
     private const ulong CheckEverySteps = 25;
 
-    /// <summary>One entity's kept scale: the mod that set it, the scale, and the game's own scale before Kiln's first write.</summary>
+    /// <summary>One entity's kept scale: the mod that set it, the scale, and the game's own scale before Kiln's first write
+    /// (null when unobserved, as with Build.PlaceProp's explicit scale).</summary>
     internal sealed record Saved(
         [property: JsonPropertyName("mod")] string Mod,
         [property: JsonPropertyName("scale")] Scale3 Scale,
-        [property: JsonPropertyName("base")] Scale3 Base);
+        [property: JsonPropertyName("base")] Scale3? Base);
 
     private sealed class Waiting
     {
@@ -55,7 +57,7 @@ internal static class TransformScaleKeeper
         if (json is null) return null;
         try
         {
-            return JsonSerializer.Deserialize<Saved>(json) is { Mod: not null } s && s.Scale.IsValid && s.Base.IsValid ? s : null;
+            return JsonSerializer.Deserialize<Saved>(json) is { Mod: not null } s && s.Scale.IsValid && (s.Base is null || s.Base.Value.IsValid) ? s : null;
         }
         catch (JsonException)
         {
@@ -112,7 +114,8 @@ internal static class TransformScaleKeeper
         }
         if (store is null) return false;
         ToApply.Remove(entity.Value);
-        var baseScale = Parse(store.Get(entity, Scope, Key))?.Base ?? before ?? now;
+        // Preserve an unknown base too: later writes see the placed/replayed scale, not the template's original.
+        var baseScale = Parse(store.Get(entity, Scope, Key)) is { } saved ? saved.Base : before;
         if (now == baseScale)
         {
             Applied.Remove(entity.Value);
@@ -231,7 +234,7 @@ internal static class TransformScaleKeeper
         }
         Backend.Current.Log(0, r.Ok ? LogLevel.Info : LogLevel.Warn,
             $"kiln.world: transform scale of entity {entity} set again after the load for mod '{saved.Mod}': {r.WorldWriteStatus}, " +
-            $"{r.Before?.ToString() ?? "?"} -> {r.Now?.ToString() ?? "?"} (kept {saved.Scale}, game scale {saved.Base}){(r.Ok ? "" : ": " + r.Reason)}");
+            $"{r.Before?.ToString() ?? "?"} -> {r.Now?.ToString() ?? "?"} (kept {saved.Scale}, game scale {saved.Base?.ToString() ?? "?"}){(r.Ok ? "" : ": " + r.Reason)}");
     }
 
     // Right before kiln.saves writes its data: a kept scale that this session wrote follows what the entity has now (the

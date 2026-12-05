@@ -181,6 +181,57 @@ public sealed class BuildPropScaleTests
         Assert.Equal(new Vector3(1.4f), FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
     }
 
+    private sealed class ScaleStore : ServiceEntityData.IStore
+    {
+        private readonly Dictionary<(EntityId, string, string), string> data = new();
+        public bool Set(EntityId entity, string scope, string key, string? json)
+        {
+            if (json is null) data.Remove((entity, scope, key));
+            else data[(entity, scope, key)] = json;
+            return true;
+        }
+        public string? Get(EntityId entity, string scope, string key) => data.GetValueOrDefault((entity, scope, key));
+        public IReadOnlyList<EntityId> Entities(string scope) => [.. data.Keys.Where(k => k.Item2 == scope).Select(k => k.Item1).Distinct()];
+        public IReadOnlyDictionary<string, string> Values(EntityId entity, string scope) =>
+            data.Where(p => p.Key.Item1 == entity && p.Key.Item2 == scope).ToDictionary(p => p.Key.Item3, p => p.Value);
+        public bool Holds(EntityId entity, string scope, string key) => data.ContainsKey((entity, scope, key));
+    }
+
+    [Fact]
+    public void An_absolute_scale_of_one_is_kept_when_the_template_has_a_different_scale()
+    {
+        using var kiln = Start();
+        var previousStore = ServiceEntityData.Store;
+        var store = new ScaleStore();
+        var mod = HostAccess.CreateContext(new ModInfo("scale-mod", "Scale mod", "1.0.0", AppContext.BaseDirectory), 93180, AppContext.BaseDirectory);
+        ServiceEntityData.Store = store;
+        try
+        {
+            var prop = kiln.Run(() =>
+            {
+                var previousMod = HostAccess.Current;
+                HostAccess.Current = mod;
+                try { return Build.PlaceProp(TemplateAt(1.4f), At, options: new BuildOptions { Scale = 1f, Journal = false }); }
+                finally { HostAccess.Current = previousMod; }
+            });
+            Assert.Equal(Vector3.One, FakeBuildTable.ScaleOf(prop));
+            var json = store.Get(prop, "kiln:world", "transform-scale");
+            Assert.NotNull(json);
+            using var saved = System.Text.Json.JsonDocument.Parse(json);
+            Assert.Equal("scale-mod", saved.RootElement.GetProperty("mod").GetString());
+            Assert.Equal(1f, saved.RootElement.GetProperty("scale").GetProperty("x").GetSingle());
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, saved.RootElement.GetProperty("base").ValueKind);
+            ServiceEntityData.RaiseWorldChanged();
+            Assert.Equal(json, store.Get(prop, "kiln:world", "transform-scale"));
+        }
+        finally
+        {
+            ServiceEntityData.RaiseWorldChanged();
+            ServiceEntityData.Store = previousStore;
+            mod.Retire();
+        }
+    }
+
     [Fact]
     public void A_scaled_placement_is_kept_for_the_next_start_only_in_a_mods_name()
     {

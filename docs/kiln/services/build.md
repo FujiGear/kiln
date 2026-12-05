@@ -381,8 +381,11 @@ and above 0, else `ArgumentOutOfRangeException` and nothing is placed. Kiln sets
   uniform (`World.SetTransformScale` can set one), or one other than the template's own while `build.prop_scale` is off.
   When the template's own cannot be read (`kiln.gamedata` off), the scale is put back as it was, which needs
   `build.prop_scale`.
-- **After a restart.** The game's save keeps no scale: a scaled prop loads at its template's own. Kiln keeps a value
-  beside the save for the mod that placed it (with no mod context, as Kiln's own `/build`, for this session only), as `World.SetTransformScale` does ([world.md](world.md#transform-scale):
+- **After a restart.** The game's save keeps no scale: a scaled prop loads at its template's own. Kiln keeps every explicit
+  placement scale, including `1f` when the template's own is different: the template's original scale was not observed at
+  placement, so Kiln does not assume it was 1 or discard the record when a later write returns to 1. This fixes the scale-of-1
+  restart issue listed in 0.2.0-dev.32.17. The value is kept beside the save for the mod that placed it
+  (with no mod context, as Kiln's own `/build`, for this session only), as `World.SetTransformScale` does ([world.md](world.md#transform-scale):
   same record, same matching by template and position, same limits), and sets it again once the world has loaded,
   while that mod is loaded and lists `CurrentTransform` under `"writes"` in its kiln.mod.json (add it by hand: Kiln.Sdk
   adds it only for `World.SetTransformScale` calls). **After a restart the prop is drawn at its scale, but it collides
