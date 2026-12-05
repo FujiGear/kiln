@@ -57,6 +57,9 @@ public sealed unsafe class VfxSlotTests : FakeTableTest
 
     public VfxSlotTests()
     {
+        // Warnings are process-wide in a game; each fake backend needs a fresh process's warning state.
+        (typeof(VfxCore).GetField("WarnedAttachments", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            ?.GetValue(null) as System.Collections.IDictionary)?.Clear();
         _plays = 0;
         var t = Alloc<VfxNative.Table>();
         t->Header = new ServiceHeader { Size = (uint)sizeof(VfxNative.Table), Version = 1 };
@@ -87,6 +90,53 @@ public sealed unsafe class VfxSlotTests : FakeTableTest
         Assert.True(h.IsNone);
         Assert.Equal(0, _plays);
         Assert.Contains(Backend.Lines, l => l.Contains("keen::AttachmentSlot.Head", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Repeated_attachment_refusals_warn_once_per_distinct_reason()
+    {
+        Reflect(("Root", 0));
+        var vfx = Guid.NewGuid();
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.True(VfxCore.PlayLocal(vfx, VfxNative.On, default, null, 1, new EntityId(7), Slot.Head, default, -1, null).IsNone);
+            Assert.True(VfxCore.PlayLocal(vfx, VfxNative.On, default, null, 1, new EntityId(7), Slot.Chest, default, -1, null).IsNone);
+        }
+        Assert.Equal(0, _plays);
+        var warnings = Backend.Lines.Where(l => l.Contains("VFX attachment refused:", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, warnings.Length);
+        Assert.Single(warnings, l => l.Contains("keen::AttachmentSlot.Head", StringComparison.Ordinal));
+        Assert.Single(warnings, l => l.Contains("keen::AttachmentSlot.Chest", StringComparison.Ordinal));
+        Assert.False(VfxCore.PlayLocal(vfx, VfxNative.On, default, null, 1, new EntityId(7), Slot.Root, default, -1, null).IsNone);
+        Assert.False(VfxCore.PlayLocal(vfx, VfxNative.At, default, null, 1, EntityId.None, Slot.Root, default, 0, null).IsNone);
+        Assert.Equal(2, _plays);
+    }
+
+    [Fact]
+    public void A_different_refusal_reason_for_the_same_slot_gets_its_own_warning()
+    {
+        Reflect(("Head", -1));
+        for (var i = 0; i < 3; i++)
+            Assert.True(VfxCore.PlayLocal(Guid.NewGuid(), VfxNative.On, default, null, 1, new EntityId(7), Slot.Head, default, -1, null).IsNone);
+        Reflect(("Root", 0));
+        for (var i = 0; i < 3; i++)
+            Assert.True(VfxCore.PlayLocal(Guid.NewGuid(), VfxNative.On, default, null, 1, new EntityId(7), Slot.Head, default, -1, null).IsNone);
+        var warnings = Backend.Lines.Where(l => l.Contains("VFX attachment refused:", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, warnings.Length);
+        Assert.Single(warnings, l => l.Contains("out-of-range", StringComparison.Ordinal));
+        Assert.Single(warnings, l => l.Contains("has no", StringComparison.Ordinal));
+        Assert.Equal(0, _plays);
+    }
+
+    [Fact]
+    public void Concurrent_attachment_refusals_warn_once()
+    {
+        Reflect(("Root", 0));
+        Assert.False(VfxSlots.TryNative(Slot.Head, out _, out _));  // warm the immutable map before concurrent reads
+        Parallel.For(0, 32, _ =>
+            Assert.True(VfxCore.PlayLocal(Guid.NewGuid(), VfxNative.On, default, null, 1, new EntityId(7), Slot.Head, default, -1, null).IsNone));
+        Assert.Single(Backend.Lines, l => l.Contains("VFX attachment refused:", StringComparison.Ordinal));
+        Assert.Equal(0, _plays);
     }
 
     [Theory]

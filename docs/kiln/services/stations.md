@@ -707,7 +707,9 @@ Not covered (the game's own, unchanged): props, undo and dismantle refunds, terr
 vanilla client's menu and cursor (they show the bag and the base; its game does not send a placement only links cover). Cross-Base Storage's
 `inventory_first` option (bag before chests) has no Kiln equivalent: Kiln keeps the game's order.
 
-Needs `crafting.build_sources` on the server or host. Where another module patched the code it relies on (the cursor's
+Needs `crafting.build_sources` on the server or host. A native fault while reading the linked-source player's record
+reports this capability as unavailable with reason `Faulted`; an absent player record alone does not.
+Where another module patched the code it relies on (the cursor's
 stock-count call, the stock count itself, as Cross-Base Storage's build check does, or ApplyMaterials), Kiln stands the
 building half down with one kiln.log line naming the function, the first foreign byte and its module, and leaves that
 module's behaviour alone; crafting, fills and locks from the same links keep working. kiln.log: `build: a link opted in
