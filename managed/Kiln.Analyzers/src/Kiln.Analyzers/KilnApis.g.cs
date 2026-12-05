@@ -874,7 +874,7 @@ internal static partial class KilnApis
         "M:Kiln.Spawn.TryEntity(System.Guid,Kiln.WorldPosition,System.Single,Kiln.SpawnOptions)", // Spawn.TryEntity(Guid, WorldPosition, float, SpawnOptions?): via Spawn.RequireTickThread(string)
         "M:Kiln.Spawn.TryEntity(System.String,Kiln.WorldPosition,System.Single,Kiln.SpawnOptions)", // Spawn.TryEntity(string, WorldPosition, float, SpawnOptions?): via Spawn.RequireTickThread(string)
         "M:Kiln.Spawn.TryItem(Kiln.ItemId,System.Int32,Kiln.WorldPosition,System.Int32,Kiln.SpawnOptions)", // Spawn.TryItem(ItemId, int, WorldPosition, int, SpawnOptions?): via Spawn.RequireTickThread(string)
-        "M:Kiln.Spawn.get_EntityCount", // Spawn.EntityCount.get: via Spawn.FindCore(Guid, string?, WorldPosition?, double, int, out int)
+        "M:Kiln.Spawn.get_EntityCount", // Spawn.EntityCount.get: via Spawn.FindCore(Guid, string?, WorldPosition?, double, int, out nuint)
         "M:Kiln.Spire.TopReachedBy(Kiln.Player)", // Spire.TopReachedBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Spire.UnlockedFor(Kiln.Player)", // Spire.UnlockedFor(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Spire.get_BeaconLit", // Spire.BeaconLit.get: via ProgressFact.Holds(EntityId)

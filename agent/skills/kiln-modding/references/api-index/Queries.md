@@ -47,8 +47,8 @@ enum: Origin
 - `const MaxEntities = 4096 -> int` — The most entities an overlap returns.
 - `const MaxPathDistance = 200 -> double` — The farthest apart `From` and `To` of a path request may be, in metres.
 - `const MaxRayLength = 256 -> double` — The longest ray, in metres.
-- `const MaxWaterPoints = 1024 -> int` `0.2.42` — The most points `Queries.WaterArea` reads.
-- `const MaxWaterRise = 16 -> double` `0.2.42` — The most a water question looks up from its point, in metres.
+- `const MaxWaterPoints = 1024 -> int` `0.2.42` — The former water grid point limit, no longer enforced.
+- `const MaxWaterRise = 16 -> double` `0.2.42` — The former water rise limit, no longer enforced.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.
 - `static VoxelLineOfSight(EntityId from, EntityId to, VoxelSightOptions? options = null) -> VoxelSightResult` — Whether voxels stand between two entities: a voxel ray from one's position to the other's, each with its offset...

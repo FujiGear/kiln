@@ -758,8 +758,8 @@
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:39-50",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:360",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:365",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:596",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:403"
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:595",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:402"
       ],
       "confidence": "checked",
       "note": "server side (a joined game reports wrong-side, no server world pending); the record is kiln.saves' entity data (scope kiln:lootchests, strict identity) and the chest is known by kiln.spawn's template and place. No game value of its own: every write is another service's API."
@@ -802,9 +802,9 @@
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:384",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:349",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:353",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:491",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:446-464",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:657"
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:490",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:445-463",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:656"
       ],
       "confidence": "checked",
       "note": "the press comes back as kiln.gameplay's InteractEvent or LootEvent, canceled with DeniedByObject naming the lock's protection (gameplay.intercept); the hint goes through Notices (ui.notices, game chat without Kiln), an optional path that is not an input."

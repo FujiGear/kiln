@@ -4,7 +4,7 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/queries.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61": "internal const string",
-    "managed/services/Kiln.Queries/DoorSight.cs:72-185": "internal static Answer",
+    "managed/services/Kiln.Queries/DoorSight.cs:71-184": "internal static Answer",
     "managed/services/Kiln.Queries/Doors.cs:125-138": "private static (DoorLayout",
     "managed/services/Kiln.Queries/Doors.cs:161-181": "internal static string?",
     "managed/services/Kiln.Queries/Paths.cs:50-61": "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.reachability",

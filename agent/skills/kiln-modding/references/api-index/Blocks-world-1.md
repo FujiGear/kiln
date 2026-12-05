@@ -421,7 +421,7 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 ## LootChestFilledEvent `0.2.44` — A loot chest's fill went in.
 - `Chest { get; } -> EntityId` — The chest.
 - `Fills { get; } -> int` — The chest's fills so far, this one included.
-- `Lost { get; } -> int` — How many items did not fit.
+- `Lost { get; } -> int` — How many items did not fit, saturated at Int32.MaxValue.
 - `Stacks { get; } -> IReadOnlyList<LootStack>` — The stacks the fill gave (by the game's item names), as rolled.
 
 ## LootChestInfo `0.2.44` — A loot chest as Kiln keeps it: its policy and where it stands.
@@ -444,7 +444,7 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 
 ## LootChestLock `0.2.44` — A loot chest's lock: the item and amount a player pays to open it.
 - `Amount { get; init; } -> int` — How many it takes per unlock, 1..65535: all of them in one take, or none.
-- `Hint { get; init; } -> string?` — What a player whose press it refuses is told (up to 200 characters).
+- `Hint { get; init; } -> string?` — What a player whose press it refuses is told (without a Kiln-side length limit).
 - `Item { get; init; } -> ItemId` — The item the lock takes (a key, a lockpick, any item).
 - `Mode { get; init; } -> LootChestLockMode` — Once open, open for good; or locked again whenever the chest is refilled.
 
@@ -452,14 +452,14 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 enum: OneShot, Repeating
 
 ## LootChestPolicy `0.2.44` — What a loot chest holds, when it fills again, and its lock.
-- `Entries { get; init; } -> IReadOnlyList<LootChestEntry>?` — The loot, written here: up to 256 entries, rolled as a loot table's are (`LootChestPolicy.Rolls`...
+- `Entries { get; init; } -> IReadOnlyList<LootChestEntry>?` — The loot, written here: entries, rolled as a loot table's are (`LootChestPolicy.Rolls`, `LootChestPolicy.Pick`).
 - `GearLevel { get; init; } -> int` — The level gear is given at, 1..255; 0: the item's own lowest.
 - `Lock { get; init; } -> LootChestLock?` — The lock, or null for none.
 - `MaxRarity { get; init; } -> ItemRarity?` — The rarest rarity gear comes out at: each piece of gear in a fill gets a rarity drawn evenly from Common up to this one.
 - `Pick { get; init; } -> LootPick` — With `LootChestPolicy.Entries`: what one roll does (every entry its own chance, or one by weight).
-- `RefillSeconds { get; init; } -> int` — Seconds from the moment the chest is seen empty to its next fill, up to 30 days (2592000); 0: it is filled once and...
-- `Rolls { get; init; } -> int` — With `LootChestPolicy.Entries`: how many times they roll, 1..64.
-- `Slots { get; init; } -> int` — At most this many stacks go in per fill, picked at random from what rolled (0: all of them, 0..120).
+- `RefillSeconds { get; init; } -> int` — Seconds from the moment the chest is seen empty to its next fill, nonnegative; 0: it is filled once and never again.
+- `Rolls { get; init; } -> int` — With `LootChestPolicy.Entries`: how many times they roll, at least 1.
+- `Slots { get; init; } -> int` — At most this many stacks go in per fill, picked at random from what rolled (0: all of them).
 - `Table { get; init; } -> string?` — The loot, as a loot table block of a mod: `"mod:name"` (a `LootTableHandle`'s `ToString()`).
 
 ## LootChestRefusedEvent `0.2.44` — A loot chest's lock refused a player's press: they hold too few of its item, or the take found too few.

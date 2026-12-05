@@ -388,7 +388,7 @@ enum: Added, Removed, Faulted
 ## UiValuesResetReason `0.2.3` — Why the published values were forgotten at once.
 enum: World, Capability, Registry
 
-## UiWheel — A radial wheel in the middle of the screen: 1 to 64 entries, 8 per page (the mouse wheel turns the page).
+## UiWheel — A radial wheel in the middle of the screen: one or more entries, 8 per page (the mouse wheel turns the page).
 - `static Available { get; } -> bool` — The wheel exists in this process (a game client whose kiln.ui has it).
 - `const Cancelled = -1 -> int` — The result of a wheel that was cancelled or closed.
 - `Close() -> void` — Ends the wheel without a pick: `UiWheel.Result` completes with `UiWheel.Cancelled` and the result callback does not run.
@@ -401,7 +401,7 @@ enum: World, Capability, Registry
 - `static IsAnyOpen { get; } -> bool` — Some wheel (any mod's) is open now.
 - `IsOpen { get; } -> bool` — The wheel is still showing.
 - `static IsValidHoldKey(uint vk) -> bool` — A hold key is 0 or a keyboard key's generic virtual-key code (no mouse buttons, no VK_LSHIFT-style codes).
-- `const MaxEntries = 64 -> int` — The most entries a wheel takes.
+- `const MaxEntries = 64 -> int` — The former entry-count limit, no longer enforced.
 - `static PageCount(int entries) -> int` — How many pages `entries` entries make (8 per page).
 - `const PageEntries = 8 -> int` — How many entries a page of the wheel shows.
 - `Result { get; } -> Task<int>` — Completes with the index of the chosen entry, or `UiWheel.Cancelled` when the player cancelled or the wheel was...

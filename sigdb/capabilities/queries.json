@@ -139,7 +139,7 @@
         "managed/services/Kiln.Queries/QueriesCapabilities.cs:51-56",
         "managed/services/Kiln.Queries/Doors.cs:125-138",
         "managed/services/Kiln.Queries/Doors.cs:161-181",
-        "managed/services/Kiln.Queries/DoorSight.cs:72-185",
+        "managed/services/Kiln.Queries/DoorSight.cs:71-184",
         "managed/services/Kiln.Queries/Queries.cs:79-92"
       ],
       "confidence": "checked",
