@@ -374,18 +374,18 @@ void describe_layers(const char* kind, const std::string& text) {
          kind, text.empty() ? "none" : text.c_str());
 }
 
-// Before the first GPU allocations, then before each large ImGui texture/buffer allocation. The estimate includes a
-// new RGBA texture's staging copy; driver alignment is not predictable, so allocation errors still must unwind safely.
-bool overlay_budget(uint64_t bytes) {
+// Before each large ImGui memory allocation, using its actual requirements and selected memory type. In particular,
+// a host-visible staging/draw buffer must not be charged to an unrelated device-local heap.
+bool overlay_budget(uint64_t bytes, uint32_t memory_type) {
     if (!g_dev || !g_dev->memory_budget) return true;
     VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
     VkPhysicalDeviceMemoryProperties2 memory{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
     memory.pNext = &budget;
     g_dev->memory_budget(g_dev->physical, &memory);
-    const VkDeviceSize available = vkmem::headroom(memory.memoryProperties, budget);
+    const VkDeviceSize available = vkmem::headroom(memory.memoryProperties, budget, memory_type);
     if (bytes <= available) return true;
     return fail(KILN_LOG_WARN, "not enough graphics memory for the overlay",
-                "the overlay needs about %llu bytes for its next allocation(s), but Vulkan's memory budget has only %llu bytes free on a device-local heap; no allocation or GPU work was attempted",
+                "the overlay needs %llu bytes for its next memory allocation, but Vulkan's budget has only %llu bytes free on its selected heap; that allocation and further GPU work were not attempted",
                 static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(available));
 }
 
@@ -719,7 +719,6 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     }
     g_dev = &d;
     vkmem::check_budget = &overlay_budget;
-    if (!d.imgui_vk && !overlay_budget(1)) return false; // no room at all: do not even start the resource chain
     static bool logged_steps = false;
     const bool steps = !logged_steps;
     logged_steps = true;

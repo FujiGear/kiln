@@ -520,9 +520,6 @@ static void CreateOrResizeBuffer(VkBuffer& buffer, VkDeviceMemory& buffer_memory
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
     ImGui_ImplVulkan_InitInfo* v = &bd->VulkanInitInfo;
     VkResult err;
-#ifdef IMGUI_IMPL_VULKAN_MEMORY_CHECK
-    IMGUI_IMPL_VULKAN_MEMORY_CHECK(IM_MAX(v->MinAllocationSize, new_size));
-#endif
     if (buffer != VK_NULL_HANDLE)
         vkDestroyBuffer(v->Device, buffer, v->Allocator);
     if (buffer_memory != VK_NULL_HANDLE)
@@ -554,6 +551,9 @@ static void CreateOrResizeBuffer(VkBuffer& buffer, VkDeviceMemory& buffer_memory
     alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     alloc_info.allocationSize = req.size;
     alloc_info.memoryTypeIndex = ImGui_ImplVulkan_MemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, req.memoryTypeBits);
+#ifdef IMGUI_IMPL_VULKAN_MEMORY_CHECK
+    IMGUI_IMPL_VULKAN_MEMORY_CHECK(alloc_info.allocationSize, alloc_info.memoryTypeIndex);
+#endif
     err = vkAllocateMemory(v->Device, &alloc_info, v->Allocator, &buffer_memory);
     if (err < 0) buffer_memory = VK_NULL_HANDLE; // a failed output is not an owned resource
     check_vk_result(err);
@@ -828,16 +828,6 @@ void ImGui_ImplVulkan_UpdateTexture(ImTextureData* tex)
         if (creating && !upload_in_flight && tex->BackendUserData)
             ImGui_ImplVulkan_DestroyTexture(tex);
     }};
-#ifdef IMGUI_IMPL_VULKAN_MEMORY_CHECK
-    if (creating || tex->Status == ImTextureStatus_WantUpdates)
-    {
-        // RGBA image plus host-visible staging, before either allocation. Dimensions/glyph sets vary by language.
-        const uint64_t image_bytes = (uint64_t)tex->Width * (uint64_t)tex->Height * tex->BytesPerPixel;
-        const uint64_t upload_bytes = creating ? image_bytes : (uint64_t)tex->UpdateRect.w * tex->UpdateRect.h * tex->BytesPerPixel;
-        const uint64_t staging_bytes = AlignBufferSize(upload_bytes, bd->NonCoherentAtomSize);
-        IMGUI_IMPL_VULKAN_MEMORY_CHECK((creating ? IM_MAX(v->MinAllocationSize, image_bytes) : 0) + IM_MAX(v->MinAllocationSize, staging_bytes));
-    }
-#endif
 
     if (tex->Status == ImTextureStatus_WantCreate)
     {
@@ -873,6 +863,9 @@ void ImGui_ImplVulkan_UpdateTexture(ImTextureData* tex)
             alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
             alloc_info.allocationSize = IM_MAX(v->MinAllocationSize, req.size);
             alloc_info.memoryTypeIndex = ImGui_ImplVulkan_MemoryType(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, req.memoryTypeBits);
+#ifdef IMGUI_IMPL_VULKAN_MEMORY_CHECK
+            IMGUI_IMPL_VULKAN_MEMORY_CHECK(alloc_info.allocationSize, alloc_info.memoryTypeIndex);
+#endif
             err = vkAllocateMemory(v->Device, &alloc_info, v->Allocator, &backend_tex->Memory);
             if (err < 0) backend_tex->Memory = VK_NULL_HANDLE; // a failed output is not an owned resource
             check_vk_result(err);
@@ -945,6 +938,9 @@ void ImGui_ImplVulkan_UpdateTexture(ImTextureData* tex)
             alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
             alloc_info.allocationSize = IM_MAX(v->MinAllocationSize, req.size);
             alloc_info.memoryTypeIndex = ImGui_ImplVulkan_MemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, req.memoryTypeBits);
+#ifdef IMGUI_IMPL_VULKAN_MEMORY_CHECK
+            IMGUI_IMPL_VULKAN_MEMORY_CHECK(alloc_info.allocationSize, alloc_info.memoryTypeIndex);
+#endif
             err = vkAllocateMemory(v->Device, &alloc_info, v->Allocator, &upload_buffer_memory);
             if (err < 0) upload_buffer_memory = VK_NULL_HANDLE; // a failed output is not an owned resource
             check_vk_result(err);

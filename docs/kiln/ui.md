@@ -2177,11 +2177,12 @@ go at once, so key bindings see no typing and Escape reaches the game), the Mods
 drawing is off: <reason>", `Ui.Status.Error` carries the same text, and the drawing
 capability rows (`ui.windows`, `ui.draw`, `ui.menu_page`, `render.draw`, `kiln.screen`) turn unavailable with it.
 
-When `VK_EXT_memory_budget` and Vulkan's memory-properties query are available, Kiln checks the free device-local
-budget before its first resources and before large font/image or draw-buffer allocations. A new texture's estimate
-includes its RGBA pixels and staging copy; sizes depend on the fonts, language and images in that frame. If the budget
-is too small, drawing turns off with the needed/free byte counts in kiln.log before starting those allocations. Budget
-readings can change and driver alignment can add to the estimate, so allocation failures are still handled the same way.
+When `VK_EXT_memory_budget` and Vulkan's memory-properties query are available, Kiln checks the selected heap's free
+budget before each large font/image, staging or draw-buffer memory allocation, using the driver's size and memory-type
+requirements. Host-visible staging and draw buffers are not charged to unrelated VRAM on discrete GPUs; on integrated
+GPUs they may share the image's heap. If a reported budget is too small, drawing turns off with the needed/free byte
+counts in kiln.log before that memory allocation. Missing or zero budget data does not disable drawing. Readings can
+change, so allocation failures are still handled the same way.
 Once per start kiln.log also names the GPU and device-local memory size, and the layer names seen in the game's Vulkan
 create infos. Implicit or other loaded layers not exposed in those infos are reported as unknown, not assumed absent.
 

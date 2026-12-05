@@ -55,11 +55,13 @@ void VKAPI_CALL properties(VkPhysicalDevice, VkPhysicalDeviceProperties* p) {
     called(); *p = {}; p->limits.nonCoherentAtomSize = 64;
 }
 void VKAPI_CALL memory_properties(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties* p) {
-    called(); *p = {}; p->memoryTypeCount = 1;
-    p->memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    called(); *p = {}; p->memoryTypeCount = 2;
+    p->memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    p->memoryTypes[1].propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    p->memoryTypes[1].heapIndex = 1;
 }
 template<class H> void VKAPI_CALL requirements(VkDevice, H, VkMemoryRequirements* r) {
-    called(); *r = {4096, 64, 1};
+    called(); *r = {4096, 64, 3};
 }
 VkResult VKAPI_CALL memory(VkDevice, const VkMemoryAllocateInfo* i, const VkAllocationCallbacks*, VkDeviceMemory* out) {
     const VkResult r = result();
@@ -227,7 +229,7 @@ void successful_upload() {
     check(tex.Status == ImTextureStatus_OK && tex.TexID != ImTextureID_Invalid, "successful upload still publishes its texture");
     check(live.size() == before + 3, "successful staging buffer/memory freed, image/memory/view kept");
     tex.UpdateRect = {0, 0, 2, 2}; tex.SetStatus(ImTextureStatus_WantUpdates);
-    kui::vkmem::check_budget = +[](uint64_t bytes) { check(bytes == 64, "glyph-update preflight uses its aligned staging region, not the entire atlas"); return true; };
+    kui::vkmem::check_budget = +[](uint64_t bytes, uint32_t type) { check(bytes == 4096 && type == 1, "glyph-update preflight checks staging requirements on the host heap"); return true; };
     ImGui_ImplVulkan_UpdateTexture(&tex);
     kui::vkmem::check_budget = nullptr;
     check(tex.Status == ImTextureStatus_OK && live.size() == before + 3, "incremental glyph upload preserves texture ownership");
@@ -240,35 +242,62 @@ void successful_upload() {
         check(!threw, "success and positive results do not disable drawing");
     }
 }
+void budget_allocation_requests() {
+    start();
+    ImTextureData tex; tex.Create(ImTextureFormat_RGBA32, 16, 16);
+    using Request = std::pair<uint64_t, uint32_t>;
+    std::vector<Request> requests;
+    static std::vector<Request>* seen;
+    seen = &requests;
+    kui::vkmem::check_budget = +[](uint64_t bytes, uint32_t type) { seen->emplace_back(bytes, type); return true; };
+    ImGui_ImplVulkan_UpdateTexture(&tex);
+    check(requests == std::vector<Request>{{4096, 0}, {4096, 1}}, "preflight checks image and staging requirements on their own heaps");
+    requests.clear();
+    ImDrawData dd; dd.DisplaySize = {1280, 720}; dd.FramebufferScale = {1, 1};
+    dd.TotalVtxCount = dd.TotalIdxCount = 3;
+    ImGui_ImplVulkan_RenderDrawData(&dd, reinterpret_cast<VkCommandBuffer>(uintptr_t{10}));
+    check(requests == std::vector<Request>{{4096, 1}, {4096, 1}}, "draw-buffer preflight uses host heap requirements, not VRAM");
+    kui::vkmem::check_budget = nullptr;
+    ImGui_ImplVulkan_DestroyTexture(&tex);
+    tex.DestroyPixels(); finish();
+}
 void budget_tests() {
     using namespace kui::vkmem;
     VkPhysicalDeviceMemoryProperties p{};
-    p.memoryHeapCount = 2;
+    p.memoryHeapCount = p.memoryTypeCount = 2;
+    p.memoryTypes[0].heapIndex = 0; p.memoryTypes[1].heapIndex = 1;
     p.memoryHeaps[0] = {4096, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
-    p.memoryHeaps[1] = {8192, 0}; // system memory is not spare VRAM
+    p.memoryHeaps[1] = {8192, 0}; // staging/draw buffers can use this host heap, but images cannot borrow it
     VkPhysicalDeviceMemoryBudgetPropertiesEXT b{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
     b.heapBudget[0] = 1024; b.heapUsage[0] = 1024;
     b.heapBudget[1] = 8192;
     check(local_size(p) == 4096, "VRAM log counts only device-local heaps");
-    check(headroom(p, b) == 0, "exhausted local budget cannot borrow an unrelated host heap");
+    check(headroom(p, b, 0) == 0, "exhausted image heap cannot borrow an unrelated host heap");
+    check(headroom(p, b, 1) == 8192, "host staging/draw allocations are not refused for exhausted VRAM");
     b.heapUsage[0] = 2048;
-    check(headroom(p, b) == 0, "usage over budget does not wrap around");
+    check(headroom(p, b, 0) == 0, "usage over budget does not wrap around");
     b.heapUsage[0] = 512;
-    check(headroom(p, b) == 512, "remaining budget read correctly");
+    check(headroom(p, b, 0) == 512, "remaining budget read correctly");
     p.memoryHeaps[1].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
-    check(headroom(p, b) == 8192, "a second local heap with room is not refused");
+    check(headroom(p, b, 0) == 512, "a second local heap cannot hide exhaustion of the selected heap");
+    b.heapBudget[0] = 0;
+    check(headroom(p, b, 0) == UINT64_MAX, "unreported zero budget cannot disable a normal machine");
+    check(headroom(p, b, UINT32_MAX) == UINT64_MAX, "unknown memory type leaves allocation failure authoritative");
+    // UMA: image, staging and draw buffers all select the same device-local/host-visible heap.
+    p.memoryTypes[1].heapIndex = 0; b.heapBudget[0] = 4096; b.heapUsage[0] = 2048;
+    check(headroom(p, b, 0) == 2048 && headroom(p, b, 1) == 2048, "UMA allocations check the shared heap");
     start();
     ImTextureData tex; tex.Create(ImTextureFormat_RGBA32, 16, 16);
     reset(0);
-    check_budget = +[](uint64_t bytes) { check(bytes == 2048, "preflight includes RGBA image and staging before either allocation"); return false; };
+    check_budget = +[](uint64_t bytes, uint32_t type) { check(bytes == 4096 && type == 0, "preflight uses actual image requirements before allocating memory"); return false; };
     bool caught = false;
     try { ImGui_ImplVulkan_UpdateTexture(&tex); } catch (VkResult r) { caught = r == VK_ERROR_OUT_OF_DEVICE_MEMORY; }
     check(caught && failed, "budget refusal cleanly turns off the operation");
-    check(allocations == 0 && after_failure == 0, "budget refusal performs no allocation or follow-on driver call");
+    check(allocations == 1 && after_failure == 0, "budget refusal creates only the image handle, no memory or follow-on driver work");
     check(tex.BackendUserData == nullptr, "budget refusal creates no partial texture");
     check_budget = nullptr;
     tex.DestroyPixels(); finish();
-    check(allow(UINT64_MAX), "missing budget extension leaves normal allocation checks in control");
+    check(allow(UINT64_MAX, 0), "missing budget extension leaves normal allocation checks in control");
 }
 void external_failure() {
     struct Ops final : kui::vkext::Ops {
@@ -302,7 +331,7 @@ void external_failure() {
 }
 } // namespace
 int main() {
-    successful_upload(); budget_tests(); external_failure(); draw_buffer_failure();
+    successful_upload(); budget_allocation_requests(); budget_tests(); external_failure(); draw_buffer_failure();
     for (VkResult r : {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_VALIDATION_FAILED_EXT, VK_ERROR_DEVICE_LOST, VK_ERROR_UNKNOWN}) {
         injected_result = r; texture_failure(2);
     }
