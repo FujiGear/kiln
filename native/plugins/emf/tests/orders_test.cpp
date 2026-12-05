@@ -291,6 +291,20 @@ static FakeLease* lease_of(KilnEntity e, uint32_t role) {
     return nullptr;
 }
 
+// Building-only wall checks for v49 EMF_MOVE_CLEAR. An unreadable line is never clear.
+static KilnResult wall_rc = KILN_ERR_NOT_FOUND;
+static uint32_t wall_refusal = KILN_BUILD_BLOCK_NONE;
+static int wall_checks = 0;
+static KilnVec3 wall_from{}, wall_to{};
+static KilnResult KILN_CALL find_wall(KilnVec3 from, KilnVec3 to, uint32_t flags, KilnBuildBlockInfo* out) {
+    CHECK(flags == 0 && out->size == sizeof *out);
+    ++wall_checks;
+    wall_from = from;
+    wall_to = to;
+    out->refusal = wall_refusal;
+    return wall_rc;
+}
+
 // ------------------------------------------------------------------------------------------- the core ---------------
 static bool tick_thread = true;
 static uintptr_t server_ptr = 0x1000, client_ptr = 0x2000;
@@ -647,7 +661,7 @@ int main(int argc, char** argv) {
     CHECK(move_why(move_req(wolf, 1, 0, 0, EMF_MOVE_ALLIES | EMF_MOVE_PEACEFUL_ALL)) ==
           "EMF_MOVE_PEACEFUL_ALL is not available on Kiln yet (no fight is cleared on the way)");
     CHECK(move_why(move_req(wolf, 1, 0, 0, EMF_MOVE_ALLIES | EMF_MOVE_CLEAR)) ==
-          "EMF_MOVE_CLEAR is not available on Kiln yet (no wall check at a point)");
+          "EMF_MOVE_CLEAR: EMF cannot look for walls on this game build");
     CHECK(move_why(move_req(wolf, 0, 0, 0, EMF_MOVE_ALLIES)) == "1 to 16 points");
     CHECK(move_why(move_req(wolf, 17, 0, 0, EMF_MOVE_ALLIES)) == "1 to 16 points");
     {
@@ -936,6 +950,61 @@ int main(int argc, char** argv) {
         CHECK(ids.size() == 256 - 0u);
         for (uint32_t id : ids) CHECK(t.enemy_order_cancel(id));
         step();
+    }
+
+    // ------------------------------------------------------------------------------- v49 clear arrival ------------
+    {
+        KilnBuildApi build{};
+        build.header.size = sizeof build;
+        build.find_wall = &find_wall;
+        S.build = &build;
+        for (const uint32_t size : {v26::kMoveOrderV40Size, uint32_t{sizeof(EmfMoveOrder)}}) {
+            const uint32_t mover = creature(100, 100);
+            pts[0] = EmfPathPoint{130, 10, 100, 0};
+            EmfMoveOrder req = move_req(mover, 1, 0, 0, EMF_MOVE_CLEAR);
+            req.size = size;
+            req.stuck_seconds = 2;
+            auto bytes = std::make_unique<uint8_t[]>(size);
+            std::memcpy(bytes.get(), &req, size);
+            const uint32_t id = t.enemy_move(W(), reinterpret_cast<EmfMoveOrder*>(bytes.get()), &move_cb, nullptr);
+            CHECK(id != 0);
+            if (!id) continue;  // the old refusal fails above, without hiding the rest of the suite
+            done.clear();
+            wall_checks = 0;
+            step();
+            CHECK(wall_checks == 0);  // only a candidate arrival needs a wall read
+            ents[mover].pos.x = 129;
+            wall_rc = KILN_OK;  // a building lies between the feet+1 m endpoints
+            step();
+            CHECK(t.enemy_moving(W(), mover) == id && done.empty());
+            CHECK(wall_checks == 1 && wall_from.x == 129 && wall_to.x == 130 && wall_from.y == 11 && wall_to.y == 11);
+            wall_rc = KILN_ERR_NOT_FOUND;
+            wall_refusal = KILN_BUILD_BLOCK_NOT_LOADED;
+            step();
+            CHECK(t.enemy_moving(W(), mover) == id && done.empty());  // failed read is not a clear line
+            wall_refusal = KILN_BUILD_BLOCK_NONE;
+            wall_rc = KILN_ERR_UNAVAILABLE;
+            step();
+            CHECK(t.enemy_moving(W(), mover) == id && done.empty());
+            wall_rc = KILN_ERR_NOT_FOUND;
+            step();
+            CHECK(done.size() == 1 && done[0].id == id && done[0].status == EMF_MOVE_ARRIVED);
+            CHECK(t.enemy_moving(W(), mover) == 0);
+        }
+        // A wall never becoming clear follows the ordinary stuck deadline, not a false ARRIVED.
+        const uint32_t mover = creature(100, 100);
+        pts[0] = EmfPathPoint{101, 10, 100, 0};
+        EmfMoveOrder req = move_req(mover, 1, 0, 0, EMF_MOVE_CLEAR);
+        req.stuck_seconds = 2;
+        done.clear();
+        wall_rc = KILN_OK;
+        const uint32_t id = t.enemy_move(W(), &req, &move_cb, nullptr);
+        CHECK(id != 0);
+        if (id) {
+            step(2100);
+            CHECK(done.size() == 1 && done[0].id == id && done[0].status == EMF_MOVE_STUCK);
+        }
+        S.build = nullptr;
     }
 
     // ------------------------------------------------------------------------------- the world closes -------------

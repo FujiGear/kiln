@@ -92,6 +92,8 @@ struct Deps {
     std::function<void(uint32_t enemy, uint32_t guarded)> stop_guard;
     std::function<void(uint32_t enemy, const Vec& home)> set_home;
     std::function<double(uint32_t enemy)> guard_target_distance;  // guardSetup.targetDistance, <= 0 unknown
+    // kiln.build: true only for a successfully read, building-block-clear segment (feet + 1 m).
+    std::function<bool(const Vec& from, const Vec& to)> clear_line;
     // kiln.spawn: the hidden waypoint (0 when it could not be spawned), and its removal
     std::function<uint32_t(const Vec& at, const void* tag)> spawn_waypoint;
     std::function<void(uint32_t entity)> destroy;

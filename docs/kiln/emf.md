@@ -2,7 +2,7 @@
 
 Kiln loads unmodified mods for **EMF** (Enshrouded Modding Framework, MIT; API versions through EMF 0.6.22 / v49)
 through the plugin `kiln/plugins/kiln-emf.dll`. It supplies an `EmfApi` v49 table built on Kiln's services:
-of 144 C slots, 80 are full, 19 partial, and 45 (functions EMF added between 0.6.3 and 0.6.19)
+of 144 C slots, 93 are full, 30 partial, and 21 (functions EMF added between 0.6.3 and 0.6.19)
 answer "not available on Kiln yet" ([what that means for a mod](#mods-built-for-emf-063-to-0622)). v41, v42, v45 and
 v48/v49 (EMF 0.6.10, 0.6.11, 0.6.14, 0.6.20 and 0.6.22) added no function. API coverage is not a guarantee for every mod
 pairing or player-facing feature. Every function and its evidence: [emf-parity.md](emf-parity.md). You keep your EMF
@@ -144,16 +144,17 @@ EMF 0.6.22 (API v49, Lua host 1.43) adds **no C function slots**: the table rema
 admits manifest requirements through `"emf": 49`; version 50 and later remain refused. All v48 slots and prefix
 layouts are preserved. `has_v49()` now reports the contract version, **not path or movement availability**.
 `EmfPathQuery.as_state` adds calm/Guard planning (56 to 60 bytes); `EMF_MOVE_CLEAR` requests wall-clear arrival.
-Neither feature is implemented here: all `path_find` queries return 0, logged, without a callback or result;
-an `enemy_move` order with `EMF_MOVE_CLEAR` returns 0 with its reason (`enemy_move` itself is carried since
-0.2.0-dev.31.13, below), without a callback or movement.
+Guard path planning remains unavailable: all `path_find` queries return 0, logged, without a callback or result.
+`enemy_move` now carries `EMF_MOVE_CLEAR` through `kiln.build.find_wall`: arrival requires a successfully read,
+building-block-clear line 1 m above both feet positions. A blocked or unreadable line does not count as arrival;
+without the wall-query service the order is refused before points are read.
 Unknown states and flags are also no-action refusals, never downgraded to calm planning or movement without the flag.
 This does not enable Kiln-native path/orders hooks or establish gameplay parity for EMF 0.6.22's mods.
 
 Lua 1.42 adds `emf.offer(..., {sequence = "chest"})`; its C value (`EMF_SEQUENCE_CHEST`) already passes unchanged
 through the existing offer component queue. Host tests verify the sequence bytes, **not opening a chest in game**.
-Lua 1.43 parses `state = "calm"/"guard"` (requires `as`) and `clear = true`; valid calls still receive the above
-unavailable answers (`nil`, or `nil` and the reason). Neither upstream Lua DLL has been executed for this change.
+Lua 1.43 parses `state = "calm"/"guard"` (requires `as`) and `clear = true`; path calls still receive the above
+unavailable answer (`nil`); `clear = true` uses the carried enemy-move wall check. Neither upstream Lua DLL has been executed for this change.
 EMF's new `keys` conflict listing and key-setting `"shared": true` are upstream diagnostic/UI features, not new
 adapter API functions; kiln-emf does not provide that listing and ignores `shared`. When EMF's own loader runs,
 0.6.22 leaves EML content building to Kiln if `<game>/kiln/kiln.json` exists. kiln-emf remains separate from that
@@ -176,7 +177,7 @@ Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
   marker service: a world label, Kiln's compass strip for the edge arrow, and the game's map with one of its icons;
   the mapping and what differs are in [emf-parity.md](emf-parity.md#markers-on-kiln-v33-and-v47s-bar);
 - enemy orders and move orders (`enemy_order` ... `enemy_moving`) on `kiln.creature_control` leases: the game's own AI
-  attacks or walks, and an order with `damage` or a move with the peaceful or clear options is refused with its reason.
+  attacks or walks, and an order with `damage` or a move with the peaceful options is refused with its reason.
 
 Not yet: player join/leave/death events, item names and the game's language, character names, changing hits
 (`on_hit_before`, hit rules), map clicks and map actions, canvases and the rest of the minimap's parts (`fog_at`,
@@ -209,7 +210,7 @@ What that means for EMF's own mods of 0.6.8, read from their source (not seen wi
     `nil`), so Beastmaster does not turn, settle, leash or send back a beast that another EMF mod walks somewhere.
   - Orders and moves are server-side, as on EMF: a host or a dedicated server. A beast another Kiln mod controls
     (a Kiln pet's follow lease) cannot be moved by an EMF mod: the move answers `nil` and "creature control: Busy:
-    ...". Orders with `damage` and moves with the peaceful or clear options are refused with their reason; see
+    ...". Orders with `damage` and moves with the peaceful options are refused with their reason; see
     [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068).
 - **teleports**: the map action (Shift and hold on the map) is not offered and it cannot look the ground up for a
   spot (`map_action`, `ground_at`); its commands work as before.

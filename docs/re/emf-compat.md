@@ -62,7 +62,7 @@ is at 1000, `enemy_move` at 1064 and the last slot, `spawn_facing`, at 1152. No 
 |---|---|---|
 | `EmfPathQuery` | alignment 4; v37/v47 size 52, v48 size 56, v49 size 60; `moves` is `uint16_t` at 32; `max_nodes` is `uint32_t` at 48; `as_entity` is `uint32_t` at 52; appended `as_state` is `uint32_t` at 56 | `EMF_PATH_AS_CALM = 0`, `EMF_PATH_AS_GUARD = 1`. Guard needs an enemy `as_entity`, its extended move bits and roaming costs, in a server-world callback. Unknown states are refused upstream. Kiln refuses **all** queries before reading them, including old/short queries and unknown states: 0, unsupported log, no callback/result, no state change. |
 | `EmfPathResult` | unchanged from v48: size 48, alignment 8; `const uint32_t* doors` at 24, `uint16_t moves` at 32, `uint8_t jump_up/jump_down` at 34/35, `float width/height` at 36/40; field end 44, padded size 48 | Neither old 32-byte nor current 48-byte results are delivered by this adapter. |
-| `EmfMoveOrder` | unchanged size 136, alignment 8; `uint32_t flags` at 8; `const EmfPathPoint* points` at 16; `char why[96]` at 32; `float stuck_seconds` at 128 and `float hold_seconds` at 132; v40 minimum prefix 128 | New `EMF_MOVE_CLEAR = 0x10`, enemy moves only: an arrival point requires a building-block-clear line 1 m above both feet positions; not terrain line-of-sight. Upstream refuses unknown flags and CLEAR if wall checks are unavailable. Since 0.2.0-dev.31.13 Kiln carries `enemy_move` (api_orders.cpp) and refuses CLEAR with its `why` before any point is read; unknown flags do not become a supported move. Undersized requests are refused untouched. |
+| `EmfMoveOrder` | unchanged size 136, alignment 8; `uint32_t flags` at 8; `const EmfPathPoint* points` at 16; `char why[96]` at 32; `float stuck_seconds` at 128 and `float hold_seconds` at 132; v40 minimum prefix 128 | New `EMF_MOVE_CLEAR = 0x10`, enemy moves only: an arrival point requires a building-block-clear line 1 m above both feet positions; not terrain line-of-sight. Upstream refuses unknown flags and CLEAR if wall checks are unavailable. Since 0.2.0-dev.31.13 Kiln carries `enemy_move` (api_orders.cpp) and now carries CLEAR through `kiln.build.find_wall` (building-only, feet + 1 m; unreadable is not clear); a missing wall-query service is refused before points; unknown flags do not become a supported move. Undersized requests are refused untouched. |
 | `EmfOffer` | unchanged size 24, alignment 8; `uint32_t sequence` at 16; `uint8_t range_m` at 20 | New named constant `EMF_SEQUENCE_CHEST = 0x3E49C160` uses the entity's own `InventorySetup`; an offer does not create inventory. Existing offer translation preserves the hash in `InteractionOfferRuntime` bytes at 8. Host tests prove byte forwarding, not a storage-screen or inventory gameplay check. |
 
 ### Lua, keys and loader behavior
@@ -78,7 +78,7 @@ is at 1000, `enemy_move` at 1064 and the last slot, `spawn_facing`, at 1152. No 
 - Lua 1.43 `path_bindings.cpp` accepts only `state = "calm"` or `"guard"`, requires `as`, and errors below version
   49 if `state` is explicitly supplied. A valid query on Kiln still returns `nil` without a callback. Its
   `move_bindings.cpp` accepts boolean `clear` and ORs CLEAR into the existing flags; a valid move on Kiln still
-  returns `nil` plus the unavailable reason. These Lua outcomes are traced from source, not executed here.
+  uses the carried building-only wall-clear arrival check. These Lua outcomes are traced from source, not executed here.
 - `keys` and key-setting `"shared": true` are upstream console/app conflict diagnostics (`src/core/key_list.*`,
   `manifest.*`), with a numpad scan-code fix; `sdk/include/emf/keys.hpp` is unchanged from v48. There is no new
   `EmfApi` key slot. Kiln's current settings parser accepts but ignores `shared`; no equivalent key-list UI or
@@ -292,10 +292,11 @@ code). How each part reaches the game on Kiln, and the evidence for it:
 | nothing stands between EMF and another controller | each order and move holds a `kiln.creature_control` lease: PetCombat (orders) and EngineGuard (moves), both AI-on | docs/kiln/services/creature-control.md: AI-on roles keep the game's AI running and the SteeringAgent in place; the base group makes a move on another owner's pet Busy |
 
 Not qualified from static evidence, and so not done: clearing fights on the way (`EMF_MOVE_PEACEFUL`,
-`_PEACEFUL_ALL`: EMF writes the aggro slots and the pick; Kiln has no service that clears them), the wall check of
-`EMF_MOVE_CLEAR`, writing the AI state (Combat to Idle at an order's end, Idle before a guard). Each is refused with
-its reason or left to the game, as the parity rows say. No live game run checked any of it (no client or server was
-started for this change).
+`_PEACEFUL_ALL`: EMF writes the aggro slots and the pick; Kiln has no service that clears them), writing the AI state (Combat to Idle at an order's end, Idle before a guard). Each is refused with
+its reason or left to the game, as the parity rows say. The v49 `EMF_MOVE_CLEAR` wall check now uses `kiln.build.find_wall` with flags 0 and endpoints 1 m above
+the feet. Only NOT_FOUND with refusal NONE is clear; other results keep walking or end stuck/timeout. Host tests
+cover 128/136-byte orders, blocked and unreadable lines, clear arrival and stuck. No live game run checked any of it
+(no client or server was started for this change).
 
 ## v32 buffs and v35 player_view
 

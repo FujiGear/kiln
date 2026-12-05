@@ -189,7 +189,6 @@ std::string Orders::check_flags(uint32_t flags) {
     if (flags & EMF_MOVE_PEACEFUL) return "EMF_MOVE_PEACEFUL is not available on Kiln yet (no fight is cleared on the way)";
     if (flags & EMF_MOVE_PEACEFUL_ALL)
         return "EMF_MOVE_PEACEFUL_ALL is not available on Kiln yet (no fight is cleared on the way)";
-    if (flags & EMF_MOVE_CLEAR) return "EMF_MOVE_CLEAR is not available on Kiln yet (no wall check at a point)";
     return {};
 }
 
@@ -332,7 +331,11 @@ int Orders::tick_move(Move& m, uint64_t now) {
             }
             radius = std::max(radius, m.guard_distance + kGuardSlack);
         }
-        if (std::sqrt(dx * dx + dz * dz) <= radius && std::abs(at[1] - p[1]) <= radius + kUpDown) {
+        const bool near = std::sqrt(dx * dx + dz * dz) <= radius && std::abs(at[1] - p[1]) <= radius + kUpDown;
+        const bool clear = !(m.flags & EMF_MOVE_CLEAR) ||
+                           (near && d_.clear_line && d_.clear_line(Vec{at[0], at[1] + 1, at[2]},
+                                                                  Vec{p[0], p[1] + 1, p[2]}));
+        if (near && clear) {
             if (m.next + 1 >= m.points.size()) return EMF_MOVE_ARRIVED;
             if (waypoint_alive(m)) d_.destroy(m.waypoint);  // on to the next point
             m.old_waypoint = m.waypoint;

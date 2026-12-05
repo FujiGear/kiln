@@ -274,6 +274,14 @@ orders::Orders& model() {
             svc().creatures->set(0, e, KILN_CF_HOME, 0, &v);  // no layer: it lives there, as on EMF
         };
         d.guard_target_distance = &guard_target_distance;
+        d.clear_line = [](const orders::Vec& from, const orders::Vec& to) {
+            if (!S.build || S.build->header.size < offsetof(KilnBuildApi, find_wall) + sizeof(void*) || !S.build->find_wall)
+                return false;
+            KilnBuildBlockInfo b{};
+            b.size = sizeof b;
+            const KilnResult rc = S.build->find_wall({from[0], from[1], from[2]}, {to[0], to[1], to[2]}, 0, &b);
+            return rc == KILN_ERR_NOT_FOUND && b.refusal == KILN_BUILD_BLOCK_NONE;
+        };
         d.spawn_waypoint = &spawn_waypoint;
         d.destroy = [](uint32_t e) {
             if (S.spawn) S.spawn->destroy(e);
@@ -394,6 +402,9 @@ uint32_t api_enemy_move(EmfWorld* w, EmfMoveOrder* req, EmfMoveCallback cb, void
     r.tag = m;
     // the flags first (as EMF checks them), then the points: copied under a guard, never read in place
     if (std::string bad = orders::Orders::check_flags(r.flags); !bad.empty()) return no(bad);
+    if ((r.flags & EMF_MOVE_CLEAR) &&
+        (!S.build || S.build->header.size < offsetof(KilnBuildApi, find_wall) + sizeof(void*) || !S.build->find_wall))
+        return no("EMF_MOVE_CLEAR: EMF cannot look for walls on this game build");
     if (!req->points || req->count == 0 || req->count > orders::kPointsMax) return no("1 to 16 points");
     EmfPathPoint pts[orders::kPointsMax];
     if (!seh_copy(pts, req->points, sizeof(EmfPathPoint) * req->count)) return no("its points cannot be read");
