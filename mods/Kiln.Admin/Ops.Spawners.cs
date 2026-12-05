@@ -58,7 +58,7 @@ internal sealed class CreatureBudget
     [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int Cap = 256;
     public const int PerPass = 16;
-    public int Alive;
+    public long Alive;
     public int SpawnedThisPass;
 
     public bool CanSpawn => SpawnedThisPass < PerPass;
@@ -155,12 +155,7 @@ internal static class CreatureOrders
     /// <see cref="int.MaxValue"/> is only the managed type's (<c>CreatureVariant.Level</c>).</summary>
     public const int LevelMin = 1;
 
-    internal static int Count(JsonObject o)
-    {
-        var count = o["count"] is null ? 1 : (int)Ops.Number(o, "count");
-        if (count < 1) throw new AdminError("count: at least 1");
-        return count;
-    }
+    internal static int Count(JsonObject o) => CreatureDataFile.Int(o, "count", 1, int.MaxValue, 1);
 
     public static string What(JsonObject o)
     {
@@ -264,7 +259,7 @@ internal sealed class SpawnerEngine(ICreatureHost host, CreatureBudget budget, F
     private sealed class Run(SpawnerSpec spec)
     {
         public SpawnerSpec Spec = spec;
-        public Slot[] Slots = NewSlots(spec.Count);
+        public readonly List<Slot> Slots = [];
         public long LastNear = long.MinValue;
         public bool Active;
         public string? Error;
@@ -281,9 +276,7 @@ internal sealed class SpawnerEngine(ICreatureHost host, CreatureBudget budget, F
     public SpawnerSpec? Get(string id) => _runs.TryGetValue(id, out var r) ? r.Spec : null;
 
     /// <summary>Creatures of every spawner that are alive or on the way.</summary>
-    public int Alive => _runs.Values.Sum(r => r.Slots.Count(s => s.HasCreature || s.Pending != null)) + _orphans.Count;
-
-    private static Slot[] NewSlots(int n) => [.. Enumerable.Range(0, n).Select(_ => new Slot())];
+    public long Alive => _runs.Values.Sum(r => (long)r.Slots.Count(s => s.HasCreature || s.Pending != null)) + _orphans.Count;
 
     /// <summary>Adds a spawner or replaces one with the same id. Its creatures stay unless what they are changed (or
     /// it was switched off).</summary>
@@ -331,7 +324,7 @@ internal sealed class SpawnerEngine(ICreatureHost host, CreatureBudget budget, F
             if (s.HasCreature) Kill(s);
             if (s.Pending is { } t) _orphans.Add(t);
         }
-        run.Slots = NewSlots(run.Spec.Count);
+        run.Slots.Clear();
         run.LastNear = long.MinValue;
         run.Active = false;
     }
@@ -359,7 +352,6 @@ internal sealed class SpawnerEngine(ICreatureHost host, CreatureBudget budget, F
         foreach (var id in _order)
         {
             var run = _runs[id];
-            if (run.Slots.Length != run.Spec.Count) Clear(run);
             Harvest(run, now);
             if (!run.Spec.Enabled)
             {
@@ -406,6 +398,12 @@ internal sealed class SpawnerEngine(ICreatureHost host, CreatureBudget budget, F
                     if (s.HasCreature || s.Pending != null || (s.RespawnAt != 0 && now < s.RespawnAt)) continue;
                     if (!budget.CanSpawn) break;
                     SpawnInto(run, s, at, now);
+                }
+                while (budget.CanSpawn && run.Slots.Count < run.Spec.Count)
+                {
+                    var slot = new Slot();
+                    run.Slots.Add(slot);
+                    SpawnInto(run, slot, at, now);
                 }
             }
             else if (!keep && run.LastNear != long.MinValue && now - run.LastNear >= DespawnAfterMs && run.Slots.Any(s => s.HasCreature))

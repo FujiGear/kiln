@@ -34,7 +34,7 @@ internal sealed record GroupSpec(string Name, IReadOnlyList<GroupLine> Lines)
     public const int Max = 32;
     [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int LinesMax = 16;
-    public int Size => Lines.Sum(l => l.Count);
+    public long Size => Lines.Sum(l => (long)l.Count);
 
     public static GroupSpec Parse(JsonObject o)
     {
@@ -152,10 +152,11 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
         public required long StartAt;     // monotonic: the creatures come (after the warning)
         public long StartedUnix;
         public Phase Phase;
-        public readonly Queue<GroupLine> ToSpawn = new();
+        public int LineIndex, UsedInLine;
+        public long Remaining;
         public readonly List<(EntityRef Entity, long LastTarget)> Creatures = [];
         public readonly List<Task<EntityRef>> Pending = [];
-        public int Total, Failed, Killed;
+        public long Total, Failed, Killed;
         public string? EndReason;
         public long EndedUnix;
         public string? Error;
@@ -180,7 +181,7 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
     public int Count => _raids.Count;
     public IReadOnlyList<RunState> Active => _active;
     public IReadOnlyList<RunState> Recent => _recent;
-    public int Alive => _active.Sum(r => r.Creatures.Count + r.Pending.Count);
+    public long Alive => _active.Sum(r => (long)r.Creatures.Count + r.Pending.Count);
 
     public void Put(RaidSpec spec)
     {
@@ -221,9 +222,7 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
             StartAt = now + warnSeconds * 1000L, StartedUnix = host.UnixMs + warnSeconds * 1000L,
             Phase = warnSeconds > 0 ? Phase.Warning : Phase.Spawning,
         };
-        foreach (var line in g.Lines)
-            for (var i = 0; i < line.Count; i++) run.ToSpawn.Enqueue(line);
-        run.Total = run.ToSpawn.Count;
+        run.Total = run.Remaining = g.Size;
         _active.Add(run);
         if (warnSeconds > 0) Say($"{name}: enemies are coming to {target.Label} in {warnSeconds} seconds.");
         return run;
@@ -321,9 +320,11 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
         }
         if (run.Phase == Phase.Spawning)
         {
-            while (run.ToSpawn.Count > 0 && budget.CanSpawn)
+            while (run.Remaining > 0 && budget.CanSpawn)
             {
-                var line = run.ToSpawn.Dequeue();
+                var line = run.Group.Lines[run.LineIndex];
+                if (++run.UsedInLine == line.Count) { run.UsedInLine = 0; run.LineIndex++; }
+                run.Remaining--;
                 var order = new CreatureOrder(line.What, CreatureOrders.Around(run.Target.Center, Math.Min(SpawnSpread, run.Target.Radius), _rng),
                     line.Level, line.Health, line.Damage, line.Loot, TagPrefix + (run.RaidId ?? run.RunId), Transient: true, DespawnOnUnload: true);
                 budget.SpawnedThisPass++;
@@ -346,7 +347,7 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
                 }
                 else run.Pending.Add(t);
             }
-            if (run.ToSpawn.Count == 0 && run.Pending.Count == 0) run.Phase = Phase.Fighting;
+            if (run.Remaining == 0 && run.Pending.Count == 0) run.Phase = Phase.Fighting;
         }
         // send them at the nearest player in (or near) the target
         if (run.Phase is Phase.Spawning or Phase.Fighting && run.Creatures.Count > 0)
@@ -410,7 +411,7 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
         }, TaskScheduler.Default);
         budget.Alive = Math.Max(0, budget.Alive - run.Pending.Count);
         run.Pending.Clear();
-        run.ToSpawn.Clear();
+        run.Remaining = 0;
         run.Phase = Phase.Over;
         run.EndReason = reason;
         run.EndedUnix = host.UnixMs;
@@ -444,7 +445,7 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
         ["run"] = r.RunId, ["raid"] = r.RaidId, ["name"] = r.Name, ["group"] = r.Group.Name, ["target"] = r.Target.Label,
         ["pos"] = Ops.Pos(r.Target.Center), ["phase"] = r.Phase.ToString().ToLowerInvariant(),
         ["startsAt"] = r.StartedUnix, ["endsAt"] = r.StartedUnix + MaxRunMs,
-        ["alive"] = r.Creatures.Count, ["pending"] = r.Pending.Count + r.ToSpawn.Count, ["total"] = r.Total, ["killed"] = r.Killed,
+        ["alive"] = r.Creatures.Count, ["pending"] = r.Pending.Count + r.Remaining, ["total"] = r.Total, ["killed"] = r.Killed,
         ["failed"] = r.Failed, ["error"] = r.Error, ["endReason"] = r.EndReason, ["endedAt"] = r.Phase == Phase.Over ? r.EndedUnix : null,
     };
 }

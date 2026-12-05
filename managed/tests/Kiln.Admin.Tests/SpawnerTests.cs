@@ -34,6 +34,19 @@ public sealed class SpawnerTests : AdminTest
     private SpawnerStatus Status => _engine.Status("wolves");
 
     [Fact]
+    public void A_large_spawner_allocates_slots_only_as_it_uses_them()
+    {
+        var spec = Wolves(100_000);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _engine.Put(spec);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 512_000);
+        _engine.Put(spec with { Count = int.MaxValue });
+        _host.At(0, 0, 0);
+        Pass();
+        Assert.Equal(CreatureBudget.PerPass, Status.Alive);
+    }
+
+    [Fact]
     public void Nothing_spawns_until_a_player_is_within_the_radius()
     {
         _engine.Put(Wolves());

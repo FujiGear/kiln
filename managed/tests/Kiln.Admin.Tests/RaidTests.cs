@@ -38,6 +38,19 @@ public sealed class RaidTests : AdminTest
     private RaidEngine.RunState Run => Assert.Single(_engine.Active);
 
     [Fact]
+    public void Group_totals_can_span_multiple_Int32_lines_without_expanding_the_queue()
+    {
+        _groups["Pack"] = GroupSpec.Parse(Obj("""{"name":"Pack","lines":[{"what":"a","count":2},{"what":"b","count":2147483647}]}"""));
+        const long total = (long)int.MaxValue + 2;
+        Assert.Equal(total, _groups["Pack"].Size);
+        var run = _engine.Launch(null, "Pack", "Pack", "Base", null, 0);
+        Pass();
+        Assert.Equal(CreatureBudget.PerPass, _host.Orders.Count);
+        Assert.Equal("b", _host.Orders[2].What);
+        Assert.Equal(total - CreatureBudget.PerPass, _engine.RunJson(run)["pending"]!.GetValue<long>());
+    }
+
+    [Fact]
     public void Groups_have_no_line_or_count_ceiling_and_their_loot_is_game_none_or_labels()
     {
         var g = _groups["Pack"];
@@ -149,7 +162,7 @@ public sealed class RaidTests : AdminTest
         Pass(5);
         Assert.Equal(96, _host.Orders.Count);
         Assert.Equal(CreatureBudget.Cap - 40 + 96, _budget.Alive);
-        Assert.Equal(320 - 96, _engine.RunJson(run)["pending"]!.GetValue<int>());
+        Assert.Equal(320 - 96, _engine.RunJson(run)["pending"]!.GetValue<long>());
     }
 
     [Fact]

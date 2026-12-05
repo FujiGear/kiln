@@ -14,6 +14,12 @@ public sealed class CreatureCapTests
     public void An_admin_can_request_more_than_fifty_creatures(int count) =>
         Assert.Equal(count, CreatureOrders.Count((JsonObject)JsonNode.Parse($"{{\"count\":{count}}}")!));
 
+    [Theory]
+    [InlineData("1.5")]
+    [InlineData("2147483648")]
+    public void Counts_must_fit_a_positive_whole_Int32(string count) =>
+        Assert.Contains("count", Assert.Throws<AdminError>(() => CreatureOrders.Count((JsonObject)JsonNode.Parse($"{{\"count\":{count}}}")!)).Message);
+
     [Fact]
     public void Spawn_op_accepts_counts_above_twenty_and_spread_above_fifty() =>
         GodReleaseTests.RunIsolated(nameof(CreatureCapScenarios.SpawnOp), typeof(CreatureCapScenarios));
