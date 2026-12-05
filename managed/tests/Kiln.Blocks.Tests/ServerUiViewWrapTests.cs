@@ -81,24 +81,39 @@ public sealed class ServerUiViewWrapTests
     }
 
     [Fact]
+    public void Short_game_toggles_and_short_link_actions_keep_their_original_layout()
+    {
+        var code = Code();
+        Assert.Contains("\"###kiln.sui.again\", false)", code);  // reopen was an ImGui button in either look
+        Assert.Contains("if (_look) ui.Toggle((r.Label ?? r.Id) + id, ref dt.On)", code);
+        var link = Regex.Match(code, @"private static void Link\([\s\S]*?\n    }\n").Value;
+        Assert.Contains("small: true", link);
+        Assert.Contains("ServerDialogLook.SameLineButton(", link);
+        var button = Regex.Match(code, @"private static void Button\([\s\S]*?\n    }\n").Value;
+        Assert.Contains("ServerDialogLook.AnswersFit(", button);
+        Assert.Contains("if (inline) ui.SameLine()", button);
+    }
+
+    [Fact]
     public void Row_buttons_wrap_and_grow_in_both_looks()
     {
         var button = Regex.Match(Code(), @"private static void Button\([\s\S]*?\n    }\n").Value;
         Assert.Contains("ServerDialogLook.RowButton(", button);
         Assert.DoesNotMatch(@"ui\.(?:ActionButton|Button)\(", button);
         Assert.DoesNotMatch(@"\bui\.(?:SmallButton|Button)\(", Code());  // link and reopen buttons too
-        Assert.DoesNotMatch(@"ui\.SameLine\(", button);  // confirmation answers must not compete for the same width
+        Assert.DoesNotMatch(@"(?m)^            ui\.SameLine\(", button);  // answers share a line only after checking their combined width
         var fits = Regex.Match(Code(), @"private static bool FootFits\([\s\S]*?\n    }\n").Value;
         Assert.Contains("KilnText.T(\"server_windows.confirm_no\")", fits);
         Assert.Contains("KilnText.T(\"server_windows.confirm_yes\")", fits);
         var look = File.ReadAllText(Path.GetFullPath(Path.Combine(
             Path.GetDirectoryName(ViewPath())!, "../../Kiln.Ui/PageServer.cs")));
         var draw = Regex.Match(look, @"internal static bool RowButton\([\s\S]*?\n    }\n").Value;
-        Assert.Contains("UiTooltipWrap.Wrap(", draw);  // splits long unspaced words, not ellipses
+        var wrap = Regex.Match(look, @"private static ButtonWrap WrapButton\([\s\S]*?\n    }\n").Value;
+        Assert.Contains("UiTooltipWrap.Wrap(", wrap);  // splits long unspaced words, not ellipses
         Assert.Contains("UiStyleVar.FramePadding", draw);
-        Assert.Contains("UiMetric.ButtonHeight", draw);
-        Assert.Contains("MeasureStyledText(text, GameTextStyle.UiButton)", draw);
-        Assert.Contains("ui.Button(text + id, width)", draw);  // ImGui fits the multiline height
+        Assert.Contains("UiMetric.ButtonHeight", wrap);
+        Assert.Contains("MeasureStyledText(text, GameTextStyle.UiButton)", wrap);
+        Assert.Contains("ui.Button(b.Widget, width)", draw);  // ImGui fits the multiline height
     }
 
     private static string ViewPath([CallerFilePath] string self = "") =>

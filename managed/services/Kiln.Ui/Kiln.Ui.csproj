@@ -26,6 +26,7 @@
     <!-- server windows (Kiln.Blocks ServerUiView) draw into the Kiln menu's Server section (ServerSection) with the masked
          field over their own buffer (UiDraw.SecretField) -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
+    <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- the map's right-click menu keeps the game's map sharp behind it (UiWindow.NoBackdrop) -->
     <InternalsVisibleTo Include="Kiln.Map" />
   </ItemGroup>

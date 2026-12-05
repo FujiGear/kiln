@@ -129,8 +129,8 @@ internal static class ServerUiView
             if (r.Type == "button") labels.Add(r.Label ?? r.Id);
         // A short server label can ask a question whose translated answers are wider than the foot.
         return ServerDialogLook.FootFits(ui, labels, ui.Cursor.AvailWidth)
-            && (_confirming is null || ServerDialogLook.FootFits(ui,
-                [KilnText.T("server_windows.confirm_no"), KilnText.T("server_windows.confirm_yes")], ui.Cursor.AvailWidth));
+            && (_confirming is null || ServerDialogLook.AnswersFit(ui,
+                KilnText.T("server_windows.confirm_no"), KilnText.T("server_windows.confirm_yes"), true));
     }
 
     private static readonly List<ServerUiWire.Row> Foot = [];
@@ -218,7 +218,7 @@ internal static class ServerUiView
         if (shown.Closed is { } why)
         {
             ui.TextWrapped(why);
-            if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.open_again"), "###kiln.sui.again", _look))
+            if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.open_again"), "###kiln.sui.again", false))
             {
                 var key = shown.Key;
                 Close();
@@ -324,9 +324,12 @@ internal static class ServerUiView
                 break;
             case "toggle":
                 var dt = DraftOf(r);
-                FieldLabel(ui, r.Label ?? r.Id);
-                if (_look) ui.Toggle(id, ref dt.On);
-                else ui.Checkbox(id, ref dt.On);
+                if (_look) ui.Toggle((r.Label ?? r.Id) + id, ref dt.On);
+                else
+                {
+                    FieldLabel(ui, r.Label ?? r.Id);
+                    ui.Checkbox(id, ref dt.On);
+                }
                 break;
             case "button":
                 if (_foot) Foot.Add(r);  // the shell's dialog: the server's buttons go in its foot (DrawPickedFoot)
@@ -364,21 +367,26 @@ internal static class ServerUiView
         if (_confirming == r.Id)
         {
             ui.TextWrapped(r.Confirm ?? "");
-            // Each answer gets a whole line even in a long translation; keep each look's answer order.
+            // Keep short answers side by side, in each look's original order; long translations get whole rows.
+            var no = KilnText.T("server_windows.confirm_no");
+            var yes = KilnText.T("server_windows.confirm_yes");
+            var inline = ServerDialogLook.AnswersFit(ui, no, yes, _look);
             if (_look)
             {
-                if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.confirm_no"), id + ".no", true, defaultFocus: true))
+                if (ServerDialogLook.RowButton(ui, no, id + ".no", true, defaultFocus: true, fit: inline))
                     _confirming = null;
-                if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.confirm_yes"), id + ".yes", true,
-                    r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary))
+                if (inline) ui.SameLine();
+                if (ServerDialogLook.RowButton(ui, yes, id + ".yes", true,
+                    r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary, fit: inline))
                 {
                     _confirming = null;
                     Send(client, shown, r);
                 }
                 return;
             }
-            if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.confirm_yes"), id + ".yes", false)) { _confirming = null; Send(client, shown, r); }
-            if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.confirm_no"), id + ".no", false)) _confirming = null;
+            if (ServerDialogLook.RowButton(ui, yes, id + ".yes", false)) { _confirming = null; Send(client, shown, r); }
+            if (inline) ui.SameLine();
+            if (ServerDialogLook.RowButton(ui, no, id + ".no", false)) _confirming = null;
             return;
         }
         var pressed = ServerDialogLook.RowButton(ui, r.Label ?? r.Id, id, _look,
@@ -432,13 +440,15 @@ internal static class ServerUiView
             // the line wrapped (a long link breaks anywhere), its buttons on a line of their own under it: after a wrapped
             // line, SameLine would put them past its last line's end, over the window's edge
             Say(ui, TextInk.Plain, LinkLine(label, show ? Plain(shown, r.Id) ?? "" : host + " …"));
-            if (ServerDialogLook.RowButton(ui, show ? KilnText.T("server_windows.hide") : KilnText.T("server_windows.show"), id + ".show", false))
+            if (ServerDialogLook.RowButton(ui, show ? KilnText.T("server_windows.hide") : KilnText.T("server_windows.show"), id + ".show", false, small: true))
                 if (!ShownLinks.Add(r.Id)) ShownLinks.Remove(r.Id);
+            ServerDialogLook.SameLineButton(ui, KilnText.T("server_windows.open_browser"));
         }
         else Say(ui, TextInk.Plain, LinkLine(label, url));
-        if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.open_browser"), id + ".open", false) && (url ?? Plain(shown, r.Id)) is { } open) _ = Client.OpenUrl(open);
+        if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.open_browser"), id + ".open", false, small: true) && (url ?? Plain(shown, r.Id)) is { } open) _ = Client.OpenUrl(open);
+        ServerDialogLook.SameLineButton(ui, KilnText.T("server_windows.copy"));
         // the clipboard gets the link's ASCII form, as Client.OpenUrl's Copy does
-        if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.copy"), id + ".copy", false) && (url ?? Plain(shown, r.Id)) is { } copy)
+        if (ServerDialogLook.RowButton(ui, KilnText.T("server_windows.copy"), id + ".copy", false, small: true) && (url ?? Plain(shown, r.Id)) is { } copy)
             Hud.Toast(ClipboardText.Set(UrlRules.Canonical(copy) ?? copy) ? KilnText.T("server_windows.copied") : KilnText.T("server_windows.copy_failed"), ToastKind.Info, 3);
     }
 
