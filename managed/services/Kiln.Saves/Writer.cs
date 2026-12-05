@@ -21,7 +21,7 @@ namespace Kiln;
 /// <para><b>The runner (0.2.0-dev.30).</b> ONE Kiln-internal LongRunning task, owner <c>kiln.saves</c>, named
 /// <c>SaveWriter</c> (<see cref="ComponentTask"/>), runs the loop over this class's queue: it is admitted with the first
 /// job, takes the jobs one at a time in queue order, and returns its pool thread as soon as nothing is queued
-/// (<see cref="IdleLinger"/>), so it holds no thread between saves, its pool time is its file work, and the pool's
+/// (<see cref="IdleLinger"/>), so it holds no thread between saves, its pool time is snapshot encoding and file work, and the pool's
 /// watchdog names it only when a write is really stuck. The next job admits a new one. One runner at a time is this class's own state (under its lock); one job
 /// at a time is <see cref="_running"/>, whoever runs it. When its cancellation is asked (the process exit seals every
 /// owner; a stop) the runner still writes every job already queued, each one whole, and only then returns: the token
@@ -152,13 +152,16 @@ internal sealed unsafe class SaveWriter
         }
     }
 
-    /// <summary>A staging: the bundles as the tick thread serialized them.</summary>
+    /// <summary>A staging: serialized bundles and private instance snapshots captured by the tick thread.</summary>
     internal sealed class StageJob : Job
     {
         public required uint Gen;
         public required SaveReason Reason;
         public required bool Late, Snapshot;
         public required List<(string Scope, byte[] Data)> Bundles;
+        /// <summary>Encodes tick-captured instance records on this job's writer, before any blob or manifest is built.
+        /// No live game/mod references; consumed once, with the same generation, epoch and staging ticket.</summary>
+        public Func<List<(string Scope, byte[] Data)>>? PrepareBundles;
         public required long CreatedUnixMs;
         public required string Kiln;
         public int Replaced;  // earlier stagings of its generation it replaced before they were written

@@ -120,6 +120,28 @@ public sealed class InstanceGameTests : IDisposable
     }
 
     [Fact]
+    public void HolderCaptureGrowsItsBufferAndKeepsValueCopiesOfEveryPosition()
+    {
+        for (uint i = 0; i < 130; i++)
+            TestWorld.World[2042 + i] = new SpawnLink.Ent(new EntityId(2042 + i), Chest, null, new WorldPosition(i * 2, 2, 30), 0);
+        var captured = new InstanceGame().CaptureHolders(Chest)!;
+        Assert.Equal(130, captured.Count);
+        Assert.Equal(2, TestWorld.FindCalls);
+        TestWorld.World[2171] = TestWorld.World[2171] with { Position = new WorldPosition(900, 2, 30) };
+        Assert.Equal(new WorldPosition(258, 2, 30), captured.Single(c => c.Entity.Value == 2171).Position);
+    }
+
+    [Fact]
+    public void HolderCaptureFallsBackWhenAPositionCannotBeProved()
+    {
+        TestWorld.World[2042] = new SpawnLink.Ent(new EntityId(2042), Chest, null, new WorldPosition(10, 2, 30), 0);
+        TestWorld.WithoutTransform.Add(2042);
+        Assert.Null(new InstanceGame().CaptureHolders(Chest));
+        TestWorld.FindResult = 3;
+        Assert.Throws<KilnUnavailableException>(() => new InstanceGame().CaptureHolders(Chest));
+    }
+
+    [Fact]
     public void HoldersAreFoundThroughKilnSpawn()
     {
         TestWorld.World[2042] = new SpawnLink.Ent(new EntityId(2042), Chest, null, new WorldPosition(10, 0, 10), 0);

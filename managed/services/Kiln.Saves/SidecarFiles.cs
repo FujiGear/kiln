@@ -71,6 +71,11 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
     {
         var queued = Since(job.Queued);
         var t0 = Stopwatch.GetTimestamp();
+        if (job.PrepareBundles is { } prepare)
+        {
+            job.Bundles.AddRange(prepare());
+            job.PrepareBundles = null;  // retries and the confirmation keep exactly these bytes
+        }
         var disk = new DiskTime();
         _byGen.TryGetValue(job.Gen, out var before);
         bool unchanged = false, same = false;

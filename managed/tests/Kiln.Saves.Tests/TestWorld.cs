@@ -13,6 +13,7 @@ internal static unsafe class TestWorld
     internal readonly record struct Metadata(uint Kind, uint Flags, string Name);
     public static readonly Dictionary<uint, SpawnLink.Ent> World = [];
     public static readonly Dictionary<Guid, Metadata> Templates = [];
+    public static readonly HashSet<uint> WithoutTransform = [];
     public static bool RegistryReady = true;
     public static int RegistryResult;
     public static int FindCalls, FindResult, InspectResult;
@@ -70,6 +71,7 @@ internal static unsafe class TestWorld
     {
         World.Clear();
         Templates.Clear();
+        WithoutTransform.Clear();
         ClearMetadataCache();
         RegistryReady = true;
         RegistryResult = FindCalls = FindResult = InspectResult = 0;
@@ -94,6 +96,7 @@ internal static unsafe class TestWorld
         if (InspectResult != 0) return InspectResult;
         if (!World.TryGetValue(id, out var entity)) return 2;
         *snapshot = new Snapshot { Size = (uint)sizeof(Snapshot), Position = new Vec3 { X = entity.Position.X, Y = entity.Position.Y, Z = entity.Position.Z }, Yaw = entity.Yaw, SpawnTime = entity.Generation ?? 0, HasSpawnTime = entity.Generation is null ? 0u : 1u };
+        if (!WithoutTransform.Contains(id)) snapshot->Rotation[3] = 1;
         if (entity.Template is { } g)
         {
             snapshot->HasTemplate = 1;
@@ -120,9 +123,9 @@ internal static unsafe class TestWorld
         if (FindResult != 0) return FindResult;
         var g = new Guid(new ReadOnlySpan<byte>(guid, 16));
         var near = new WorldPosition(position.X, position.Y, position.Z);
-        var entities = World.Values.Where(e => e.Template == g && e.Position.DistanceTo(near) <= radius)
-            .OrderBy(e => e.Position.DistanceTo(near)).Take((int)capacity).ToArray();
-        for (var i = 0; i < entities.Length; i++) output[i] = entities[i].Entity.Value;
+        var entities = World.Values.Where(e => e.Template == g && (radius <= 0 || e.Position.DistanceTo(near) <= radius))
+            .OrderBy(e => radius <= 0 ? 0 : e.Position.DistanceTo(near)).ThenBy(e => e.Entity.Value).ToArray();
+        for (var i = 0; i < Math.Min(entities.Length, (int)capacity); i++) output[i] = entities[i].Entity.Value;
         *count = (nuint)entities.Length;
         return 0;
     }

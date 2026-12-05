@@ -146,6 +146,40 @@ internal static unsafe class SpawnLink
         return list;
     }
 
+    /// <summary>One staging's positional snapshot of a template. Find without a radius enumerates the world once,
+    /// rather than once for each chest. The buffer grows to the reported count; it never truncates candidates.</summary>
+    internal static IReadOnlyList<(EntityId Entity, WorldPosition Position)>? CaptureHolders(Guid template)
+    {
+        RequireIdentity();
+        var t = T;
+        var buf = new uint[64];
+        var guid = template.ToByteArray();
+        while (true)
+        {
+            nuint count = 0;
+            int rc;
+            fixed (byte* g = guid)
+            fixed (uint* ids = buf)
+                rc = t->Find(g, default, default, 0, ids, (nuint)buf.Length, &count);
+            if (rc != 0) throw new KilnUnavailableException("kiln.spawn", $"holder capture could not answer (rc {rc})");
+            if (count > (nuint)buf.Length)
+            {
+                Array.Resize(ref buf, checked((int)count));
+                continue;
+            }
+            var positions = new List<(EntityId Entity, WorldPosition Position)>((int)count);
+            for (var i = 0; i < (int)count; i++)
+            {
+                var entity = new EntityId(buf[i]);
+                // The v1 snapshot has no explicit has-transform flag. If its position cannot be proved, let the
+                // native radius-filtered Find decide instead; never hide a possibly nearby candidate.
+                if (PositionOf(entity) is not { } position) return null;
+                positions.Add((entity, position));
+            }
+            return positions;
+        }
+    }
+
     /// <summary>Kind, DoNotSave, name, positional persistence, and whether the template flags are known. Any thread.</summary>
     public static (uint kind, bool neverSaved, string name, bool canPersist, bool known) Template(Guid g, bool required = false)
     {

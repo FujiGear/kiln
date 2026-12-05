@@ -42,5 +42,6 @@ internal sealed class StorageInstanceWorld : IInstanceWorld
     public event Action<ItemInstanceRef, InstancePlace, ulong>? Gone;
     public HolderIdentity Holder(EntityId holder) => _inner.Holder(_normalize(new InstancePlace(holder, 0)).Holder);
     public IReadOnlyList<EntityId> FindHolders(Guid template, WorldPosition near, double radius) => _inner.FindHolders(template, near, radius);
+    public IReadOnlyList<(EntityId Entity, WorldPosition Position)>? CaptureHolders(Guid template) => _inner.CaptureHolders(template);
     public IReadOnlyList<(EntityId Entity, CharacterKey Character, ulong Visit)> PlayersInGame() => _inner.PlayersInGame();
 }
