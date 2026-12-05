@@ -13,8 +13,6 @@ namespace Kiln;
 
 internal sealed class UiWindowState
 {
-    internal const int MaxEntries = 64, MaxWindowBytes = 256 * 1024, MaxModBytes = 2 * 1024 * 1024;
-
     private static long _sessions;
     private static readonly ConcurrentDictionary<string, long> ModBytes = new(StringComparer.Ordinal);
 
@@ -222,9 +220,6 @@ internal sealed class UiWindowState
     private string? Budget(UiStateSnapshot next)
     {
         var size = Size(next);
-        if (size > MaxWindowBytes) return $"{UiStateReasons.Budget}: the window's state would be {size} bytes, more than {MaxWindowBytes}";
-        var mod = ModBytes.GetValueOrDefault(Mod) - _bytes + size;
-        if (mod > MaxModBytes) return $"{UiStateReasons.Budget}: the mod's window state would be {mod} bytes, more than {MaxModBytes}";
         ModBytes.AddOrUpdate(Mod, size, (_, b) => b - _bytes + size);
         _bytes = size;
         return null;

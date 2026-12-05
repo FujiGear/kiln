@@ -52,13 +52,13 @@ the game decides is a `LootChestResult` with `Ok` and `Reason`.
 
 | `LootChestPolicy` | What |
 |---|---|
-| `Entries` | the loot written in the policy: up to 256 `LootChestEntry` (`Item` by the game's id, `CountMin`, `CountMax`, `Chance` 0..1, `Weight`), rolled exactly as a loot table block's entries are (`Rolls` 1..64, `Pick` `Each` or `One`) |
+| `Entries` | the loot written in the policy: `LootChestEntry` values (`Item` by the game's id, `CountMin`, `CountMax`, `Chance` 0..1, `Weight`), rolled exactly as a loot table block's entries are (`Rolls` from 1, `Pick` `Each` or `One`) |
 | `Table` | or a mod's loot table block, `"mod:name"` (a `LootTableHandle`'s `ToString()`): rolled when the chest fills, with its own rolls and pick, so a table the mod changes (or `kiln:lootTables` edits) is the one used. While no loaded mod has it, the fill waits (kiln.log says why once) |
-| `Slots` | at most this many stacks per fill, picked at random from what rolled (0: all, up to 120). What does not fit in the chest is lost (`LootChestFilledEvent.Lost`) |
+| `Slots` | at most this many stacks per fill, picked at random from what rolled (0: all). What does not fit in the chest is lost (`LootChestFilledEvent.Lost`) |
 | `GearLevel` | the level gear is given at, 1..255 (the game clamps it to the item's range); 0: the game's own roll |
 | `MaxRarity` | each piece of gear gets a rarity drawn evenly from Common up to this one; null: as `Items.Give` makes it. Stacks that are not gear are not affected (choose them in the loot) |
-| `RefillSeconds` | seconds from the check that sees the chest empty to its next fill, up to 30 days; 0: filled once, never again |
-| `Lock` | `LootChestLock`: `Item`, `Amount` 1..65535 (taken in one all-or-nothing take), `Mode` `OneShot` (open for good once paid) or `Repeating` (locked again by every refill: each fill is paid once), `Hint` (what a refused player is told, up to 200 characters; null: Kiln's line "Locked: needs 1 x Lockpick (you have 0)"; empty: nothing, the mod tells them itself) |
+| `RefillSeconds` | seconds from the check that sees the chest empty to its next fill, nonnegative; 0: filled once, never again |
+| `Lock` | `LootChestLock`: `Item`, `Amount` 1..65535 (taken in one all-or-nothing take), `Mode` `OneShot` (open for good once paid) or `Repeating` (locked again by every refill: each fill is paid once), `Hint` (what a refused player is told, no Kiln-side length limit; null: Kiln's line "Locked: needs 1 x Lockpick (you have 0)"; empty: nothing, the mod tells them itself) |
 
 A policy with neither `Entries` nor `Table` is a lock only: Kiln never fills the chest. A "tier" is the mod's choice of
 entries or table and `GearLevel`; the game keeps no tier of its own.

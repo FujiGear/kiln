@@ -4734,7 +4734,6 @@
         },
         "fields": {
           "type": "array",
-          "maxItems": 16,
           "items": {
             "$ref": "#/$defs/uiField"
           }
@@ -5053,7 +5052,6 @@
         },
         "state": {
           "type": "object",
-          "maxProperties": 64,
           "propertyNames": {
             "pattern": "^[a-z][a-z0-9_-]{0,63}$"
           },

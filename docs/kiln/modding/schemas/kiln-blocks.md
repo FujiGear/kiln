@@ -2301,7 +2301,7 @@ A tree (since 0.2.0-dev.31): a mod's own tree source (nodes) or one written here
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `expanded` | string |  | A stringSet state entry that holds the open branches. Pattern `^state\.[a-z][a-z0-9_-]{0,63}$`. |
-| `fields` | array of [uiField](#uifield) |  | max items 16 |
+| `fields` | array of [uiField](#uifield) |  |  |
 | `id` | string | yes | The row's id, unique in the window (nested rows included); not r followed by digits (an older row's place). Pattern `^(?!r[0-9]+$)[a-z][a-z0-9_-]{0,63}$`. |
 | `nodeRows` | array of [uiRowText](#uirowtext) or [uiRowValue](#uirowvalue) |  | max items 8 |
 | `nodes` | string |  | Pattern `^mod\.[a-z][a-z0-9_-]{0,63}$`. |

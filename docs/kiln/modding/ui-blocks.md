@@ -187,7 +187,7 @@ never rounded), `string` (`maxBytes`), `stringSet` (what a tree's `expanded` hol
 numbers are strings (`"initial": "9007199254740993"`), so no tool rounds them. State is kept while the player stays in
 one world (closing and opening the window keeps it), starts again in the next world and is never saved: a config is the
 place for what must last. A toggle, a slider (int64 within the slider's range, decimal within ±1,000,000), a text field
-and `toggle` / `set` actions write it. At most 64 entries and 256 KiB per window, 2 MiB per mod. Every write keeps the
+and `toggle` / `set` actions write it. Kiln imposes no entry-count or total-byte quota on local window state. Every write keeps the
 entry's declaration: a tabs row's `selected` entry must hold its longest tab id (a compile error otherwise), and a widget's
 write past `maxBytes`, `maxItems` or a range (a long table row key, a third expanded branch with `maxItems: 2`) is refused,
 with one warning in the log.
@@ -202,14 +202,14 @@ menu, where there is no client world), so a handler may touch the client's own s
 
 ### A mod's own data
 
-`BlockUi.Bindings.Define(id, schema)` declares a scalar, rows or a tree source with typed fields (at most 16; `key`,
+`BlockUi.Bindings.Define(id, schema)` declares a scalar, rows or a tree source with typed fields (`key`,
 and for trees `parent`, `label`, `depth` are built in), before the blocks that bind it as `mod.<id>`. Define it on every
 side: a dedicated server has no overlay, but it checks and keeps the windows that bind it. `Publish` needs an overlay
 (`ui.blocks.bindings`; guard it with `Ui.Available`).
 `BlockUi.Bindings.Publish(id, snapshot)` copies a snapshot at once and commits it at Kiln's next service tick
 (`UiBindingValueChangedEvent`); a newer publication before the commit makes the older one `Superseded`. Rows with a
-repeated key, and a tree with a repeated key, a missing parent, a loop or more than 8 levels are refused whole: the last
-publication stays. 64 sources, 512 rows or nodes and 64 KiB a publication, 256 KiB per mod. A mod reads only its own
+repeated key, and a tree with a repeated key, a missing parent, or a loop are refused whole: the last
+publication stays. There is no Kiln-side quota on sources, fields, rows, nodes, tree depth or publication bytes. A mod reads only its own
 sources.
 
 ### Values and where they come from

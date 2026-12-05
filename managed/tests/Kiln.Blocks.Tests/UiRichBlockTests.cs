@@ -508,11 +508,50 @@ public sealed class UiRichBlockTests : IDisposable
     }
 
     [Fact]
-    public void A_tree_deeper_than_eight_is_refused()
+    public void Trees_are_not_limited_to_eight_levels_or_512_nodes()
     {
-        var nodes = Enumerable.Range(0, 9).Select(i => ($"n{i}", i == 0 ? null : $"n{i - 1}", (UiText)"x", (IReadOnlyDictionary<string, UiScalar>?)null)).ToList();
-        Assert.Throws<UiDataRegistry.UiDataRefusal>(() => UiDataRegistry.Tree([], nodes));
-        Assert.Equal(8, UiDataRegistry.Tree([], nodes.Take(8).ToList()).Item1.Nodes.Length);
+        var nodes = Enumerable.Range(0, 10_000).Select(i => ($"n{i}", i == 0 ? null : $"n{i - 1}", (UiText)"x", (IReadOnlyDictionary<string, UiScalar>?)null)).ToList();
+        var tree = UiDataRegistry.Tree([], nodes).Item1;
+        Assert.Equal(nodes.Count, tree.Nodes.Length);
+        Assert.Equal(nodes.Count - 1, tree.Nodes[^1].Depth);
+    }
+
+    [Fact]
+    public async Task Data_sources_fields_rows_and_publication_bytes_have_no_framework_quota()
+    {
+        var registrations = new List<IDisposable>();
+        try
+        {
+            var fields = Enumerable.Range(0, 17).Select(i => new UiField($"f{i}", UiScalarType.String)).ToArray();
+            for (var i = 0; i < 65; i++)
+            {
+                var reg = UiDataRegistry.Define(Mod, $"s{i}", new UiDataSchema(UiDataShape.Rows, Fields: fields));
+                Assert.True(reg.Ok);
+                registrations.Add(reg);
+            }
+            var values = fields.ToDictionary(f => f.Id, _ => (UiScalar)new UiScalar.String(new string('x', 64)));
+            var rows = Enumerable.Range(0, 513).Select(i => new UiDataRow($"r{i}", values)).ToArray();
+            var publish = UiDataRegistry.Publish(Mod, "s0", new UiDataSnapshot.Rows(rows));
+            UiDataRegistry.Commit();
+            Assert.True((await publish).Ok);
+            Assert.Equal(513, ((UiRowsValue)UiDataRegistry.Latest(Mod, "s0")!).Rows.Length);
+        }
+        finally { foreach (var reg in registrations) reg.Dispose(); }
+    }
+
+    [Fact]
+    public async Task State_has_no_entry_window_or_mod_byte_quota()
+    {
+        var definitions = Enumerable.Range(0, 65).ToDictionary(i => $"s{i}", _ => (UiStateDefinition)new UiStringState(new string('x', 4096), 4096));
+        for (var i = 0; i < 9; i++)
+        {
+            Define($"large{i}", W(definitions, new TextRow { Text = "state" }));
+            var state = UiRuntime.FindWindow(Mod, $"large{i}")!.State;
+            var write = state.Enqueue(UiWindowState.WriteKind.Value, "s0", new UiStateValue.String(new string('y', 4096)), null, null, UiStateChangeCause.Api);
+            state.Commit();
+            Assert.True((await write).Ok);
+            Assert.Equal(65, state.Snapshot.Values.Count);
+        }
     }
 
     // ---- tables, tabs, trees, fields --------------------------------------------------------------------------------
