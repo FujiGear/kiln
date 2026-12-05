@@ -52,7 +52,10 @@ GUIDES = {
     "Kiln.Ui": ["docs/kiln/services/client-build-cursor.md"],
 }
 ATTRIBUTE = re.compile(r"\bRequiresCapability\s*\(\s*([^()]*?)\s*\)")
-CONSTANT = re.compile(r'\bconst\s+string\s+(\w+)\s*=\s*("(?:\\.|[^"\\])*"|(?:global::)?\w+(?:\.\w+)*)\s*;')
+CONSTANT_VALUE = r'(?:"(?:\\.|[^"\\])*"|(?:global::)?\w+(?:\.\w+)*)'
+CONSTANT_ITEM = rf'\w+\s*=\s*{CONSTANT_VALUE}'
+CONSTANT = re.compile(rf'\bconst\s+string\s+({CONSTANT_ITEM}(?:\s*,\s*{CONSTANT_ITEM})*)\s*;')
+CONSTANT_ASSIGNMENT = re.compile(rf'(\w+)\s*=\s*({CONSTANT_VALUE})')
 COMMENT = re.compile(r"<!--(.*?)-->", re.S)
 
 
@@ -106,7 +109,8 @@ def assemblies(repo, tracked):
 
 
 # Mask comments and literals before following braces: neither XML docs nor a string's braces open a C# scope.
-LITERAL = re.compile(r'//[^\n]*|/\*.*?\*/|""".*?"""|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
+LITERAL = re.compile(r'//[^\n]*|/\*.*?\*/|""".*?"""|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'
+                     r"'(?:\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{1,4}|[^\r\n])|[^'\\\r\n])'", re.S)
 SCOPE = re.compile(r'\bnamespace\s+([\w.]+)|\b(?:class|struct|interface|enum|record(?:\s+(?:class|struct))?)\s+(\w+)|[{};]')
 
 
@@ -176,12 +180,13 @@ def generate(repo, previous=None):
     constants, aliases = {}, {}
     for p in tracked:
         if p.suffix == ".cs" and p.is_relative_to(repo / "managed") and not {"obj", "bin", "tests"} & set(p.parts):
-            for m, scope in scoped_matches(p.read_text(encoding="utf-8", errors="replace"), CONSTANT):
-                key = ".".join(s for s in (scope, m.group(1)) if s)
-                value = m.group(2)
-                constants[key] = json.loads(value) if value.startswith('"') else None
-                if constants[key] is None:
-                    aliases[key] = (value, scope)
+            for declaration, scope in scoped_matches(p.read_text(encoding="utf-8", errors="replace"), CONSTANT):
+                for m in CONSTANT_ASSIGNMENT.finditer(declaration.group(1)):
+                    key = ".".join(s for s in (scope, m.group(1)) if s)
+                    value = m.group(2)
+                    constants[key] = json.loads(value) if value.startswith('"') else None
+                    if constants[key] is None:
+                        aliases[key] = (value, scope)
     # Capability declarations can forward to another constant (e.g. Assets.Caps.Service = AssetsNative.Service).
     while aliases:
         resolved = {key: capability_name(value, scope, constants) for key, (value, scope) in aliases.items()}

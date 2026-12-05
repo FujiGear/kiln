@@ -231,6 +231,14 @@
           "members": 5
         },
         {
+          "name": "blocks.affixes",
+          "members": 7
+        },
+        {
+          "name": "blocks.affixes.effects",
+          "members": 1
+        },
+        {
           "name": "blocks.animated_held",
           "members": 1
         },
@@ -289,6 +297,10 @@
         {
           "name": "mods.boot",
           "members": 3
+        },
+        {
+          "name": "routines.decisions",
+          "members": 4
         },
         {
           "name": "saves.instance_data.sync",
@@ -663,7 +675,7 @@
         },
         {
           "name": "gamedata.buff_registration",
-          "members": 2
+          "members": 3
         },
         {
           "name": "gamedata.template_clones",
@@ -1923,6 +1935,22 @@
         {
           "name": "ui.tooltip.values",
           "members": 2
+        },
+        {
+          "name": "ui.values.detail",
+          "members": 1
+        },
+        {
+          "name": "ui.values.held",
+          "members": 1
+        },
+        {
+          "name": "ui.values.hud",
+          "members": 1
+        },
+        {
+          "name": "ui.values.slot",
+          "members": 1
         },
         {
           "name": "ui.values.tooltip_lines",

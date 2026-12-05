@@ -262,6 +262,50 @@ class First { const string Cap = "other.cap"; [RequiresCapability(First.Cap)] vo
         self.assertEqual(caps.get("tasks.pool"), 12)
         self.assertNotIn("identity.entities", caps)
 
+    def test_comma_separated_constants_and_their_aliases_are_all_resolved(self):
+        source = self.root / "managed/Kiln.Api/Constants.cs"
+        source.write_text('''namespace Kiln;
+class Caps { const string First = "first.cap", Second = "second.cap",
+    Third = Second; }
+class Consumer {
+    const string Alias = Caps.Third;
+    [RequiresCapability(Caps.First)] void A() {}
+    [RequiresCapability(Caps.Second)] void B() {}
+    [RequiresCapability(Alias)] void C() {}
+}
+''')
+        subprocess.run(["git", "-C", str(self.root), "add", str(source)], check=True)
+        api = gen.generate(self.root)["services"][0]
+        self.assertEqual(api["capabilities"], [{"name": "first.cap", "members": 1},
+                                               {"name": "second.cap", "members": 2}])
+
+    def test_nested_string_quotes_and_apostrophe_do_not_mask_following_attributes(self):
+        source = self.root / "managed/Kiln.Api/Constants.cs"
+        source.write_text('''namespace Kiln;
+class Consumer {
+    string Message(string reason) => $"Error: {reason ?? "not on the world's thread"}";
+    [RequiresCapability("after.message")] void A() {}
+    // The world's state.
+}
+''')
+        subprocess.run(["git", "-C", str(self.root), "add", str(source)], check=True)
+        api = gen.generate(self.root)["services"][0]
+        self.assertEqual(api["capabilities"], [{"name": "after.message", "members": 1}])
+
+    def test_repository_capability_counts_keep_all_declared_requirements(self):
+        by = {s["assembly"]: {r["name"]: r["members"] for r in s["capabilities"]}
+              for s in gen.generate(REPO)["services"]}
+        expected = {
+            "Kiln.Api": {"tasks.pool": 12},
+            "Kiln.Blocks": {"blocks.affixes": 7, "blocks.affixes.effects": 1, "routines.decisions": 4},
+            "Kiln.Content": {"gamedata.buff_registration": 3},
+            "Kiln.Ui": {"ui.values.detail": 1, "ui.values.slot": 1, "ui.values.held": 1, "ui.values.hud": 1},
+        }
+        for assembly, caps in expected.items():
+            for name, count in caps.items():
+                with self.subTest(assembly=assembly, capability=name):
+                    self.assertEqual(by[assembly].get(name), count)
+
     def test_a_reworded_summary_is_kept(self):
         before = gen.generate(self.root)
         before["services"][1]["summary"] = "Reworded by hand."
