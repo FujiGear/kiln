@@ -42,7 +42,7 @@ Rust types: `kiln_manage::admin::protocol`
 server -> hello  {"t":"hello","proto":"kap/1","nonce":"<64 hex>","kiln":"0.2.0-dev","admin":"0.2.0",
                   "server":{"id":"srv-4b8e2c","name":"Ember Isles"},"auth":["hmac-sha256"]}
 client -> auth   {"t":"auth","proto":"kap/1","cnonce":"<64 hex>","mac":"<64 hex>","client":"kiln-launcher/0.2.0-dev"}
-server -> ready  {"t":"ready","session":"<id>","mac":"<64 hex>","ops":[...],"topics":["state","log","metrics"],
+server -> ready  {"t":"ready","session":"<id>","mac":"<64 hex>","ops":[...],"topics":["state","log","metrics","spawners","raids","tally"],
                   "limits":{"maxFrame":8388608,"maxClientFrame":1048576,"inflight":64,"pingS":15,"idleS":45},
                   "restart":{"supported":"supported","via":"kilnctl","code":75}}
 ```
@@ -98,15 +98,17 @@ server -> {"t":"res","id":8,"ok":false,"op":"heal","ms":0,"error":"entity must b
 ## 5. Subscriptions, pings, bye
 ```
 client -> {"t":"sub","id":9,"topic":"state"}             server -> {"t":"res","id":9,"ok":true,"op":"sub"}
-server -> {"t":"push","topic":"state","seq":1,"data":{...state.json...}}     (about every 1 s)
+server -> {"t":"push","topic":"state","seq":1,"data":{...state.json...}}     (every 25 world steps)
 client -> {"t":"unsub","id":10,"topic":"state"}          server -> {"t":"res","id":10,"ok":true,"op":"unsub"}
 either -> {"t":"ping","id":11,"ts":1762257600123}        other  -> {"t":"pong","id":11,"ts":1762257600123}
 either -> {"t":"bye","reason":"unload"}                  then close
 ```
 - Topics: `state` (the same object as the bridge's `state.json`: clock, kiln, ready, players, deaths, spawned, combat,
-  mods; about every 1 s, i.e. every 25 steps), `log` (new `kiln.log` lines: `{"lines": [...]}`, batched per step, at
+  mods; every 25 world steps: about 1 s on an idle dedicated server, 0.42 s at 60 Hz), `log` (new `kiln.log` lines:
+  `{"lines": [...]}`, batched per step, at
   most 256 lines per push), `metrics` (since 0.2.0-dev.30.9, see below), `spawners` and `raids` (since
-  0.2.0-dev.31.33, see "Places, spawners, groups and raids" in section 8). `ready.topics` lists what this server offers;
+  0.2.0-dev.31.33, see "Places, spawners, groups and raids" in section 8), and `tally` (see "Tally" below).
+  `ready.topics` lists what this server offers;
   others get `res{ok:false, code:"unknown_topic"}`. `seq` counts pushes per topic from 1.
 - `metrics`: every 2 s, to its subscribers only. While nobody is subscribed Kiln.Admin measures nothing and has no Post
   tick handler (a Post listener costs the server some parallelism). The first push comes about 2 s after `sub`.
@@ -123,7 +125,7 @@ either -> {"t":"bye","reason":"unload"}                  then close
   bytes. `cpu.percent`: process CPU over the window, 100 = one core (null on the first push). `gcPauseMs`: garbage
   collection pauses in the window (the tick thread waits for them). `players`: players in game (null when Kiln.Players
   is not there).
-- A new `state` subscription gets the latest state at once (right after the `res`), then about every 1 s. `sub` again
+- A new `state` subscription gets the latest state at once (right after the `res`), then every 25 world steps. `sub` again
   on a subscribed topic is ok (no duplicate pushes). A slow client whose send queue exceeds 4 MiB loses pushes (the
   next push has a gap in `seq`), never responses.
 - Either side sends `ping` after 15 s without sending anything; a peer silent for 45 s gets `bye{reason: "idle"}` and is
@@ -662,7 +664,7 @@ A remote server without KAP (an old Kiln.Admin) is not reachable from the launch
 `mods/Kiln.Admin/Bridge.cs`: the folder `<server>/shroudforge/exports/emberwatch` (or
 `kiln/data/kiln-admin/config.json` `"bridge"`), `requests/<id>.json` (`{"op": ..., ...args}`, id `[A-Za-z0-9-]{1,64}`)
 handled once on the tick thread and deleted, `results/<id>.json` = `{ok, op, ms, data | error}` (and `code: "refused"`
-with an error that changed nothing, since 0.2.0-dev.32.18), `state.json` about once a second, all written through a
+with an error that changed nothing, since 0.2.0-dev.32.18), `state.json` every 25 world steps, all written through a
 temp file + rename. No push: the client polls `state.json`. External
 tools keep using it while the launcher uses TCP.
 
