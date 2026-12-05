@@ -503,7 +503,7 @@ public static unsafe partial class Spawn
         return new SpawnResult(true, made, null, Ok);
     }
 
-    /// <summary>Spawns <paramref name="count"/> (1..50) copies on a circle of radius <paramref name="spread"/> around
+    /// <summary>Spawns <paramref name="count"/> (at least 1) copies on a circle of radius <paramref name="spread"/> around
     /// <paramref name="center"/> (the admin "spawn N enemies near a player"). Faults only if none could be spawned.</summary>
     [TickThreadOnly]
     [RequiresCapability(Caps.World)]
@@ -512,7 +512,6 @@ public static unsafe partial class Spawn
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(template);
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, 50);
         RequireTickThread("Spawn.Group");
         var ids = new List<EntityId>(count);
         Exception? first = null;
@@ -760,7 +759,7 @@ public static unsafe partial class Spawn
     private static IReadOnlyList<EntityId> FindCore(Guid guid, string? filter, WorldPosition? near, double radius, int max, out int total)
     {
         var t = Require("Spawn.Find");
-        max = Math.Clamp(max, 1, 1 << 20);
+        max = Math.Clamp(max, 1, Array.MaxLength);
         var buf = new uint[max];
         nuint count = 0;
         var g = default(GuidBytes);

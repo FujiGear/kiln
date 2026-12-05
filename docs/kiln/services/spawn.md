@@ -171,7 +171,7 @@ with the owner, the mod id the spawn named (else the owner's mod) and the spawn 
 
 | Admin op | Kiln |
 |---|---|
-| `spawn {guid, count 1..20, x, y, z, spread}` | `Spawn.Group(guid, new WorldPosition(x, y, z), count, spread ?? 4, new SpawnOptions { Tag = "admin" })` → `{spawned = ids.Count}` |
+| `spawn {guid, count from 1, x, y, z, spread}` | `Spawn.Group(guid, new WorldPosition(x, y, z), count, spread ?? 4, new SpawnOptions { Tag = "admin" })` → `{spawned = ids.Count}` |
 | `despawn_spawned` | `Spawn.CleanupTracked(tag: "admin")` → `{removed = Destroyed, failed = 0}` (also works after a restart) |
 | `enemies` catalog | `Spawn.Templates.Where(t => t.Kind == TemplateKind.Creature)` (GUID, name, display name); `near`: `Spawn.FindByName("Enemy_", center, radius)` (kiln.world's `find(NetworkEnemy)` is the exact filter) |
 | spawn items near a player | `Spawn.Item(itemId, amount, playerPos with { Y = playerPos.Y + 1 })` (ids from kiln.items / `items.json`) |
@@ -228,3 +228,5 @@ in the save until boot 2 cleans it up).
   has loaded the tracker runs under `unknown-world` and re-keys itself (checked every 750 steps).
 - When the game closes the server world, the sidecar is saved; the next server world opens its own at its first step and
   re-finds its records from there (records are per world GUID, ids per session).
+
+`Spawn.Group` accepts any positive `int` count; `spread` has no Kiln-side radius cap (the generated positions must still be valid game coordinates). `Spawn.Find` and `FindByName` honor the requested count up to the capacity of one .NET array, rather than stopping at 1,048,576 entities.

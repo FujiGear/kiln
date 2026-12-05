@@ -23,6 +23,27 @@ public sealed class SpawnFakeTests
     }
 
     [Fact]
+    public void Groups_accept_more_than_fifty_entities_and_spread_over_fifty_metres()
+    {
+        var (kiln, _) = Start();
+        using var dispose = kiln;
+        var task = kiln.Run(() => Spawn.Group("Enemy_Vukah_Melee", default, 51, 500));
+        Assert.True(task.IsCompletedSuccessfully);
+        Assert.Equal(51, task.Result.Count);
+        Assert.Equal(500, kiln.Spawned.All[0].Position!.Value.X);
+    }
+
+    [Fact]
+    public void Find_can_return_more_than_one_million_entities()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        const int count = (1 << 20) + 1;
+        for (var i = 0; i < count; i++) kiln.Entities.Create();
+        Assert.Equal(count, kiln.Run(() => Spawn.Find(Guid.Empty, max: count)).Count);
+    }
+
+    [Fact]
     public void ASpawnedEntityStandsInTheFakeWorldWithItsTemplateTagAndEvents()
     {
         var (kiln, ada) = Start();
