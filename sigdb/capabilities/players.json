@@ -345,6 +345,20 @@
       "confidence": "guess",
       "note": "reads a player's aim through kiln.playerstate's registry binding; the binding's reads were not walked"
     },
+    "players.character_name": {
+      "kind": "service-row",
+      "sides": ["server", "client"],
+      "producer": "kiln.players",
+      "class": 1,
+      "inputs": {
+        "capabilities": ["kiln.players", "kiln.items"],
+        "features": ["items.names"]
+      },
+      "api": ["Players.CharacterName", "KilnPlayersApi.character_name"],
+      "evidence": ["native/services/players/character_name.h", "native/services/items/names.cpp:64-135"],
+      "confidence": "checked",
+      "note": "server-tick custom character text through the existing qualified string-table read; validates display UTF-8 and truncates only between characters; no game-memory writes"
+    },
     "players.gameplay": {
       "kind": "service-row",
       "sides": [

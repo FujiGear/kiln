@@ -26,6 +26,7 @@
 
 #include "kiln_api.h"
 #include "gameplay_flags.h"
+#include "character_name.h"
 #include "log_tracker.h"
 #include "jump.h"
 #include "playerstate.h"
@@ -892,10 +893,15 @@ KilnResult KILN_CALL t_probe_position(KilnEntity entity, KilnVec3* out) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_character_name(KilnEntity entity, char* buf, uint32_t capacity, uint32_t* length) {
+    const auto* items = static_cast<const KilnItemsApi*>(g_api->service(KilnStr{KILN_ITEMS_SERVICE, sizeof(KILN_ITEMS_SERVICE) - 1}, 1));
+    return kiln::players::read_character_name(g_api, items, entity, buf, capacity, length);
+}
+
 const KilnPlayersApi kTable = {
     {sizeof(KilnPlayersApi), KILN_PLAYERS_VERSION},
     &t_status, &t_list, &t_get, &t_find_name, &t_find_steam, &t_position, &t_events, &t_last_seq,
-    &t_subscribe, &t_unsubscribe, &t_raw_slot, &t_replay_log, &t_probe_position,
+    &t_subscribe, &t_unsubscribe, &t_raw_slot, &t_replay_log, &t_probe_position, &t_character_name,
 };
 
 // ---------------------------------------------------------------------------------------------- setup ------------
@@ -931,6 +937,18 @@ void load_layout() {
 }
 
 void KILN_CALL on_ready(void*) {
+    const auto* items = static_cast<const KilnItemsApi*>(g_api->service(KilnStr{KILN_ITEMS_SERVICE, sizeof(KILN_ITEMS_SERVICE) - 1}, 1));
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report) {
+        const bool here = items && items->header.size >= offsetof(KilnItemsApi, container_name) + sizeof(items->container_name) && items->container_name;
+        const bool qualified = here && g_api->feature(KilnStr{"items.names", 11});
+        const char* why = !here ? "kiln.items custom-string reader is not available" :
+            !qualified ? "items.names is not qualified on this game build" :
+            "custom character display text through the qualified game string table, read on the server tick thread";
+        caps->report(g_owner, KilnStr{"players.character_name", 22}, qualified ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+            qualified ? KILN_CAP_REASON_NONE : !here ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SYMBOL_MISSING,
+            KilnStr{why, std::strlen(why)});
+    }
     // kiln.world is not needed for the player list (positions come from the core's GetEntityTransform); kiln.progression
     // registers its program with it.
     kiln::progression::ready();

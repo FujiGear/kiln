@@ -11,6 +11,26 @@
 | Progression | `kiln.progression` (level, experience, skill tree, skill points) is published by the same DLL: `docs/kiln/services/progression.md`; `Player.Progression` |
 | State and actions | `kiln.playerstate` (gliding, swimming, health, buffs, eating, every action) is published by the same DLL: `docs/kiln/services/player-state.md`; `player.Is(...)`, `player.Snapshot()`, `PlayerStateChangedEvent`, `PlayerConsumeEvent` |
 
+## Character display names (upcoming mod API 0.2.47)
+
+`Players.CharacterName(player.Entity)` reads the custom character name the player's game sent, not `Player.Name`
+(the platform name). It runs on the server tick thread and returns null until a valid name is known. This is display
+text, never an identity key; use the character/account identities below for saved data.
+
+Native: `KilnPlayersApi.character_name(entity, buffer, capacity, required)` is appended at byte 112 (x64).
+It composes the existing `kiln.items` custom-string reader, whose `items.names` sigdb/layout checks and guarded reads
+own the game access. It validates UTF-8 and refuses controls, bidi controls and line separators. A truncated copy ends
+between characters. `required` is the full byte length; capacity 0 with a null buffer can count. A supplied buffer is
+cleared on failure. Results: `KILN_OK`, `KILN_ERR_BUFFER_TOO_SMALL` for a known but cut name, `KILN_ERR_NOT_FOUND`
+for an unknown/invalid name, `KILN_ERR_UNAVAILABLE` without the reader/world, or `KILN_ERR_WRONG_THREAD` off the tick.
+It reads at the call, without retaining pointers into the game's string table or substituting the roster's name.
+
+The native row `players.character_name` reports its `kiln.items` / `items.names` dependency and reason. An older
+native table makes the thin C# wrapper throw `KilnUnavailableException`; existing C# members are unchanged.
+Host tests: `native/services/players/tests/character_name_test.cpp` and kiln-emf's `tests/character_name_test.cpp`.
+The native reader tests cover whole-character cuts, malformed UTF-8, controls, dependency failures and thread rules;
+managed wrappers were compiled, not run in a game. Joined-player behavior remains for the merged check.
+
 ## What you get
 
 `Player` (a record, as of the start of the current server-world step):
