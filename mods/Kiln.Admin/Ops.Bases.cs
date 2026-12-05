@@ -160,10 +160,24 @@ internal sealed class BaseStore(string file)
     /// off) and its founder, written together.</summary>
     public BaseRecord Found(string altar, string? team, ulong[] players, ulong? founder, long unixMs)
     {
-        var rec = new BaseRecord(altar, team, players, Get(altar)?.Protect ?? BaseProtect.Off);
+        var previous = Get(altar);
+        var hadFounder = _founders.TryGetValue(altar, out var previousFounder);
+        var rec = new BaseRecord(altar, team, players, previous?.Protect ?? BaseProtect.Off);
         _records[altar] = rec;
         if (founder is { } f) _founders[altar] = (f, unixMs);
-        Save();
+        try
+        {
+            Save();
+        }
+        catch
+        {
+            // An owner is not live until it is kept: rollback may remove the altar, or the expectation may retry.
+            if (previous is null) _records.Remove(altar);
+            else _records[altar] = previous;
+            if (hadFounder) _founders[altar] = previousFounder;
+            else _founders.Remove(altar);
+            throw;
+        }
         return rec;
     }
 

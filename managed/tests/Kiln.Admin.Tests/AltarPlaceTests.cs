@@ -353,6 +353,44 @@ public sealed class AltarPlaceTests : AdminTest
     }
 
     [Fact]
+    public void A_failed_owner_write_leaves_no_live_or_later_persisted_owner_for_a_rolled_back_altar()
+    {
+        Directory.CreateDirectory(Path.Combine(Dir, "bases.json.tmp"));
+        Assert.Throws<AdminError>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}"""));
+        Assert.False(_game.Exists(new EntityId(_game.LastEntity)));
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_store.FounderOf(New.ToString()));
+        _world.Bases!.RemoveAt(1);  // the next world read no longer lists the removed altar
+        _guard.Sync();
+        Assert.False(_members.Records.ContainsKey(New.ToString()));
+        Directory.Delete(Path.Combine(Dir, "bases.json.tmp"));
+        _store.Set(J.O($$$"""{"players":["{{{Bo}}}"]}"""), Old.ToString(), _ => true);
+        var again = new BaseStore(Path.Combine(Dir, "bases.json"));
+        again.Load(Log);
+        Assert.Null(again.Get(New.ToString()));
+        Assert.Null(again.FounderOf(New.ToString()));
+    }
+
+    [Fact]
+    public void A_failed_owner_write_preserves_an_existing_record_and_founder_until_retry_succeeds()
+    {
+        _store.Set(J.O($$$"""{"players":["{{{Bo}}}"],"founder":"{{{Ann}}}","protect":{"on":true}}"""), New.ToString(), _ => true);
+        var previous = _store.Get(New.ToString());
+        Directory.CreateDirectory(Path.Combine(Dir, "bases.json.tmp"));
+        Assert.NotNull(Record.Exception(() => _store.Found(New.ToString(), null, [Ann], Bo, _now)));
+        Assert.Same(previous, _store.Get(New.ToString()));
+        Assert.Equal(Ann, _store.FounderOf(New.ToString()));
+        Directory.Delete(Path.Combine(Dir, "bases.json.tmp"));
+        var rec = _store.Found(New.ToString(), null, [Ann], Bo, _now);
+        Assert.Equal([Ann], rec.Players);
+        Assert.True(rec.Protect.On);
+        var again = new BaseStore(Path.Combine(Dir, "bases.json"));
+        again.Load(Log);
+        Assert.Equal([Ann], again.Get(New.ToString())!.Players);
+        Assert.Equal(Bo, again.FounderOf(New.ToString()));
+    }
+
+    [Fact]
     public void A_write_failure_in_an_earlier_base_check_cannot_turn_placement_into_success()
     {
         Ops.DataDirectory = Dir;
