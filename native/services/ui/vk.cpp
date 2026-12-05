@@ -67,6 +67,8 @@ namespace {
 
 const char* vk_name(VkResult r) {
     switch (r) {
+        case VK_TIMEOUT: return "VK_TIMEOUT";
+        case VK_SUBOPTIMAL_KHR: return "VK_SUBOPTIMAL_KHR";
         case VK_ERROR_OUT_OF_HOST_MEMORY: return "VK_ERROR_OUT_OF_HOST_MEMORY";
         case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "VK_ERROR_OUT_OF_DEVICE_MEMORY";
         case VK_ERROR_INITIALIZATION_FAILED: return "VK_ERROR_INITIALIZATION_FAILED";
@@ -246,6 +248,9 @@ struct Device {
     VkRenderPass imgui_pass = VK_NULL_HANDLE;  // render pass the ImGui pipeline was made for
     VkFormat imgui_format = VK_FORMAT_UNDEFINED;
     uint32_t imgui_output_mode = 0;
+    // A submit fence does not certify that a presentation engine consumed its binary wait semaphore.
+    std::vector<VkSemaphore> retired_semaphores; // retained through recreates/present errors until game device teardown
+    VkFence upload_wait = VK_NULL_HANDLE;        // a timed-out upload's completion fence, likewise retained
 };
 
 struct Swap {
@@ -262,6 +267,7 @@ struct Swap {
     std::vector<VkImage> listed;  // the driver's image list, fetched once for the pre-overlay callback
     bool ready = false;     // resources below exist
     bool submitted = false; // resources may be in flight: never free these on an allocation failure
+    bool wait_said = false; // at most one frame-timeout diagnostic per swapchain
     VkRenderPass pass = VK_NULL_HANDLE;
     std::vector<VkImage> images;
     std::vector<VkImageView> views;
@@ -420,9 +426,37 @@ struct DeviceOps final : vkext::Ops {
     }
 };
 
+// ImGui uploads used vkQueueWaitIdle from inside present. A stuck earlier queue wait must not freeze the game here.
+// An empty submit's fence covers earlier submissions, without waiting for the presentation engine to become idle.
+VkResult VKAPI_CALL bounded_upload_wait(VkQueue queue) {
+    if (!g_dev || g_failed.load(std::memory_order_acquire)) return VK_ERROR_UNKNOWN;
+    Device& d = *g_dev;
+    VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VkFence fence = VK_NULL_HANDLE;
+    VkResult r = d.fn.vkCreateFence(d.device, &ci, nullptr, &fence);
+    if (r != VK_SUCCESS) return r;
+    const VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    r = d.fn.vkQueueSubmit(queue, 1, &si, fence);
+    if (r != VK_SUCCESS) {
+        d.fn.vkDestroyFence(d.device, fence, nullptr);
+        return r;
+    }
+    r = d.fn.vkWaitForFences(d.device, 1, &fence, VK_TRUE, 100000000ull);
+    if (r == VK_SUCCESS) d.fn.vkDestroyFence(d.device, fence, nullptr);
+    else {
+        d.upload_wait = fence;
+        fail(KILN_LOG_WARN, "its Vulkan texture upload did not finish",
+             "the overlay's texture upload wait returned %d (%s) after at most 100 ms; drawing is off and submitted upload resources are retained until device teardown",
+             static_cast<int>(r), vk_name(r));
+    }
+    // The backend's failure boundary throws only negative results, retaining its submitted staging resources.
+    return r == VK_SUCCESS || r < 0 ? r : VK_ERROR_UNKNOWN;
+}
+
 // ImGui's function loader: instance functions through the real vkGetInstanceProcAddr, the rest through the device,
 // last the module's exports (on Wine every function is exported by winevulkan).
 PFN_vkVoidFunction imgui_loader(const char* name, void*) {
+    if (std::strcmp(name, "vkQueueWaitIdle") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&bounded_upload_wait);
     PFN_vkVoidFunction f = nullptr;
     if (g_dev && g_dev->gdpa) f = g_dev->gdpa(g_dev->device, name);
     if (HMODULE m = g_vulkan.load(); !f && m) f = reinterpret_cast<PFN_vkVoidFunction>(GetProcAddress(m, name));
@@ -431,8 +465,13 @@ PFN_vkVoidFunction imgui_loader(const char* name, void*) {
 }
 
 void destroy_swap_resources(Device& d, Swap& s, bool device_teardown = false) {
+    if (s.submitted && !device_teardown) {
+        for (auto sem : s.done) if (sem) d.retired_semaphores.push_back(sem);
+        s.done.clear(); // never destroy or reuse a semaphore whose present wait may still be pending
+    }
     if (!vkswap::destroy_resources(d, s, g_ext, g_failed.load(std::memory_order_acquire), device_teardown, +[](VkResult r) {
-            fail(KILN_LOG_ERROR, "its Vulkan teardown wait failed", "vkWaitForFences of the overlay's swapchain returned %d (%s); submitted resources are retained until device teardown", static_cast<int>(r), vk_name(r));
+            logf(KILN_LOG_WARN, "ui: retired swapchain overlay wait returned %d (%s) after at most 100 ms; recreation continues without overlay drawing", static_cast<int>(r), vk_name(r));
+            fail(KILN_LOG_ERROR, "its Vulkan teardown wait failed", "vkWaitForFences of the overlay's retired swapchain returned %d (%s) after at most 100 ms; drawing is off and submitted resources are retained until device teardown", static_cast<int>(r), vk_name(r));
         })) {
         g_retired_swaps.push_back(std::move(s));
         vkswap::clear_resources(s); // moved handles have exactly one owner; keep the old swapchain's metadata
@@ -474,17 +513,9 @@ VkRenderPass make_pass(Device& d, VkFormat format) {
 
 bool ensure_pool(Device& d, uint32_t family) {
     if (d.pool && d.pool_family == family) return true;
-    if (d.pool) {
-        // a different queue family than before: rebuild everything that uses the pool
-        if (const VkResult r = g_ext.wait_device(d.device, d.fn.vkDeviceWaitIdle); r < 0)
-            return fail(KILN_LOG_ERROR, "its Vulkan queue-family wait failed", "vkDeviceWaitIdle before changing overlay queue family returned %d (%s)", static_cast<int>(r), vk_name(r));
-        for (auto& [k, s] : g_swaps) {
-            if (s.device == d.device) destroy_swap_resources(d, s);
-            if (g_failed.load(std::memory_order_acquire)) return false;
-        }
-        d.fn.vkDestroyCommandPool(d.device, d.pool, nullptr);
-        d.pool = VK_NULL_HANDLE;
-    }
+    if (d.pool)
+        return fail(KILN_LOG_WARN, "its Vulkan queue family changed",
+                    "the overlay's queue family changed from %u to %u; drawing is off instead of waiting for device idle inside present", d.pool_family, family);
     VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     ci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     ci.queueFamilyIndex = family;
@@ -704,16 +735,9 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     // 0.2.0-dev.30.2; before, the guard took any present that wanted a frame as the overlay's first draw).
     overlay_guard_first_draw();
     g_drawing.store(true, std::memory_order_relaxed);
-    if (g_dev && g_dev != &d && g_dev->imgui_vk) {
-        // the game draws with another device now: move ImGui's backend over (the external images made on the old one go)
-        if (const VkResult r = g_ext.wait_device(g_dev->device, g_dev->fn.vkDeviceWaitIdle); r < 0)
-            return fail(KILN_LOG_ERROR, "its Vulkan device-change wait failed", "vkDeviceWaitIdle before changing the overlay's device returned %d (%s)", static_cast<int>(r), vk_name(r));
-        DeviceOps old(*g_dev);
-        g_ext.forget_device(&old, g_dev->device, "the game draws with another Vulkan device now");
-        ImGui_ImplVulkan_Shutdown();
-        g_dev->imgui_vk = false;
-        overlay_state(0, VK_NULL_HANDLE, "");
-    }
+    if (g_dev && g_dev != &d && g_dev->imgui_vk)
+        return fail(KILN_LOG_WARN, "its Vulkan device changed",
+                    "the game draws with another Vulkan device; drawing is off instead of waiting for the old device to become idle inside present");
     g_dev = &d;
     vkmem::check_budget = &overlay_budget;
     static bool logged_steps = false;
@@ -783,8 +807,12 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     const bool external = g_ext.sampled();
     VkFence fence = s->fences[index];
     if (!fence) return fail(KILN_LOG_ERROR, "its Vulkan fence is missing", "the overlay has no fence for its next frame");
-    if (const VkResult r = d.fn.vkWaitForFences(d.device, 1, &fence, VK_TRUE, 1000000000ull); r != VK_SUCCESS) {
+    if (const VkResult r = d.fn.vkWaitForFences(d.device, 1, &fence, VK_TRUE, 100000000ull); r != VK_SUCCESS) {
         if (r < 0) return fail(KILN_LOG_ERROR, "its Vulkan frame wait failed", "vkWaitForFences before the overlay's next frame returned %d (%s)", static_cast<int>(r), vk_name(r));
+        if (!s->wait_said) {
+            s->wait_said = true;
+            logf(KILN_LOG_WARN, "ui: overlay fence for swapchain %p image %u did not finish in 100 ms; this frame presents without the overlay", reinterpret_cast<void*>(s->swapchain), index);
+        }
         set_error("overlay fence timeout");
         return false;
     }
@@ -1189,6 +1217,8 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
                     ImGui_ImplVulkan_Shutdown();
                     d.imgui_vk = false;
                 }
+                for (auto sem : d.retired_semaphores) d.fn.vkDestroySemaphore(dev, sem, nullptr);
+                if (d.upload_wait) d.fn.vkDestroyFence(dev, d.upload_wait, nullptr);
                 if (d.imgui_pass) d.fn.vkDestroyRenderPass(dev, d.imgui_pass, nullptr);
                 if (d.pool) d.fn.vkDestroyCommandPool(dev, d.pool, nullptr);
             }
@@ -1315,6 +1345,12 @@ void adopt_device(VkDevice dev) {
 VkResult VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInfoKHR* ci, const VkAllocationCallbacks* a,
                                         VkSwapchainKHR* out) {
     if (!ci || !out) return R.create_swapchain.load()(dev, ci, a, out);
+    if (ci->oldSwapchain) {
+        std::lock_guard<std::mutex> lk(g_mu);
+        // oldSwapchain is retired by the create attempt, even if creation fails. Never draw into it again.
+        if (auto it = g_swaps.find(ci->oldSwapchain); it != g_swaps.end()) it->second.drawable = false;
+        logf(KILN_LOG_INFO, "ui: recreating swapchain %p, present mode %d", reinterpret_cast<void*>(ci->oldSwapchain), static_cast<int>(ci->presentMode));
+    }
     VkSwapchainCreateInfoKHR c = *ci;
     c.imageUsage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | supported_extra_usage(dev, ci->surface);
     VkResult r = R.create_swapchain.load()(dev, &c, a, out);
@@ -1449,6 +1485,21 @@ void guarded_collect_external() {
     g_mu.unlock();
 }
 
+// An unsuccessful present may not consume its wait semaphore. Do not signal it again, even if the game presents
+// the same image before recreating. A fresh swapchain gets fresh per-image semaphores and resumes drawing.
+void present_result(const VkPresentInfoKHR* info, VkResult result) {
+    if (!info || (result == VK_SUCCESS && !info->pResults)) return;
+    std::lock_guard<std::mutex> lk(g_mu);
+    for (uint32_t i = 0; i < info->swapchainCount; ++i) {
+        const VkResult r = result == VK_SUCCESS ? info->pResults[i] : result;
+        if (r == VK_SUCCESS) continue;
+        auto it = g_swaps.find(info->pSwapchains[i]);
+        if (it == g_swaps.end() || !it->second.drawable) continue;
+        it->second.drawable = false;
+        logf(KILN_LOG_WARN, "ui: present of swapchain %p returned %d (%s); overlay skips it until recreation and retains its semaphores", reinterpret_cast<void*>(it->first), static_cast<int>(r), vk_name(r));
+    }
+}
+
 VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     g_presents.fetch_add(1, std::memory_order_relaxed);
     // The window must be subclassed even while nothing is drawn (the menu key opens the overlay); checked once a
@@ -1482,6 +1533,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         if (!failed && g_ext.work()) guarded_collect_external();
         tell_overlay();
         const VkResult result = R.present.load()(queue, info);
+        present_result(info, result);
         if (!failed) {
             rtex::after_present();  // no polling or driver calls of the overlay after a failure
             faces::after_present();
@@ -1518,6 +1570,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     p.waitSemaphoreCount = waits.count;
     p.pWaitSemaphores = waits.semaphores;
     const VkResult result = R.present.load()(queue, submitted ? &p : info);
+    present_result(info, result);
     if (drew && (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)) overlay_guard_drawn();
     if (!g_failed.load(std::memory_order_acquire)) {
         rtex::after_present();

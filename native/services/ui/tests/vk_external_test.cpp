@@ -321,10 +321,13 @@ static void swapchain_wait_completion() {
     const uint64_t serial = frame(r, ops, {id}, 0x4FA);
     r.release(id);
     fake::wait_calls = 0;
-    r.wait_fences(ops.dev, {handle<VkFence>(0x4FA)}, &fake::timeout_then_signal);
-    // A timeout is not GPU completion: teardown must keep waiting before declaring the reader done or freeing its view.
-    CHECK(fake::wait_calls == 2 && fake::signalled.count(0x4FA));
-    CHECK(r.done(serial));
+    CHECK(r.wait_fences(ops.dev, {handle<VkFence>(0x4FA)}, &fake::timeout_then_signal) == VK_TIMEOUT);
+    // A timeout is neither completion nor permission to loop in present/recreate. Retain the reader and its view.
+    CHECK(fake::wait_calls == 1 && !r.done(serial));
+    r.collect(ops);
+    CHECK(!r.gone(id) && !ops.views.empty());
+    CHECK(r.wait_fences(ops.dev, {handle<VkFence>(0x4FA)}, &fake::timeout_then_signal) == VK_SUCCESS);
+    CHECK(fake::wait_calls == 2 && fake::signalled.count(0x4FA) && r.done(serial));
     r.collect(ops);
     CHECK(r.gone(id) && ops.views.empty() && ops.sets.empty());
     // Device loss also ends the GPU's uses, without waiting forever for a signalled fence.

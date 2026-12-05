@@ -30,7 +30,7 @@ bool destroy_resources(Device& d, Swap& s, Registry& external, bool failed, bool
         if (f) fences.push_back(f);
     if (s.submitted && !failed && !device_teardown) {
         const VkResult result = external.wait_fences(d.device, fences, d.fn.vkWaitForFences);
-        if (result < 0) {
+        if (result != VK_SUCCESS) {
             if (failed_wait) failed_wait(result);
             return false;
         }
