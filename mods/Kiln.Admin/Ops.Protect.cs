@@ -346,7 +346,7 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
 internal static partial class Ops
 {
     internal static ObjectLocks? Locks { get; private set; }
-    private static EventSubscription? _objectLeaves, _basesChanged, _placements, _pickups;
+    private static EventSubscription? _objectLeaves, _baseLeaves, _basesChanged, _placements, _pickups;
     private static Logger? _protectLog;
 
     private sealed class GameObject(ObjectProtectionHandle h) : IAdminObject
@@ -495,6 +495,15 @@ internal static partial class Ops
             if (e.Kind != BuildKind.PlaceProp || e.Outcome != BuildOutcome.Done || BaseGuard is not { } g) return;
             if (Players.Available && PlayerKey(Players.Find(e.Player)) is var key and not 0) g.Placed(key, e.Position);
         }, EventPriority.Low);
+        // Entity ids have no generation: notice a destroyed pending altar even if its id is reused before the next read.
+        try
+        {
+            _baseLeaves = Events.On<EntityLeaveLevelEvent>(e => BaseGuard?.Forget(e.Entity), EventPriority.Low);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            log.Warn($"kiln-admin: no altar leave-level watch ({e.Message}); gone pending altars are checked with the bases");
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -573,10 +582,11 @@ internal static partial class Ops
     internal static void ProtectUnload()
     {
         _objectLeaves?.Dispose();
+        _baseLeaves?.Dispose();
         _basesChanged?.Dispose();
         _placements?.Dispose();
         _pickups?.Dispose();
-        _objectLeaves = _basesChanged = _placements = _pickups = null;
+        _objectLeaves = _baseLeaves = _basesChanged = _placements = _pickups = null;
         Locks?.Dispose();
         BaseGuard?.Dispose();
         Locks = null;

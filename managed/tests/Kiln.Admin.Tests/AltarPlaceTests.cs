@@ -259,11 +259,11 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.Equal(Bo, again.FounderOf(New.ToString()));
     }
 
-    // Characterizes the undecided create-then-error path through the real managed Build.PlaceProp, not a throw
-    // invented by IAltarGame. Its exception carries no entity for AltarPlacer to recover; changing that contract is
-    // outside this lane's no-mod-API-change rule.
+    // KNOWN GAP (altar-place-throw), not desired behaviour: the real managed Build.PlaceProp can throw after creation
+    // without returning the entity to AltarPlacer. This passing characterization records the stopped bug, not a contract;
+    // a real fix is free to change these assertions. Changing that recovery contract needs design outside this lane.
     [Fact]
-    public void A_native_place_failure_after_creation_leaves_no_entity_for_admin_recovery()
+    public void Known_gap_altar_place_throw_leaves_no_entity_for_admin_recovery()
     {
         using var native = new NativePlaceFault();
         _game.PlaceWith = (item, at, rot) => Build.PlaceProp(item, at, rot, options:
@@ -279,11 +279,11 @@ public sealed class AltarPlaceTests : AdminTest
         Assert.Null(_guard.Founded(new EntityId(_game.LastEntity)));
     }
 
-    // Characterizes unload's actual scheduler/guard path: retirement drops NextStep's continuation. The altar is
-    // already standing, but its pending owner is not in bases.json. Retaining that request across unload needs a
-    // durable handoff (or a rollback policy, including refused removals), not just cancellation of this task.
+    // KNOWN GAP (altar-unload-wait), not desired behaviour: retirement drops NextStep's continuation while the altar
+    // stands without its pending owner in bases.json. This passing characterization is not a contract; a real fix is
+    // free to change it. A durable handoff (or rollback policy including refused removals) needs separate design.
     [Fact]
-    public void Unloading_during_the_base_wait_drops_the_continuation_and_the_pending_owner()
+    public void Known_gap_altar_unload_wait_drops_the_continuation_and_the_pending_owner()
     {
         Ops.DataDirectory = Dir;
         using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
@@ -348,6 +348,139 @@ public sealed class AltarPlaceTests : AdminTest
         }
         finally
         {
+            Ops.ProtectUnload();
+        }
+    }
+
+    [Fact]
+    public void Concurrent_placements_keep_their_owners_when_bases_appear_in_reverse_order()
+    {
+        var waiting = new Queue<TaskCompletionSource>();
+        _game.OnStep = null;
+        _game.NextStepWith = () =>
+        {
+            var step = new TaskCompletionSource();
+            waiting.Enqueue(step);
+            return step.Task;
+        };
+        var first = _placer.Place(J.O($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}"""));
+        var firstEntity = _game.LastEntity;
+        var second = _placer.Place(J.O($$$"""{"x":700,"z":700,"y":100,"owner":{"players":["{{{Bo}}}"],"founder":"{{{Ann}}}"}}"""));
+        var secondEntity = _game.LastEntity;
+        Assert.False(first.IsCompleted);
+        Assert.False(second.IsCompleted);
+        var other = Guid.Parse("30000000-0000-0000-0000-000000000003");
+        _world.Bases!.Add(BaseWorldFake.Base(other, secondEntity, new(680, 80, 680), new(720, 120, 720)));
+        waiting.Dequeue().SetResult();  // the first request's check founds the second request's base
+        Assert.False(first.IsCompleted);
+        waiting.Dequeue().SetResult();
+        Assert.Equal(Bo.ToString(), second.GetAwaiter().GetResult()["owner"]!["players"]![0]!.GetValue<string>());
+        _world.Bases.Add(BaseWorldFake.Base(New, firstEntity, new(480, 80, 480), new(520, 120, 520)));
+        waiting.Dequeue().SetResult();
+        Assert.Equal(Ann.ToString(), first.GetAwaiter().GetResult()["owner"]!["players"]![0]!.GetValue<string>());
+        Assert.Empty(waiting);
+        Assert.Equal(Bo, _store.FounderOf(New.ToString()));
+        Assert.Equal(Ann, _store.FounderOf(other.ToString()));
+        Assert.Equal([Ann], _members.Records[New.ToString()].Members);
+        Assert.Equal([Bo], _members.Records[other.ToString()].Members);
+        // Consumed expectations must not run again or overwrite an admin's later change.
+        _store.Set(J.O($$$"""{"players":["{{{Bo}}}"]}"""), New.ToString(), _ => true);
+        _guard.Sync();
+        Assert.Equal([Bo], _store.Get(New.ToString())!.Players);
+    }
+
+    [Fact]
+    public void A_timed_out_altar_removed_by_the_admin_leaves_no_owner_for_a_reused_entity()
+    {
+        _game.OnStep = null;
+        Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}""");
+        var entity = _game.LastEntity;
+        Assert.True(_placer.Remove(J.O($$$"""{"altar":{{{entity}}}}"""))["removed"]!.GetValue<bool>());
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new(480, 80, 480), new(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_store.FounderOf(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
+    [Fact]
+    public void A_timed_out_altar_destroyed_outside_the_admin_leaves_no_owner_for_a_reused_entity()
+    {
+        _game.OnStep = null;
+        Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}""");
+        var entity = _game.LastEntity;
+        Assert.True(_game.Remove(new EntityId(entity)));  // a player or another mod, not AltarPlacer.Remove
+        _guard.Sync();  // observes that the prop has gone before the entity id is reused
+        _world.Bases!.Add(BaseWorldFake.Base(New, entity, new(480, 80, 480), new(520, 120, 520)));
+        _guard.Sync();
+        Assert.Null(_store.Get(New.ToString()));
+        Assert.Null(_store.FounderOf(New.ToString()));
+        Assert.Null(_guard.Founded(new EntityId(entity)));
+    }
+
+    [Fact]
+    public void An_unavailable_prop_read_does_not_forget_a_timed_out_altars_owner()
+    {
+        _game.OnStep = null;
+        Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"]}}""");
+        _game.ExistsThrows = new KilnUnavailableException("kiln.build", "not readable now");
+        _guard.Sync();
+        _game.ExistsThrows = null;
+        _world.Bases!.Add(BaseWorldFake.Base(New, _game.LastEntity, new(480, 80, 480), new(520, 120, 520)));
+        _guard.Sync();
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+    }
+
+    [Fact]
+    public void Kap_keeps_the_timeout_result_shape_and_reports_a_write_failure_as_op_failed()
+    {
+        Ops.DataDirectory = Dir;
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        Ops.RegisterBases(bridge, Log, _teams, _world, () => _now, _members, _game);
+        using var tcp = new TcpAdmin(bridge, Log, Dir, () => ("srv-test", "Test"), "test", "test");
+        Assert.True(tcp.Start(0, []));
+        try
+        {
+            using var client = new KapClient(tcp.Port, Path.Combine(Dir, AdminToken.FileName));
+            _game.OnStep = null;
+            var r = client.Call("bases_place_altar", J.O($$$"""{"x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}"""), tcp.Drain);
+            Assert.Equal("res", r["t"]!.GetValue<string>());
+            Assert.Equal("bases_place_altar", r["op"]!.GetValue<string>());
+            Assert.True(r["ok"]!.GetValue<bool>(), r.ToJsonString());
+            Assert.Null(r["code"]);
+            var data = r["data"]!.AsObject();
+            Assert.True(data["ok"]!.GetValue<bool>());
+            Assert.False(data["dryRun"]!.GetValue<bool>());
+            Assert.Equal(_game.LastEntity, data["entity"]!.GetValue<uint>());
+            foreach (var key in new[] { "altar", "base", "owner", "refusal", "reason" })
+            {
+                Assert.True(data.ContainsKey(key));
+                Assert.Null(data[key]);
+            }
+            _world.Bases!.Add(BaseWorldFake.Base(New, _game.LastEntity, new(480, 80, 480), new(520, 120, 520)));
+            var listed = client.Call("bases_list", null, tcp.Drain);
+            Assert.True(listed["ok"]!.GetValue<bool>());
+            var b = Assert.Single(listed["data"]!.AsArray(), b => b!["key"]!.GetValue<string>() == New.ToString())!;
+            Assert.Equal(Ann.ToString(), b["players"]![0]!.GetValue<string>());
+            Assert.Equal(Bo.ToString(), b["founder"]!.GetValue<string>());
+            Assert.False(b["protect"]!["on"]!.GetValue<bool>());
+            // A later placement cannot report success or "refused" after its placed altar's owner write fails.
+            Directory.CreateDirectory(Path.Combine(Dir, "bases.json.tmp"));
+            var other = Guid.Parse("30000000-0000-0000-0000-000000000003");
+            _game.OnStep = n =>
+            {
+                if (n == 1) _world.Bases.Add(BaseWorldFake.Base(other, _game.LastEntity, new(680, 80, 680), new(720, 120, 720)));
+            };
+            var failed = client.Call("bases_place_altar", J.O($$$"""{"x":700,"z":700,"y":100,"owner":{"players":["{{{Bo}}}"]}}"""), tcp.Drain);
+            Assert.False(failed["ok"]!.GetValue<bool>(), failed.ToJsonString());
+            Assert.Equal("op_failed", failed["code"]!.GetValue<string>());
+            Assert.Null(failed["data"]);
+            Assert.Contains("bases.json.tmp", failed["error"]!.GetValue<string>());
+            Assert.Contains("removed again", failed["error"]!.GetValue<string>());
+        }
+        finally
+        {
+            tcp.Stop("unload");
             Ops.ProtectUnload();
         }
     }
@@ -794,7 +927,7 @@ internal sealed class AltarGameFake : IAltarGame
     public bool? WaterThere = false;
     public double? GroundY;
     public int Count = 2, Limit = 4, Hard = 16, World = 2;
-    public Exception? Throw, CountsThrow;
+    public Exception? Throw, CountsThrow, ExistsThrows;
     public Action<int>? OnStep;
     public Func<string, WorldPosition, Quaternion, EntityId>? PlaceWith;
     public Func<Task>? NextStepWith;
@@ -852,7 +985,7 @@ internal sealed class AltarGameFake : IAltarGame
         return true;
     }
 
-    public bool Exists(EntityId entity) => _props.Contains(entity.Value);
+    public bool Exists(EntityId entity) => ExistsThrows is { } e ? throw e : _props.Contains(entity.Value);
 
     public Task NextStep()
     {

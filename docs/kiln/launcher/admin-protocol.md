@@ -530,17 +530,20 @@ docs/re/admin-protect.md 4).
   (owner, protection off) and founder at once, gives the owners to Kiln's base members in that step, and the answer has
   `altar` (its id), `base`, `owner` and the counts then. A base that does not show within `timeoutMs` is answered with
   `altar: null`, `base: null` and `owner: null`, with its placed `entity` still listed. The requested owner and founder
-  stay pending while Kiln.Admin remains loaded: the bases check that first lists the altar applies them, even after
-  the answer. If writing `bases.json` fails, that owner stays pending for the next check; a placement still waiting
-  answers the write failure instead of success without its owner. Read `bases_list` once the base appears; do not place
-  the altar again. A placed altar's founder is the request's `founder` only, never a placement guess. `timeoutMs` may be
-  any wait above 0 that a TimeSpan holds, also one
+  stay pending while Kiln.Admin remains loaded and the altar stands: the bases check that first lists the altar applies
+  them, even after the answer. Removing the altar ends that expectation, including when a player or another mod removes
+  it. If writing `bases.json` fails, the live owner and founder remain unchanged and the requested owner stays pending for
+  the next check; a placement still waiting answers the write failure instead of success without its owner. Read
+  `bases_list` once the base appears; do not place the altar again. A placed altar's founder is the request's `founder`
+  only, never a placement guess. `timeoutMs` may be any wait above 0 that a TimeSpan holds, also one
   that ends past the year 9999 (before 0.2.0-dev.32.18 such a wait was an `ArgumentOutOfRangeException` error after the altar was
-  placed). An error after the altar is placed (since 0.2.0-dev.32.18) never leaves it standing without its owner: before
+  placed). An error after placement returns its entity (since 0.2.0-dev.32.18) is recovered as follows: before
   its base is founded the altar is removed again (the error says "removed again, so nothing is left"); when it cannot be
   removed (a mod refused), its base still gets the request's owner when it shows, and the error says so; after its base
   is founded, the error names the altar and its base, whose owner record is written. In those last two cases the altar
-  stands: read `altars_list` before placing again.
+  stands: read `altars_list` before placing again. Known gaps, not guarantees: if placement throws after native creation
+  but before returning its entity, recovery cannot identify that altar; unloading Kiln.Admin during the base wait drops
+  the pending request and owner. Those paths still need separate recovery design.
 - **Removing an altar** (`bases_remove_altar`, since 0.2.0-dev.32.17). Removes the altar (`Build.RemoveProp`) and its
   record and founder together. When its base keeps other altars and the record was the base's, the record moves to the
   next of them (`movedTo`; the base keeps its owner). An altar already gone has its record removed (`removed: false`,
