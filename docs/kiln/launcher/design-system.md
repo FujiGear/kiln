@@ -144,7 +144,9 @@ Reads a `.schema` snapshot (contracts.md 5.5) and never writes: the page saves t
 
 Words, not badges: Restart (requiresRestart), Synced (sent to Kiln clients; also on sections), Pending. A changed row
 gets a gold diamond before its label and shows the default with Reset; an invalid row shows an iron-red message under
-the field. Sections come from `schema.sections` (entry path prefix), headed in small caps at 18.
+the field. Sections come from `schema.sections` (entry path prefix), headed in small caps at 18. Nested section
+headings use the whole path in words, separated by ` · ` (for example, `Tuning · Admin · Dig Radius`), so repeated
+settings under different tiers stay distinct even when filtered. Single-level headings and row labels are unchanged.
 
 ## Motion
 Sheet up 660 ms `cubic-bezier(.2,1,.25,1)`, down 460 ms ease-in; nav diamond and tab line 500 ms
