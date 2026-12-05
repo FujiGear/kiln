@@ -72,6 +72,10 @@
     "gameNoGame": "Aucun jeu sélectionné."
   },
   "admin": {
+    "spawners": {
+      "sub": "Générateurs : {n} · créatures en vie : {alive}",
+      "footHint": "Les générateurs et les raids font apparaître ensemble au plus 16 créatures par seconde. Ces créatures ne sont pas sauvegardées et disparaissent au déchargement de Kiln.Admin."
+    },
     "players": {
       "title": "Joueurs",
       "sub": "En direct depuis le serveur, chaque seconde. Les actions s'appliquent tout de suite.",
@@ -954,7 +958,7 @@
     },
     "spawn": {
       "removed": "{n} retiré(s)",
-      "countRange": "De 1 à 20 à la fois.",
+      "countRange": "De 1 à {max} à la fois.",
       "notGuid": "Ce n'est pas un GUID de modèle de créature.",
       "spawned": "{spawned} × {label} apparu(s)",
       "spawnedFailed": "{spawned} × {label} apparu(s), {failed} échec(s)",

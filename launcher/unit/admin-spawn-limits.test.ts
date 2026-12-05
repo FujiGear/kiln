@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { LIMITS } from "../src/admin/api/creatures-admin";
 
 const page = readFileSync(new URL("../src/admin/pages/AdminSpawnPage.tsx", import.meta.url), "utf8");
@@ -16,3 +16,15 @@ test("the spread control has no UI-only fifty metre ceiling", () => {
   expect(spread).toBeDefined();
   expect(spread).not.toMatch(/\bmax=/);
 });
+
+const locales = new URL("../src/i18n/", import.meta.url);
+for (const file of readdirSync(locales).filter((f) => f.endsWith(".json"))) {
+  test(`${file}: spawn counts follow the op and there is no shared alive quota`, () => {
+    const { admin } = JSON.parse(readFileSync(new URL(file, locales), "utf8"));
+    expect(admin.spawn.countRange).toContain("{max}");
+    expect(admin.spawners.sub).toContain("{alive}");
+    expect(admin.spawners.sub).not.toContain("{cap}");
+    expect(admin.spawners.footHint).toContain("16");
+    expect(admin.spawners.footHint).not.toContain("256");
+  });
+}

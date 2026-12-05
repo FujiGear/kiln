@@ -72,6 +72,10 @@
     "gameNoGame": "Kein Spiel ausgewählt."
   },
   "admin": {
+    "spawners": {
+      "sub": "Spawner: {n} · lebende Kreaturen: {alive}",
+      "footHint": "Spawner und Raids erzeugen zusammen höchstens 16 neue Kreaturen pro Sekunde. Diese Kreaturen werden nicht gespeichert und verschwinden, wenn Kiln.Admin entladen wird."
+    },
     "players": {
       "title": "Spieler",
       "sub": "Live vom Server, jede Sekunde. Aktionen wirken sofort.",
@@ -954,7 +958,7 @@
     },
     "spawn": {
       "removed": "{n} entfernt",
-      "countRange": "Spawne 1 bis 20 auf einmal.",
+      "countRange": "Spawne 1 bis {max} auf einmal.",
       "notGuid": "Das ist keine GUID einer Kreaturvorlage.",
       "spawned": "{spawned} × {label} gespawnt",
       "spawnedFailed": "{spawned} × {label} gespawnt, {failed} fehlgeschlagen",

@@ -72,6 +72,10 @@
     "gameNoGame": "No hay ningún juego seleccionado."
   },
   "admin": {
+    "spawners": {
+      "sub": "Generadores: {n} · criaturas vivas: {alive}",
+      "footHint": "Entre los generadores y las incursiones aparecen como máximo 16 criaturas nuevas por segundo. Estas criaturas no se guardan y desaparecen al descargar Kiln.Admin."
+    },
     "players": {
       "title": "Jugadores",
       "sub": "En vivo desde el servidor, cada segundo. Las acciones se aplican al instante.",
@@ -954,7 +958,7 @@
     },
     "spawn": {
       "removed": "Se quitaron {n}",
-      "countRange": "Genera de 1 a 20 a la vez.",
+      "countRange": "Genera de 1 a {max} a la vez.",
       "notGuid": "Eso no es un GUID de plantilla de criatura.",
       "spawned": "Generadas {spawned} × {label}",
       "spawnedFailed": "Generadas {spawned} × {label}, {failed} fallidas",

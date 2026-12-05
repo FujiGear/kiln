@@ -143,7 +143,7 @@ function SpawnersPage() {
   const canPlace = useHostOp("places_set");
   return (
     <Page>
-      <PageHeader title={t("admin.spawners.title")} sub={list.data ? t("admin.spawners.sub", { n: rows.length, max: LIMITS.spawners, alive, cap: LIMITS.aliveInAll }) : t("admin.spawners.subNone")} />
+      <PageHeader title={t("admin.spawners.title")} sub={list.data ? t("admin.spawners.sub", { n: rows.length, alive }) : t("admin.spawners.subNone")} />
       <OfflineNote />
       <NeedsOp ops={["spawners_list", "places_list"]} what={t("admin.spawners.what_")}>
         {!canSet && !canPlace ? <p className="k-hint">{t("kwDeck.readOnly")}</p> : null}

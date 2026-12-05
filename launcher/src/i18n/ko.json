@@ -71,6 +71,10 @@
     "gameNoGame": "선택한 게임이 없습니다."
   },
   "admin": {
+    "spawners": {
+      "sub": "생성기 {n}개 · 살아 있는 생물 {alive}마리",
+      "footHint": "생성기와 습격을 합쳐 초당 최대 16마리의 생물이 나타납니다. 이 생물들은 저장되지 않으며 Kiln.Admin이 종료되면 사라집니다."
+    },
     "players": {
       "title": "플레이어",
       "sub": "서버에서 1초마다 실시간으로 받습니다. 작업은 바로 실행됩니다.",
@@ -950,7 +954,7 @@
     },
     "spawn": {
       "removed": "{n}개 제거함",
-      "countRange": "한 번에 1~20마리 스폰합니다.",
+      "countRange": "한 번에 1~{max}마리 스폰합니다.",
       "notGuid": "생물 템플릿 GUID가 아닙니다.",
       "spawned": "{label} {spawned}마리 스폰함",
       "spawnedFailed": "{label} {spawned}마리 스폰함, {failed}마리 실패",

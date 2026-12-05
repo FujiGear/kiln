@@ -72,7 +72,7 @@ function SpawnPage() {
       if (r.error) return toastError({ message: r.error });
       pos = r.pos!;
     }
-    if (!Number.isInteger(n) || n < 1 || n > LIMITS.summonCount.max) return toastError({ message: t("admin.spawners.outOfRange", { field: t("admin.spawn.howMany"), min: 1, max: LIMITS.summonCount.max }) });
+    if (!Number.isInteger(n) || n < 1 || n > LIMITS.summonCount.max) return toastError({ message: t("admin.spawn.countRange", { max: LIMITS.summonCount.max }) });
     if (!GUID.test(p.guid)) return toastError({ message: t("admin.spawn.notGuid") });
     spawn.mutate({ guid: p.guid, count: n, x: pos.x, y: pos.y, z: pos.z, spread }, {
       onSuccess: (r) => toastOk(r.failed ? t("admin.spawn.spawnedFailed", { spawned: r.spawned, label: p.label, failed: r.failed }) : t("admin.spawn.spawned", { spawned: r.spawned, label: p.label })),

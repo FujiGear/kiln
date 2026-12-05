@@ -51,7 +51,6 @@ export const LIMITS = {
   spread: { min: 0, max: Number.MAX_VALUE, default: 4 },
   everyMinutes: { min: 0, max: INT32_MAX },
   warnSeconds: { min: 0, max: INT32_MAX, default: 30 },
-  aliveInAll: INT32_MAX,
   raidMinutes: 15,
 } as const;
 
