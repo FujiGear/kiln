@@ -286,6 +286,21 @@ fn records_status_and_launch_options_info() {
     let _ = fs::remove_dir_all(&f.home);
 }
 
+#[test]
+fn only_steam_command_environment_assignments_count() {
+    for (line, want) in [
+        ("%command% WINEDLLOVERRIDES=dinput8=n", None),
+        ("WINEDLLOVERRIDES=dinput8=n", None), // without %command% Steam appends game arguments
+        ("NOT_WINEDLLOVERRIDES=dinput8=n %command%", None),
+        ("A='WINEDLLOVERRIDES=dinput8=n' %command%", None),
+        ("WINEDLLOVERRIDES=dinput8=n WINEDLLOVERRIDES= %command%", Some("")),
+        ("env WINEDLLOVERRIDES='mshtml=;dxgi,dinput8=n,b' gamemoderun %command%", Some("mshtml=;dxgi,dinput8=n,b")),
+        ("env -u WINEDLLOVERRIDES %command%", Some("")),
+    ] {
+        assert_eq!(game::overrides_in_launch_options(line).as_deref(), want, "{line}");
+    }
+}
+
 /// Environment overrides count too; use child test processes rather than changing this parallel harness's env.
 #[test]
 fn native_dinput8_advice_counts_environment_overrides() {
@@ -300,6 +315,14 @@ fn native_dinput8_advice_counts_environment_overrides() {
         let info = game::launch_options_info(&install, &roots).unwrap();
         write(&f.root.join("userdata/111/config/localconfig.vdf"), fixture("localconfig-override.vdf").replace("dinput8=n,b", "dinput8=b,n"));
         let replaced = game::launch_options_info(&install, &roots).unwrap();
+        // Neither a native registry entry nor a runner's native default beats an explicit Wine load order.
+        write(&install.prefix.as_ref().unwrap().join("user.reg"), "[Software\\\\Wine\\\\DllOverrides]\n\"dinput8\"=\"native,builtin\"\n");
+        write(&f.root.join("config/config.vdf"), r#""InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" { "1203620" { "name" "GE-Proton11-12-x86_64" } } } } } }"#);
+        for (dlls, native) in [("mshtml=;dxgi,dinput8=b", false), ("dinput8=", false), ("mshtml=", true)] {
+            write(&f.root.join("userdata/111/config/localconfig.vdf"), fixture("localconfig-override.vdf").replace("dinput8=n,b", dlls));
+            let actual = game::launch_options_info(&install, &roots).unwrap();
+            assert_eq!((actual.has_dll_override, actual.advice.is_none()), (native, native), "{dlls}: {actual:?}");
+        }
         fs::remove_dir_all(&f.home).unwrap();
         assert_eq!(info.has_dll_override, expected == "yes", "{info:?}");
         assert_eq!(info.advice.is_none(), expected == "yes", "{info:?}");

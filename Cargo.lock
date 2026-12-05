@@ -2627,6 +2627,7 @@ dependencies = [
  "sfi-package",
  "sfi-policy",
  "sha2 0.11.1",
+ "shlex",
  "tokio",
  "toml 1.2.0+spec-1.1.0",
  "unicode-normalization",

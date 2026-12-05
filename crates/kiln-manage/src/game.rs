@@ -769,18 +769,23 @@ pub fn remove(dirs: &crate::paths::DataDirs, id: &str) -> Result<()> {
     }
 }
 
-/// The value of `WINEDLLOVERRIDES=` in a launch options line (quoted or bare), if any.
+/// The effective assignment in Steam's command prefix, never an argument to the game. Without the
+/// placeholder Steam appends the entire line as arguments. Nothing here evaluates a shell command.
 pub fn overrides_in_launch_options(options: &str) -> Option<String> {
-    let i = options.find("WINEDLLOVERRIDES=")?;
-    let rest = &options[i + "WINEDLLOVERRIDES=".len()..];
-    let v = if let Some(q) = rest.strip_prefix('"') {
-        q.split('"').next().unwrap_or_default()
-    } else if let Some(q) = rest.strip_prefix('\'') {
-        q.split('\'').next().unwrap_or_default()
-    } else {
-        rest.split_whitespace().next().unwrap_or_default()
-    };
-    Some(v.to_string())
+    let words = shlex::split(options)?;
+    let end = words.iter().position(|w| w == "%command%")?;
+    let mut prefix = words[..end].iter().map(String::as_str);
+    let mut value = None;
+    let mut env = false;
+    while let Some(word) = prefix.next() {
+        if let Some(v) = word.strip_prefix("WINEDLLOVERRIDES=") { value = Some(v.to_owned()); }
+        else if matches!(word, "env" | "/usr/bin/env") { env = true; }
+        else if env && matches!(word, "-i" | "--ignore-environment" | "--unset=WINEDLLOVERRIDES") { value = Some(String::new()); }
+        else if env && matches!(word, "-u" | "--unset") {
+            if prefix.next() == Some("WINEDLLOVERRIDES") { value = Some(String::new()); }
+        } else if !word.contains('=') { break; } // the program: its arguments are not shell assignments
+    }
+    value
 }
 
 /// `WINEDLLOVERRIDES` text loads dinput8 native first (`dinput8=n,b`, `dinput8=native`, later entries win).
@@ -790,22 +795,27 @@ pub fn overrides_dinput8_native(overrides: &str) -> bool {
 
 /// Native-first load order for a DLL name; explicit entries beat the wildcard, later entries win.
 pub fn overrides_native(overrides: &str, name: &str) -> bool {
+    native_order(overrides, name) == Some(true)
+}
+
+fn native_order(overrides: &str, name: &str) -> Option<bool> {
     let name = name.to_ascii_lowercase();
     let name = name.strip_suffix(".dll").unwrap_or(&name);
-    let (mut explicit, mut wildcard): (Option<String>, Option<String>) = (None, None);
+    let (mut explicit, mut wildcard) = (None, None);
     for entry in overrides.split(';') {
         let Some((dlls, m)) = entry.split_once('=') else { continue };
-        let m = m.trim().to_ascii_lowercase().replace(' ', "");
+        let first = m.split(',').next().unwrap_or_default().trim();
+        let native = first.eq_ignore_ascii_case("n") || first.eq_ignore_ascii_case("native");
         for dll in dlls.split(',') {
             let d = dll.trim().to_ascii_lowercase();
             match d.strip_suffix(".dll").unwrap_or(&d) {
-                d if d == name => explicit = Some(m.clone()),
-                "*" => wildcard = Some(m.clone()),
+                d if d == name => explicit = Some(native),
+                "*" => wildcard = Some(native),
                 _ => {}
             }
         }
     }
-    explicit.or(wildcard).and_then(|m| m.split(',').next().map(str::to_string)).is_some_and(|f| f == "n" || f == "native")
+    explicit.or(wildcard)
 }
 
 /// A prefix's user.reg has `[Software\\Wine\\DllOverrides]` `"dinput8"="native..."` (or `"*dinput8"`).
@@ -815,10 +825,14 @@ pub fn user_reg_dinput8_native(user_reg: &str) -> bool {
 
 /// A DLL override in the prefix registry, including Wine's optional leading `*`.
 pub fn user_reg_native(user_reg: &str, name: &str) -> bool {
+    registry_order(user_reg, name) == Some(true)
+}
+
+fn registry_order(user_reg: &str, name: &str) -> Option<bool> {
     let name = name.to_ascii_lowercase();
     let name = name.strip_suffix(".dll").unwrap_or(&name);
     let mut inside = false;
-    let mut native = false;
+    let mut native = None;
     for l in user_reg.lines() {
         let l = l.trim();
         if l.starts_with('[') {
@@ -833,7 +847,7 @@ pub fn user_reg_native(user_reg: &str, name: &str) -> bool {
         let k = k.strip_prefix('*').unwrap_or(&k);
         if k.strip_suffix(".dll").unwrap_or(k) == name {
             let v = v.trim().trim_matches('"').to_ascii_lowercase();
-            native = v.split(',').next().is_some_and(|f| f == "native" || f == "n");
+            native = Some(v.split(',').next().is_some_and(|f| matches!(f.trim(), "native" | "n")));
         }
     }
     native
@@ -874,13 +888,14 @@ pub fn launch_options_info(install: &GameInstall, roots: &[SteamRoot]) -> Option
     let environment = std::env::var("WINEDLLOVERRIDES").ok();
     let registry = install.prefix.as_deref().and_then(|p| std::fs::read(p.join("user.reg")).ok());
     let native = |name| {
-        overrides.as_deref().or(environment.as_deref()).is_some_and(|o| overrides_native(o, name))
-            || registry.as_deref().is_some_and(|b| user_reg_native(&String::from_utf8_lossy(b), name))
+        overrides.as_deref().or(environment.as_deref()).and_then(|o| native_order(o, name))
+            .or_else(|| registry.as_deref().and_then(|b| registry_order(&String::from_utf8_lossy(b), name)))
     };
-    // chained by Kiln's installer ([chain]), or by activation for the profile's .asi packages ([profile], game_files)
     let chained = asi_loader_chained(install);
-    let has = native("dinput8");
-    let chained_override_missing = chained && !native("xinput9_1_0");
+    let order = native("dinput8");
+    let has = order == Some(true);
+    let dinput8_native_by_runner = dinput8_native_by_runner && order != Some(false);
+    let chained_override_missing = chained && native("xinput9_1_0") != Some(true);
     let remedy = if chained { CHAINED_DLL_OVERRIDE_ADVICE } else { DLL_OVERRIDE_ADVICE };
     Some(LaunchOptionsInfo {
         value,
