@@ -749,7 +749,7 @@
         "native/services/net/game.cpp:41-60",
         "native/services/net/net.cpp:762-775",
         "native/services/net/net.cpp:2178-2183",
-        "docs/re/network.md:121-171"
+        "docs/re/network.md:123-187"
       ],
       "confidence": "checked",
       "note": "reads the online layer's packet pool once per server frame (session -> provider -> online -> pool: in use, peak, allocations, capacity, stride) through guarded reads, for the stall watchdog and the net section of tick-stats.jsonl; writes nothing (server-stall, dev.32.9)"
@@ -816,7 +816,7 @@
         "native/services/net/net.cpp:841-860",
         "native/services/net/net.cpp:2184-2213",
         "native/services/net/health.cpp:31-79",
-        "docs/re/network.md:121-171"
+        "docs/re/network.md:123-187"
       ],
       "confidence": "checked",
       "note": "dedicated server only (kiln.net installs it when g_side is the server), and only on the exact server builds its sigdb qualification names (KilnApi.feature qualified/net.receive_budget; server.d/net.json): it sets rip on the game's session thread, so a port alone never turns it on, and a new build keeps the game's own receive step until it is re-read and added. config/network.json receiveBudget false or KILN_NET_RECEIVE_BUDGET=0 turns it off. Ends the loop that never returned in the receive livelock of 2026-12-01 (docs/re/network.md 'The receive livelock'); it frees the loop, not the packet pool, so once the pool is full the session's sends can still find no packet. Below its bounds the game's loop runs unchanged"

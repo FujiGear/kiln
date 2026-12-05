@@ -50,8 +50,10 @@
 #           warning for an emergency hotfix (docs/kiln/sigport.md, "Game values come from the build")
 #   capdeps tools/capdeps/capdeps.py and its tests (a second): the capability dependency manifest (sigdb/capabilities/,
 #           its README): every entry's class, inputs, hooks and writes are well formed and name real sigdb, regmap, engine
-#           profile and capability names, with no capability cycle, and every row the code declares has an entry. WARN
-#           only: its findings never fail the check (nothing enforces the manifest yet)
+#           profile and capability names, with no capability cycle, every row the code declares has an entry, and every
+#           code citation still holds the code it cites (its anchor, sigdb/capabilities/anchors/; a merge that moved the
+#           code fails it, capdeps.py --fix rewrites it). WARN only: its findings never fail the check (nothing enforces
+#           the manifest yet)
 #   build   every managed project with a PublicAPI.Shipped.txt (found by that file, so gate 1, the PublicApiAnalyzers
 #           record, runs), Kiln.Host and the unit test projects: one Release build of one generated solution
 #           ($KILN_OUT/check/check.slnx), so each project is built once

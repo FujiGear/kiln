@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:418-443",
+        "native/services/queries/queries.cpp:428-454",
         "native/services/queries/path.cpp:133-153"
       ],
       "confidence": "checked",
@@ -68,7 +68,7 @@
         "Queries.GroundBelow"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:41",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:47",
         "managed/services/Kiln.Queries/Queries.cs:39-43",
         "native/services/queries/queries.cpp:93"
       ],
@@ -97,8 +97,8 @@
         "NpcPerception"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:42",
-        "managed/services/Kiln.Queries/Queries.cs:57-89",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:48",
+        "managed/services/Kiln.Queries/Queries.cs:58-92",
         "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61"
       ],
       "confidence": "checked",
@@ -136,11 +136,11 @@
         "VoxelSightOptions.SeeDoors"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:45-50",
-        "managed/services/Kiln.Queries/Doors.cs:124-137",
-        "managed/services/Kiln.Queries/Doors.cs:160-180",
-        "managed/services/Kiln.Queries/DoorSight.cs:62-122",
-        "managed/services/Kiln.Queries/Queries.cs:78-89"
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:51-56",
+        "managed/services/Kiln.Queries/Doors.cs:125-138",
+        "managed/services/Kiln.Queries/Doors.cs:161-181",
+        "managed/services/Kiln.Queries/DoorSight.cs:72-185",
+        "managed/services/Kiln.Queries/Queries.cs:79-92"
       ],
       "confidence": "checked",
       "note": "The game's doors through kiln.world by component name (DirectionalInteraction, BlockWater with isDoor, PathGridInteraction of type Door) and their ServerToggleState.state, every field and the enum value found by name in kiln.types per build; read only. Only the toggle field is required: a missing BlockWater or PathGridInteraction piece takes away its own door kind or the door's shape. kiln.build's grid cell sizes the water box (optional: without it shapes are unknown). kiln.spawn supplies template DisplayNames only when available; otherwise the name is derived, and door state remains available. Discovery and placement have Kiln work budgets: a partial index returns DoorIndexUnavailable, never clear."
@@ -167,9 +167,9 @@
         "Queries.EntitiesInBox"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:44",
-        "native/services/queries/queries.cpp:292-316",
-        "native/services/queries/queries.cpp:401-404"
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:50",
+        "native/services/queries/queries.cpp:293-317",
+        "native/services/queries/queries.cpp:410-413"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -254,7 +254,7 @@
         "native/services/queries/path.cpp:270-285",
         "native/services/queries/path.cpp:133-186",
         "native/services/queries/path_core.h:27-51",
-        "native/services/queries/seh.cpp:44-66"
+        "native/services/queries/seh.cpp:90-112"
       ],
       "confidence": "checked",
       "note": "At cb12eff7 the result byte is NOT read at a fixed out[0x24]: it comes from the sigdb constant queries/pathresult.result (server 27054986 moved it to +0x22), validated by path_result_layout; what stays compiled in is the record shape (count +8, counter >= 0x20, width 2/4, buffer 0x28) and the audited query layout array, which refuses any other capture. The program runs through kiln.world (singletons ecs::PathGridSystem, ecs::VoxelGrid, ecs::ColliderSystem; other-read CurrentTransform, SpawnTime). No hooks."
@@ -298,7 +298,7 @@
         "Queries.CanReach"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:43",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:49",
         "managed/services/Kiln.Queries/Paths.cs:50-61",
         "native/services/queries/path.cpp:57-60"
       ],
@@ -318,7 +318,7 @@
         ],
         "literals": [
           "native/services/queries/ray.h:13 kRayMinLengthBits 0x1e3ce508 (compared with the sigdb constant and the game's bytes)",
-          "native/services/queries/queries.cpp:236 VoxelRay options {realm,0,1,1}",
+          "native/services/queries/queries.cpp:237 VoxelRay options {realm,0,1,1}",
           "native/services/queries/ray.h:65 hit record flags at +0x12/+0x13/+0x14",
           "native/services/queries/ray.h:70 hit material +0x0c, voxel +0x10",
           "native/services/queries/ray.h:14 kHitBytes 32"
@@ -329,7 +329,7 @@
       ],
       "evidence": [
         "native/services/queries/queries.cpp:106-125",
-        "native/services/queries/queries.cpp:236-241",
+        "native/services/queries/queries.cpp:237-242",
         "native/services/queries/ray.h:13-14",
         "native/services/queries/ray.h:64-75",
         "native/services/queries/seh.cpp:24-26"

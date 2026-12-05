@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "area": "map",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/map.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "managed/services/Kiln.Map/MapCapabilities.cs:15": "public const string Clicks",
+    "managed/services/Kiln.Map/MapCapabilities.cs:16": "public const string Menu",
+    "managed/services/Kiln.Map/MapCapabilities.cs:17": "public const string Actions"
+  }
+}

@@ -26,7 +26,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_markers.h:42",
-        "native/core/abi/services/kiln_markers.h:63"
+        "native/core/abi/services/kiln_markers.h:76"
       ],
       "confidence": "guess",
       "note": "markers on the map, compass, world and nameplates; highest class: the map list writes"
@@ -44,7 +44,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_markers.h:64"
+        "native/core/abi/services/kiln_markers.h:77"
       ],
       "confidence": "guess",
       "note": "the managed bridge to kiln.markers (Kiln calls only)"
@@ -112,7 +112,7 @@
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_markers_map.h:21"
+        "native/core/abi/services/kiln_markers_map.h:39"
       ],
       "confidence": "guess",
       "note": "the map's marker side for Kiln.Map"
@@ -229,7 +229,7 @@
       ],
       "evidence": [
         "native/services/markers/surfaces.cpp:1-12",
-        "native/services/markers/surfaces.cpp:83-90"
+        "native/services/markers/surfaces.cpp:108-115"
       ],
       "confidence": "guess",
       "note": "the native map list's guards: Kiln's admitted map rows are appended to the game's map list and written again after every client SimStep"
@@ -319,7 +319,7 @@
             "markers/entry.color",
             "markers/pin_colors.count"
           ],
-          "at": "native/services/markers/surfaces.cpp:158-160"
+          "at": "native/services/markers/surfaces.cpp:183-185"
         }
       ],
       "evidence": [
@@ -356,7 +356,7 @@
       "evidence": [
         "sigdb/symbols/client.d/markers-map-delete.json:1-5",
         "native/services/markers/surfaces.cpp:1019-1035",
-        "native/services/markers/link.cpp:107-116",
+        "native/services/markers/link.cpp:108-117",
         "native/services/markers/tests/map_delete_sigdb_test.py:1-20"
       ],
       "confidence": "checked",
@@ -382,14 +382,14 @@
             "markers/pin_colors.count"
           ],
           "literals": [
-            "native/services/markers/map_list.cpp:172-177 the scheme bytes 0-7 (keen::CustomMapMarkerColorScheme) of the game's 8 custom-marker colours and their bundle colours, compiled in; only the count is checked against markers/pin_colors.count"
+            "native/services/markers/map_list.cpp:212-217 the scheme bytes 0-7 (keen::CustomMapMarkerColorScheme) of the game's 8 custom-marker colours and their bundle colours, compiled in; only the count is checked against markers/pin_colors.count"
           ],
           "at": "native/services/markers/map_list.cpp:83"
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:150-170",
-        "native/services/markers/map_list.cpp:165-216",
+        "native/services/markers/surfaces.cpp:175-195",
+        "native/services/markers/map_list.cpp:205-256",
         "native/services/markers/map_list.cpp:83"
       ],
       "confidence": "checked",
@@ -416,7 +416,7 @@
             "markers/entry.label_len",
             "markers/entry.label_hash"
           ],
-          "at": "native/services/markers/surfaces.cpp:126-128"
+          "at": "native/services/markers/surfaces.cpp:151-153"
         }
       ],
       "evidence": [
@@ -446,11 +446,11 @@
             "markers/entry.label_len",
             "markers/entry.label_hash"
           ],
-          "at": "native/services/markers/surfaces.cpp:126-128"
+          "at": "native/services/markers/surfaces.cpp:151-153"
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:120-130"
+        "native/services/markers/surfaces.cpp:145-155"
       ],
       "confidence": "checked",
       "note": "a NativeTooltip row's text written into its map entry's label (the feature's symbols are guards; Kiln calls and hooks nothing)"
@@ -642,7 +642,7 @@
             "markers/entry.size",
             "markers/main.count"
           ],
-          "at": "native/services/markers/game_rows.cpp:103-144"
+          "at": "native/services/markers/game_rows.cpp:119-167"
         }
       ],
       "api": [
@@ -650,9 +650,9 @@
         "MapGameMarkers.Current"
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:523-557",
-        "native/services/markers/surfaces.cpp:591-629",
-        "native/core/abi/services/kiln_markers_map.h:15-29"
+        "native/services/markers/surfaces.cpp:604-661",
+        "native/services/markers/surfaces.cpp:698-734",
+        "native/core/abi/services/kiln_markers_map.h:15-31"
       ],
       "confidence": "checked",
       "note": "kiln.markers.map v2 (0.2.0-dev.32.13, gel-native-map). Nothing saved, nothing in the world changes: the game rewrites the list at its next step and the rules apply again. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). A dedicated server reports it wrong-side."
@@ -679,7 +679,7 @@
         {
           "symbol": "markers/ReplicateHiddenTest",
           "mode": "steer",
-          "at": "native/services/markers/surfaces.cpp:512-515"
+          "at": "native/services/markers/surfaces.cpp:574-577"
         }
       ],
       "api": [
@@ -687,8 +687,8 @@
         "MapGameMarkerRule.Show"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-native.json:140",
-        "native/core/tests/map_native_sigdb_test.py:137-153"
+        "sigdb/symbols/client.d/map-native.json:221",
+        "native/core/tests/map_native_sigdb_test.py:138-154"
       ],
       "confidence": "checked",
       "note": "A mid at replicate_map_markers_for_ui's hidden test, active only while a SHOW rule is set: a hidden marker goes down the game's own path for a marker without visibility, so the list gets it with visibility Hidden and markers.game_rows keeps only the SHOW types' rows. kiln-markers reports the row unavailable on a build the feature is not qualified for. Guided by Worst Map's patch site 1 (GreeneyeDS, worst-map-mod-enshrouded, MIT)."
