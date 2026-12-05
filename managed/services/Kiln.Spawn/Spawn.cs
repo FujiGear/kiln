@@ -513,11 +513,11 @@ public static unsafe partial class Spawn
         ArgumentException.ThrowIfNullOrWhiteSpace(template);
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         RequireTickThread("Spawn.Group");
-        var ids = new List<EntityId>(count);
+        var ids = new List<EntityId>();
         Exception? first = null;
         for (var i = 0; i < count; i++)
         {
-            var a = i * 2 * Math.PI / count;
+            var a = i * (2 * Math.PI) / count;
             var r = count > 1 ? spread : 0;
             var p = new WorldPosition(center.X + Math.Cos(a) * r, center.Y, center.Z + Math.Sin(a) * r);
             var yaw = (float)(a * 180 / Math.PI + 180);  // face the centre
@@ -530,6 +530,7 @@ public static unsafe partial class Spawn
             catch (Exception e) when (e is SpawnException or NotSupportedException)
             {
                 first ??= e;
+                if (e is KilnUnavailableException { Capability: Caps.Service or Caps.Components }) break;
             }
         }
         return ids.Count == 0 && first != null
@@ -740,7 +741,7 @@ public static unsafe partial class Spawn
         get
         {
             FindCore(System.Guid.Empty, null, null, 0, 1, out var total);
-            return total;
+            return checked((int)total);
         }
     }
 
@@ -756,25 +757,31 @@ public static unsafe partial class Spawn
     private static IReadOnlyList<EntityId> FindCore(Guid guid, string? filter, WorldPosition? near, double radius, int max) =>
         FindCore(guid, filter, near, radius, max, out _);
 
-    private static IReadOnlyList<EntityId> FindCore(Guid guid, string? filter, WorldPosition? near, double radius, int max, out int total)
+    private static IReadOnlyList<EntityId> FindCore(Guid guid, string? filter, WorldPosition? near, double radius, int max, out nuint total)
     {
         var t = Require("Spawn.Find");
         max = Math.Clamp(max, 1, Array.MaxLength);
-        var buf = new uint[max];
+        var buf = new uint[Math.Min(max, 1024)];
         nuint count = 0;
         var g = default(GuidBytes);
         if (guid != System.Guid.Empty) WriteGuid(guid, &g);
         var fb = Utf8(filter ?? "");
-        int rc;
-        fixed (uint* o = buf)
-        fixed (byte* f = fb)
+        // The native call reports all hits, not just those copied. Grow to the actual result, not a caller's
+        // upper bound (often Int32.MaxValue for selectors), and pass exactly the capacity of the pinned array.
+        int n;
+        while (true)
         {
-            rc = t->Find(guid != System.Guid.Empty ? &g : null, new NativeStr { Ptr = f, Len = (nuint)fb.Length },
-                near is { } c ? new Vec3(c) : default, near is null ? 0 : radius, o, (nuint)max, &count);
+            int rc;
+            fixed (uint* o = buf)
+            fixed (byte* f = fb)
+                rc = t->Find(guid != System.Guid.Empty ? &g : null, new NativeStr { Ptr = f, Len = (nuint)fb.Length },
+                    near is { } c ? new Vec3(c) : default, near is null ? 0 : radius, o, (nuint)buf.Length, &count);
+            Check(rc, "find", Caps.Entities);
+            n = (int)Math.Min(count, (nuint)max);
+            if (n <= buf.Length) break;
+            buf = new uint[n];
         }
-        Check(rc, "find", Caps.Entities);
-        total = (int)count;
-        var n = (int)Math.Min((ulong)count, (ulong)max);
+        total = count;
         var list = new EntityId[n];
         for (var i = 0; i < n; i++) list[i] = new EntityId(buf[i]);
         return list;

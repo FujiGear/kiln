@@ -177,8 +177,6 @@ public static class Arg
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static IReadOnlyList<SelectedEntity> SpawnEntities(string? hint, WorldPosition? near, double radius, int max)
     {
-        // Size the native scratch array to this world, not to an arbitrary selector quota or Int32.MaxValue.
-        max = Math.Min(max, Math.Max(1, Spawn.EntityCount));
         var ids = hint is { Length: > 0 }
             ? Spawn.FindByName(hint, near, radius, max)
             : Spawn.Find(System.Guid.Empty, near, radius, max);
