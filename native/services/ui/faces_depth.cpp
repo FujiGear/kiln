@@ -30,6 +30,7 @@
 #include "faces.h"
 #include "kiln_hook.hpp"
 #include "ui.h"
+#include "vk_work_gate.h"
 
 namespace {
 
@@ -194,7 +195,7 @@ void hk_record(void* ctx, uint8_t* state, uint8_t* in) {
     h_record.call<void>(ctx, state, in);
     // only while a batch that draws wants depth: once the last one goes, the game's pass is left as it is (no declare,
     // flush, command or copy) although the links stay in
-    if (g_on.load(std::memory_order_relaxed) && g_wanted.load(std::memory_order_relaxed)) tap(ctx, state, in);
+    if (g_on.load(std::memory_order_relaxed) && g_wanted.load(std::memory_order_relaxed) && !kui::vkwork::gate.stopped()) tap(ctx, state, in);
 }
 
 // Kiln's copy into the game's command buffer under a fault guard (the image view came from the game's memory): -1 a
@@ -217,7 +218,7 @@ void hk_exec(void* st, void* fns, VkCommandBuffer cb, const uint8_t* cmd) {
             std::lock_guard lk(g_rec_mu);
             r = g_rec[t.slot % kRecords];
         }
-        if (g_on.load(std::memory_order_relaxed) && r.seq == t.seq && r.view) {
+        if (g_on.load(std::memory_order_relaxed) && !kui::vkwork::gate.stopped() && r.seq == t.seq && r.view) {
             const int rc = record_copy_guarded(cb, r.view, &r.frame, t.seq);
             if (rc < 0) stop("a fault while recording Kiln's depth copy in the game's command buffer");
             else if (!rc) skip("the depth copy was not recorded (no overlay device yet, or an image)");

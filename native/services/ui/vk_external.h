@@ -216,6 +216,10 @@ public:
             }
             if (!failure && !(set = ops.add_texture(view, j.d.layout)))
                 failure = "the overlay's descriptor pool gave the image no descriptor set";
+            if (failure && own && view) { // never sampled: release a partial image without polling or waiting
+                ops.destroy_view(view);
+                view = VK_NULL_HANDLE;
+            }
             std::lock_guard lk(mu_);
             auto it = entries_.find(j.id);
             if (it == entries_.end()) {  // never: busy entries stay; but nothing made may leak
@@ -317,24 +321,31 @@ public:
         flights_.erase(std::remove_if(flights_.begin(), flights_.end(), [&](const Flight& f) { return f.fence == fence; }),
                        flights_.end());
     }
-    // Teardown cannot destroy a fence (or its resources) just because a bounded wait timed out or an idle wait failed.
-    // Only success or device loss certifies completion. Wait without a time limit; transient errors are retried, yielding
-    // rather than claiming the GPU finished. No registry lock is held across these driver calls.
-    void wait_fences(VkDevice device, const std::vector<VkFence>& fences, PFN_vkWaitForFences wait) {
+    // A timeout is not completion; a negative result must return to the overlay's failure boundary, not call the
+    // device again. Only success/device loss completes these fences. No registry lock is held over a driver wait.
+    VkResult wait_fences(VkDevice device, const std::vector<VkFence>& fences, PFN_vkWaitForFences wait) {
+        VkResult result = VK_SUCCESS;
         if (!fences.empty())
             for (;;) {
-                const VkResult r = wait(device, static_cast<uint32_t>(fences.size()), fences.data(), VK_TRUE, UINT64_MAX);
-                if (r == VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) break;
+                result = wait(device, static_cast<uint32_t>(fences.size()), fences.data(), VK_TRUE, UINT64_MAX);
+                if (result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST) break;
+                if (result < 0) { stop_polling(); return result; }
                 std::this_thread::yield();
             }
         for (auto f : fences) fence_waited(f);
+        if (result < 0) stop_polling();
+        return result;
     }
-    void wait_device(VkDevice device, PFN_vkDeviceWaitIdle wait) {
-        for (;;) {
-            const VkResult r = wait(device);
-            if (r == VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) return;
-            std::this_thread::yield();
-        }
+    VkResult wait_device(VkDevice device, PFN_vkDeviceWaitIdle wait) {
+        const VkResult result = wait(device);
+        if (result < 0) stop_polling();
+        return result;
+    }
+    // Failure stops driver work, including completion polls from another thread. Unknown flights stay conservative
+    // until the game's own teardown removes their fences/device; never query a failed device to free an image sooner.
+    void stop_polling() {
+        std::lock_guard lk(mu_);
+        for (auto& f : flights_) f.status = nullptr;
     }
     // The device is idle and about to go (or ImGui's backend leaves it): every view and set made on it is destroyed now
     // (ops null: they go with the device), its flights are over, and its textures are dropped.

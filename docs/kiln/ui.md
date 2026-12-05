@@ -2164,8 +2164,10 @@ and do not prevent startup. This guard does not make Streamline and the overlay 
 Since 0.2.0-dev.29.18 the first failure of the overlay's own Vulkan work turns its drawing off for the rest of the game
 session, and every present after it goes on as the game made it. Kiln does not try again in that session; the next
 start does. The failures are: the overlay's submit fails, its resources or ImGui cannot be made, a Vulkan call of
-ImGui's backend reports the device lost or `VK_ERROR_UNKNOWN`, the overlay faults, and a present that comes from a
-queue Kiln cannot draw on. kiln.log says it once:
+ImGui's backend fails (including out of graphics memory), the overlay faults, and a present that comes from a
+queue Kiln cannot draw on. An allocation failure stops the backend immediately: partial, unsubmitted resources are
+freed, with no further recording, submit or queue/device idle wait. Resources already in flight stay until the game's
+own device teardown, even if a swapchain is replaced or destroyed first. kiln.log says it once:
 
 > ui: Kiln's overlay drawing is off for the rest of this game session: its Vulkan submit failed; vkQueueSubmit of the overlay's frame returned -13 (VK_ERROR_UNKNOWN) on queue family 0. The game's frames go on as the game made them (Kiln hands each present on untouched); key bindings and the Mods menu still work, Kiln's windows and HUDs do not show. The next start tries the overlay again
 
@@ -2174,6 +2176,15 @@ Kiln's takes the game's keyboard or mouse (an open Kiln menu closes; a Kiln text
 go at once, so key bindings see no typing and Escape reaches the game), the Mods entry shows "Mods: the overlay's
 drawing is off: <reason>", `Ui.Status.Error` carries the same text, and the drawing
 capability rows (`ui.windows`, `ui.draw`, `ui.menu_page`, `render.draw`, `kiln.screen`) turn unavailable with it.
+
+When `VK_EXT_memory_budget` and Vulkan's memory-properties query are available, Kiln checks the selected heap's free
+budget before each large font/image, staging or draw-buffer memory allocation, using the driver's size and memory-type
+requirements. Host-visible staging and draw buffers are not charged to unrelated VRAM on discrete GPUs; on integrated
+GPUs they may share the image's heap. If a reported budget is too small, drawing turns off with the needed/free byte
+counts in kiln.log before that memory allocation. Missing or zero budget data does not disable drawing. Readings can
+change, so allocation failures are still handled the same way.
+Once per start kiln.log also names the GPU and device-local memory size, and the layer names seen in the game's Vulkan
+create infos. Implicit or other loaded layers not exposed in those infos are reported as unknown, not assumed absent.
 
 The present queue. Kiln's frame is submitted on the queue the game presents from, in the same call. Kiln draws only on
 a queue the game got (`vkGetDeviceQueue`, `vkGetDeviceQueue2`) whose family has graphics. Frame generation presents

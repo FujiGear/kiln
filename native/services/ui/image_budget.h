@@ -4,8 +4,9 @@
 // read kMaxImages from this file (its item icon cache must stay well under it).
 //
 // Each image is one texture with one descriptor set from ImGui's Vulkan backend pool. A set the pool cannot give is
-// VK_NULL_HANDLE: ImGui's backend then marks the texture uploaded with a null TexID, and drawing it binds a null set (a crash
-// on some drivers). So the pool is sized well above every image Kiln lets exist, the fonts' atlas keeps a reserve, an image
+// VK_NULL_HANDLE: the old backend marked that texture uploaded and could bind a null set (a crash on some drivers).
+// Kiln now stops the backend immediately on any allocation error. The pool remains sized above every image, the atlas
+// keeps a reserve, an image
 // is drawn only once its set exists (state Ready), and new uploads (a vkQueueSubmit and vkQueueWaitIdle each in the
 // backend) are spread over frames.
 #pragma once

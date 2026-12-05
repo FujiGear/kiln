@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Kiln's Dear ImGui configuration (IMGUI_USER_CONFIG="kiln_imconfig.h", native/services/ui/CMakeLists.txt: every file of
-// the kiln-imgui library and every file that includes imgui.h with it). The vendored ImGui files stay unmodified.
+// the kiln-imgui library and every file that includes imgui.h with it). The private Vulkan memory hook preflights uploads.
 //
 // A failed check inside ImGui never stops the game and never shows a box over it (0.2.0-dev.32.17, lane imgui-assert):
 //   IM_ASSERT(expr)                    a broken rule of ImGui's own (a programming error): kiln_imgui::assert_failed with
@@ -18,6 +18,7 @@
 // The hooks are kiln_imgui_hooks.h; without them (a host test) IM_ASSERT asserts as before.
 #pragma once
 #include "kiln_imgui_hooks.h"
+#include "imgui_vulkan_memory.h"
 
 #define IM_ASSERT(_EXPR) \
     do { \

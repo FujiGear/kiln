@@ -30,6 +30,7 @@
 #include "shaders/faces_spv.h"
 #include "ui.h"
 #include "vk_external.h"
+#include "vk_work_gate.h"
 
 namespace {
 
@@ -990,6 +991,8 @@ void device_gone(VkDevice device) {
 // ---- the game's render thread, inside its command executor (faces_depth.cpp) ----
 
 bool copy_depth(VkCommandBuffer cb, VkImageView game_view, const kfaces::DepthFrame& frame, uint32_t seq) {
+    auto work = vkwork::gate.enter(); // this entry runs independently of the present hook's failure checks
+    if (!work) return false;
     g_want_size.store((uint64_t{frame.render_w} << 32) | frame.render_h, std::memory_order_relaxed);
     std::lock_guard rl(g_ring_mu);
     Gpu* g = g_gpu;

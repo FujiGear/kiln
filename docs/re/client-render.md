@@ -55,7 +55,16 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
 4. Swapchain recreation (resize, minimise, SDR↔HDR) destroys the old resources (after their fences); a format change
    rebuilds ImGui's pipeline (`ImGui_ImplVulkan_CreateMainPipeline`). `vkDestroyDevice` shuts the ImGui backend down.
 5. ImGui's texture uploads (font atlas) submit on the present queue and wait for it (`vkQueueWaitIdle`) — once at the
-   first frame, and when new glyphs are needed.
+   first frame, and when new glyphs are needed. The font atlas and images are RGBA32 (width × height × 4 bytes), with
+   a host-visible staging copy. Vertex/index buffers grow to the frame's geometry, aligned to the driver's requirements;
+   the descriptor pool holds 1024 sampled-image sets plus ImGui's sampler reserve. The swapchain views/framebuffers do
+   not allocate another full-screen colour image. With `VK_EXT_memory_budget` and memory-properties2 available, the
+   overlay preflights each memory allocation's actual size on its selected heap (host staging/draw buffers are not
+   charged to unrelated VRAM; missing/zero budget data fails open). Any failed backend call unwinds to the draw boundary:
+   free partial resources, stop drawing for the session, no further GPU work or idle wait. In-flight resources remain
+   until the game's device teardown, including across swapchain replacement/destruction. GPU name/local-memory size
+   and the explicitly requested layers seen in create infos
+   are logged once; implicit layers the overlay cannot see are not guessed.
 
 ## Input
 | Fact | Evidence |
