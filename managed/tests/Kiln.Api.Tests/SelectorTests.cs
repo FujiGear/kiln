@@ -6,6 +6,7 @@ public sealed class SelectorCommands
     [Command("one")] public string One(Player who) => who.Name;
     [Command("many")] public string Many(IReadOnlyList<Player> who) => string.Join(",", who.Select(p => p.Name));
     [Command("ent")] public string Ent(EntityId e) => e.Value.ToString();
+    [Command("ent-count")] public string Count(IReadOnlyList<EntityId> e) => e.Count.ToString();
     [Command("ents")] public string Ents(IReadOnlyList<EntityId> e) => string.Join(",", e.Select(x => x.Value));
 }
 
@@ -41,6 +42,15 @@ public sealed class SelectorTests : KilnTest
     static CommandResult Run(string line, CommandSource? s = null) => Commands.Execute(s ?? CommandSource.Console, line);
     static CommandSource Me => CommandSource.ForPlayer(new EntityId(1), "Alder");
     static string Out(CommandResult r) => r.Ok ? r.Output.Single() : "ERR " + r.Error;
+
+    [Fact] public void Entity_selectors_can_return_more_than_8192_matches()
+    {
+        Arg.FindEntities = (_, _, _, max) => Enumerable.Range(1000, 8193).Take(max)
+            .Select(i => new SelectedEntity(new EntityId((uint)i), default, "Enemy_Wolf", "Wolf", TemplateKind.Creature, null)).ToArray();
+        var result = Run("ent-count @e[type=creature]");
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal("8193", result.Output.Single());
+    }
 
     [Fact] public void Nearest_and_random()
     {
