@@ -44,6 +44,10 @@ struct Rules {
     missing_reply: Option<&'static str>,
     /// Only LIST, CWD and SIZE, without MLSD/MLST.
     no_mlsd: bool,
+    mdtm_reply: Option<&'static str>,
+    // For /gone, reject a data read either before or after the preliminary 150.
+    reject_read: Option<bool>,
+    refuse_passive: bool,
 }
 
 /// Faults set while the server runs (shared by every control connection).
@@ -183,10 +187,13 @@ impl<'a> Conn<'a> {
         match cmd {
             "USER" => self.say("331 password")?,
             "PASS" => self.say("230 in")?,
+            "FEAT" if self.rules.mdtm_reply.is_some() => self.say("211-Features:\r\n MDTM\r\n SIZE\r\n211 End")?,
             "FEAT" if self.rules.no_mlsd => self.say("211-Features:\r\n EPSV\r\n SIZE\r\n211 End")?,
             "FEAT" => self.say("211-Features:\r\n MLST type*;size*;\r\n EPSV\r\n SIZE\r\n UTF8\r\n REST STREAM\r\n211 End")?,
             "OPTS" | "TYPE" | "NOOP" => self.say("200 ok")?,
             "PWD" => self.say("257 \"/\" is the current directory")?,
+            "EPSV" if self.rules.refuse_passive => self.say("502 not supported")?,
+            "PASV" if self.rules.refuse_passive => self.say("550 Unavailable")?,
             "EPSV" => {
                 let dead = {
                     let mut f = self.faults.lock().unwrap();
@@ -215,6 +222,20 @@ impl<'a> Conn<'a> {
                 Ok(m) if m.is_file() => self.say(&format!("213 {}", m.len()))?,
                 _ => self.missing(cmd, arg)?,
             },
+            "MDTM" => self.say(self.rules.mdtm_reply.unwrap_or("502 unsupported"))?,
+            "MLSD" | "LIST" | "RETR" if arg.ends_with("/gone") && self.rules.reject_read.is_some() => {
+                let mut sock = self.take()?;
+                if self.rules.reject_read == Some(true) {
+                    self.say("150 starting")?;
+                    drop(sock);
+                    self.say("501 No such directory")?;
+                } else {
+                    // A non-UTF-8 name echoed by the host. It keeps the socket until the client closes it.
+                    self.w.write_all(b"501 \xff: NO SUCH DIRECTORY\r\n")?;
+                    sock.set_read_timeout(Some(Duration::from_secs(3)))?;
+                    assert_eq!(sock.read(&mut [0])?, 0);
+                }
+            }
             "MLSD" | "LIST" => {
                 let p = self.path(arg.trim_start_matches("-a").trim_start());
                 if !p.is_dir() {
@@ -422,6 +443,46 @@ fn non_missing_path_errors_are_not_hidden() {
             assert_eq!(f.list(&p).unwrap_err().code, *code, "{reply}, LIST only: {no_mlsd}");
             assert_eq!(f.stat(&p).unwrap_err().code, *code, "{reply}, LIST only: {no_mlsd}");
             assert_eq!(f.get(&p, 0, &mut Vec::new()).unwrap_err().code, *code, "{reply}");
+        }
+    }
+}
+
+#[test]
+fn rejected_data_reads_leave_the_next_transfer_usable() {
+    for late in [false, true] {
+        for no_mlsd in [false, true] {
+            let h = Host::new(&format!("rejected-{late}-{no_mlsd}"), Rules { reject_read: Some(late), no_mlsd, ..Default::default() });
+            std::fs::create_dir(h.game().join("gone")).unwrap(); // CWD works but LIST fails
+            let mut f = Ftp::connect(&spec(h.srv.port), &Secret::new("pw")).unwrap();
+            let p = RPath::new("gone").unwrap();
+            assert!(f.list(&p).unwrap().is_none(), "late={late}, LIST only={no_mlsd}");
+            assert_eq!(f.get(&p, 0, &mut Vec::new()).unwrap_err().code, ErrorCode::NotFound);
+            let mut buf = Vec::new();
+            f.get(&RPath::new("enshrouded_server.json").unwrap(), 0, &mut buf).unwrap();
+            assert_eq!(buf, b"{}");
+        }
+    }
+}
+
+#[test]
+fn a_refused_passive_command_is_not_a_missing_directory() {
+    let h = Host::new("pasv", Rules { refuse_passive: true, ..Default::default() });
+    let mut f = Ftp::connect(&spec(h.srv.port), &Secret::new("pw")).unwrap();
+    let e = f.list(&RPath::root()).unwrap_err();
+    assert_ne!(e.code, ErrorCode::NotFound);
+    assert!(e.message.contains("PASV"));
+}
+
+#[test]
+fn stat_checks_an_advertised_mdtm_reply_after_size() {
+    for (i, (reply, want)) in [("501 No such file", None), ("550 Access is denied", Some(ErrorCode::Permission)),
+        ("501 Syntax error", Some(ErrorCode::Io)), ("426 Connection closed", Some(ErrorCode::Network))].iter().enumerate() {
+        let h = Host::new(&format!("mdtm-{i}"), Rules { mdtm_reply: Some(reply), ..Default::default() });
+        let mut f = Ftp::connect(&spec(h.srv.port), &Secret::new("pw")).unwrap();
+        let r = f.stat(&RPath::new("enshrouded_server.json").unwrap());
+        match want {
+            Some(code) => assert_eq!(r.unwrap_err().code, *code),
+            None => assert!(r.unwrap().is_none(), "{reply} after SIZE must not return a stale entry"),
         }
     }
 }
