@@ -2,7 +2,7 @@
 // (displaced proxies), and "switch from ShroudForge". The last change and its outcome stay on the page (and a failure
 // on Play) until dismissed: an update that did not happen must not look like one that did.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import * as api from "../api/commands";
 import type { BootJson, InstallReceipt, InstallState, RunSide, RuntimeBundle } from "../api/commands";
@@ -43,7 +43,15 @@ export default function RuntimePage() {
   // Play's "Install Kiln" lands here: straight to the install dialog with the newest bundle (the one the launcher ships)
   const [params, setParams] = useSearchParams();
   const wantInstall = params.get("install") === "1";
+  const wantRepair = params.get("repair") === "1";
+  const repairButton = useRef<HTMLButtonElement>(null);
   const rt = fresh.data ?? status.data?.runtime;
+  // Play can also be pressed while Runtime is already open: focus the existing button, not just on mount.
+  useEffect(() => {
+    if (!wantRepair || !repairButton.current || repairButton.current.disabled) return;
+    repairButton.current.focus();
+    setParams({}, { replace: true });
+  }, [wantRepair, rt, bundles.data, busy, status.data?.running, status.data?.steamUpdating, setParams]);
   useEffect(() => {
     if (!wantInstall || !rt || !bundles.data) return;
     setParams({}, { replace: true });
@@ -81,9 +89,10 @@ export default function RuntimePage() {
     { key: "comp", header: t("runtime.parts"), width: "minmax(0, 1.4fr)", render: (b) => <span style={{ fontSize: 16, color: "#d0beac" }} title={b.components.join(", ")}>{b.components.join(", ")}</span> },
     { key: "act", header: <span className="k-sr-only">{t("runtime.action")}</span>, width: "112px", align: "right", render: (b) => {
       const older = !!current && isOlder(b.version, current, bundles.data ?? []);
-      // the installed bundle can be installed again when parts or files of it are missing (that puts them in)
-      const repair = b.version === current && (missing.length > 0 || files.missing.length > 0);
-      const word = repair ? t("runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
+      // Installing the same bundle restores missing or changed files, keeping changed copies in backups.
+      const damaged = files.missing.length > 0 || files.changed.length > 0;
+      const repair = b.version === current && (missing.length > 0 || damaged);
+      const word = repair ? t(damaged ? "runtime.repair" : "runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
       return (
         <Button size="s" disabled={(b.version === current && !repair) || running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(b) : setPick(b))}>{word}</Button>
       );
@@ -116,7 +125,7 @@ export default function RuntimePage() {
       )}
       {files.missing.length > 0 && change?.state !== "running" && (
         <Banner tone="err" title={t("runtime.filesMissing")} actions={installedBundle && (
-          <Button size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
+          <Button ref={files.changed.length === 0 ? repairButton : undefined} size="s" autoFocus={wantRepair && files.changed.length === 0} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
         )}>
           <div data-testid="runtime-missing-files">{rich("runtime.filesMissingText", { count: files.missing.length, files: <span className="k-mono">{fewPaths(files.missing, game.platform)}</span> })}</div>
           <div>
@@ -126,7 +135,9 @@ export default function RuntimePage() {
           </div>
         </Banner>
       )}
-      {files.changed.length > 0 && <Banner tone="warn" title={t("runtime.changed")}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}</Banner>}
+      {files.changed.length > 0 && <Banner tone="warn" title={t("runtime.changed")} actions={installedBundle && (
+        <Button ref={repairButton} size="s" autoFocus={wantRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
+      )}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}</Banner>}
       {change && <ChangeOutcome change={change} installed={current} platform={game.platform} onDismiss={() => clear(game.id)} />}
       {missing.length > 0 && change?.state !== "running" && (
         <Banner tone="warn" title={t("runtime.partsMissing")} actions={installedBundle && (

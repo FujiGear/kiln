@@ -4,6 +4,7 @@
 // `started`), whoever started it; only without one from what this launcher saw.
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { stopForProcess, stopKey } from "./stoppedStart";
@@ -15,10 +16,11 @@ function clearStop(id: string) {
 }
 import * as api from "../api/commands";
 import type { GameInstall, LaunchMode, StartTimeline } from "../api/commands";
-import { invalidateGame, qk, useActiveProfile, useGame, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline } from "../api/hooks";
+import { invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline } from "../api/hooks";
 import { runTask, toast } from "../ui";
 import { bootSnapshotBeforeOnce, cookBeforePlay, cookingNotice } from "./cook";
 import { notifyLibraryChanged } from "./libraryChanged";
+import { notifyRuntimeRepair } from "./runtimeChange";
 import { activationBusy } from "../api/oneActivation";
 import { useApplying, type Applying } from "./applying";
 import { gameState, playState, runStarted, type GameStateView } from "./gameState";
@@ -116,6 +118,7 @@ export interface PlayControl {
 
 export function usePlayControl(): PlayControl {
   const qc = useQueryClient();
+  const nav = useNavigate();
   const { game } = useGame();
   const status = useGameStatus(game?.id);
   const launchState = useLaunchState(game?.id);
@@ -209,7 +212,11 @@ export function usePlayControl(): PlayControl {
       void api.launchEnd(vars.gameId).catch(() => {}).then(() => qc.invalidateQueries({ queryKey: ["launch_progress", vars.gameId] }));
       // Cancel in the warning before Play ended the start; the player chose it, no toast
       if (isCanceledStart(e)) return;
-      notifyActivationOf(e); if (!notifyLibraryChanged(qc, e, () => launch.mutate(vars))) toast.error(e);
+      notifyActivationOf(e);
+      if (!notifyLibraryChanged(qc, e, () => launch.mutate(vars)) && !notifyRuntimeRepair(e, () => {
+        useGameSel.getState().setGameId(vars.gameId);
+        nav("/runtime?repair=1");
+      })) toast.error(e);
     },
   });
 

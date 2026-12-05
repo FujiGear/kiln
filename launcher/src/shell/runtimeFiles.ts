@@ -1,7 +1,7 @@
 // (29.18, inbox 85) Kiln's files in the game folder as Runtime shows them: the receipt files that are gone (an
 // antivirus removed or quarantined one, or a hand delete) apart from those that are there with other bytes.
 // install::status lists both in `modified` and the gone ones again in `missingFiles`. A missing file is put back by
-// installing the same bundle again (Runtime's Repair); a changed one keeps today's banner without a button.
+// installing the same bundle again (Runtime's Repair); a changed file can be repaired too, with its old bytes kept.
 import type { InstallState, KilnError, Platform } from "../api/commands";
 
 /** The player docs' Antivirus section (docs/kiln/launcher/app.md), linked from Runtime's banner. */
