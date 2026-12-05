@@ -176,10 +176,14 @@ retarget a saved selection to a different cell: selection needs explicit re-esta
 storage slot, `PlayerStorage.Activate`, or `PlayerStorage.Client.ProvideAmmo` (below). Automatic external-cell firing,
 debit, and cycling behavior still need real-game verification.
 
-`Items.Equip(player, storage.Slot(player, i), EquipmentSlot.Arrow)` equips from the storage cell itself: native
-kiln.items accepts a storage slot only of the acting player's own storage, and checks the storage filter against what
-the equip puts back. `PlayerStorage.Activate(player, index)` is the fallback for a game that does not fire from a cell
-outside the backpack: it moves the arrow or spell stack into the backpack (`Items.Move`), equips it there, and moves the
+`Items.Equip(player, storage.Slot(player, i), EquipmentSlot.Arrow)` does not equip in place. The game selects an arrow,
+spell or bait where it lies only in a cell of the player's own inventories (`EquipInPlaceOwned`, see
+[items RE](../../re/items.md)), and a storage page is not one. So the game moves the stack out of the storage cell into the
+cell that slot's selection names, or the first free backpack cell, and selects it there. Native kiln.items accepts a
+storage slot only of the acting player's own storage, and checks the storage filter against what the equip puts back.
+Kiln has no way yet to select a stack in place inside a storage cell (requested in kiln#186).
+`PlayerStorage.Activate(player, index)` does the same move on purpose and cleans up after it: it moves the arrow or spell
+stack into the backpack (`Items.Move`), equips it there, and moves the
 stack it activated before for that slot back into the storage (one step each; tick thread; `items.move` and
 `items.equip`). One runs at a time per player and slot (another is `Refused` while it does). When the equip fails after
 the move, what the move put into the backpack goes back into the storage, no more than moved (a stack it topped up keeps
