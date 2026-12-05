@@ -58,6 +58,7 @@
 #include "vk_present.h"
 #include "vk_memory_budget.h"
 #include "vk_swap_resources.h"
+#include "vk_work_gate.h"
 #include "imgui_vulkan_memory.h"
 
 namespace kui {
@@ -136,6 +137,7 @@ bool fail(int level, const char* reason, const char* detail_fmt, ...) {
             std::memcpy(g_fail_detail, detail, sizeof detail);
         }
     }
+    vkwork::gate.stop(); // auxiliary depth copies must finish CPU recording before the failure is published
     g_failed.store(true, std::memory_order_release);
     g_ext.stop_polling(); // completion readers on other threads must not make more calls on a failed device
     return false;

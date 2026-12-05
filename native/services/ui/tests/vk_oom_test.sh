@@ -19,3 +19,15 @@ g++ -std=c++20 -O1 -g "${san[@]}" -DNDEBUG -DIMGUI_IMPL_VULKAN_NO_PROTOTYPES -DV
 g++ -std=c++20 -O1 -g "${san[@]}" -pthread -Wall -Wextra -I"$imgui/vulkan-headers/include" \
     "$here/vk_external_test.cpp" -o "$out/vk_external_test"
 "$out/vk_external_test"
+# Exercise the production depth-copy entry point without building the Windows-only faces translation unit.
+python3 -I - "$here/../faces.cpp" "$out/faces_copy_under_test.inc" <<'PY'
+import pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text()
+start = source.index('bool copy_depth(')
+end = source.index('\nvoid depth_changed(', start)
+pathlib.Path(sys.argv[2]).write_text(source[start:end])
+PY
+g++ -std=c++20 -O1 -g "${san[@]}" -pthread -Wall -Wextra -Wno-missing-field-initializers \
+    -I"$out" -I"$here/../../../core/abi" -I"$imgui/vulkan-headers/include" \
+    "$here/faces_copy_stop_test.cpp" -o "$out/faces_copy_stop_test"
+"$out/faces_copy_stop_test"
