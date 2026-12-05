@@ -286,8 +286,8 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
             }
             if (founded is null)
             {
-                guard.Forget(e);
-                log.Warn($"kiln-admin: Flame Altar entity {e}: its base did not show within {r.Timeout.TotalMilliseconds:0} ms; no owner was recorded");
+                log.Warn($"kiln-admin: Flame Altar entity {e}: its base did not show within {r.Timeout.TotalMilliseconds:0} ms; " +
+                         "its base gets the request's owner when it shows");
             }
             return Answer(r, item, check, at, null, null, e, founded);
         }

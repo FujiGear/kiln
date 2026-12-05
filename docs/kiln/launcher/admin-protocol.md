@@ -529,8 +529,12 @@ docs/re/admin-protect.md 4).
   (as `bases_set` checks it). Each step after, the bases are read; the read that first lists the altar writes its record
   (owner, protection off) and founder at once, gives the owners to Kiln's base members in that step, and the answer has
   `altar` (its id), `base`, `owner` and the counts then. A base that does not show within `timeoutMs` is answered with
-  `altar: null` and gets no owner (set it with `bases_set` once `altars_list` lists it). A placed altar's founder is the
-  request's `founder` only, never a placement guess. `timeoutMs` may be any wait above 0 that a TimeSpan holds, also one
+  `altar: null`, `base: null` and `owner: null`, with its placed `entity` still listed. The requested owner and founder
+  stay pending while Kiln.Admin remains loaded: the bases check that first lists the altar applies them, even after
+  the answer. If writing `bases.json` fails, that owner stays pending for the next check; a placement still waiting
+  answers the write failure instead of success without its owner. Read `bases_list` once the base appears; do not place
+  the altar again. A placed altar's founder is the request's `founder` only, never a placement guess. `timeoutMs` may be
+  any wait above 0 that a TimeSpan holds, also one
   that ends past the year 9999 (before 0.2.0-dev.32.18 such a wait was an `ArgumentOutOfRangeException` error after the altar was
   placed). An error after the altar is placed (since 0.2.0-dev.32.18) never leaves it standing without its owner: before
   its base is founded the altar is removed again (the error says "removed again, so nothing is left"); when it cannot be

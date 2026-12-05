@@ -463,7 +463,7 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
         foreach (var b in _bases)
         foreach (var a in b.Altars)
         {
-            if (!_expected.Remove(a.Entity.Value, out var owner)) continue;
+            if (!_expected.TryGetValue(a.Entity.Value, out var owner)) continue;
             var id = a.Id.ToString();
             _knownAltars?.Add(id);  // placed by an admin: no placement guess names its founder
             BaseRecord? rec = null;
@@ -472,6 +472,9 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
                 rec = store.Found(id, o.Team, o.Players, o.Founder, unixMs());
                 wrote = true;
             }
+            // A failed write must stay pending: an event handler's exception may be caught before the op's own
+            // next check, and that check must retry (or report the write failure), not answer success without an owner.
+            _expected.Remove(a.Entity.Value);
             _founded[a.Entity.Value] = new BaseFounded(id, b.Id.ToString(), rec);
             log.Info($"kiln-admin: Flame Altar {id} (entity {a.Entity}) founded base {b.Id}" + (rec is null ? " with no owner"
                 : rec.Team is { } t ? $" for team '{teams.Get(t)?.Name ?? t}'" : $" for {rec.Players.Length} player(s)") +

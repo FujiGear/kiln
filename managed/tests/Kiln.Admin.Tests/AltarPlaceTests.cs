@@ -6,6 +6,9 @@
 // the bases now and, for a standing altar, kiln.build; not the placement checks or the item data). The game is a fake
 // (IAltarGame), the bases BaseWorldFake.
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -237,17 +240,167 @@ public sealed class AltarPlaceTests : AdminTest
     }
 
     [Fact]
-    public void A_base_that_does_not_show_in_time_gets_no_owner_later()
+    public void A_base_that_shows_after_the_wait_still_gets_its_requested_owner_and_founder()
     {
         _game.OnStep = _ => { };
-        var a = Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"]}}""");
+        var a = Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}""");
         Assert.True(a["ok"]!.GetValue<bool>());
         Assert.Null(a["altar"]);
         Assert.True(Backend.Logged("its base did not show"));
         _world.Bases!.Add(BaseWorldFake.Base(New, _game.LastEntity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
         _guard.Sync();
+        Assert.Equal([Ann], _store.Get(New.ToString())!.Players);
+        Assert.Equal(Bo, _store.FounderOf(New.ToString()));
+        Assert.Equal([Ann], _members.Records[New.ToString()].Members);
+        Assert.NotNull(_guard.Founded(new EntityId(_game.LastEntity)));
+        var again = new BaseStore(Path.Combine(Dir, "bases.json"));
+        again.Load(Log);
+        Assert.Equal([Ann], again.Get(New.ToString())!.Players);
+        Assert.Equal(Bo, again.FounderOf(New.ToString()));
+    }
+
+    // Characterizes the undecided create-then-error path through the real managed Build.PlaceProp, not a throw
+    // invented by IAltarGame. Its exception carries no entity for AltarPlacer to recover; changing that contract is
+    // outside this lane's no-mod-API-change rule.
+    [Fact]
+    public void A_native_place_failure_after_creation_leaves_no_entity_for_admin_recovery()
+    {
+        using var native = new NativePlaceFault();
+        _game.PlaceWith = (item, at, rot) => Build.PlaceProp(item, at, rot, options:
+            new BuildOptions { Flags = BuildFlags.AllowAltars | BuildFlags.InBases, Label = "admin altar" });
+        var e = Assert.Throws<BuildException>(() => Place($$$"""{"x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""));
+        Assert.Contains("failed (7)", e.Message);
+        Assert.True(NativePlaceFault.Created);
+        Assert.True(_game.Exists(new EntityId(_game.LastEntity)));
+        Assert.Empty(_game.Removed);
+        _world.Bases!.Add(BaseWorldFake.Base(New, _game.LastEntity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        _guard.Sync();
         Assert.Null(_store.Get(New.ToString()));
         Assert.Null(_guard.Founded(new EntityId(_game.LastEntity)));
+    }
+
+    // Characterizes unload's actual scheduler/guard path: retirement drops NextStep's continuation. The altar is
+    // already standing, but its pending owner is not in bases.json. Retaining that request across unload needs a
+    // durable handoff (or a rollback policy, including refused removals), not just cancellation of this task.
+    [Fact]
+    public void Unloading_during_the_base_wait_drops_the_continuation_and_the_pending_owner()
+    {
+        Ops.DataDirectory = Dir;
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        var context = HostAccess.CreateContext(new ModInfo("kiln-admin", "Admin", "test", Dir), 1, Dir);
+        var previous = Ops.TickScheduler;
+        Ops.TickScheduler = context.Scheduler;
+        _game.NextStepWith = new GameAltars().NextStep;
+        JsonObject? result = null;
+        try
+        {
+            Ops.RegisterBases(bridge, Log, _teams, _world, () => _now, _members, _game);
+            bridge.Execute(J.O($$$"""{"op":"bases_place_altar","x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"]}}"""), r => result = r);
+            Assert.Null(result);
+            Assert.Single(context.Pending);
+            Ops.ProtectUnload();
+            bridge.Abandon();
+            context.Retire();
+            Assert.Empty(context.Pending);
+            Assert.True(_game.Exists(new EntityId(_game.LastEntity)));
+            Assert.Empty(_game.Removed);
+            _world.Bases!.Add(BaseWorldFake.Base(New, _game.LastEntity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+            var again = new BaseStore(Path.Combine(Dir, "bases.json"));
+            again.Load(Log);
+            var reloaded = new BaseProtector(_world, again, _teams, () => _now, Log, _members);
+            reloaded.Sync();
+            Assert.Null(again.Get(New.ToString()));
+            Assert.False(_members.Records.ContainsKey(New.ToString()));
+            Assert.Null(result);
+            reloaded.Dispose();
+        }
+        finally
+        {
+            Ops.ProtectUnload();
+            context.Retire();
+            Ops.TickScheduler = previous;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_bases_file_write_failure_answers_failure_not_success(bool refuseRemoval)
+    {
+        Ops.DataDirectory = Dir;
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        var guard = Ops.RegisterBases(bridge, Log, _teams, _world, () => _now, _members, _game);
+        _game.RefuseRemove = refuseRemoval;
+        // A directory at the temporary-file path fails the real atomic write on every platform, even as root.
+        Directory.CreateDirectory(Path.Combine(Dir, "bases.json.tmp"));
+        JsonObject? result = null;
+        try
+        {
+            bridge.Execute(J.O($$$"""{"op":"bases_place_altar","x":500,"z":500,"y":100,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}"""), r => result = r);
+            Assert.NotNull(result);
+            Assert.False(result["ok"]!.GetValue<bool>(), result.ToJsonString());
+            Assert.Contains("bases.json.tmp", result["error"]!.GetValue<string>());
+            Assert.Contains(refuseRemoval ? "could not be removed" : "removed again", result["error"]!.GetValue<string>());
+            Assert.Null(result["data"]);
+            Assert.False(File.Exists(Path.Combine(Dir, "bases.json")));
+            Assert.Equal(refuseRemoval, _game.Exists(new EntityId(_game.LastEntity)));
+            Assert.Null(guard.Founded(new EntityId(_game.LastEntity)));
+        }
+        finally
+        {
+            Ops.ProtectUnload();
+        }
+    }
+
+    [Fact]
+    public void A_write_failure_in_an_earlier_base_check_cannot_turn_placement_into_success()
+    {
+        Ops.DataDirectory = Dir;
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        var guard = Ops.RegisterBases(bridge, Log, _teams, _world, () => _now, _members, _game);
+        Directory.CreateDirectory(Path.Combine(Dir, "bases.json.tmp"));
+        var first = _game.OnStep!;
+        Exception? earlierFailure = null;
+        _game.OnStep = n =>
+        {
+            if (n != 1) return;
+            first(2);  // the base appears before the placement's next check
+            // BasesChangedEvent's handler also calls Sync; Events catches its exception and continues the step.
+            earlierFailure = Record.Exception(() => guard.Sync());
+        };
+        JsonObject? result = null;
+        try
+        {
+            bridge.Execute(J.O($$$"""{"op":"bases_place_altar","x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"]}}"""), r => result = r);
+            Assert.NotNull(earlierFailure);
+            Assert.NotNull(result);
+            Assert.False(result["ok"]!.GetValue<bool>(), result.ToJsonString());
+            Assert.Contains("bases.json.tmp", result["error"]!.GetValue<string>());
+            Assert.False(File.Exists(Path.Combine(Dir, "bases.json")));
+        }
+        finally
+        {
+            Ops.ProtectUnload();
+        }
+    }
+
+    [Fact]
+    public void A_late_bases_owner_write_is_retried_after_the_disk_recovers()
+    {
+        _game.OnStep = _ => { };
+        Place($$$"""{"x":500,"z":500,"y":100,"timeoutMs":1,"owner":{"players":["{{{Ann}}}"],"founder":"{{{Bo}}}"}}""");
+        _world.Bases!.Add(BaseWorldFake.Base(New, _game.LastEntity, new WorldPosition(480, 80, 480), new WorldPosition(520, 120, 520)));
+        var blocked = Path.Combine(Dir, "bases.json.tmp");
+        Directory.CreateDirectory(blocked);
+        Assert.NotNull(Record.Exception(() => _guard.Sync()));
+        Directory.Delete(blocked);
+        _guard.Sync();
+        Assert.NotNull(_guard.Founded(new EntityId(_game.LastEntity)));
+        var again = new BaseStore(Path.Combine(Dir, "bases.json"));
+        again.Load(Log);
+        Assert.Equal([Ann], again.Get(New.ToString())!.Players);
+        Assert.Equal(Bo, again.FounderOf(New.ToString()));
+        Assert.Equal([Ann], _members.Records[New.ToString()].Members);
     }
 
     // 32.18: the wait for the base added timeoutMs to the clock. A timeoutMs past the year 9999 (KAP takes any a TimeSpan
@@ -605,6 +758,8 @@ internal sealed class AltarGameFake : IAltarGame
     public int Count = 2, Limit = 4, Hard = 16, World = 2;
     public Exception? Throw, CountsThrow;
     public Action<int>? OnStep;
+    public Func<string, WorldPosition, Quaternion, EntityId>? PlaceWith;
+    public Func<Task>? NextStepWith;
     public uint LastEntity;
     public readonly List<(string Item, WorldPosition At, Quaternion Rotation)> Checked = [];
     public readonly List<(string Item, WorldPosition At, Quaternion Rotation)> Placed = [];
@@ -644,7 +799,7 @@ internal sealed class AltarGameFake : IAltarGame
         Placed.Add((item, at, rotation));
         _props.Add(LastEntity);
         _steps = 0;
-        return new EntityId(LastEntity);
+        return PlaceWith?.Invoke(item, at, rotation) ?? new EntityId(LastEntity);
     }
 
     public bool Remove(EntityId altar)
@@ -664,6 +819,49 @@ internal sealed class AltarGameFake : IAltarGame
     public Task NextStep()
     {
         OnStep?.Invoke(++_steps);
-        return Task.CompletedTask;
+        return NextStepWith?.Invoke() ?? Task.CompletedTask;
+    }
+}
+
+/// <summary>Only the prop-place row of kiln.build, injected into its cached native binding for the fault test.
+/// The real managed PlaceProp runs; the native stand-in creates entity 1000, then reports KILN_ERR_INTERNAL.
+/// Both cached fields and the allocation are restored on disposal, so other Admin tests never see this table.</summary>
+internal sealed unsafe class NativePlaceFault : IDisposable
+{
+    private readonly FieldInfo _binding = typeof(Build).Assembly.GetType("Kiln.BuildNative")!
+        .GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private readonly FieldInfo _grid = typeof(Build).GetField("_grid", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private readonly object? _previousBinding, _previousGrid;
+    private readonly nint _table;
+    public static bool Created;
+
+    public NativePlaceFault()
+    {
+        _previousBinding = _binding.GetValue(null);
+        _previousGrid = _grid.GetValue(null);
+        _table = Marshal.AllocHGlobal(136);  // kiln_build.h's original v1 prefix; prop_place is at byte 64
+        new Span<byte>((void*)_table, 136).Clear();
+        *(uint*)_table = 136;
+        *((uint*)_table + 1) = 1;
+        *(nint*)((byte*)_table + 64) = (nint)(delegate* unmanaged[Cdecl]<void*, uint*, int>)&Place;
+        _binding.SetValue(null, Pointer.Box((void*)_table, _binding.FieldType));
+        _grid.SetValue(null, new VoxelGrid(0.5, new WorldPosition(0, 0, 0), 32000, 32000, 256, 0));
+        Created = false;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Place(void* prop, uint* entity)
+    {
+        Created = true;
+        *entity = 1000;
+        return 7;
+    }
+
+    public void Dispose()
+    {
+        _binding.SetValue(null, _previousBinding);
+        _grid.SetValue(null, _previousGrid);
+        Marshal.FreeHGlobal(_table);
+        Created = false;
     }
 }
