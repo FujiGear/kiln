@@ -173,12 +173,12 @@ bool api_fog_at(double x, double z, float* explored) {
 
 uint32_t api_map_markers(EmfGameMarker* out, uint32_t cap) {
     note_call("map_markers");
-    std::vector<KilnMarkerGameRow> rows;
+    std::vector<KilnMarkerGameRowDetail> rows;
     if (!map_services::game_rows(&rows)) return 0;
-    rows.erase(std::remove_if(rows.begin(), rows.end(), [](const KilnMarkerGameRow& row) { return !row.type; }), rows.end());
+    rows.erase(std::remove_if(rows.begin(), rows.end(), [](const KilnMarkerGameRowDetail& row) { return !row.entity || !row.marker.type; }), rows.end());
     const auto count = static_cast<uint32_t>(std::min<size_t>(rows.size(), 512));
     for (uint32_t i = 0; out && i < cap && i < count; ++i) {
-        const auto& r = rows[i];
+        const auto& r = rows[i].marker;
         EmfGameMarker marker{};
         marker.size = sizeof marker;
         marker.type = r.type;

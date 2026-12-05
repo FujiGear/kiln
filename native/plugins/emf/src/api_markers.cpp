@@ -119,10 +119,10 @@ std::atomic<bool> g_capture_types{false};
 
 void remember_types() {  // g_mu held; native snapshot, never an engine read
     if (g_types_stopped || g_side == KILN_SIDE_SERVER) return;
-    std::vector<KilnMarkerGameRow> rows;
+    std::vector<KilnMarkerGameRowDetail> rows;
     if (!map_services::game_rows(&rows)) return;
     for (const auto& row : rows)
-        if (row.type && g_seen_types.size() < 256) g_seen_types.insert(row.type);  // EMF's kMapSeenTypesMax
+        if (row.entity && row.marker.type && g_seen_types.size() < 256) g_seen_types.insert(row.marker.type);  // EMF's kMapSeenTypesMax
 }
 std::atomic<bool> g_work{false};     // retries or queued calls exist: markers_after_step has something to do
 

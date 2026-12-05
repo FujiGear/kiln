@@ -356,8 +356,8 @@ static KilnResult KILN_CALL f_unsubscribe(KilnHandle h) {
 }
 
 static KilnMarkersMapApi fake_map{};
-static std::vector<KilnMarkerGameRow> game_rows;
-static KilnResult KILN_CALL f_game_rows(KilnMarkerGameRow* out, uint32_t cap, uint32_t* n, uint64_t*) {
+static std::vector<KilnMarkerGameRowDetail> game_rows;
+static KilnResult KILN_CALL f_game_rows(KilnMarkerGameRowDetail* out, uint32_t cap, uint32_t* n, uint64_t*) {
     *n = static_cast<uint32_t>(game_rows.size());
     for (uint32_t i = 0; out && i < cap && i < *n; ++i) out[i] = game_rows[i];
     return KILN_OK;
@@ -718,9 +718,10 @@ static void test_types(const EmfApi& t) {
     // EMF lists types seen on this world's own map, not the whole icon catalog; upstream fills only the ids.
     CHECK(t.marker_types(nullptr, 0) == 0);
     for (const uint32_t type : {0x20000001u, 0xffe5e444u, 0x20000001u}) {
-        KilnMarkerGameRow row{};
+        KilnMarkerGameRowDetail row{};
         row.size = sizeof row;
-        row.type = type;
+        row.entity = 400;
+        row.marker.type = type;
         game_rows.push_back(row);
     }
     CHECK(t.marker_types(nullptr, 0) == 2);
@@ -733,9 +734,10 @@ static void test_types(const EmfApi& t) {
     // A type stays known after its last marker leaves the map. A step captures types before anyone queries them.
     game_rows.clear();
     CHECK(t.marker_types(nullptr, 0) == 2);
-    KilnMarkerGameRow row{};
+    KilnMarkerGameRowDetail row{};
     row.size = sizeof row;
-    row.type = 123;
+        row.entity = 400;
+    row.marker.type = 123;
     game_rows.push_back(row);
     markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
     game_rows.clear();
@@ -926,7 +928,7 @@ int main(int argc, char** argv) {
     api.service = &service;
     g_api = &api;
     fake_map.header = {sizeof fake_map, KILN_MARKERS_MAP_VERSION};
-    fake_map.game_rows = &f_game_rows;
+    fake_map.game_rows_detail = &f_game_rows;
     fake.header.size = sizeof fake;
     fake.header.version = KILN_MARKERS_VERSION;
     fake.bind_owner = &f_bind;

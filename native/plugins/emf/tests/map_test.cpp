@@ -42,7 +42,7 @@ static KilnClientApi client_api{};
 static KilnMapView view{};
 static KilnMapFog fog{};
 static KilnClientState client{};
-static std::vector<KilnMarkerGameRow> game_rows;
+static std::vector<KilnMarkerGameRowDetail> game_rows;
 static std::vector<uint8_t> fog_bytes;
 static KilnUiPointerFn pointer_fn = nullptr;
 static void* pointer_user = nullptr;
@@ -66,7 +66,7 @@ static KilnResult KILN_CALL read_texels(uint32_t x, uint32_t y, uint32_t w, uint
             out[r * stride + c] = y + r < fog.height && x + c < fog.width ? fog_bytes[(y + r) * fog.width + x + c] : 0;
     return KILN_OK;
 }
-static KilnResult KILN_CALL read_rows(KilnMarkerGameRow* out, uint32_t cap, uint32_t* n, uint64_t* step) {
+static KilnResult KILN_CALL read_rows(KilnMarkerGameRowDetail* out, uint32_t cap, uint32_t* n, uint64_t* step) {
     *n = static_cast<uint32_t>(game_rows.size());
     if (step) *step = 12;
     for (uint32_t i = 0; out && i < cap && i < *n; ++i) {
@@ -246,13 +246,18 @@ static void test_game_markers(const EmfApi& t) {
     for (uint32_t i = 0; i < game_rows.size(); ++i) {
         auto& row = game_rows[i];
         row.size = sizeof row;
-        row.type = 100 + i;
-        row.visibility = i + 1;  // Hint, Visible, Completed
-        row.position = {double(i), 12.5, 42};
+        row.entity = 400;
+        row.marker.type = 100 + i;
+        row.marker.visibility = i + 1;  // Hint, Visible, Completed
+        row.marker.position = {double(i), 12.5, 42};
     }
-    KilnMarkerGameRow no_type{};
+    KilnMarkerGameRowDetail no_type{};
     no_type.size = sizeof no_type;
     game_rows.insert(game_rows.begin(), no_type);  // EMF skips entries without a type
+    KilnMarkerGameRowDetail pin{};
+    pin.size = sizeof pin;
+    pin.marker.type = 999;
+    game_rows.push_back(pin);  // a player pin without an entity: EMF must not enumerate it
     CHECK(t.map_markers(nullptr, 0) == 3);
     EmfGameMarker out[4];
     std::memset(out, 0x5a, sizeof out);
@@ -260,7 +265,7 @@ static void test_game_markers(const EmfApi& t) {
     CHECK(out[0].size == sizeof *out && out[0].type == 100 && !out[0].flags && out[0].y == 12.5);
     CHECK(out[1].type == 101 && out[1].flags == EMF_GAME_MARKER_SHOWN && out[2].size == 0x5a5a5a5au);
     CHECK(t.map_markers(out, 4) == 3 && out[2].flags == EMF_GAME_MARKER_SHOWN);
-    game_rows.resize(600, game_rows.back());
+    game_rows.resize(600, game_rows[1]);
     CHECK(t.map_markers(nullptr, 0) == 512);
     rows_result = KILN_ERR_UNAVAILABLE;
     CHECK(t.map_markers(out, 4) == 0);
@@ -269,7 +274,7 @@ static void test_game_markers(const EmfApi& t) {
     CHECK(t.map_markers(out, 4) == 0);
     g_side = KILN_SIDE_CLIENT;
     const uint32_t size = rows_api.header.size;
-    rows_api.header.size = offsetof(KilnMarkersMapApi, game_rows);
+    rows_api.header.size = offsetof(KilnMarkersMapApi, game_rows_detail);
     CHECK(t.map_markers(out, 4) == 0);
     rows_api.header.size = size;
     rows_present = false;
@@ -292,7 +297,7 @@ int main() {
     map_api.fog = &read_fog;
     map_api.fog_read = &read_texels;
     rows_api.header = {sizeof rows_api, KILN_MARKERS_MAP_VERSION};
-    rows_api.game_rows = &read_rows;
+    rows_api.game_rows_detail = &read_rows;
     ui_api.header = {sizeof ui_api, KILN_UI_VERSION};
     ui_api.subscribe_pointer_press = &subscribe_pointer;
     ui_api.unsubscribe = &unsubscribe;

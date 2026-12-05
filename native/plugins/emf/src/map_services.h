@@ -15,16 +15,16 @@ inline const KilnMapApi* map() {
 }
 
 // The service copies a single snapshot at the caller's stride. A fixed service-sized buffer avoids a count/copy race.
-inline bool game_rows(std::vector<KilnMarkerGameRow>* out) {
+inline bool game_rows(std::vector<KilnMarkerGameRowDetail>* out) {
     out->clear();
     if (!g_api || !g_api->service || !g_api->world || !g_api->world(KILN_WORLD_CLIENT) || g_side == KILN_SIDE_SERVER) return false;
     const auto* api = static_cast<const KilnMarkersMapApi*>(g_api->service(kstr(KILN_MARKERS_MAP_SERVICE), 1));
-    if (!api || api->header.size < offsetof(KilnMarkersMapApi, game_rows) + sizeof(api->game_rows) || !api->game_rows)
+    if (!api || api->header.size < offsetof(KilnMarkersMapApi, game_rows_detail) + sizeof(api->game_rows_detail) || !api->game_rows_detail)
         return false;
     out->resize(KILN_MARKERS_MAP_ROWS_MAX);
     for (auto& row : *out) row.size = sizeof row;
     uint32_t count = 0;
-    if (api->game_rows(out->data(), static_cast<uint32_t>(out->size()), &count, nullptr) != KILN_OK) {
+    if (api->game_rows_detail(out->data(), static_cast<uint32_t>(out->size()), &count, nullptr) != KILN_OK) {
         out->clear();
         return false;
     }
