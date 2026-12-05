@@ -160,10 +160,24 @@ internal sealed class BaseStore(string file)
     /// off) and its founder, written together.</summary>
     public BaseRecord Found(string altar, string? team, ulong[] players, ulong? founder, long unixMs)
     {
-        var rec = new BaseRecord(altar, team, players, Get(altar)?.Protect ?? BaseProtect.Off);
+        var previous = Get(altar);
+        var hadFounder = _founders.TryGetValue(altar, out var previousFounder);
+        var rec = new BaseRecord(altar, team, players, previous?.Protect ?? BaseProtect.Off);
         _records[altar] = rec;
         if (founder is { } f) _founders[altar] = (f, unixMs);
-        Save();
+        try
+        {
+            Save();
+        }
+        catch
+        {
+            // An owner is not live until it is kept: rollback may remove the altar, or the expectation may retry.
+            if (previous is null) _records.Remove(altar);
+            else _records[altar] = previous;
+            if (hadFounder) _founders[altar] = previousFounder;
+            else _founders.Remove(altar);
+            throw;
+        }
         return rec;
     }
 
@@ -268,7 +282,8 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     private readonly Dictionary<string, (IAdminZone Zone, ProtectionZone Spec)> _zones = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(ulong SteamId, WorldPosition At, long Ms)> _placed = [];
     // altars bases_place_altar placed whose base has not shown yet (by entity), with their owner; and the ones founded
-    private readonly Dictionary<uint, (string? Team, ulong[] Players, ulong? Founder)?> _expected = [];
+    private sealed record ExpectedAltar((string? Team, ulong[] Players, ulong? Founder)? Owner, Func<EntityId, bool>? Exists);
+    private readonly Dictionary<uint, ExpectedAltar> _expected = [];
     private readonly Dictionary<uint, BaseFounded> _founded = [];
     private HashSet<string>? _knownAltars;
     private IReadOnlyList<BaseInfo> _bases = [];
@@ -291,16 +306,16 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     /// <summary><c>bases_place_altar</c> placed this altar (since 0.2.0-dev.32.17): the <see cref="Sync"/> whose read of the bases
     /// first lists it founds its base with <paramref name="owner"/> (record and founder) before anything else of that step
     /// reads the records, and no placement guess names its founder.</summary>
-    public void Expect(EntityId altar, (string? Team, ulong[] Players, ulong? Founder)? owner)
+    public void Expect(EntityId altar, (string? Team, ulong[] Players, ulong? Founder)? owner, Func<EntityId, bool>? exists = null)
     {
         _founded.Remove(altar.Value);
-        _expected[altar.Value] = owner;
+        _expected[altar.Value] = new ExpectedAltar(owner, exists);
     }
 
     /// <summary>The base an expected altar founded, once a <see cref="Sync"/> saw it; null before.</summary>
     public BaseFounded? Founded(EntityId altar) => _founded.GetValueOrDefault(altar.Value);
 
-    /// <summary>Stops waiting for the altar's base (the op gave up, or answered).</summary>
+    /// <summary>Stops tracking an altar that was removed; a timeout alone keeps its owner pending.</summary>
     public void Forget(EntityId altar)
     {
         _expected.Remove(altar.Value);
@@ -459,11 +474,26 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     private bool FoundExpected()
     {
         if (_expected.Count == 0) return false;
+        // A player or another mod can remove an altar after its request timed out. Do not leave that entity id's
+        // owner waiting forever (or give it to an unrelated base that later reuses the id). Unknown is not gone.
+        foreach (var (id, expected) in _expected.ToArray())
+        {
+            try
+            {
+                if (expected.Exists?.Invoke(new EntityId(id)) == false) Forget(new EntityId(id));
+            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException
+                or FileNotFoundException or FileLoadException or TypeLoadException or MissingMethodException)
+            {
+                // The prop cannot be read here now: keep the expectation until it can, or a leave event ends it.
+            }
+        }
         var wrote = false;
         foreach (var b in _bases)
         foreach (var a in b.Altars)
         {
-            if (!_expected.Remove(a.Entity.Value, out var owner)) continue;
+            if (!_expected.TryGetValue(a.Entity.Value, out var expected)) continue;
+            var owner = expected.Owner;
             var id = a.Id.ToString();
             _knownAltars?.Add(id);  // placed by an admin: no placement guess names its founder
             BaseRecord? rec = null;
@@ -472,6 +502,9 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
                 rec = store.Found(id, o.Team, o.Players, o.Founder, unixMs());
                 wrote = true;
             }
+            // A failed write must stay pending: an event handler's exception may be caught before the op's own
+            // next check, and that check must retry (or report the write failure), not answer success without an owner.
+            _expected.Remove(a.Entity.Value);
             _founded[a.Entity.Value] = new BaseFounded(id, b.Id.ToString(), rec);
             log.Info($"kiln-admin: Flame Altar {id} (entity {a.Entity}) founded base {b.Id}" + (rec is null ? " with no owner"
                 : rec.Team is { } t ? $" for team '{teams.Get(t)?.Name ?? t}'" : $" for {rec.Players.Length} player(s)") +

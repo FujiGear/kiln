@@ -274,7 +274,7 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
         {
             log.Info($"kiln-admin: Flame Altar {check.Item} placed at ({at.X:0.##}, {at.Y:0.##}, {at.Z:0.##}): entity {e}" +
                      (r.PastLimit ? " (past the altar limit: the admin's choice)" : ""));
-            guard.Expect(e, owner);
+            guard.Expect(e, owner, game.Exists);
             // the base shows a step or more after the altar's entity: each step reads the bases; the one that first lists
             // the altar founds the base with its owner (BaseProtector.Sync), and this answers
             var until = Until(DateTime.UtcNow, r.Timeout);
@@ -286,8 +286,8 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
             }
             if (founded is null)
             {
-                guard.Forget(e);
-                log.Warn($"kiln-admin: Flame Altar entity {e}: its base did not show within {r.Timeout.TotalMilliseconds:0} ms; no owner was recorded");
+                log.Warn($"kiln-admin: Flame Altar entity {e}: its base did not show within {r.Timeout.TotalMilliseconds:0} ms; " +
+                         "its base gets the request's owner when it shows");
             }
             return Answer(r, item, check, at, null, null, e, founded);
         }
@@ -339,7 +339,7 @@ internal sealed class AltarPlacer(IAltarGame game, BaseStore store, BaseProtecto
             log.Warn($"kiln-admin: Flame Altar entity {e}: removed again after the request failed ({why})");
             return new AdminError($"the Flame Altar was placed, then removed again, so nothing is left ({why})");
         }
-        guard.Expect(e, owner);
+        guard.Expect(e, owner, game.Exists);
         log.Warn($"kiln-admin: Flame Altar entity {e}: the request failed ({why}) and the altar could not be removed; " +
                  "its base gets the request's owner when it shows");
         return new AdminError($"the Flame Altar (entity {e}) was placed and could not be removed again: its base gets the " +
