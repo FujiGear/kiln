@@ -532,7 +532,9 @@ docs/re/admin-protect.md 4).
   `altar: null`, `base: null` and `owner: null`, with its placed `entity` still listed. The requested owner and founder
   stay pending while Kiln.Admin remains loaded and the altar stands: the bases check that first lists the altar applies
   them, even after the answer. Removing the altar ends that expectation, including when a player or another mod removes
-  it. If writing `bases.json` fails, the live owner and founder remain unchanged and the requested owner stays pending for
+  it. Without `gameplay.entity_events`, removal is noticed at the next readable prop check; an entity id reused before
+  that check cannot be distinguished from the original altar. If writing `bases.json` fails, the live owner and founder
+  remain unchanged and the requested owner stays pending for
   the next check; a placement still waiting answers the write failure instead of success without its owner. Read
   `bases_list` once the base appears; do not place the altar again. A placed altar's founder is the request's `founder`
   only, never a placement guess. `timeoutMs` may be any wait above 0 that a TimeSpan holds, also one
