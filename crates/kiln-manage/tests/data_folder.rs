@@ -248,12 +248,12 @@ fn the_inventory_splits_known_unknown_locks_and_links() {
     assert_eq!(inv.unknown_names(), ["My Notes"]);
     assert_eq!((inv.unknown[0].files, inv.unknown[0].bytes), (1, 22));
     assert!(inv.stays.is_empty(), "{:?}", inv.stays);
-    // the save lock the fixture's backup took (0.2.0-dev.32.8) is a lock file too
+    // The fixture's import takes the library-usage lock; its backup takes the save lock too.
     let save_lock = format!("save-locks/{}", save_lock(root, &fx.game_z).file_name().unwrap().to_string_lossy());
-    assert_eq!(inv.locks, ["nexus/instance.lock", "quick.lock", save_lock.as_str()]);
+    assert_eq!(inv.locks, ["library-usage.lock", "nexus/instance.lock", "quick.lock", save_lock.as_str()]);
     assert_eq!(inv.links, ["library/kiln/linked"]);
     assert_eq!(inv.special, ["My Notes/pipe"]);
-    let (b, f) = count(root, "", &["quick.lock", "nexus/instance.lock", save_lock.as_str()]);
+    let (b, f) = count(root, "", &["library-usage.lock", "quick.lock", "nexus/instance.lock", save_lock.as_str()]);
     assert_eq!((inv.bytes, inv.files), (b, f), "every regular file but the locks, links not followed");
     assert_eq!(inv.known.iter().chain(&inv.unknown).map(|e| (e.bytes, e.files)).fold((0, 0), |a, x| (a.0 + x.0, a.1 + x.1)), (b, f));
     let lib = inv.known.iter().find(|e| e.name == "library").unwrap();
