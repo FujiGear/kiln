@@ -276,6 +276,11 @@ still intact) and `session(KilnSessionInfo*)`.
   - `DEDICATED`: a dedicated server with its world running.
   - `HOST`: a client hosting; the server world is here.
   - `REMOTE`: a client joined elsewhere; there is no server world here.
+- Set `out->size = sizeof(KilnSessionInfo)` before calling `session`. After a world tick fault it returns
+  `KILN_ERR_UNAVAILABLE` and leaves `*out` untouched, including `side`. Check for `KILN_OK` before reading any field:
+  a zero-initialized `side` is not evidence of a server. Unlike `session`, `side()` still returns the process's side
+  from its executable identity, even after a fault or with hooks off. This is not the filled-on-unavailable contract
+  of `kiln.client.state` below.
 - `KilnBuildInfo.side` is now real (0 server, 1 client).
 - `unsubscribe` removes these handles as well.
 
