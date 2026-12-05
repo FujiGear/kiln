@@ -5,7 +5,7 @@ add_library(kiln-imgui STATIC
     ${KILN_IMGUI}/backends/imgui_impl_win32.cpp ${KILN_IMGUI}/backends/imgui_impl_vulkan.cpp imgui_hooks.cpp)
 # Kiln's ImGui configuration (kiln_imconfig.h, 0.2.0-dev.32.17): a failed check inside ImGui goes to kiln.ui's hooks
 # (imgui_hooks.cpp, imgui_errors.h), never to a box or an abort. PUBLIC: every file that includes imgui.h with this
-# library sees the same IM_ASSERT. The vendored files stay unmodified.
+# library sees the same IM_ASSERT. The Vulkan backend has private partial-resource cleanup guards for a throwing result callback.
 target_include_directories(kiln-imgui PUBLIC ${KILN_IMGUI} ${KILN_IMGUI}/vulkan-headers/include ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(kiln-imgui PUBLIC IMGUI_IMPL_VULKAN_NO_PROTOTYPES VK_NO_PROTOTYPES IMGUI_IMPL_WIN32_DISABLE_GAMEPAD
     IMGUI_USER_CONFIG="kiln_imconfig.h")

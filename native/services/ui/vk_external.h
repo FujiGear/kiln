@@ -216,6 +216,10 @@ public:
             }
             if (!failure && !(set = ops.add_texture(view, j.d.layout)))
                 failure = "the overlay's descriptor pool gave the image no descriptor set";
+            if (failure && own && view) { // never sampled: release a partial image without polling or waiting
+                ops.destroy_view(view);
+                view = VK_NULL_HANDLE;
+            }
             std::lock_guard lk(mu_);
             auto it = entries_.find(j.id);
             if (it == entries_.end()) {  // never: busy entries stay; but nothing made may leak
@@ -335,6 +339,12 @@ public:
             if (r == VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) return;
             std::this_thread::yield();
         }
+    }
+    // Failure stops driver work, including completion polls from another thread. Unknown flights stay conservative
+    // until the game's own teardown removes their fences/device; never query a failed device to free an image sooner.
+    void stop_polling() {
+        std::lock_guard lk(mu_);
+        for (auto& f : flights_) f.status = nullptr;
     }
     // The device is idle and about to go (or ImGui's backend leaves it): every view and set made on it is destroyed now
     // (ops null: they go with the device), its flights are over, and its textures are dropped.

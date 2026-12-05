@@ -200,7 +200,7 @@ static void failures_and_device() {
     ops.fail_set = true;
     const uint64_t s = r.add(desc(0x10));
     r.prepare(ops);
-    CHECK(r.state(s, &why) == State::failed && std::strstr(why, "descriptor set") && ops.views.size() == 1);
+    CHECK(r.state(s, &why) == State::failed && std::strstr(why, "descriptor set") && ops.views.empty()); // freed before any later poll
     ops.fail_set = false;
     r.collect(ops);
     CHECK(ops.views.empty());  // the failed texture's view is destroyed (never sampled)

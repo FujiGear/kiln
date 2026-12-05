@@ -35,6 +35,8 @@ if [[ -f $here/xess_test.cpp ]]; then  # the XeSS backend's test (dev29/upscale-
         "$here/xess_test.cpp" -o "$out/xess_test"
     "$out/xess_test"
 fi
+# Vulkan OOM: real ImGui backend over a fake driver, budget preflight and clean failure; no game or GPU.
+bash "$here/vk_oom_test.sh"
 # the overlay's image budget: the descriptor pool holds every image Kiln lets exist, uploads spread over frames (image_budget.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/image_budget_test.cpp" -o "$out/image_budget_test"
 "$out/image_budget_test" "$here/../vk.cpp"
