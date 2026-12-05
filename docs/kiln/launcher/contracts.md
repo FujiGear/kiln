@@ -1533,6 +1533,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | saves | `saves_backup` | gameId, note: string \| null | `SaveBackup` |
 | saves | `saves_restore` | gameId, backupId: string | null (game_running while it runs) |
 | saves | `saves_delete` | gameId, backupId: string | null |
+| registry | `registry_pack_level_cap` | gameId | number \| null; read-only literal `balance.levelCap` from this install's enabled Kiln packs (including allowed drop-ins), even before the first start. Relative, conditional, conflicting or unreadable pack edits return null; the character editor then uses the applied registry report, then 50. |
 | editor | `editor_list_saves` | - | `EditorSaveFile[]` |
 | editor | `editor_file_info` | path: string | `EditorFileInfo` |
 | editor | `editor_read_file` | path: string | ArrayBuffer |

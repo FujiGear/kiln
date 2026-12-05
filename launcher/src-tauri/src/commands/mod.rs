@@ -119,6 +119,7 @@ pub const NAMES: &[&str] = &[
     "logs_unfollow",
     "logs_crash_reports",
     "registry_report_read",
+    "registry_pack_level_cap",
     "registry_rollback",
     "registry_replay_opt_ins",
     "registry_replay_opt",

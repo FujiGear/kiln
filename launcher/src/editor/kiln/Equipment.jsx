@@ -10,6 +10,7 @@ import { Inspector } from './Inspector.jsx';
 import { Slot, Stepper } from './parts.jsx';
 import { useDeckActions, useEditorEnv } from './env.jsx';
 import { readOnly } from './session.js';
+import { useCharacterLevelCap } from './character-level.js';
 
 // index = bit in the equipment mask: 0-4 appearance, 5-9 armour, then ring, ring, shield, hook, glider, backpack
 const SLOTS = ['headVanity', 'chestVanity', 'armsVanity', 'legsVanity', 'feetVanity',
@@ -29,6 +30,7 @@ const BASE_ATTR = 10;
 export default function Equipment({ model, setModel }) {
   const [sel, setSel] = useState(5);
   const disabled = readOnly(model);
+  const levelCap = useCharacterLevelCap();
   const [warn, setWarn] = useState(null);
   // the save's list is dense: piece k sits in the k-th lit bit of the mask
   const lit = [];
@@ -59,7 +61,7 @@ export default function Equipment({ model, setModel }) {
       <div className="ke-main">
         <section className="ke-facts">
           <label className="ke-fact"><span className="k-label">{t('editor.common.level')}</span>
-            <Stepper disabled={disabled} id="char-level" value={model.level} min={1} max={50} label={t('editor.common.level')} onChange={(v) => { if (!disabled) setModel({ ...model, level: v }); }} /></label>
+            <Stepper disabled={disabled} id="char-level" value={model.level} min={1} max={levelCap} label={t('editor.common.level')} onChange={(v) => { if (!disabled) setModel({ ...model, level: v }); }} /></label>
           <label className="ke-fact"><span className="k-label">{t('editor.equipment.xp')}</span>
             <Stepper disabled={disabled} id="char-xp" value={model.xp} min={0} max={1e9} big={1000} label={t('editor.equipment.xp')} onChange={(v) => { if (!disabled) setModel({ ...model, xp: v }); }} /></label>
           <dl className="ke-attrs" title={t('editor.equipment.attrsHint') + (flame ? `\n${t('editor.equipment.attrsFlameHint')}` : '')}>
