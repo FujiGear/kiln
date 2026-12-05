@@ -197,6 +197,15 @@ point.
     (except villagers)".
   - `give_item` = `kiln.spawn.spawn_item` 1 m above the player.
   - `destroy` refuses ids 1..1023.
+  - Upcoming native-service pass: `remove_building` is a checked static-prop pickup, not an alias of destroy.
+    `api_game.cpp` combines `kiln.build.prop_info/prop_remove_by`, qualified component presence, `kiln.items.read`
+    (linked/virtual inventories), `kiln.content`'s reflected `placementConsume` and the appended
+    `kiln.spawn.spawn_item_ex`. All refusals precede deletion; the same entity cannot refund twice in one step.
+    The native pickup payload uses its reflected rarity byte on both supported pickup layouts, owned in the Gate
+    and origin records. Force splits contents at 65535 per pickup, with gear level/rarity; a player refund queues
+    native give and drops at the original position +0.5 m if nothing fit, never into a later session.
+    Host fixtures: `tests/remove_building_test.cpp`, `native/services/spawn/tests/gate_spawn_test.cpp`; native
+    static-prop restrictions and offer-registry invalidation timing keep removal partial. No game/save check.
 - **Combat:**
   - `attribute_get` / `attribute_add` (api_attributes.cpp) = `kiln.combat` v2 `attribute_get` / `attribute_add` for health,
     stamina, mana (and body heat, oxygen). EMF's ids are the game's: kiln.combat resolves the same numbers at run time
@@ -227,6 +236,11 @@ point.
     Failed-send budgeting, the Lua host's higher upstream budget
     and connections without spawned entities remain differences ([parity](../kiln/emf-parity.md#c-api)).
   - `player_name` comes from `kiln.chat.find_player`, else `kiln.players`.
+  - Upcoming `player_character_name` uses the appended `kiln.players.character_name` at the call on the server's
+    thread, not the platform-name snapshot. Native players reuses kiln.items' existing qualified
+    CustomPlayerStringsSystem read (`names.cpp`: key/hash and record checks), then validates display UTF-8 and
+    cuts only between characters. Native/adapter fixtures cover this path without new raw game-layout reads;
+    actual joined-player character text is still a merged-build check.
 - **Commands:**
   - A `kiln.chat` subscriber (Pre) consumes `/<registered EMF command>` and runs it after the step.
   - Admin = the game's admin bit (`kiln.players`), or `[chat] admins` / `everyone`. `deny` and the rate limit are

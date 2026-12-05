@@ -263,6 +263,168 @@ uint32_t api_give_item(EmfWorld* w, uint32_t player, uint32_t item, uint32_t cou
     return e;
 }
 
+// ============================================================================================= building pickup =
+// EMF v36's policy (upstream remove_building.cpp/api.cpp), with all game facts/mutations owned by Kiln services.
+struct RemovedRefund {
+    Mod* mod;
+    uint32_t session, item;
+    KilnVec3 position;
+};
+
+bool drop_removed_item(Mod* m, uint32_t item, uint32_t count, KilnVec3 p, uint32_t level = 0, uint32_t rarity = 0) {
+    const std::string origin = "emf:" + (m ? m->id : std::string("unknown"));
+    KilnEntity entity = 0;
+    const auto rc = S.spawn->spawn_item_ex(owner_of(m), item, count, p, static_cast<int32_t>(level), rarity,
+        KILN_SPAWN_NO_TRACK, kstr("emf"), kstr(origin), &entity);
+    if (rc == KILN_OK && entity) return true;
+    mod_logf(m, KILN_LOG_WARN, "remove_building: item %u x%u could not be dropped (kiln.spawn result %d)", item, count, rc);
+    return false;
+}
+
+void KILN_CALL removed_refund_done(const KilnItemsResult* result, void* user) {
+    std::unique_ptr<RemovedRefund> refund(static_cast<RemovedRefund*>(user));
+    if (result && result->done) return;
+    if (!g_api->world(KILN_WORLD_SERVER) || refund->session != server_session()) {
+        mod_logf(refund->mod, KILN_LOG_WARN, "remove_building: refund did not fit and its world closed; nothing dropped");
+        return;
+    }
+    drop_removed_item(refund->mod, refund->item, 1, refund->position);
+}
+
+uint32_t g_removed_session = 0;
+uint64_t g_removed_step = 0;
+std::vector<uint32_t> g_removed_this_step;
+
+bool api_remove_building(EmfWorld* w, EmfRemoveBuilding* req) {
+    Mod* m = caller_mod(_ReturnAddress());
+    if (!req || req->size < v26::kRemoveBuildingV36Size) {
+        refuse(m, "remove_building", "no request, or its size field is not sizeof(EmfRemoveBuilding)", true);
+        return false;
+    }
+    req->refunded = 0;
+    req->why[0] = 0;
+    auto no = [&](const std::string& why) {
+        std::snprintf(req->why, sizeof req->why, "%s", why.c_str());
+        refuse(m, "remove_building", why.c_str());
+        return false;
+    };
+    if (!w || w != t_ctx.world || !t_ctx.world_cb || !in_server_cb(w))
+        return no("call it from a world callback (on_tick, run_on_world, on_event) on the server world passed to it");
+    note_call("remove_building");
+    if (req->refund > EMF_REFUND_PLAYER) return no("unknown refund (EMF_REFUND_NONE, _DROP or _PLAYER)");
+    if (req->flags & ~EMF_REMOVE_FORCE) return no("unknown flags (a newer mod?)");
+    if (!S.build || S.build->header.size < offsetof(KilnBuildApi, prop_info) + sizeof(S.build->prop_info) || !S.build->prop_info ||
+        !S.world || S.world->header.size < offsetof(KilnWorldApi, capabilities) + sizeof(S.world->capabilities) ||
+        !S.world->component || !S.world->capabilities || !(S.world->capabilities() & KILN_WORLD_CAP_ECS_READ))
+        return no("the placed object's native facts are unavailable on this game build");
+    const bool owned_remove = S.build->header.size >= offsetof(KilnBuildApi, prop_remove_by) + sizeof(S.build->prop_remove_by) && S.build->prop_remove_by;
+    if (!owned_remove && !S.build->prop_remove) return no("the native prop removal service is unavailable");
+    auto has = [&](uint32_t entity, const char* type) {
+        uint32_t bytes = 0;
+        return S.world->component(entity, fnv1a(type), &bytes) != nullptr;
+    };
+    if (req->refund == EMF_REFUND_PLAYER && (!req->player || !has(req->player, "keen::ecs::PlayerState")))
+        return no("the refund's player is not a player in this world");
+    if (has(req->entity, "keen::ecs::PlayerState")) return no("that is a player");
+    KilnBuildPropInfo prop{};
+    prop.size = sizeof prop;
+    if (!req->entity || S.build->prop_info(req->entity, &prop) != KILN_OK)
+        return no("no such entity (or it has no position)");
+    if (prop.flags & KILN_BUILD_PROP_ALTAR)
+        return no("that is a Flame Altar: the base itself (every object of the base would be lost at the next save)");
+    if (!prop.item_id || !(prop.flags & KILN_BUILD_PROP_PLACED))
+        return no("not something a player placed (no UsedItem): use destroy to remove it");
+
+    std::vector<KilnItemsSlot> contents;
+    if (has(req->entity, "keen::ecs::InventorySetup") || has(req->entity, "keen::ecs::Inventory")) {
+        const char* unknown = req->flags & EMF_REMOVE_FORCE ? "its inventory cannot be read (a game update?): empty it by hand first"
+            : "it holds items, or its inventory cannot be read: empty it by hand first";
+        if (!S.items || S.items->header.size < offsetof(KilnItemsApi, read) + sizeof(S.items->read) || !S.items->read) return no(unknown);
+        KilnItemsInventory inv{};
+        inv.size = sizeof inv;
+        uint32_t count = 0;
+        const auto rc = S.items->read(req->entity, &inv, nullptr, 0, &count);
+        if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) return no(unknown);
+        contents.resize(inv.slot_total);
+        if (!contents.empty() && (S.items->read(req->entity, &inv, contents.data(), static_cast<uint32_t>(contents.size()), &count) != KILN_OK || count != contents.size()))
+            return no(unknown);
+        std::erase_if(contents, [](const KilnItemsSlot& s) { return !s.item; });
+        if (!contents.empty() && !(req->flags & EMF_REMOVE_FORCE))
+            return no("it holds items (" + std::to_string(contents.size()) + " stacks): empty it, or pass force to remove it with them");
+    }
+
+    uint32_t refund_item = 0;
+    if (req->refund != EMF_REFUND_NONE) {
+        if (!S.items || S.items->header.size < offsetof(KilnItemsApi, item_info) + sizeof(S.items->item_info) || !S.items->item_info)
+            return no("its placing item cannot be read on this game build");
+        KilnItemInfo item{};
+        item.size = sizeof item;
+        const auto rc = S.items->item_info(prop.item_id, &item);
+        if (rc != KILN_OK && rc != KILN_ERR_NOT_FOUND) return no("its placing item cannot be read on this game build");
+        if (rc == KILN_OK) {
+            if (!S.content || S.content->header.size < offsetof(KilnContentApi, get) + sizeof(S.content->get) || !S.content->get)
+                return no("its placing item's consume flag cannot be read on this game build");
+            KilnContentValue value{};
+            auto got = S.content->get(KILN_CONTENT_ITEMS, prop.item_id, kstr("placementConsume"), &value, nullptr);
+            if (got == KILN_ERR_NOT_FOUND)
+                got = S.content->get(KILN_CONTENT_ITEMS, prop.item_id, kstr("equipment.placementConsume"), &value, nullptr);
+            if (got != KILN_OK || value.type != KILN_CV_BOOL) return no("its placing item's consume flag cannot be read on this game build");
+            if (value.i) refund_item = prop.item_id;
+        }
+    }
+    if (refund_item || !contents.empty()) {
+        if (!S.spawn || S.spawn->header.size < offsetof(KilnSpawnApi, spawn_item_ex) + sizeof(S.spawn->spawn_item_ex) ||
+            !S.spawn->spawn_item_ex || !S.spawn->capabilities || !(S.spawn->capabilities() & KILN_SPAWN_CAP_PICKUP_RARITY))
+            return no("its item or what it holds cannot be dropped on this game build (rarity-aware pickups are unavailable)");
+        if (!contents.empty() && (!S.items || S.items->header.size < offsetof(KilnItemsApi, item_info) + sizeof(S.items->item_info) || !S.items->item_info))
+            return no("what it holds cannot be read in the item registry on this game build");
+        for (const auto& stack : contents) {
+            KilnItemInfo item{};
+            item.size = sizeof item;
+            if (!S.items->item_info || S.items->item_info(stack.item, &item) != KILN_OK)
+                return no("what it holds cannot be dropped on this game build (item " + std::to_string(stack.item) + ")");
+        }
+    }
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+    const uint64_t step = g_api->tick_info && g_api->tick_info(&tick) == KILN_OK && tick.world_kind == KILN_WORLD_SERVER
+        ? (tick.clock ? tick.clock : tick.step) : (now_ms() / 100) | (uint64_t{1} << 63);
+    const uint32_t session = server_session();
+    if (g_removed_session != session || g_removed_step != step) {
+        g_removed_session = session; g_removed_step = step; g_removed_this_step.clear();
+    }
+    if (std::find(g_removed_this_step.begin(), g_removed_this_step.end(), req->entity) != g_removed_this_step.end())
+        return no("it was removed already");
+    const auto removed = owned_remove ? S.build->prop_remove_by(owner_of(m), req->entity) : S.build->prop_remove(req->entity);
+    if (removed != KILN_OK) return no("the game's destroy call failed (see the log)");
+    g_removed_this_step.push_back(req->entity);
+    KilnVec3 at = prop.position;
+    at.y += 0.5;
+    for (size_t i = 0; i < contents.size(); ++i) {
+        const auto& s = contents[i];
+        const double angle = 2.39996 * static_cast<double>(i), radius = 0.3 + 0.15 * std::sqrt(static_cast<double>(i));
+        const KilnVec3 p{at.x + radius * std::cos(angle), at.y, at.z + radius * std::sin(angle)};
+        for (uint32_t left = s.count; left;) {
+            const uint32_t n = std::min(left, 65535u);
+            if (!drop_removed_item(m, s.item, n, p, s.pide ? s.level : 0, s.pide && s.rarity != 0xff ? s.rarity : 0)) break;
+            left -= n;
+        }
+    }
+    if (!refund_item) return true;
+    req->refunded = refund_item;
+    if (req->refund == EMF_REFUND_PLAYER && S.items->give) {
+        auto refund = std::make_unique<RemovedRefund>(RemovedRefund{m, session, refund_item, at});
+        KilnItemsRequest gift{};
+        gift.size = sizeof gift; gift.flags = KILN_ITEMS_NOTIFY; gift.entity = req->player; gift.item = refund_item; gift.count = 1;
+        if (S.items->give(owner_of(m), &gift, &removed_refund_done, refund.get(), nullptr) == KILN_OK) {
+            refund.release();
+            return true;
+        }
+    }
+    if (!drop_removed_item(m, refund_item, 1, at)) req->refunded = 0;
+    return true;
+}
+
 // ============================================================================================= chat ==========
 struct Rate {
     std::deque<uint64_t> sent;
@@ -1213,6 +1375,7 @@ void fill_game(EmfApi* t) {
     t->give_item = &api_give_item;
     fill_spawn(t);
     t->destroy = &api_destroy;
+    t->remove_building = &api_remove_building;
     t->on_save = &api_on_save;
     t->on_load = &api_on_load;
     t->item_data = &api_item_data;

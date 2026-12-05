@@ -944,7 +944,7 @@ static void test_v40(KilnApi &api) {
             std::find(std::begin(markers), std::end(markers), i * sizeof(void *)) == std::end(markers))
             ++empty;
     }
-    CHECK(n - first == 54 && empty == 1 && !t.spawn_facing);  // spawn_facing is filled by fill_spawn, not fill_v40
+    CHECK(n - first == 54 && empty == 2 && !t.spawn_facing && !t.remove_building);  // both slots are fill_game's
     CHECK(elsewhere == 12);
     CHECK(!t.chat_tell_ex && !t.chat_broadcast_ex && !t.net_peer && !t.on_hit);
     CHECK(!t.on_player && !t.item_name && !t.game_language);
@@ -974,20 +974,11 @@ static void test_v40(KilnApi &api) {
     CHECK(v40_callbacks == 0);
     CHECK(refusals == refused_before);
 
-    // the request with a `why` (enemy orders and moves: tests/orders_test.cpp): refused with the reason, and a request that is too small is refused untouched
-    EmfRemoveBuilding rb{};
-    rb.size = sizeof rb;
-    rb.entity = 5;
-    rb.refunded = 77;
-    CHECK(!t.remove_building(w, &rb) && rb.refunded == 0 && std::string(rb.why) == "not available on Kiln yet");
+    // remove_building now belongs to fill_game; its policy, short requests and native refunds have their own fixture.
+    CHECK(!t.remove_building);
     const int counted = unsupported_calls - before;
-    CHECK(counted >= 14);  // every function of this file that is not carried reported itself at least once
-    rb = {};
-    rb.size = sizeof rb - 1;
-    rb.refunded = 77;
-    CHECK(!t.remove_building(w, &rb) && rb.refunded == 77 && rb.why[0] == 0);
-    CHECK(!t.remove_building(w, nullptr));
-    CHECK(refusals == refused_before + 2 && unsupported_calls - before == counted && v40_callbacks == 0);
+    CHECK(counted >= 12);  // the remaining unavailable v40 functions all reported themselves
+    CHECK(refusals == refused_before && unsupported_calls - before == counted && v40_callbacks == 0);
 
     // world_to_screen: kiln.render's answer; a point behind the camera (false) leaves px, py alone
     float px = -1, py = -1;

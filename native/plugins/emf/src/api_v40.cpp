@@ -27,7 +27,7 @@
 // 0.2.0-dev.32.17: v28 on_player (api_players.cpp, fill_players) and v29 item_name and game_language (api_text.cpp,
 // fill_text).
 //
-// Not carried yet (21 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
+// Not carried yet (19 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
 // EMF's own core answers where a feature is off on a game build, so a mod meets a state it already has to handle: the
 // documented failure value, out buffers cleared, `why` filled where the request has one, a request whose `size` is too
 // small refused as EMF refuses it, and no callback ever called.
@@ -61,9 +61,22 @@ void say_why(char (&why)[N], const char* text = kNotYet) {
 
 // v28 on_player: api_players.cpp; v29 item_name and game_language: api_text.cpp (since 0.2.0-dev.32.17)
 // ---------------------------------------------------------------------------------------------- v30 -------------
-bool api_player_character_name(EmfWorld*, uint32_t, char* buf, uint32_t size) {
-    KEMF_NOT_YET("player_character_name");
+bool api_player_character_name(EmfWorld* w, uint32_t player, char* buf, uint32_t size) {
     clear(buf, size);
+    if (!w || !player || !buf || size < 2 || !g_api || !g_api->world || !g_api->on_world_thread ||
+        reinterpret_cast<uintptr_t>(w) != g_api->world(KILN_WORLD_SERVER) || !g_api->on_world_thread(KILN_WORLD_SERVER)) return false;
+    note_call("player_character_name");
+    if (!S.players || S.players->header.size < offsetof(KilnPlayersApi, character_name) + sizeof(S.players->character_name) ||
+        !S.players->character_name) {
+        unsupported(caller_mod(_ReturnAddress()), "player_character_name", "kiln.players character names are not available");
+        return false;
+    }
+    uint32_t length = 0;
+    const auto rc = S.players->character_name(player, buf, size, &length);
+    if (rc == KILN_OK || rc == KILN_ERR_BUFFER_TOO_SMALL) return true;
+    clear(buf, size);
+    if (rc == KILN_ERR_UNAVAILABLE)
+        unsupported(caller_mod(_ReturnAddress()), "player_character_name", "the game custom-string reader is unavailable");
     return false;  // "false (buf = "") when it is not known"
 }
 
@@ -143,17 +156,7 @@ bool api_ground_at(EmfWorld*, double, double, EmfGroundCallback, void*) {
 // v35 player_view, fog_at, map_markers, canvas_set, canvas_draw: api_view.cpp (fill_view, since 0.2.0-dev.31.13)
 
 // ---------------------------------------------------------------------------------------------- v36 -------------
-bool api_remove_building(EmfWorld*, EmfRemoveBuilding* req) {
-    Mod* m = caller_mod(_ReturnAddress());
-    if (!req || req->size < v26::kRemoveBuildingV36Size) {
-        refuse(m, "remove_building", "no request, or its size field is not sizeof(EmfRemoveBuilding)", true);
-        return false;
-    }
-    unsupported(m, "remove_building", kNotYet);
-    req->refunded = 0;
-    say_why(req->why);
-    return false;
-}
+// remove_building: api_game.cpp (kiln.build + items/content, rarity-aware kiln.spawn pickups).
 
 // ---------------------------------------------------------------------------------------------- v37 -------------
 // EMF's answer while its path service is off on a game build: 0 before the query is read (so a v47 mod's 52-byte
@@ -271,7 +274,7 @@ void fill_v40(EmfApi* t) {
     t->map_action = &api_map_action;
     t->ground_at = &api_ground_at;
     // v35: fill_view (api_view.cpp), called after this
-    t->remove_building = &api_remove_building;
+    // remove_building is filled by fill_game (api_game.cpp).
     t->path_find = &api_path_find;
     t->path_cancel = &api_path_cancel;
     t->door_state = &api_door_state;
