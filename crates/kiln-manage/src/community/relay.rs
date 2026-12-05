@@ -53,6 +53,8 @@ pub enum Kind {
     Discord,
     /// Reports without a Discord sign-in are turned off on the relay (`anonymous-off`).
     AnonOff,
+    /// A web security layer refused the request before the relay (a non-JSON 403).
+    Blocked,
 }
 
 impl Kind {
@@ -70,6 +72,7 @@ impl Kind {
             Kind::BadRequest => "bad_request",
             Kind::Discord => "discord",
             Kind::AnonOff => "anon_off",
+            Kind::Blocked => "blocked",
         }
     }
 }
@@ -93,7 +96,9 @@ pub fn relay_down() -> Error {
 
 /// An answer that is not a success, as an error with the relay's reason (`{"error": kind, ...}`).
 pub fn refusal(status: u16, body: &[u8]) -> Error {
-    let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let parsed = serde_json::from_slice::<Value>(body);
+    let is_json = parsed.is_ok();
+    let v = parsed.unwrap_or(Value::Null);
     // the relay may spell its reasons with dashes (`not-member`)
     let reason = v.get("error").and_then(Value::as_str).unwrap_or("").replace('-', "_");
     let reason = reason.as_str();
@@ -114,6 +119,9 @@ pub fn refusal(status: u16, body: &[u8]) -> Error {
         // the verifier, secret or one-time code is not this sign-in's: the UI words it as a relay that answered badly,
         // the sign-in tells it apart (a code a local page made up must not end the attempt)
         (403, "refused") => Error::new(ErrorCode::Refused, "Kiln support isn't answering right now.").with_detail(json!({ "kind": Kind::Relay.as_str(), "refused": true })),
+        // A security layer can answer with a 403 HTML page before the relay. Do not call that an outage;
+        // All JSON refusals keep their handling, including unknown or missing reasons and the blocked-account answer.
+        (403, "") if !is_json => err(ErrorCode::Refused, Kind::Blocked, "The request was blocked before reaching Kiln support. Please try again later."),
         (429, "slow_down") => Error::new(ErrorCode::Busy, "Asked too soon.").with_detail(json!({ "kind": Kind::Relay.as_str(), "slow": true })),
         (404, _) => err(ErrorCode::NotFound, Kind::NotFound, "Kiln support doesn't know this any more."),
         (410, _) => err(ErrorCode::Timeout, Kind::Expired, "This has expired."),
@@ -710,6 +718,60 @@ mod tests {
         // a real outage keeps its words: frostdev.io's own 502 page, the relay's 503 unavailable (also a blocked account)
         assert_eq!(kind_of(&refusal(502, b"<html>Bad Gateway</html>")), Some("relay"));
         assert_eq!(kind_of(&refusal(503, br#"{"error":"unavailable","message":"Kiln support can't be reached right now."}"#)), Some("relay"));
+    }
+
+    #[test]
+    fn a_forbidden_page_before_the_relay_is_a_block_not_an_outage() {
+        for body in [b"<html><title>Attention Required! | Cloudflare</title></html>".as_slice(), b"Forbidden", b""] {
+            let e = refusal(403, body);
+            assert_eq!(kind_of(&e), Some("blocked"));
+            assert_eq!(e.code, ErrorCode::Refused);
+            assert!(e.message.contains("blocked before reaching Kiln support"));
+            assert!(e.message.contains("try again later"));
+            assert!(!e.message.contains("sign in"));
+            assert_eq!(kind_of(&refusal(502, body)), Some("relay"), "a gateway error stays an outage");
+        }
+        // JSON refusals keep the relay's reasons, including its deliberately vague blocked-account answer.
+        for (reason, kind) in [("not-member", "not_member"), ("too-new", "too_young"), ("anonymous-off", "anon_off"), ("refused", "relay"), ("blocked", "relay"), ("unknown", "relay")] {
+            assert_eq!(kind_of(&refusal(403, json!({ "error": reason }).to_string().as_bytes())), Some(kind), "{reason}");
+        }
+        assert_eq!(refusal(403, br#"{"error":"refused"}"#).detail.unwrap()["refused"], true);
+    }
+
+    #[test]
+    fn a_json_forbidden_answer_without_a_known_reason_is_still_a_relay_error() {
+        for body in [json!({}), json!({ "error": "" }), json!({ "error": null }), json!({ "error": 403 }), json!({ "error": "new-reason" }), Value::Null, json!([])] {
+            let e = refusal(403, body.to_string().as_bytes());
+            assert_eq!(kind_of(&e), Some("relay"), "{body}");
+            assert_eq!(e.code, ErrorCode::Network);
+        }
+    }
+
+    #[test]
+    fn an_anonymous_report_blocked_before_the_relay_keeps_the_block_kind() {
+        let fake = FakeRelay::start(|_| super::super::testing::Answer { status: 403, body: "<html><title>Attention Required!</title></html>".into() });
+        let t = fake.transport();
+        let e = Relay::new(base(), &t, "1").report_anonymous(json!({ "title": "Mods don't load" }), Attachment::ReportJson(b"{}")).unwrap_err();
+        assert_eq!(kind_of(&e), Some("blocked"));
+        assert_eq!(e.code, ErrorCode::Refused);
+        let seen = fake.seen();
+        assert_eq!(seen.len(), 1, "no automatic retry");
+        assert_eq!((seen[0].method.as_str(), seen[0].path()), ("POST", "/reports/anonymous"));
+        assert!(seen[0].header("authorization").is_none());
+    }
+
+    #[test]
+    fn a_signed_in_report_blocked_before_the_relay_does_not_ask_for_signin() {
+        let fake = FakeRelay::start(|_| super::super::testing::Answer { status: 403, body: "<html>Forbidden</html>".into() });
+        let t = fake.transport();
+        let e = Relay::new(base(), &t, "1").with_session(KEY).report(json!({ "title": "Mods don't load" }), Attachment::ReportJson(b"{}")).unwrap_err();
+        assert_eq!(kind_of(&e), Some("blocked"));
+        assert_eq!(e.code, ErrorCode::Refused);
+        assert!(!e.message.contains("sign in"), "{}", e.message);
+        let seen = fake.seen();
+        assert_eq!(seen.len(), 1, "no automatic retry");
+        assert_eq!((seen[0].method.as_str(), seen[0].path()), ("POST", "/reports"));
+        assert_eq!(seen[0].header("authorization"), Some(format!("Bearer {KEY}").as_str()));
     }
 
     #[test]

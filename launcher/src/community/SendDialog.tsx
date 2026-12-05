@@ -219,10 +219,16 @@ function Known({ known, onAction }: { known: NonNullable<ReportPreview["known"]>
   );
 }
 
-function SendError({ err, size, retry, sendWithout, sendAnon, save, recheck, signIn, anon }: { err: NonNullable<SendErr>; size: number; retry: () => void; sendWithout: () => void; sendAnon: () => void; save: () => void; recheck: () => void; signIn?: () => void; anon: boolean }) {
+export function SendError({ err, size, retry, sendWithout, sendAnon, save, recheck, signIn, anon }: { err: NonNullable<SendErr>; size: number; retry: () => void; sendWithout: () => void; sendAnon: () => void; save: () => void; recheck: () => void; signIn?: () => void; anon: boolean }) {
   const t = useT();
   const d = err.detail;
   switch (err.kind) {
+    case "blocked":
+      return <Banner tone="warn" title={t("community.send.err.blockedTitle")} actions={<>
+        <Button size="s" onClick={retry}>{t("common.retry")}</Button>
+        {signIn && <Button size="s" onClick={signIn}>{t("community.account.signIn")}</Button>}
+        <Button size="s" onClick={save}>{t("community.send.err.saveReport")}</Button>
+      </>}>{t(signIn ? "community.send.err.blocked" : "community.send.err.blockedSignedIn")}</Banner>;
     case "anon_off":
       return <Banner tone="info" title={t("community.send.err.anonOffTitle")} actions={<>
         <Button size="s" onClick={() => open(INVITE)}>{t("community.join")}</Button>

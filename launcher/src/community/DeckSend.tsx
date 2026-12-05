@@ -179,12 +179,6 @@ function DeckSend() {
   const zipWord = d.zip === "team" ? t("community.send.check.team") : d.zip === "public" ? t("community.send.check.everyone") : t("community.send.check.noZip");
   const nextZip = d.zip === "team" ? (anon ? "none" : "public") : d.zip === "public" ? "none" : "team";
   const off = anon && (st.data?.anonOff || err?.kind === "anon_off");
-  const errWord = (k: string) => k === "anon_off" ? t("community.send.err.anonOffTitle") : k === "offline" ? t("community.send.err.offlineTitle") : k === "not_member" ? t("community.send.err.notMemberTitle") : k === "rate_limited" ? t("community.send.err.rateTitle")
-    : k === "too_big" ? t("community.send.err.bigTitle") : k === "signin" ? t("community.account.out") : k === "too_young" ? t("community.send.err.tooNewTitle")
-    : k === "not_found" ? t("community.send.err.staleTitle") : k === "discord" ? discordWords(err?.detail ?? {}, "report").title : t("community.send.err.relayTitle");
-  const errText = (k: string, x: Record<string, unknown>) => k === "anon_off" ? t("community.send.err.anonOff") : k === "offline" ? t("community.send.err.offline") : k === "not_member" ? t("community.send.err.notMember")
-    : k === "rate_limited" ? rateText(x, anon) : k === "too_big" ? t("community.send.err.big", { size: fmtBytes(Number(x.size ?? p?.size)), limit: fmtBytes(Number(x.limit ?? 8 * 1024 * 1024)) })
-    : k === "signin" ? t("community.send.check.signInHint") : k === "too_young" ? t("community.send.err.tooNew") : k === "not_found" ? t("community.send.err.stale") : k === "discord" ? discordWords(x, "report").text : t("community.send.err.relay");
   return (
     <Dialog key="check" name="send-check" title={t("community.deck.check")} wide onClose={() => setStep("when")} backLabel={t("common.back")}
       buttons={<>
@@ -206,9 +200,21 @@ function DeckSend() {
       {off && <p className="deck-line" data-testid="deck-send-err"><Word tone="warn">{t("community.send.err.anonOffTitle")}</Word> <span className="deck-dim">{t("community.send.err.anonOff")}</span></p>}
       {!anon && acct && !err && <p className="deck-note">{t("community.send.check.as", { name: acct.name })}. {t("community.send.check.publicHint")}</p>}
       {!err && st.data && !st.data.online && <p className="deck-line" data-testid="deck-send-offline"><Word tone="warn">{t("community.send.err.offlineTitle")}</Word> <span className="deck-dim">{t("community.send.err.offline")}</span></p>}
-      {err && !off && <p className="deck-line" data-testid="deck-send-err"><Word tone={err.kind === "relay" ? "err" : "warn"}>{errWord(err.kind)}</Word> <span className="deck-dim">{errText(err.kind, err.detail)}</span></p>}
+      {err && !off && <DeckSendError err={err} anon={anon} size={p?.size} canSignIn={!acct} />}
     </Dialog>
   );
+}
+
+/** The check step keeps the report in place when sending fails. */
+export function DeckSendError({ err, anon, size, canSignIn }: { err: { kind: string; detail: Record<string, unknown> }; anon: boolean; size?: number; canSignIn: boolean }) {
+  const t = useT();
+  const errWord = (k: string) => k === "anon_off" ? t("community.send.err.anonOffTitle") : k === "offline" ? t("community.send.err.offlineTitle") : k === "not_member" ? t("community.send.err.notMemberTitle") : k === "rate_limited" ? t("community.send.err.rateTitle")
+    : k === "too_big" ? t("community.send.err.bigTitle") : k === "signin" ? t("community.account.out") : k === "too_young" ? t("community.send.err.tooNewTitle")
+    : k === "not_found" ? t("community.send.err.staleTitle") : k === "blocked" ? t("community.send.err.blockedTitle") : k === "discord" ? discordWords(err.detail, "report").title : t("community.send.err.relayTitle");
+  const errText = (k: string, x: Record<string, unknown>) => k === "anon_off" ? t("community.send.err.anonOff") : k === "offline" ? t("community.send.err.offline") : k === "not_member" ? t("community.send.err.notMember")
+    : k === "rate_limited" ? rateText(x, anon) : k === "too_big" ? t("community.send.err.big", { size: fmtBytes(Number(x.size ?? size)), limit: fmtBytes(Number(x.limit ?? 8 * 1024 * 1024)) })
+    : k === "signin" ? t("community.send.check.signInHint") : k === "too_young" ? t("community.send.err.tooNew") : k === "not_found" ? t("community.send.err.stale") : k === "blocked" ? t(canSignIn ? "community.send.err.blocked" : "community.send.err.blockedSignedIn") : k === "discord" ? discordWords(x, "report").text : t("community.send.err.relay");
+  return <p className="deck-line" data-testid="deck-send-err"><Word tone={err.kind === "relay" ? "err" : "warn"}>{errWord(err.kind)}</Word> <span className="deck-dim">{errText(err.kind, err.detail)}</span></p>;
 }
 
 /** Words for the post: the field takes the focus and Steam is asked for its keyboard. */
