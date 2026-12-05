@@ -168,6 +168,15 @@ pub fn status(dirs: &DataDirs, id: &str, spec: &RentedSpec, secret: &Secret, pro
 
 pub fn status_at(dirs: &DataDirs, id: &str, spec: &RentedSpec, layout: Layout, s: &mut Session, progress: &mut dyn Progress) -> Result<RentedStatus> {
     let here = Here::new(dirs, id, layout)?;
+    if spec.protocol.is_ftp() {
+        // Before recovery or a pull can change the mirror, distinguish this required path
+        // from the optional mod folders. Do not download the server executable.
+        let folder = if spec.dir.is_empty() { "(login folder)" } else { &spec.dir };
+        let entries = s.list(&RPath::root())?.ok_or_else(|| Error::not_found(format!("Game folder {folder} was not found on the server.")))?;
+        if !entries.iter().any(|e| e.kind == super::transport::Kind::File && e.name.eq_ignore_ascii_case("enshrouded_server.exe")) {
+            return Err(Error::not_found(format!("Game folder {folder} does not contain enshrouded_server.exe. Check the folder in your host's file manager.")));
+        }
+    }
     let pulled = here.ready(s, progress)?;
     status_of(id, spec, &here.layout, pulled)
 }

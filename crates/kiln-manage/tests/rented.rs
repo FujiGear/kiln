@@ -52,6 +52,7 @@ fn import_kiln_mod(dirs: &DataDirs, root: &Path, id: &str, version: &str) -> Lib
 fn host(root: &Path) -> PathBuf {
     let h = root.join("host");
     put(&h, "enshrouded_server.json", b"{\"name\":\"rented\"}");
+    put(&h, "enshrouded_server.exe", b"");
     put(&h, "savegame/3ad85aea", b"world");
     put(&h, "kiln/mods/by-hand/kiln.mod.json", br#"{ "id": "by-hand", "version": "0.9.0", "apiVersion": "0.2", "entryAssembly": "H.dll" }"#);
     put(&h, "kiln/mods/by-hand/H.dll", b"hand placed");

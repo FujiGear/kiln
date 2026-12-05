@@ -370,6 +370,7 @@ impl Host {
         let t = tmp(tag);
         let game = t.0.join("game");
         put(&game, "enshrouded_server.json", b"{}");
+        put(&game, "enshrouded_server.exe", b"");
         let srv = start(&game, rules);
         let dirs = kiln_manage::paths::DataDirs::at(t.0.join("data"));
         let layout = Layout::new(t.0.join("srv"));
@@ -410,6 +411,30 @@ fn a_missing_optional_mod_root_answered_501_does_not_break_reading_the_server() 
     assert_eq!(st.pulled.files, 1);
     assert_eq!(std::fs::read(h.layout.mirror().join("mods/keep/config.json")).unwrap(), b"{}");
     assert!(h.srv.seen.lock().unwrap().missing.contains(&"MLSD /kiln".to_string()), "the missing optional root was listed");
+}
+
+fn required_game_path_error(tag: &str, dir: &str, missing: &str) {
+    for no_mlsd in [false, true] {
+        let h = Host::new(&format!("{tag}-{no_mlsd}"), Rules { missing_reply: Some("501 No such directory"), no_mlsd, ..Default::default() });
+        std::fs::remove_file(h.game().join("enshrouded_server.exe")).unwrap();
+        let spec = RentedSpec { dir: dir.into(), ..spec(h.srv.port) };
+        let mut s = ops::open(&spec, &Secret::new("pw")).unwrap();
+        put(&h.layout.mirror(), "mods/keep/config.json", b"old");
+        let e = ops::status_at(&h.dirs, "ftp501", &spec, h.layout.clone(), &mut s, &mut NoProgress).unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
+        assert!(e.message.contains(missing) && e.message.to_ascii_lowercase().contains("game folder"), "{}", e.message);
+        assert_eq!(std::fs::read(h.layout.mirror().join("mods/keep/config.json")).unwrap(), b"old");
+    }
+}
+
+#[test]
+fn a_missing_game_folder_is_not_an_empty_server() {
+    required_game_path_error("missing-game", "/wrong", "/wrong");
+}
+
+#[test]
+fn a_folder_without_the_server_executable_is_not_an_empty_server() {
+    required_game_path_error("missing-exe", "/", "enshrouded_server.exe");
 }
 
 #[test]
