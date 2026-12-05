@@ -23,8 +23,9 @@ API (`docs/modding/lua.md` in matenm/emf-enshrouded), with the Kiln service behi
   `find_wall_ex`; [v47](#v47-emf-0619)); v48 and v49 append none ([v48](#v48-emf-0620), [v49](#v49-emf-0622)). Counts are C table slots, not
   grouped rows or attribute constants.
   The two attribute slots remain partial because the XP/level ids use the queued progression path below. The four
-  chat line slots are partial because a plain line (no `EMF_CHAT_SYSTEM`) shows without a speaker's name on Kiln and
-  under the player's own name on EMF (counted as full until 0.2.0-dev.26; the behaviour did not change). Full means
+  chat line slots remain partial: plain lines now use each recipient's own speaker and SYSTEM lines have none,
+  but line budgeting retains the differences below; a plain broadcast cannot address a
+  connection before it has a player entity. Full means
   the implemented contract matches EMF; the evidence column separately names host, server and pending client checks.
 
 API 27 messages use EMF's official `#!emf1` chat wire. Kiln peers can speak to EMF peers without Kiln's own network
@@ -104,7 +105,7 @@ queries and `EMF_BREAK_WORLD` are translated onto `kiln.build` since 0.2.0-dev.3
 | `program_write_other` (16) | `kiln.world` programs v2, declared other-entity writes | `EcsProgramContext.TryWriteOther<T>` | full | host; server probe |
 | `attribute_get`, `attribute_add` (18) | `kiln.combat` health, stamina and mana; v22 ids through `kiln.progression` | `Attributes.Get/Set/Add`, `PlayerProgression` | partial: health/stamina/mana supported; XP/level timing and limits below | probe; host |
 | `damage` (18) | `kiln.combat` hit | `Kiln.Combat` | full | probe |
-| `chat_tell`, `chat_broadcast` (19) | `kiln.chat` server lines | `Chat.Tell`, `Chat.Broadcast` | partial: the line shows as its text alone, without a speaker's name (on EMF under the player's own name, `Ember: Welcome!`) | probe, lab-mod (herald); client (the line on screen) |
+| `chat_tell`, `chat_broadcast` (19) | `kiln.chat.say_by` (legacy `say` fallback): each recipient is the speaker of their own private copy, as on EMF (`Ember: Welcome!`), never one player's name broadcast to everyone. Local host: `kiln.ui` notification, as EMF's host path. Calls made off the tick thread retain their package owner and world/session until delivery. Native send errors return false synchronously (queued calls are accepted, later failures logged). | `Chat.Tell`, `Chat.Broadcast` | partial: plain broadcasts skip connections with no spawned entity (native `say` needs one); failed sends still spend the reserved line budget (EMF returns it). The existing budget is rolling, 30 lines per 10 s for every mod; EMF uses a fixed window and allows the Lua host 120. Host notification drawing uses Kiln's overlay, as `notify`; no in-game check. | host `tests/chat_test.cpp` (plain tell/broadcast, queued delivery, legacy services, local host, line rules and budget); earlier probe/lab-mod evidence is for nameless notices, not this change |
 | `player_name`, `on_chat` (19) | `kiln.chat` | `Kiln.Chat` | full | probe, lab-mod (herald) |
 | `request_save` (19) | `kiln.saves` | `Kiln.Saves` | full | probe |
 | `teleport` (20) | `kiln.world` teleport | `Kiln.World` teleport | full | probe |
@@ -133,12 +134,12 @@ not carry yet. Host tests check every answer (`tests/glue_test.cpp`, `test_v40`;
 
 | EMF function (since) | On Kiln | Status | Tested |
 |---|---|---|---|
-| `chat_tell_ex`, `chat_broadcast_ex` (30) | `kiln.chat` server lines, which a player's game shows without a speaker's name: with `EMF_CHAT_SYSTEM` as EMF documents. Other flags are refused. | partial: flags 0 sends the same line without a name (on EMF a plain line shows under the player's own name) | probe; client (the line on screen) |
+| `chat_tell_ex`, `chat_broadcast_ex` (30) | Flags 0: the v19 typed/private-per-recipient path above. `EMF_CHAT_SYSTEM`: `kiln.chat.send_by` (legacy `send` fallback), a notice with no speaker and visible with text chat off. Local host: the same notification path as v19, for either flag. Unknown flags refuse without sending, queuing or consuming budget. Mode, package owner and world/session survive a queued call. | partial: the v19 line-budget and unspawned-connection differences above (the last applies only to flags 0). No live rendering check. | host `tests/chat_test.cpp` (both modes, per-recipient identity, owned/legacy services, refusals, local-host notifications and stale queued worlds); prior probe evidence covers the previous adapter |
 | `world_to_screen` (33) | `kiln.render`'s camera: display pixels, false behind the camera or before a frame. False on a dedicated server. | full | host; client |
 | `on_player` (28) | Since 0.2.0-dev.32.17. EMF's roster on the server world ([below](#players-on-kiln-v28)): `kiln.players`' list (account, and `KILN_PLAYER_IN_GAMEPLAY` for "ready to play"; the host, the local player on a hosted world, at once, whatever that flag says for them), read at most every 250 ms while a callback is on; nothing before the world's load (`kiln.saves`' LOADED), then everyone there 1 s after the first step that follows it, the host first; left when the account's entity is gone (back as another entity: left, then joined); died from kiln-emf's own EntityDiedEvent relay, the killer the root source of the last HitEvent on them within 10 s (not themselves). A callback added later is told who is there at its next step; a faulting one is switched off. False for a null callback, and on a game build where `kiln.players` cannot tell when a player's game is ready (capability `players.gameplay` off; the reason is logged). | full ("died" also for a mod that calls it after the worlds started, where EMF gives only joined and left) | host (`tests/players_test.cpp`); probe (the call on a dedicated server; joins and deaths need a joined player, not run yet) |
 | `item_name` (29) | Since 0.2.0-dev.32.17. `kiln.content` `item_name`: the name the game shows (its text pool, Kiln's texts of new items first) in the language shown, EMF's cleaning (markup out, `<u+XXXX>` in, trimmed, 255 bytes), cut between characters, the whole length returned. Flags 0: English where EMF's screens cannot draw the script; on Kiln those are `kiln.ui`'s overlay, which draws Chinese, Japanese, Korean and Cyrillic once `kiln.ui` reports that language's glyphs ready, and Thai never. `EMF_ITEM_NAME_GAME_TEXT`: the language shown always. 0 on the dedicated server, before the game's text is known, for an item without a name or an unknown item, and without a world. Any thread. | partial: for a few steps after a language change (while Kiln copies the names on the main thread) it answers 0, as before the game's text is known; a Cyrillic name on EMF's screens is English until `kiln.ui` has the Cyrillic glyphs (EMF's own fonts have them) | host (`tests/text_test.cpp`); probe (0 on a dedicated server); client check pending |
 | `game_language` (29) | Since 0.2.0-dev.32.17. `kiln.content` `text_language`: the language the game's texts come in (the selected one while its table is loaded, else the fallback, En_Us), its keen::LanguageId, and EMF's code from the game's reflection ("en_us", "es_419"). 0 and "" on the dedicated server or before the game's text is known. | full | host (`tests/text_test.cpp`); probe (0 on a dedicated server); client check pending |
-| `player_character_name` (30) | Answer: `false` and an empty buffer. | not yet | host, probe |
+| `player_character_name` (30) | Answer: `false` and an empty buffer. `kiln.players` exposes the platform name only, not the character's CustomPlayerString. It needs a native character-name read; substituting `KilnPlayer.name` would give the wrong name. | not yet | host, probe (unavailable answer); native service/source audit |
 | `on_hit` (31) | Since 0.2.0-dev.30.3. The game's HitEvents of the server world, as EMF's core takes them: kiln-emf's own relay program for HitEvent (the one `on_event` uses: a `kiln.world` SYSTEM program, host only) copies them in the step, and after the step, on the tick thread, each becomes EMF's `EmfHit`: attacker = root source, part, target = root target (else the part), amount and stamina (positive = damage), the game's flags (`EMF_HIT_KILLED` on the killing blow), damage types, attack kinds, weapon category, program, impact, reaction, target faction, position; `health_before` -1; `health_after` = `kiln.combat` `health()` of the part, else of the target; `weapon_item` = the weapon entity's ItemState `itemId`, where kiln.types puts it on the running build (0 on a build without it); `from_mod` = a `damage()` hit (kiln.combat's impact ids, so a Kiln mod's damage counts too). Terrain and building hits are never passed. At most 16 callbacks, null refused; a faulting callback is switched off. A call before the worlds are set up is kept (EMF: any time). | partial: entity hits only: fall, shroud, cold and drowning damage (`EMF_HIT_KIND_FALL` to `_DROWNING`, which EMF reads from its own hooks on four game programs) never arrive; `health_after` of a placed object whose Health is gone is -1 (EMF: the object's maximum). The mod's log says so once, at its first `on_hit`. | host (`tests/hits_test.cpp`); probe (lab: passed 2026-11-21, the Vukah killing blow reached `on_hit` with `EMF_HIT_KILLED`) |
 | `on_hit_before`, `hit_rule_add`, `hit_rule_remove` (31) | Answer: `false` / 0. Hits are not changed. | not yet | host, probe |
 | `buff_types`, `buff_type` (32) | Since 0.2.0-dev.31.13. The world's BuffRegistry collection (the game's buffs and kiln.gamedata's buff clones), any world kind, any thread: each record read field by field where this game build keeps EMF's fields (kiln.types, since 0.2.0-dev.32.16; [below](#buffs-on-kiln-v32)). 0 / `false` when the collection cannot be read, or when sigdb `gamedata/buffreg.collection` or one of the fields is not on the running game build (kiln.log says which, once). | full | host (also native Windows); probe (not run yet) |
@@ -155,9 +156,9 @@ not carry yet. Host tests check every answer (`tests/glue_test.cpp`, `test_v40`;
 | `map_cursor`, `on_map_click`, `map_action`, `ground_at` (34) | Answer: `false`; no callback. | not yet | host, probe |
 | `player_view` (35) | Since 0.2.0-dev.31.13. `kiln.client`'s local player and its CurrentTransform (position, heading from its orientation: 0 north, 90 east), read in the client world on the game's main thread or in the server world on a host's tick thread; `camera_yaw_deg` with `EMF_VIEW_CAMERA` from `kiln.render`'s camera while it is valid; `world_size` 10240 m. Another thread: the copy of the latest client step, kept while a mod asked in the last 10 s. False on the dedicated server, at the menu and before the player is known. | partial: off those two threads the first call (and the first in a new world) answers false; `world_size` is always 10240 (EMF reads it from its fog grid once it has one) | host (also native Windows); probe (dedicated server: false, not run yet); client check pending |
 | `fog_at`, `map_markers`, `canvas_set`, `canvas_draw` (35) | Answer: `false` / 0. No canvas is drawn. Why: no Kiln service reads the fog of war (EMF copies the client world's FogOfWar grid) or the game's own map list (EMF captures it with its hooks), and a canvas over `kiln.render` with the FOG, MARKERS and MAP commands needs both and the v33 markers. | not yet | host, probe |
-| `remove_building` (36) | Answer: `false`, `refunded` 0, `why` "not available on Kiln yet". Nothing is removed. | not yet | host, probe |
+| `remove_building` (36) | Answer: `false`, `refunded` 0, `why` "not available on Kiln yet". Nothing is removed. Native `kiln.build.prop_remove` is a destroy, not EMF's checked pickup/refund operation. `kiln.items.read` can supply linked contents, but `kiln.spawn.spawn_item` cannot preserve a forced contents drop's rarity. The checked-removal policy in managed `Build.TryRemoveProp` is not a native service. No destroy-only substitute is used. | not yet | host, probe (unavailable answer); native service/source audit |
 | `path_find`, `path_cancel` (37) | Answer: 0 / `false`; no callback. | not yet | host, probe |
-| `door_state`, `door_set`, `door_lock` (38) | Answer: `EMF_DOOR_NONE` / `false`. | not yet | host, probe |
+| `door_state`, `door_set`, `door_lock` (38) | Answer: `EMF_DOOR_NONE` / `false`. `Kiln.Queries.Doors` and `DoorSight` are managed, read-only component/reflection adapters; the native `kiln.queries` table has no door functions. EMF needs the door's logic/lock flags, queued directional toggles and a held, saved lock, not discovery alone. A native door service is required. | not yet | host, probe (unavailable answers); native service/source audit |
 | `enemy_order` (39) | Since 0.2.0-dev.31.13. EMF's checks and `why` texts (server world callback, flags, seconds, damage 0..100000, a player, no enemy AI, a boss, a player's ally without `EMF_ORDER_ALLIES`, no or dead target, 256 orders); a new order on the enemy ends its old one (and takes over its live lease, so an order renewed every few seconds keeps its hold without a gap), a move on it ends (cancelled) once the order holds. Kiln: an AI-on PetCombat lease of `kiln.creature_control` on the enemy (the broker's refusal is the `why`: "creature control: Busy: ..."); once the lease is Active, `kiln.creatures` holds the target as its pick (`target_prefer`: SelectedTargets slot 0, the game's next target change at "never", re-asserted every Pre) and sends the game's AddThreatTargetEvent (threat 100, again every 3 s while it is out of its fight with the target). Ends: its time, the target gone or dead, the enemy dead, gone, a player or a player's ally without the flag, cancel, the broker ending the lease, the mod stopping, the world closing; then the hold is let go and the lease and binding released. While a higher lease holds the body (a ride) nothing is held; it is held again on resume. The fight states, Guard and PlayerAlly the rules compare are read by name from the running build's reflection (`kiln.types`: `keen::enemy01::State` Combat, ControlledByAttack, Hit, Circling, BlockProjectile, Stunned, Falling, Landing, Guard; `keen::FactionType` PlayerAlly; since 0.2.0-dev.32.16, before compiled in): a build without one of them refuses orders and moves alone, "enemy orders are off (keen::enemy01::State.Stunned is not on this game build)". | partial: `damage` > 0 is refused ("its damage could not be added (hit rules are off on this game build)": Kiln carries no hit rules); the hold starts with the lease Active (the next step), not at once; the threat stands in for EMF's alarmed aggro entry and Combat state (an enemy at rest goes to Combat on AddThreatTargetEvent, docs/re/creatures.md §11, lab); EMF's Combat to Idle when the order ends without a pick is not written (the game picks again) | host (`tests/orders_test.cpp`); probe (refusal) |
 | `enemy_order_cancel` (39) | Since 0.2.0-dev.31.13. At once inside a world callback on the server world, else at the next step; false for no such order. | full | host; probe |
 | `enemy_target` (39) | Since 0.2.0-dev.31.13. `kiln.creatures` inspect: SelectedTargets slot 0, 0 for nothing or no creature. | partial: the server world on its thread only; a joined client's world, or another thread, answers 0 | host; probe |
@@ -181,14 +182,16 @@ where one differs, `on_hit` answers `false`, as on EMF where HitEvent is not usa
 `on_hit: the HitEvent layout differs: ...`, and a mod that registered earlier gets `on_hit: no hits will arrive (...)`.
 
 Changing a hit before it lands (`on_hit_before`, the hit rules, and with them `emf.hit_rule`) stays "not yet".
-EMF does it inline in the game's applyHitToEntity, on the impact thread, before the health change. Kiln has two
-places near it, neither of which fits: `kiln.combat` holds hits for one listener (the managed `Kiln.Combat`; a second
-`set_listener` replaces the first) and decides on them a step later, not inline; and its applyHitToEntity link is
-kiln.combat's own. Carrying them means a second link on applyHitToEntity through `kiln.hooks` (kiln-emf already owns
-raw links for `hook_pattern`), EMF's rule matcher (MIT, `src/core/hits.cpp`, `hit_hook.cpp`) and its once-per-hit walk up a
-target's parts, write-back into the HitCandidate (kiln.combat's `HitOffsets`), and a lab check that a cancelled hit
-leaves no number, reaction, aggro or credit. Best estimate: 2 to 3 days with host tests and one lab run. Fall, shroud,
-cold and drowning damage for `on_hit` would come with it (EMF reads them around four game programs), about 1 more day.
+EMF does it inline in the game's applyHitToEntity, on the impact thread, before the health change. `kiln.combat`
+holds hits for one listener (the managed `Kiln.Combat`; a second `set_listener` replaces the first) and decides on
+them a step later, not inline. A second link through `kiln.hooks` can reach the call, but cannot obtain all the facts
+through the current native services: `kiln.combat.health` refuses worker threads, and `kiln.world.component` allows
+only the tick thread or a kiln.world program's own worker context, not an arbitrary detour on the impact worker.
+The hook needs health before the change, the weapon item, entity classification and whether this part handles hits
+(to run once while a hit propagates through parts). This lane stops rather than replace the managed listener or
+add direct engine reads. A worker-safe native inline-hit subscription/view is needed before porting EMF's rule
+matcher and write-back. Fall, shroud, cold and drowning likewise need native observations of the environment
+programs' health changes; the existing HitEvent relay does not contain them.
 
 ### Players on Kiln (v28)
 
@@ -418,7 +421,7 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.kill`, `emf.health`, `emf.attribute`, `emf.attribute_add`, `emf.damage` | v18 attributes, `damage` | partial: health, stamina and mana supported; XP/level timing and limits as C |
 | `emf.xp_required`, `emf.level_cap`, `emf.set_level` | v22 | full / full / partial (queued level, then XP) |
 | `emf.add_component`, `emf.remove_component` | `change_component` | full |
-| `emf.tell`, `emf.broadcast` | `chat_tell`, `chat_broadcast` | partial (as C: no speaker's name) |
+| `emf.tell`, `emf.broadcast` | `chat_tell`, `chat_broadcast` | partial (as C): plain lines now use the recipient's own speaker; the local host gets a notification. Line budgeting and unspawned broadcast recipients still differ. Host C-adapter tests only; upstream Lua DLL not executed for this change. |
 | `emf.on_chat`, `emf.request_save` | v19 | full |
 | `emf.teleport` | `teleport` | full |
 | `emf.world_settings.get/set/reset/list`, `emf.on_world_setting_changed` | v21 | full |
@@ -427,21 +430,22 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.offer`, `emf.spawn_offer`, `emf.offer_remove`, `emf.offered` | v25, `offer_active` | full / partial / full / full |
 | `emf.net.channel(name, def)`, `.send(name, data)`, `.send_to(world, player, name, data)`, `.send_all(world, name, data)`, `.peer(world, player, name)` | v27 `net_channel`, `net_to_server`, `net_to_player`, `net_to_players`, `net_peer` | full implementation; host interop and server probe; joined-client checks pending |
 | `world:is_server`, `:is_client`, `:tick`, `:entities`, `:position`, `:get`, `:template`, `:name`, `:account` | worlds, components, `player_name` | full |
-| `emf.tell`, `emf.broadcast` with options (`system`) (1.22) | `chat_tell_ex`, `chat_broadcast_ex` | full with `system`; without it partial, as `emf.tell` |
+| `world:character_name` (1.22) | v30 `player_character_name` | not yet (`nil`): native `kiln.players` has only the platform name; no character-name substitution. |
+| `emf.tell`, `emf.broadcast` with options (`system`) (1.22) | `chat_tell_ex`, `chat_broadcast_ex` | partial as C: `system = true` is nameless, false/omitted uses the recipient's own speaker; the local host gets a notification in either case. Unknown C flags are refused. Same line-budget differences as v19. Host C-adapter tests only; Lua parsing traced in upstream source, not executed. |
 | `emf.world_to_screen` | `world_to_screen` | full (client) |
 | `emf.player_data`, `emf.save_player_data` | the Lua host's own files under `emf/config` | full |
 | `emf.on_player_joined`, `emf.on_player_left`, `emf.on_player_died` (1.20) | `on_player` | since 0.2.0-dev.32.17: full (as C) |
 | `emf.item_name`, `emf.language` (1.21) | `item_name`, `game_language` | since 0.2.0-dev.32.17: partial / full (as C; on the dedicated server `emf.item_name` gives the debug name and `false`, `emf.language` `nil`, as on EMF) |
 | `emf.on_hit` (1.23) | v31 `on_hit` | partial (since 0.2.0-dev.30.3): entity hits, the default, arrive after the server step with every field of EMF's hit table; `{kinds = ...}` with fall, shroud, cold or drowning gets none of those |
-| `emf.hit_rule`, `emf.hit_rule_remove` | v31 `hit_rule_add`, `hit_rule_remove` | not yet (`nil` / `false`) |
+| `emf.hit_rule`, `emf.hit_rule_remove` | v31 `hit_rule_add`, `hit_rule_remove` | not yet (`nil` / `false`): the worker-safe native inline-hit view is missing, as in the C row; the managed combat listener is not replaced. |
 | `emf.buff_types`, `emf.buff_type`, `emf.buffs`, `emf.apply_buff`, `emf.remove_buff`, `emf.on_buff` | v32 | since 0.2.0-dev.31.13: full, except `emf.apply_buff` with `{item = ...}` (false, logged) and a type's `name` / `description`, which are nil on the dedicated server (as EMF) and, off the game's main thread, until it looked them up |
 | `emf.marker`, `emf.remove_marker`, `emf.clear_markers`, `emf.marker_types`, `emf.send_marker`, `emf.unsend_marker` | v33 | since 0.2.0-dev.31.13: partial / full / full / partial / partial / full (as C) |
 | `emf.map_cursor`, `emf.on_map_click`, `emf.map_action`, `emf.remove_map_action`, `emf.ground_at` | v34 | not yet |
 | `emf.player_view` | v35 `player_view` | since 0.2.0-dev.31.13: partial (as C; `world_size` 10240) |
 | `emf.fog_at`, `emf.map_markers`, `emf.canvas`, `emf.canvas_draw` | v35 | not yet |
-| `emf.remove_building` | v36 | not yet |
+| `emf.remove_building` | v36 | not yet: the same checked-removal/refund native gap as C, not a call to unchecked destroy. |
 | `emf.path_find`, `emf.path_cancel` | v37 | not yet |
-| `emf.door`, `emf.door_open`, `emf.door_close`, `emf.door_lock` | v38 | not yet |
+| `emf.door`, `emf.door_open`, `emf.door_close`, `emf.door_lock` | v38 | not yet: managed read-only door discovery is not a native door state/toggle/lock service (same gap as C). |
 | `emf.enemy_order`, `emf.enemy_order_cancel`, `emf.enemy_target`, `emf.enemy_move`, `emf.enemy_move_cancel`, `emf.enemy_moving` | v39, v40 | as C (since 0.2.0-dev.31.13): cancels and `enemy_moving` full; `enemy_order` partial (no `damage`), `enemy_target` partial (server world only), `enemy_move` partial (the peaceful and clear options are refused with their reason) |
 | `world:permissions` (1.36) | v43 `player_permissions` | since 0.2.0-dev.32.17: carried, partial as C (last server Pre snapshot); `admin` is the game's admin bit when known; unknown rights return nil |
 | `emf.break_blocks`, `emf.block_at`, `emf.find_wall` (1.37; a block's `world` and the break option `world`, 1.38) | v44, v45 | queries full; breaking partial (as C) |
@@ -477,6 +481,15 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
 - EMF's own console UI, debug bridge, save backups and profile manager are EMF's tooling, not API.
 
 ## Changelog
+
+- **Unreleased, after 0.2.0-dev.32.21 (emf-world):** v19/v30 chat speaker and SYSTEM-mode translation now use
+  `kiln.chat`'s typed/private and notice sends, under the EMF package's owner; the local host gets the existing
+  `kiln.ui` notification. Queued calls cannot send into a later world/session, and synchronous native errors are
+  returned. Empty lines are filtered as in EMF, so a trailing newline does not fail the native send.
+  `tests/chat_test.cpp` covers the production adapter with ASan/UBSan via `tests/run.sh`; no game, upstream
+  Lua DLL or Windows build was run. All four chat slots remain partial for the exact differences in their rows,
+  so counts stay **93 full / 30 partial / 21 not yet**; the stale summary in `emf.md` is corrected to those counts.
+  Door, removal, character-name and inline-hit native-service gaps are recorded above, with no public Kiln API changes.
 
 - **0.2.0-dev.32.17:** v43 `player_permissions` / Lua `world:permissions` carried on `kiln.players`, with the
   one-Pre-snapshot timing difference documented above; `EMF_PERM_KICK_BAN` follows the game's admin bit, as in EMF.

@@ -216,8 +216,16 @@ point.
     entities. Kiln cannot yet see when a player's game is ready.
   - Probe: villager 1160 moved 2 m (1.07 m off after the ground search) and back.
 - **Chat:**
-  - `chat_tell` / `chat_broadcast` = `kiln.chat.send(to, line)`, applying EMF's line rules (10 lines, then "...";
-    1024 bytes; control characters become '?'; 30 lines per mod in 10 s). Off the tick thread the send is posted.
+  - `chat_tell` / `chat_broadcast`, and flags 0 of the v30 `_ex` variants, use `kiln.chat.say_by(owner, recipient,
+    line, recipient)`: every recipient gets their own speaker/account, not one speaker broadcast to everyone.
+    `EMF_CHAT_SYSTEM` uses `send_by`, a nameless notice. Older service tables use `say` / `send` instead. The local
+    host gets the existing `kiln.ui` note for either mode (EMF's host does not display the server chat echo).
+    Off the tick thread, the send is posted with its owner and mode and refused if its world/session changed.
+    Host tests: `native/plugins/emf/tests/chat_test.cpp`, ASan/UBSan; live display and upstream Lua not checked.
+    Splitting/cleaning keeps 10 nonempty lines, then "..."; 1024 bytes; controls become '?'; empty lines (including
+    a trailing newline) are now skipped, as on EMF. Rate policy is unchanged: 30 lines per mod in a rolling 10 s.
+    Failed-send budgeting, the Lua host's higher upstream budget
+    and connections without spawned entities remain differences ([parity](../kiln/emf-parity.md#c-api)).
   - `player_name` comes from `kiln.chat.find_player`, else `kiln.players`.
 - **Commands:**
   - A `kiln.chat` subscriber (Pre) consumes `/<registered EMF command>` and runs it after the step.

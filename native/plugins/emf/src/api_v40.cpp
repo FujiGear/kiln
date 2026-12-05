@@ -19,8 +19,8 @@
 // v49 (0.6.22) adds no slots: path as_state (calm/guard) and enemy_move CLEAR remain unavailable, not
 // approximated (CLEAR is refused with its `why` by api_orders.cpp). Unknown states/flags are also no-action refusals; no query, points or entity state are consumed.
 //
-// Carried: chat_tell_ex and chat_broadcast_ex (api_game.cpp: kiln.chat's server lines are already lines without a
-// speaker), world_to_screen (kiln.render's camera, below), on_hit (api_hits.cpp, fill_hits; since 0.2.0-dev.30.3),
+// Carried: chat_tell_ex and chat_broadcast_ex (api_game.cpp: kiln.chat's typed lines for flags 0, notices for SYSTEM,
+// kiln.ui notes for the local host), world_to_screen (kiln.render's camera, below), on_hit (api_hits.cpp, fill_hits; since 0.2.0-dev.30.3),
 // and since 0.2.0-dev.31.13: the seven v32 buff functions (api_buffs.cpp, fill_buffs), v35 player_view (api_view.cpp,
 // fill_view), the six v33 marker functions (api_markers.cpp, fill_markers) and the six v39/v40 order functions
 // (api_orders.cpp, fill_orders). fog_at, map_markers and the canvases answer "not yet" from api_view.cpp. Since

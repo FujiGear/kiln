@@ -2,7 +2,7 @@
 
 Kiln loads unmodified mods for **EMF** (Enshrouded Modding Framework, MIT; API versions through EMF 0.6.22 / v49)
 through the plugin `kiln/plugins/kiln-emf.dll`. It supplies an `EmfApi` v49 table built on Kiln's services:
-of 144 C slots, 80 are full, 19 partial, and 45 (functions EMF added between 0.6.3 and 0.6.19)
+of 144 C slots, 93 are full, 30 partial, and 21
 answer "not available on Kiln yet" ([what that means for a mod](#mods-built-for-emf-063-to-0622)). v41, v42, v45 and
 v48/v49 (EMF 0.6.10, 0.6.11, 0.6.14, 0.6.20 and 0.6.22) added no function. API coverage is not a guarantee for every mod
 pairing or player-facing feature. Every function and its evidence: [emf-parity.md](emf-parity.md). You keep your EMF
@@ -163,8 +163,11 @@ Exact source/header identities, ABI layouts, loader differences and audit limits
 [pinned v49 audit](../re/emf-compat.md#pinned-emf-0622-v49-audit-issue-141); the [v49 parity section](emf-parity.md#v49-emf-0622)
 distinguishes admission from implemented features.
 
-Kiln does not carry every function EMF added since. Carried: chat lines without a speaker (`chat_tell_ex`,
-`chat_broadcast_ex`; on Kiln every line a mod sends shows without a name, also a plain one), `world_to_screen` and,
+Kiln does not carry every function EMF added since. Carried: plain chat lines under each recipient's own name
+(`chat_tell`, `chat_broadcast`, and flags 0 of `chat_tell_ex` / `chat_broadcast_ex`), and nameless notices with
+`EMF_CHAT_SYSTEM` (Lua `{system = true}`). The local host gets a notification for either mode, as under EMF.
+Queued lines keep their mode, mod owner and world/session. Host tests cover these paths, not live rendering;
+[remaining chat differences](emf-parity.md#c-api) keep all four slots partial. Also carried: `world_to_screen` and,
 since 0.2.0-dev.30.3, hit observers (`on_hit`, Lua `emf.on_hit`: every hit the server applies to a creature, player
 or placed object arrives after the server's step, as on EMF; fall, shroud, cold and drowning damage do not arrive on
 Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
@@ -383,7 +386,7 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
 | `attribute_get`, `attribute_add` | partial | health, stamina and mana through `kiln.combat`; XP/level keep queued progression timing and request limits |
 | `damage` | full | `kiln.combat` hit (light reaction, kill credit) |
 | `teleport` | full | `kiln.world` teleport. `NOTIFY_READY` for players: READY 1 s after MOVED. |
-| `chat_tell`, `chat_broadcast` | partial | `kiln.chat` server lines (30 lines / 10 s per mod). They show as their text alone; on EMF a plain line shows under the player's own name. |
+| `chat_tell`, `chat_broadcast` | partial | `kiln.chat` typed lines: a private copy under each recipient's own name; the local host gets a `kiln.ui` note. 30 lines / 10 s per mod. Line budgeting and unspawned broadcast recipients still differ; see [parity](emf-parity.md#c-api). |
 | `player_name`, `on_chat` | full | `kiln.chat` |
 | `register_command`, `register_command_ex`, `command_reply`, `command_sender` | full | players' chat via `kiln.chat` + `emf/commands.txt` |
 | `on_save`, `on_load`, `request_save` | full | `kiln.saves` events / request |

@@ -288,6 +288,11 @@ std::vector<std::string> chat_lines(std::string_view text) {
         if (j == std::string_view::npos) j = text.size();
         std::string line(text.substr(i, j - i));
         if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) {
+            if (j == text.size()) break;
+            i = j + 1;
+            continue;
+        }
         for (char& c : line)
             if (static_cast<unsigned char>(c) < 0x20) c = '?';
         if (line.size() > EMF_CHAT_LINE_BYTES) {
@@ -306,39 +311,126 @@ std::vector<std::string> chat_lines(std::string_view text) {
     return out;
 }
 
-void send_lines(KilnEntity to, const std::vector<std::string>& lines) {
-    for (const auto& l : lines) S.chat->send(to, kstr(l), nullptr);
+void notify_for(Mod* m, const std::string& text);  // the same kiln.ui notes as api_notify, defined below
+
+uint32_t chat_host_player() {
+    if (g_side != KILN_SIDE_CLIENT || !S.client ||
+        S.client->header.size < offsetof(KilnClientApi, state) + sizeof(S.client->state) || !S.client->state) return 0;
+    KilnClientState state{};
+    state.size = sizeof state;
+    return S.client->state(&state) == KILN_OK && state.session == KILN_SESSION_HOST ? state.local_player : 0;
 }
 
-// chat_tell and chat_tell_ex (v30). kiln.chat's server lines are notices: a client shows them as their text alone,
-// without a speaker's name, also on a server with text chat off. That is what EMF_CHAT_SYSTEM asks for, so flags 0
-// and EMF_CHAT_SYSTEM send the same line here (on EMF a plain chat_tell shows under the player's own name).
-bool chat_tell(Mod* m, const char* fn, EmfWorld* w, uint32_t player, const char* text) {
+bool chat_available(Mod* m, const char* fn, bool system) {
     if (!S.chat) return unsupported(m, fn, "kiln.chat is not available"), false;
+    const bool owned = system
+        ? S.chat->header.size >= offsetof(KilnChatApi, send_by) + sizeof(S.chat->send_by) && S.chat->send_by
+        : S.chat->header.size >= offsetof(KilnChatApi, say_by) + sizeof(S.chat->say_by) && S.chat->say_by;
+    const bool legacy = system
+        ? S.chat->header.size >= offsetof(KilnChatApi, send) + sizeof(S.chat->send) && S.chat->send
+        : S.chat->header.size >= offsetof(KilnChatApi, say) + sizeof(S.chat->say) && S.chat->say;
+    if (!owned && !legacy) return unsupported(m, fn, system ? "kiln.chat notices are not available"
+                                                                          : "kiln.chat player lines are not available"), false;
+    return true;
+}
+
+KilnResult send_line(KilnOwner owner, KilnEntity to, const std::string& text, bool system) {
+    if (system) {
+        if (S.chat->header.size >= offsetof(KilnChatApi, send_by) + sizeof(S.chat->send_by) && S.chat->send_by)
+            return S.chat->send_by(owner, to, kstr(text), nullptr);
+        return S.chat->send(to, kstr(text), nullptr);
+    }
+    // EMF sends a plain line under each recipient's own name. A single say(..., to=0) would instead make
+    // everyone see the same speaker. The native service supplies the connection/account, never a forged prefix.
+    if (S.chat->header.size >= offsetof(KilnChatApi, say_by) + sizeof(S.chat->say_by) && S.chat->say_by)
+        return S.chat->say_by(owner, to, kstr(text), to);
+    return S.chat->say(to, kstr(text), to);
+}
+
+bool send_lines(Mod* m, const char* fn, KilnOwner owner, KilnEntity to, const std::vector<std::string>& lines, bool system) {
+    const uint32_t local = chat_host_player();
+    if (local && (!to || to == local)) {
+        // The hosting game's server echo is not displayed. EMF shows its local recipient a note instead.
+        for (const auto& l : lines) notify_for(m, l);
+        if (to) return true;
+    }
+    if (!chat_available(m, fn, system)) return local && !to;  // a host-only broadcast still reached its host
+    std::vector<KilnChatPlayer> recipients;
+    if (!system && !to) {
+        if (S.chat->header.size < offsetof(KilnChatApi, players) + sizeof(S.chat->players) || !S.chat->players)
+            return unsupported(m, fn, "kiln.chat players are not available"), false;
+        uint32_t count = 0;
+        // kiln.chat's snapshot is consistent on the tick thread and reports the total even for a short buffer.
+        if (S.chat->players(nullptr, 0, &count) != KILN_OK)
+            return refuse(m, fn, "kiln.chat could not list the recipients"), false;
+        recipients.resize(count);
+        for (auto& p : recipients) p.size = sizeof p;
+        if (count && (S.chat->players(recipients.data(), count, &count) != KILN_OK || count > recipients.size()))
+            return refuse(m, fn, "kiln.chat could not list the recipients"), false;
+        recipients.resize(count);
+    }
+    for (const auto& l : lines) {
+        if (system || to) {
+            if (send_line(owner, to, l, system) != KILN_OK)
+                return refuse(m, fn, "kiln.chat could not send the line"), false;
+        } else {
+            for (const auto& p : recipients) {
+                if (!p.entity || p.entity == local) continue;  // unspawned connection, or host already notified
+                if (send_line(owner, p.entity, l, false) != KILN_OK)
+                    return refuse(m, fn, "kiln.chat could not send the line"), false;
+            }
+        }
+    }
+    return true;
+}
+
+// Plain chat uses kiln.chat's typed lines; SYSTEM uses its notices (no name, also with text chat off).
+// The queued call keeps both the mode and the package owner, and cannot speak into a later world/session.
+bool chat_tell(Mod* m, const char* fn, EmfWorld* w, uint32_t player, const char* text, bool system = false) {
     if (!is_server_world(w)) return refuse(m, fn, "not a server world"), false;
-    KilnChatPlayer p{};
-    p.size = sizeof p;
-    if (!player || S.chat->find_player(player, &p) != KILN_OK) return refuse(m, fn, "no such player"), false;
+    if (!player) return refuse(m, fn, "no such player"), false;
+    if (player != chat_host_player()) {
+        if (!chat_available(m, fn, system)) return false;
+        if (S.chat->header.size < offsetof(KilnChatApi, find_player) + sizeof(S.chat->find_player) || !S.chat->find_player)
+            return unsupported(m, fn, "kiln.chat players are not available"), false;
+        KilnChatPlayer p{};
+        p.size = sizeof p;
+        if (S.chat->find_player(player, &p) != KILN_OK) return refuse(m, fn, "no such player"), false;
+    }
     auto lines = chat_lines(text ? text : "");
+    if (lines.empty()) return refuse(m, fn, "no text"), false;
     for (const auto& l : lines) mod_logf(m, KILN_LOG_INFO, "[tell %u] %s", player, l.c_str());
     if (!rate_ok(m, lines.size())) return refuse(m, fn, "more than 30 lines in 10 s"), false;
-    if (g_api->on_tick_thread()) {
-        send_lines(player, lines);
-        return true;
-    }
-    return post_tick([player, lines] { send_lines(player, lines); });
+    const KilnOwner owner = owner_of(m);
+    if (g_api->on_tick_thread()) return send_lines(m, fn, owner, player, lines, system);
+    const uint32_t session = server_session();
+    return post_tick([m, fn, owner, w, session, player, lines, system] {
+        if (!is_server_world(w) || server_session() != session) {
+            refuse(m, fn, "not sent: the world it was meant for is gone");
+            return;
+        }
+        send_lines(m, fn, owner, player, lines, system);
+    });
 }
 
-bool chat_broadcast(Mod* m, const char* fn, const char* text) {
-    if (!S.chat) return unsupported(m, fn, "kiln.chat is not available"), false;
+bool chat_broadcast(Mod* m, const char* fn, const char* text, bool system = false) {
+    const uintptr_t world = g_api->world(KILN_WORLD_SERVER);
+    if (!world) return refuse(m, fn, "this game hosts no world"), false;
+    if (!chat_host_player() && !chat_available(m, fn, system)) return false;
     auto lines = chat_lines(text ? text : "");
+    if (lines.empty()) return refuse(m, fn, "no text"), false;
     for (const auto& l : lines) mod_logf(m, KILN_LOG_INFO, "[broadcast] %s", l.c_str());
     if (!rate_ok(m, lines.size())) return refuse(m, fn, "more than 30 lines in 10 s"), false;
-    if (g_api->on_tick_thread()) {
-        send_lines(0, lines);
-        return true;
-    }
-    return post_tick([lines] { send_lines(0, lines); });
+    const KilnOwner owner = owner_of(m);
+    if (g_api->on_tick_thread()) return send_lines(m, fn, owner, 0, lines, system);
+    const uint32_t session = server_session();
+    return post_tick([m, fn, owner, world, session, lines, system] {
+        if (g_api->world(KILN_WORLD_SERVER) != world || server_session() != session) {
+            refuse(m, fn, "not sent: the world it was meant for is gone");
+            return;
+        }
+        send_lines(m, fn, owner, 0, lines, system);
+    });
 }
 
 bool api_chat_tell(EmfWorld* w, uint32_t player, const char* text) {
@@ -350,13 +442,13 @@ bool api_chat_broadcast(const char* text) { return chat_broadcast(caller_mod(_Re
 bool api_chat_tell_ex(EmfWorld* w, uint32_t player, const char* text, uint32_t flags) {
     Mod* m = caller_mod(_ReturnAddress());
     if (flags & ~EMF_CHAT_SYSTEM) return refuse(m, "chat_tell_ex", "unknown flags"), false;
-    return chat_tell(m, "chat_tell_ex", w, player, text);
+    return chat_tell(m, "chat_tell_ex", w, player, text, (flags & EMF_CHAT_SYSTEM) != 0);
 }
 
 bool api_chat_broadcast_ex(const char* text, uint32_t flags) {
     Mod* m = caller_mod(_ReturnAddress());
     if (flags & ~EMF_CHAT_SYSTEM) return refuse(m, "chat_broadcast_ex", "unknown flags"), false;
-    return chat_broadcast(m, "chat_broadcast_ex", text);
+    return chat_broadcast(m, "chat_broadcast_ex", text, (flags & EMF_CHAT_SYSTEM) != 0);
 }
 
 bool api_player_name(EmfWorld* w, uint32_t player, char* buf, uint32_t size) {
@@ -1074,12 +1166,7 @@ bool api_hud_set(const char* id, const char* text, uint32_t place, uint32_t rgba
     return true;
 }
 
-void api_notify(const char* fmt, ...) {
-    Mod* m = caller_mod(_ReturnAddress());
-    va_list ap;
-    va_start(ap, fmt);
-    const std::string text = vformat(fmt ? fmt : "", ap);
-    va_end(ap);
+void notify_for(Mod* m, const std::string& text) {
     mod_logf(m, KILN_LOG_INFO, "[note] %s", text.c_str());
     if (!S.ui) return;
     std::lock_guard lock(g_hud_mutex);
@@ -1087,6 +1174,15 @@ void api_notify(const char* fmt, ...) {
     while (g_notes.size() > 5) g_notes.pop_front();
     ensure_frame();
     update_demand();
+}
+
+void api_notify(const char* fmt, ...) {
+    Mod* m = caller_mod(_ReturnAddress());
+    va_list ap;
+    va_start(ap, fmt);
+    const std::string text = vformat(fmt ? fmt : "", ap);
+    va_end(ap);
+    notify_for(m, text);
 }
 
 }  // namespace
