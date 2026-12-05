@@ -312,7 +312,10 @@ fn native_dinput8_advice_counts_environment_overrides() {
     if let Ok(expected) = std::env::var(CHILD) {
         let f = fake_steam("env-dinput8-advice");
         let roots = [root_of(&f)];
-        let install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+        let mut install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+        // These are synthetic Proton facts even when discovery correctly detects the Windows test host.
+        install.platform = Platform::Proton;
+        install.prefix = Some(f.lib2.join("steamapps/compatdata/1203620/pfx"));
         fs::remove_file(f.root.join("userdata/111/config/localconfig.vdf")).unwrap();
         fs::remove_file(f.root.join("userdata/222/config/localconfig.vdf")).unwrap();
         fs::remove_file(f.root.join("config/config.vdf")).unwrap();
