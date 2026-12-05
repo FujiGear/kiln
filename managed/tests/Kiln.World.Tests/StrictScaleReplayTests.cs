@@ -101,7 +101,7 @@ public sealed class StrictScaleReplayTests : IDisposable
         public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
     }
 
-    private static Scale3 replayed;
+    private static Scale3 replayed, loadedScale;
     private static int writes;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe uint Caps() => WorldWritesAbi.CapTrackedWrites;
@@ -113,15 +113,20 @@ public sealed class StrictScaleReplayTests : IDisposable
     private static unsafe int Submit(ulong owner, WriteRequestNative* request, ulong* ticket)
     {
         writes++; replayed = *(Scale3*)request->Data; *ticket = 1;
-        var before = Scale3.One;
+        var before = loadedScale;
         var result = new WriteResultNative { Size = (uint)sizeof(WriteResultNative), Entity = request->Entity,
             Length = 12, ComponentSize = 56, Before = &before, After = request->Data, Status = 0 };
         request->Callback(&result, request->User);
         return 0;
     }
 
-    [Fact]
-    public unsafe void Restart_without_SpawnTime_replays_the_kept_scale_through_the_tracked_write()
+    [Theory]
+    // Literal legacy records: do not let the current serializer hide a format change.
+    [InlineData("""{"mod":"m","scale":{"x":2,"y":2,"z":2},"base":{"x":1,"y":1,"z":1}}""", 1f)]
+    [InlineData("""{"mod":"m","scale":{"x":2.8,"y":0.7,"z":4.2},"base":{"x":1.4,"y":1.4,"z":1.4}}""", 1.4f)]
+    [InlineData("""{"mod":"m","scale":{"x":1,"y":1,"z":1},"base":null}""", 1.4f)]
+    [InlineData("""{"mod":"m","scale":{"x":2,"y":2,"z":2},"base":null}""", 1.4f)]
+    public unsafe void Restart_without_SpawnTime_replays_the_kept_scale_through_the_tracked_write(string keptJson, float templateScale)
     {
         var priorMods = ModsBackend.Current;
         var layoutField = typeof(TransformScale).GetField("_layout", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -141,12 +146,16 @@ public sealed class StrictScaleReplayTests : IDisposable
             layoutField.SetValue(null, new TransformScale.Layout(40, "test float3"));
             Capabilities.Report(TransformScale.Capability, CapabilityState.Available);
             WorldCapabilities.Refresh();
-            writes = 0; replayed = default;
+            writes = 0; replayed = default; loadedScale = Scale3.Uniform(templateScale);
             Place(2001); // loaded entities have no SpawnTime
-            table.Absorb("kiln:world", JsonNode.Parse("""{"entities":[{"template":"CHEST","pos":[42,0,0],"keys":{"transform-scale":{"mod":"m","scale":{"x":2,"y":2,"z":2},"base":{"x":1,"y":1,"z":1}}}}]}""".Replace("CHEST", Chest.ToString()))!.AsObject());
+            var kept = TransformScaleKeeper.Parse(keptJson);
+            Assert.NotNull(kept);
+            table.Absorb("kiln:world", JsonNode.Parse("""{"entities":[{"template":"CHEST","pos":[42,0,0],"keys":{"transform-scale":KEPT}}]}"""
+                .Replace("CHEST", Chest.ToString()).Replace("KEPT", keptJson))!.AsObject());
             table.StartMatching(); table.Tick(); table.HandOverServiceValues();
             Assert.True(writes == 1, string.Join("\n", capture.Lines));
-            Assert.Equal(Scale3.Uniform(2), replayed);
+            Assert.Equal(kept.Scale, replayed);
+            Assert.Equal(kept, TransformScaleKeeper.Parse(ServiceEntityData.Store!.Get(new EntityId(2001), "kiln:world", "transform-scale")));
         }
         finally
         {

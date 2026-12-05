@@ -662,10 +662,10 @@ public static partial class Build
 
     // A scaled placement's scale is kept beside the save for the calling mod (the game's save keeps none) and set again
     // after a restart, as World.SetTransformScale's is (Kiln.World's TransformScaleKeeper); with no mod context (Kiln's
-    // own tools) it is for this session only, as there. The template's own scale is not known here: 1 stands for it.
-    // Tests replace it.
+    // own tools) it is for this session only, as there. The template's own scale was not observed: keep it unknown,
+    // so an explicit scale of 1 is kept too (a template's own may differ). Tests replace it.
     internal static Func<EntityId, float, string?, bool> KeepScale =
-        static (e, s, mod) => TransformScaleKeeper.Record(e, Scale3.One, Scale3.Uniform(s), mod);
+        static (e, s, mod) => TransformScaleKeeper.Record(e, before: null, Scale3.Uniform(s), mod);
 
     internal static unsafe EntityId PlacePropCore(Guid template, string? name, WorldPosition position, Quaternion rotation, uint itemId,
         BuildOptions o, JournalEntry? into)
