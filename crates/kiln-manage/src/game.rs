@@ -937,6 +937,7 @@ fn fallback_install_state(install: &GameInstall) -> crate::install::InstallState
         proxy: None,
         modified: Vec::new(),
         missing_files: Vec::new(),
+        repair_blocked: None,
         upgrade_available: None,
         missing_parts: Vec::new(),
         switch_back: None,

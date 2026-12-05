@@ -400,8 +400,8 @@ fn play_locked(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, 
     }
     // (KR-NXM5) another mod manager deployed Ultimate ASI Loader over Kiln's proxy again since the last install: said
     // plainly instead of a start without Kiln (every mode but vanilla needs Kiln's proxy, which reads play-once.ini)
-    if request.mode != LaunchMode::Vanilla && let Some(why) = crate::install::ual_over_proxy(&install.path) {
-        return Err(Error::new(ErrorCode::Refused, why).with_detail(serde_json::json!({ "ualOverProxy": true })));
+    if request.mode != LaunchMode::Vanilla && let Some(e) = crate::install::ual_refusal(&install.path) {
+        return Err(e);
     }
     if matches!(request.mode, LaunchMode::Vanilla | LaunchMode::NoMods) {
         let loaders = crate::game_files::loaders_in_game(&install.path)?;

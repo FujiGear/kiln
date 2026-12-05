@@ -688,12 +688,24 @@ fn same_entry(line: &str, path: &str) -> bool {
 /// section's other lines, comments included, stay as they are.
 pub fn add_chain_entry(game_dir: &Path, dll: &str) -> Result<()> {
     let dll = dll_line(dll);
-    write_section(&game_dir.join(crate::paths::game::CHAIN), "chain", |mut lines| {
-        if !lines.iter().any(|l| !is_comment(l) && same_entry(l, &dll)) {
-            lines.push(dll.clone());
-        }
-        lines
-    })
+    write_section(&game_dir.join(crate::paths::game::CHAIN), "chain", |lines| append_entry(lines, &dll))
+}
+
+fn append_entry(mut lines: Vec<String>, dll: &str) -> Vec<String> {
+    if !lines.iter().any(|l| !is_comment(l) && same_entry(l, dll)) { lines.push(dll.to_owned()); }
+    lines
+}
+
+/// Check the exact rewrite before offering to displace a proxy. A previously chained UAL already
+/// among the active entries needs no rewrite, even if the chain is now full.
+pub(crate) fn check_add_chain_entry(game_dir: &Path, dll: &str, existing: bool) -> Result<()> {
+    let text = read_text(&game_dir.join(crate::paths::game::CHAIN))?;
+    let entries = parse(text.as_bytes()).chain;
+    if existing && entries.iter().take(MAX_ENTRIES).any(|e| e.path.eq_ignore_ascii_case(dll)) { return Ok(()); }
+    if entries.len() >= MAX_ENTRIES || rewrite_chain_ini(&text, |section, lines| (section == "chain").then(|| append_entry(lines, dll))).len() > MAX_BYTES {
+        return Err(crate::Error::new(crate::ErrorCode::Refused, "chain.ini is at the proxy's size or entry limit; no loader was moved"));
+    }
+    Ok(())
 }
 
 /// Removes the active lines of [chain] that name `dll` (uninstall); other lines stay. The lines that only name it

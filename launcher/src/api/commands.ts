@@ -562,6 +562,8 @@ export interface InstallState {
   /** (29.18) The files of `modified` that are not in the game folder at all: deleted, or removed or quarantined by an
    *  antivirus. A reinstall of the installed bundle (Runtime's Repair) puts them back. Absent from older backends. */
   missingFiles?: string[];
+  /** A file the installer cannot safely replace yet, with the reason. */
+  repairBlocked?: string;
   upgradeAvailable: string | null;
   /** Parts absent from the receipt that a reinstall adds: defaults not turned off, plus required dependencies.
    *  Absent from older backends. */

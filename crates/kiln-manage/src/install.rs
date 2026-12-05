@@ -171,6 +171,9 @@ pub struct InstallState {
     /// bundle puts them back. Empty from older backends.
     #[serde(default)]
     pub missing_files: Vec<String>,
+    /// A file the same bundle cannot safely restore yet, with the installer's reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repair_blocked: Option<String>,
     /// A newer bundle in `<data>/runtime/` (its version).
     pub upgrade_available: Option<String>,
     /// Components of the installed bundle (when it is in `<data>/runtime/`) missing from the receipt that a
@@ -307,6 +310,19 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     let proxy = crate::pe::classify_proxy(&install.path.join(PROXY)).ok();
     let modified = receipt.as_ref().map(|r| modified_files(&install.path, r)).unwrap_or_default();
     let missing_files = missing_files(&install.path, &modified);
+    let repair_blocked = modified.iter().find_map(|rel| {
+        let path = install.path.join(rel);
+        let check = || -> Result<()> {
+            refuse_symlinks(&install.path, rel)?;
+            if !missing_files.contains(rel) {
+                if !path.is_file() { return Err(Error::new(ErrorCode::Refused, format!("{rel} is not a regular file; move it away first"))); }
+                std::fs::File::open(&path).map_err(crate::blocked::io_at(&path, "reading", rel))?;
+                if rel == PROXY { proxy_chain_slot(&install.path, &crate::pe::classify_proxy(&path)?)?; }
+            }
+            Ok(())
+        };
+        check().err().map(|e| e.message)
+    });
     let side = side_of(install);
     let bundles = receipt.as_ref().and_then(|_| crate::bundle::list(dirs).ok());
     let missing_parts = receipt
@@ -338,7 +354,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
             .map(|b| b.version)
     });
     crate::filecache::flush();
-    Ok(InstallState { installed: receipt.is_some(), receipt, proxy, modified, missing_files, upgrade_available, missing_parts, switch_back: None })
+    Ok(InstallState { installed: receipt.is_some(), receipt, proxy, modified, missing_files, repair_blocked, upgrade_available, missing_parts, switch_back: None })
 }
 
 /// The components `requested` (None: defaults) for `side`, with everything they require.
@@ -732,13 +748,22 @@ fn ual_version(p: &Path) -> Option<String> {
 /// manager (Multi DLL Installer, Vortex) deployed it over Kiln's proxy, so the game would start without Kiln. The
 /// sentence that says so and what to do (Play refuses a start with Kiln with it); None otherwise.
 pub fn ual_over_proxy(game_dir: &Path) -> Option<String> {
+    ual_refusal(game_dir).map(|e| e.message)
+}
+
+pub(crate) fn ual_refusal(game_dir: &Path) -> Option<Error> {
     read_receipt(game_dir).ok().flatten()?;
     let c = crate::pe::classify_proxy(&game_dir.join(PROXY)).ok()?;
-    (c.kind == ProxyKind::UltimateAsiLoader).then(|| format!(
+    if c.kind != ProxyKind::UltimateAsiLoader { return None; }
+    if let Err(e) = proxy_chain_slot(game_dir, &c) {
+        return Some(Error::new(ErrorCode::Refused, e.message).with_detail(serde_json::json!({ "ualOverProxy": true, "repairBlocked": true })));
+    }
+    Some(Error::new(ErrorCode::Refused, format!(
         "dinput8.dll is Ultimate ASI Loader again instead of Kiln's loader, so the game would start without Kiln. Another \
          mod manager (Multi DLL Installer, Vortex) likely deployed it again. Repair Kiln on the Runtime page: it puts its \
          loader back and keeps Ultimate ASI Loader running as {ASI_LOADER_NAME}. If that manager deploys it again, press \
          Repair again (Kiln already loads Ultimate ASI Loader)."))
+        .with_detail(serde_json::json!({ "ualOverProxy": true })))
 }
 
 /// A fresh slot: even identical existing files belong to the player and must survive uninstall.
@@ -766,6 +791,30 @@ fn chain_word(kind: ProxyKind) -> &'static str {
         Some(e) => crate::engines::info(e).word,
         None => "unknown",
     }
+}
+
+/// The destination for a displaced loader (and whether it is an existing UAL), or no chain needed.
+/// Both Runtime's offer and the transaction itself check the player's actual slots.
+fn proxy_chain_slot(game_dir: &Path, class: &ProxyClass) -> Result<Option<(String, bool)>> {
+    match class.kind {
+        ProxyKind::NotDll => return Err(Error::new(ErrorCode::Refused, format!("{PROXY} is not a 64-bit DLL ({}); move it away first", class.detail.as_deref().unwrap_or_default()))),
+        ProxyKind::None | ProxyKind::Kiln | ProxyKind::ShroudForge => return Ok(None),
+        _ if class.detail.as_deref() == Some("Wine builtin DLL") => return Ok(None),
+        _ => {}
+    }
+    refuse_symlinks(game_dir, "kiln/chain")?;
+    let (slot, existing) = if class.kind == ProxyKind::UltimateAsiLoader {
+        if let Some(name) = chained_ual(game_dir)? { (name, true) }
+        else if occupied(&game_dir.join(ASI_LOADER_NAME))? {
+            return Err(Error::new(ErrorCode::Refused, format!("Ultimate ASI Loader (dinput8.dll) can only be chained as {ASI_LOADER_NAME}, and another file has that name; move one of them away first")));
+        } else { (ASI_LOADER_NAME.to_owned(), false) }
+    } else { (chain_slot(game_dir, chain_word(class.kind))?, false) };
+    refuse_symlinks(game_dir, "kiln/chain.ini")?;
+    if std::fs::metadata(game_dir.join(crate::paths::game::CHAIN)).is_ok_and(|m| m.len() > MAX_CHAIN_BYTES) {
+        return Err(Error::new(ErrorCode::Refused, "chain.ini is over the proxy's size limit; no loader was moved"));
+    }
+    crate::chain::check_add_chain_entry(game_dir, &chain_line(&slot), existing)?;
+    Ok(Some((slot, existing)))
 }
 
 /// Installs or upgrades (an existing receipt: deletes obsolete files only when unchanged).
@@ -945,19 +994,16 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
         // (KR-NXM5) Ultimate ASI Loader at dinput8.dll while its chained copy is already under xinput9_1_0.dll: an
         // earlier install chained it there and another mod manager (Multi DLL Installer, Vortex) wrote it back over
         // Kiln's proxy, or the player put both there
-        let second_ual = if class.kind == ProxyKind::UltimateAsiLoader && !ours { chained_ual(game_dir)? } else { None };
+        let chain = if ours { None } else { proxy_chain_slot(game_dir, &class)? };
         match class.kind {
             ProxyKind::None => {}
             _ if ours => {} // our previous install: replaced below like every receipt file
-            ProxyKind::UltimateAsiLoader if second_ual.is_some() => {
+            ProxyKind::UltimateAsiLoader if matches!(chain, Some((_, true))) => {
                 // never refused: the newer copy (by file version; the chained one when that does not tell) runs as
                 // xinput9_1_0.dll, the other goes to this install's backup, Kiln's proxy becomes dinput8.dll below
-                let slot_rel = second_ual.clone().expect("checked");
+                let (slot_rel, _) = chain.expect("checked");
                 let slot = game_dir.join(&slot_rel);
                 let chain_path = game_dir.join(crate::paths::game::CHAIN);
-                if std::fs::metadata(&chain_path).is_ok_and(|m| m.len() > MAX_CHAIN_BYTES) {
-                    return Err(Error::new(ErrorCode::Refused, "chain.ini is over the proxy's size limit; no loader was moved"));
-                }
                 let (sha_d, size_d) = file_sha(&proxy_path).ok_or_else(|| Error::not_found(format!("{} vanished", proxy_path.display())))?;
                 let (sha_x, size_x) = file_sha(&slot).ok_or_else(|| Error::not_found(format!("{} vanished", slot.display())))?;
                 let (ver_d, ver_x) = (ual_version(&proxy_path), ual_version(&slot));
@@ -1112,33 +1158,10 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                     engine: Some(ProxyKind::ShroudForge),
                 });
             }
-            ProxyKind::NotDll => {
-                return Err(Error::new(
-                    ErrorCode::Refused,
-                    format!("{} is not a 64-bit DLL ({}); move it away first", proxy_path.display(), class.detail.unwrap_or_default()),
-                ));
-            }
-            _ if class.detail.as_deref() != Some("Wine builtin DLL") => {
-                // EMF, every other engine Kiln knows, or an unknown DLL mod: chained, never displaced
-                let kind = chain_word(class.kind);
+            _ if chain.is_some() => {
+                let (chain_rel, _) = chain.expect("checked");
                 let sha = class.sha256.clone().unwrap_or_default();
                 let chain_path = game_dir.join(crate::paths::game::CHAIN);
-                if std::fs::metadata(&chain_path).is_ok_and(|m| m.len() > MAX_CHAIN_BYTES)
-                    || crate::chain::read(game_dir)?.chain.len() >= crate::chain::MAX_ENTRIES
-                {
-                    return Err(Error::new(ErrorCode::Refused, "chain.ini is at the proxy's size or entry limit; no loader was moved"));
-                }
-                let chain_rel = if class.kind == ProxyKind::UltimateAsiLoader {
-                    if occupied(&game_dir.join(ASI_LOADER_NAME))? {
-                        return Err(Error::new(
-                            ErrorCode::Refused,
-                            format!("Ultimate ASI Loader (dinput8.dll) can only be chained as {ASI_LOADER_NAME}, and another file has that name; move one of them away first"),
-                        ));
-                    }
-                    ASI_LOADER_NAME.to_string()
-                } else {
-                    chain_slot(game_dir, kind)?
-                };
                 let backup = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;
                 let dst = game_dir.join(&chain_rel);
                 if let Some(p) = dst.parent() {
@@ -1206,7 +1229,13 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                 return Err(Error::new(ErrorCode::Canceled, "canceled"));
             }
             let target = game_dir.join(&f.path);
-            let current = file_sha(&target);
+            // Only NotFound means there is nothing to preserve. On Unix a rename can replace
+            // an unreadable file in a writable directory, bypassing the backup entirely.
+            let current = match crate::hash::sha256_file_io(&target) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(crate::blocked::io_at(&target, "reading", &f.path)(e)),
+            };
             if let Some((h, size)) = &current {
                 // ours = the previous install brought it (it was not there before); tracked = still its bytes
                 let ours = old_files.contains_key(f.path.as_str());

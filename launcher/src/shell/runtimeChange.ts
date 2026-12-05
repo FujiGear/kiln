@@ -5,7 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { GameInstall, InstallState, RuntimeBundle } from "../api/commands";
 import { invalidateGame, qk, useRuntimeChanges, type RuntimeChange } from "../api/hooks";
-import { installNote, runTask, toast } from "../ui";
+import { installNote, runTask, toast, useToasts } from "../ui";
 import { notifyInstall } from "./notices";
 import { blockedLine } from "./RuntimeFailure";
 import { t } from "../i18n";
@@ -46,7 +46,7 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
       // until the fresh status names one: the backend decides it (a release build offers only the Kiln it ships, never a
       // newer test build's left in the Library; src-tauri state.rs runtime_policy), and the newest bundle here made Play's
       // Update game banner offer that one for a moment (0.2.0-dev.31.12)
-      const fix = (s: InstallState | undefined) => s && { ...s, installed: true, receipt: r, modified: [], missingFiles: [], upgradeAvailable: null, missingParts: [] };
+      const fix = (s: InstallState | undefined) => s && { ...s, installed: true, receipt: r, modified: [], missingFiles: [], repairBlocked: undefined, upgradeAvailable: null, missingParts: [] };
       qc.setQueryData<InstallState>(qk.runtimeStatus(gid), fix);
       qc.setQueryData<api.GameStatus>(qk.gameStatus(gid), (s) => s && { ...s, runtime: fix(s.runtime)! });
     }
@@ -58,6 +58,15 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
   }
   invalidateGame(qc, gid);
   return ok;
+}
+
+/** A refused Play whose proxy was replaced by UAL: keep the reason, with a shortcut to Runtime's Repair. */
+export function notifyRuntimeRepair(e: unknown, open: () => void): boolean {
+  const k = api.toKilnError(e);
+  const d = k.detail as { ualOverProxy?: unknown; repairBlocked?: unknown } | null | undefined;
+  if (k.code !== "refused" || d?.ualOverProxy !== true || d.repairBlocked === true) return false;
+  useToasts.getState().push({ kind: "err", title: k.message, actions: [{ label: t("runtime.repair"), onClick: open }] });
+  return true;
 }
 
 /** Install (or update to, or roll back to) `b` in the game, as Runtime's buttons do. */
