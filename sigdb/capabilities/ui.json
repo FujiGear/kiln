@@ -1612,7 +1612,7 @@
         "kiln_render.h texture_create"
       ],
       "evidence": [
-        "native/services/ui/render_texture.cpp:296",
+        "native/services/ui/render_texture.cpp:298",
         "managed/services/Kiln.Ui/UiCapabilities.cs:235"
       ],
       "confidence": "checked",
@@ -1826,7 +1826,7 @@
         "kiln_render.h faces_create"
       ],
       "evidence": [
-        "native/services/ui/faces.cpp:96",
+        "native/services/ui/faces.cpp:97",
         "managed/services/Kiln.Ui/UiCapabilities.cs:260"
       ],
       "confidence": "checked",
@@ -1901,7 +1901,7 @@
       "evidence": [
         "sigdb/symbols/client.d/world-faces.json:154",
         "native/services/ui/faces_depth.cpp:180-190",
-        "native/services/ui/faces.cpp:99",
+        "native/services/ui/faces.cpp:100",
         "managed/services/Kiln.Ui/UiCapabilities.cs:262",
         "tools/sigport/tests/test_world_faces_depth.py:150-180"
       ],
