@@ -271,14 +271,19 @@ KilnResult wheel_open(KilnOwner owner, const KilnUiWheel* def, KilnUiWheelFn fn,
     if (def->count < 1 || def->count > static_cast<uint32_t>(INT32_MAX) || !def->items) return KILN_ERR_INVALID_ARGUMENT;
     if (!kwheel::valid_hold_key(def->hold_key)) return KILN_ERR_INVALID_ARGUMENT;
     if ((def->title.len && !def->title.ptr)) return KILN_ERR_INVALID_ARGUMENT;
-    auto w = std::make_shared<Wheel>();
-    for (uint32_t i = 0; i < def->count; ++i) {
-        const KilnStr s = def->items[i];
-        if (s.len && !s.ptr) return KILN_ERR_INVALID_ARGUMENT;
-        w->items.push_back(kwheel::clean_text(std::string_view(s.ptr ? s.ptr : "", s.ptr ? s.len : 0), kwheel::kMaxLabelBytes));
+    std::shared_ptr<Wheel> w;
+    try {
+        w = std::make_shared<Wheel>();
+        for (uint32_t i = 0; i < def->count; ++i) {
+            const KilnStr s = def->items[i];
+            if (s.len && !s.ptr) return KILN_ERR_INVALID_ARGUMENT;
+            w->items.push_back(kwheel::clean_text(std::string_view(s.ptr ? s.ptr : "", s.ptr ? s.len : 0), kwheel::kMaxLabelBytes));
+        }
+        w->title = kwheel::clean_text(std::string_view(def->title.ptr ? def->title.ptr : "", def->title.ptr ? def->title.len : 0), kwheel::kMaxTitleBytes);
+        w->handle = next_handle();
+    } catch (const std::bad_alloc&) {
+        return KILN_ERR_INTERNAL;  // allocation failure must not unwind through the C ABI
     }
-    w->title = kwheel::clean_text(std::string_view(def->title.ptr ? def->title.ptr : "", def->title.ptr ? def->title.len : 0), kwheel::kMaxTitleBytes);
-    w->handle = next_handle();
     w->owner = owner;
     w->hold_key = def->hold_key;
     w->fn = fn;

@@ -26,7 +26,8 @@ static std::vector<std::string> g_errors;
 uint64_t now_ms() { return g_now; }
 void logf(int, const char*, ...) {}
 void set_error(const char* fmt, ...) { g_errors.push_back(fmt); }
-KilnHandle next_handle() { static std::atomic<KilnHandle> h{1}; return h++; }
+bool fail_open_allocation = false;
+KilnHandle next_handle() { if (fail_open_allocation) throw std::bad_alloc{}; static std::atomic<KilnHandle> h{1}; return h++; }
 bool input_attached() { return g_attached; }
 bool input_key_held(uint32_t vk) { return vk < 256 && g_held[vk]; }
 void key_name(uint32_t vk, char* out, size_t cap) { std::snprintf(out, cap, "Key%u", vk); }
@@ -110,6 +111,14 @@ int main() {
     io.Fonts->GetTexDataAsRGBA32(&pixels, &fw, &fh);  // the legacy path: no backend to upload textures
     const KilnStr three[] = {S("Wolf"), S("Bear (level 3)"), S("Fox")};
     KilnHandle h = 0;
+
+    // No C++ allocation exception may unwind into a native or managed mod.
+    auto small = def(three, 3);
+    kui::fail_open_allocation = true;
+    try { CHECK(kui::wheel_open(7, &small, on_result, nullptr, &h) == KILN_ERR_INTERNAL); }
+    catch (const std::bad_alloc&) { CHECK(false); }
+    kui::fail_open_allocation = false;
+    CHECK(!kui::wheel_active());
 
     // More than the old 64-entry quota is copied and rendered by the real implementation.
     const std::vector<KilnStr> over_cap(65, S("Entry"));
