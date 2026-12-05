@@ -314,21 +314,36 @@ public sealed class Schematic
         };
         if (Source is not null) header["source"] = Source.DeepClone();
         var json = Encoding.UTF8.GetBytes(header.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        byte[] packed;
-        using (var ms = new MemoryStream())
-        {
-            using (var z = new DeflateStream(ms, CompressionLevel.SmallestSize, true))
-                for (var at = 0; at < _cells.Length; at += Math.Min(CellChunk, _cells.Length - at))
-                    z.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(_cells.AsSpan(at, Math.Min(CellChunk, _cells.Length - at))));
-            packed = ms.ToArray();
-        }
         using var w = new BinaryWriter(output, Encoding.UTF8, true);
         w.Write(Magic);
         w.Write((uint)FormatVersion);
         w.Write((uint)json.Length);
         w.Write(json);
-        w.Write((uint)packed.Length);
-        w.Write(packed);
+        void Pack(Stream stream)
+        {
+            using var z = new DeflateStream(stream, CompressionLevel.SmallestSize, true);
+            for (var at = 0; at < _cells.Length; at += Math.Min(CellChunk, _cells.Length - at))
+                z.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(_cells.AsSpan(at, Math.Min(CellChunk, _cells.Length - at))));
+        }
+        if (output.CanSeek)
+        {
+            var field = output.Position;
+            w.Write(0u);
+            Pack(output);
+            var end = output.Position;
+            var length = checked((uint)(end - field - sizeof(uint)));
+            output.Position = field;
+            w.Write(length);
+            output.Position = end;
+        }
+        else
+        {
+            // A pipe needs the v1 prefix first. Count the compressed bytes without buffering them all in memory.
+            using var counter = new PackedByteCounter();
+            Pack(counter);
+            w.Write(counter.Count);
+            Pack(output);
+        }
     }
 
     /// <summary>Reads a .kschem file.</summary>
@@ -359,30 +374,39 @@ public sealed class Schematic
         var jlen = r.ReadUInt32();
         if (jlen > Array.MaxLength) throw new InvalidDataException("header too large");
         if (Overruns(input, jlen)) throw new InvalidDataException("the header is longer than the data");
-        var header = JsonNode.Parse(r.ReadBytes((int)jlen))!.AsObject();
+        using var headerField = new FieldStream(input, jlen);
+        var header = JsonNode.Parse(headerField)!.AsObject();
         var size = header["size"]!.AsArray();
         int sx = (int)size[0]!, sy = (int)size[1]!, sz = (int)size[2]!;
         if (sx <= 0 || sy <= 0 || sz <= 0 || (long)sx * sy > Array.MaxLength / sz) throw new InvalidDataException("bad size");
         var count = (long)sx * sy * sz;
         var plen = r.ReadUInt32();
-        // Keep the v1 u32 lengths and reject lengths the stream or one byte array cannot hold.
-        if (plen > Array.MaxLength || Overruns(input, plen)) throw new InvalidDataException("the cell data is longer than the data");
-        var packed = r.ReadBytes((int)plen);
-        var cells = new Voxel[count];
-        using (var z = new DeflateStream(new MemoryStream(packed), CompressionMode.Decompress))
+        if (Overruns(input, plen)) throw new InvalidDataException("the cell data is longer than the data");
+        using var field = new FieldStream(input, plen);
+        Voxel[] cells;
+        using (var z = new DeflateStream(field, CompressionMode.Decompress, leaveOpen: true))
         {
-            for (var at = 0; at < cells.Length; at += Math.Min(CellChunk, cells.Length - at))
+            // The dimensions are only a claim. Read chunks before allocating the full grid, so a short file
+            // advertising billions of cells costs only as much memory as the data actually decoded.
+            var chunks = new List<Voxel[]>();
+            for (long left = count; left > 0;)
             {
-                var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(cells.AsSpan(at, Math.Min(CellChunk, cells.Length - at)));
-                var got = 0;
-                while (got < bytes.Length)
-                {
-                    var n = z.Read(bytes[got..]);
-                    if (n <= 0) throw new InvalidDataException("cell data is short");
-                    got += n;
-                }
+                var chunk = new Voxel[(int)Math.Min(left, CellChunk)];
+                var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(chunk.AsSpan());
+                if (z.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false) != bytes.Length)
+                    throw new InvalidDataException("cell data is short");
+                chunks.Add(chunk);
+                left -= chunk.Length;
             }
             if (z.ReadByte() != -1) throw new InvalidDataException("cell data is longer than the size");
+            field.Finish();
+            cells = chunks[0];
+            if (chunks.Count > 1)
+            {
+                cells = new Voxel[count];
+                int at = 0;
+                foreach (var chunk in chunks) { chunk.CopyTo(cells, at); at += chunk.Length; }
+            }
         }
         var props = new List<SchematicProp>();
         if (header["props"] is JsonArray pa)
@@ -404,6 +428,54 @@ public sealed class Schematic
             Description = (string?)header["description"] ?? "",
             Source = header["source"] as JsonObject is { } src ? src.DeepClone().AsObject() : null,
         };
+    }
+
+    // v1 fields have a u32 length, not an Int32 buffer length. Never read into the next field or record.
+    private sealed class FieldStream(Stream input, uint length) : Stream
+    {
+        private long _left = length;
+        public override int Read(Span<byte> dst)
+        {
+            if (_left == 0 || dst.IsEmpty) return 0;
+            int n = input.Read(dst[..(int)Math.Min(_left, dst.Length)]);
+            if (n == 0) throw new InvalidDataException("schematic field is shorter than its declared length");
+            _left -= n;
+            return n;
+        }
+        public override int Read(byte[] b, int offset, int count) => Read(b.AsSpan(offset, count));
+        public void Finish()
+        {
+            if (_left == 0) return;
+            if (!input.CanSeek) { CopyTo(Stream.Null); return; }
+            if (_left > input.Length - input.Position) throw new InvalidDataException("schematic field is short");
+            input.Seek(_left, SeekOrigin.Current);
+            _left = 0;
+        }
+        public override bool CanRead => true;
+        public override bool CanWrite => false;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override long Seek(long n, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long n) => throw new NotSupportedException();
+        public override void Write(byte[] b, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() { }
+    }
+
+    private sealed class PackedByteCounter : Stream
+    {
+        public uint Count { get; private set; }
+        public override void Write(ReadOnlySpan<byte> src) => Count = checked(Count + (uint)src.Length);
+        public override void Write(byte[] b, int offset, int count) => Write(b.AsSpan(offset, count));
+        public override bool CanRead => false;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => Count;
+        public override long Position { get => Count; set => throw new NotSupportedException(); }
+        public override long Seek(long n, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long n) => throw new NotSupportedException();
+        public override int Read(byte[] b, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() { }
     }
 
     private static bool Overruns(Stream s, uint length) => s.CanSeek && length > s.Length - s.Position;
