@@ -12,6 +12,48 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_MAX_BYTES: u64 = 256 * 1024;
 
+static LAUNCHER_LOG: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();
+
+/// The launcher's existing best-effort writer (set once at startup). In particular, it holds lines in memory
+/// during a data-folder move: library operations must not append to the copy while the move verifies it.
+pub fn use_launcher_log(log: fn(&str, &str)) {
+    let _ = LAUNCHER_LOG.set(log);
+}
+
+pub(crate) fn launcher_event(_dirs: &crate::paths::DataDirs, area: &str, message: &str) {
+    #[cfg(test)]
+    if TEST_LAUNCHER_LOG.with(|on| on.get()) {
+        use std::io::Write;
+        let line = format!("{} {area}: {message}\n", crate::util::now_rfc3339());
+        let _ = std::fs::create_dir_all(_dirs.logs());
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(_dirs.logs().join("launcher.log")) {
+            let _ = f.write_all(line.as_bytes());
+        }
+        return;
+    }
+    if let Some(log) = LAUNCHER_LOG.get() { log(area, message); }
+}
+
+#[cfg(test)]
+thread_local! { static TEST_LAUNCHER_LOG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// A fixture's real file writer, scoped to this test thread; no process-global logger leaks into other tests.
+#[cfg(test)]
+pub(crate) fn test_launcher_log() -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) { TEST_LAUNCHER_LOG.with(|on| on.set(self.0)); }
+    }
+    Restore(TEST_LAUNCHER_LOG.with(|on| on.replace(true)))
+}
+
+/// The resolved install, not just its id. Quote paths so spaces and control characters cannot forge another line.
+pub(crate) fn profile_context(install: &crate::game::GameInstall, file: &str) -> String {
+    let prefix = install.prefix.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(none)".into());
+    format!("gameId={:?}, hostPath={:?}, profileJson={:?}, prefix={prefix:?}",
+        install.id, install.path, install.path.join(file))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogKind {

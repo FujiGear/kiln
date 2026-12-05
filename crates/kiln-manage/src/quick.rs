@@ -430,7 +430,7 @@ fn cleanup_created(dirs: &DataDirs, install: &GameInstall, id: &str, error: Erro
     let cleanup = || -> Result<()> {
         if profile::read_game_profile(&install.path)?.is_some_and(|f| f.id == id) {
             // If the game started, keep its backing profile rather than deleting data it is using.
-            profile::deactivate(dirs, install)?;
+            profile::deactivate_report_as(dirs, install, "quick::cleanup_created")?;
         }
         std::fs::remove_dir_all(dirs.profile(id))?;
         Ok(())

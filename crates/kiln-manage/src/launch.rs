@@ -549,6 +549,9 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
     // 3. Steam starts the game (never its config), or the launcher starts the exe itself
     let (uri, via, asked) = match starter {
         Starter::Steam(opener) => {
+            let file = if request.mode == LaunchMode::Once { crate::paths::game::PROFILE_ONCE } else { crate::paths::game::PROFILE };
+            crate::logs::launcher_event(dirs, "start", &format!("Steam handoff; {}, mode={:?}",
+                crate::logs::profile_context(install, file), request.mode));
             // Steam run supports per-launch arguments; rungameid is unchanged for every ordinary start.
             let uri = match &unverified_nonce {
                 Some(nonce) => format!("steam://run/{}//--kiln-unverified-start={nonce}/", install.app_id),

@@ -280,7 +280,7 @@ pub async fn profile_deactivate(app: AppHandle, game_id: String) -> Result<kiln_
     let report = blocking(move || {
         let g = crate::state::game(&id)?;
         crate::state::refuse_running(&g)?;
-        profile::deactivate_report(&dirs()?, &g)
+        profile::deactivate_report_as(&dirs()?, &g, "profile_deactivate")
     })
     .await?;
     emit_status_later(app, game_id);

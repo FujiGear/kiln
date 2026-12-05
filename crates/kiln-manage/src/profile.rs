@@ -2269,6 +2269,17 @@ mod sfi {
 
 /// The activation flow (contracts.md): refuse while running, path mode, copy, chain.ini [profile], profile.json.
 pub fn activate(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Result<Activation> {
+    let result = activate_inner(dirs, profile_id, install);
+    let outcome = match &result {
+        Ok(a) => format!("ok, generation={}", a.generation),
+        Err(e) => format!("error/{}", e.code.as_str()),
+    };
+    crate::logs::launcher_event(dirs, "profile", &format!("activation; {}, profileId={profile_id:?}, result={outcome}",
+        crate::logs::profile_context(install, crate::paths::game::PROFILE)));
+    result
+}
+
+fn activate_inner(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Result<Activation> {
     refuse_running(install)?;
     ensure_kiln(install)?;
     // (the route of the ShroudForge-format mods, decided once for the whole activation; an unfinished
@@ -2561,11 +2572,33 @@ pub fn write_once(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
 
 /// Back to the legacy layout: profile.json and chain.ini [profile] removed (a copy is kept in kiln/backups/).
 pub fn deactivate(dirs: &DataDirs, install: &GameInstall) -> Result<()> {
-    deactivate_report(dirs, install).map(|_| ())
+    deactivate_report_as(dirs, install, "profile::deactivate").map(|_| ())
 }
 
 /// Deactivate with the fixed-folder cleanup result. Player-edited copies are retained, not silently deleted.
 pub fn deactivate_report(dirs: &DataDirs, install: &GameInstall) -> Result<crate::engine_mods::PlacementCleanup> {
+    deactivate_report_as(dirs, install, "profile::deactivate_report")
+}
+
+/// As [`deactivate_report`], with the command or internal action named in launcher.log. The audit contains ids,
+/// resolved paths and the outcome code only, never mod settings or the error's potentially sensitive details.
+pub fn deactivate_report_as(dirs: &DataDirs, install: &GameInstall, caller: &str) -> Result<crate::engine_mods::PlacementCleanup> {
+    let previous = match read_game_profile(&install.path) {
+        Ok(Some(f)) => f.id,
+        Ok(None) => "(none)".into(),
+        Err(_) => "(unreadable)".into(),
+    };
+    let result = deactivate_inner(dirs, install);
+    let outcome = match &result {
+        Ok(_) => "ok".to_string(),
+        Err(e) => format!("error/{}", e.code.as_str()),
+    };
+    crate::logs::launcher_event(dirs, "profile", &format!("deactivation; caller={caller:?}, {}, previousProfile={previous:?}, result={outcome}",
+        crate::logs::profile_context(install, crate::paths::game::PROFILE)));
+    result
+}
+
+fn deactivate_inner(dirs: &DataDirs, install: &GameInstall) -> Result<crate::engine_mods::PlacementCleanup> {
     refuse_running(install)?;
     // (an unfinished kiln-mode activation is settled before a copy is removed)
     let sfi = sfi::Decision::of(install);
@@ -2652,6 +2685,57 @@ fn save_pause(root: &Path) {
 #[cfg(test)]
 mod review_tests {
     use super::*;
+
+    #[test]
+    fn deactivation_audit_names_its_caller() {
+        let _log = crate::logs::test_launcher_log();
+        let root = std::env::temp_dir().join(format!("km-profile-audit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dirs = DataDirs::at(root.join("data"));
+        let game = root.join("game with spaces");
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+        let install = GameInstall {
+            id: "g-audit".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton,
+            prefix: Some(root.join("steam/pfx")), build_id: None, exe_sha256: None, steam_flavor: None,
+            path_mode: PathMode::Copy, source: "manual".into(),
+        };
+        let p = create(&dirs, "My mods", None).unwrap();
+        activate(&dirs, &p.id, &install).unwrap();
+        let request = crate::launch::LaunchRequest { mode: crate::launch::LaunchMode::Profile,
+            profile_id: None, skip_backup: true, unverified_build: None };
+        crate::launch::play_with(&dirs, &install, &request, Some(&[]), &|_| {
+            let text = std::fs::read_to_string(dirs.logs().join("launcher.log")).unwrap();
+            assert!(text.contains("start: Steam handoff;"), "handoff must be logged before opening Steam: {text}");
+            Ok(())
+        }).unwrap();
+        deactivate_report(&dirs, &install).unwrap();
+        activate(&dirs, &p.id, &install).unwrap();
+        deactivate_report_as(&dirs, &install, "profile_deactivate").unwrap();
+        activate(&dirs, &p.id, &install).unwrap();
+        let backups = game.join(crate::paths::game::BACKUPS);
+        std::fs::remove_dir_all(&backups).unwrap();
+        std::fs::write(&backups, b"not a directory").unwrap();
+        assert!(deactivate_report_as(&dirs, &install, "quick::cleanup_created").is_err());
+        let text = std::fs::read_to_string(dirs.logs().join("launcher.log")).unwrap_or_default();
+        std::fs::remove_dir_all(&root).unwrap();
+        let line = text.lines().find(|l| l.contains("deactivation;")).unwrap_or_default();
+        assert!(line.contains("caller=\"profile::deactivate_report\""), "deactivation caller missing: {text}");
+        assert!(line.contains("gameId=\"g-audit\"") && line.contains("previousProfile=\"my-mods\"") && line.contains("result=ok"), "{line}");
+        assert!(line.contains(&format!("hostPath={:?}", game)), "{line}");
+        assert!(line.contains(&format!("profileJson={:?}", game.join(crate::paths::game::PROFILE))), "{line}");
+        assert!(line.contains(&format!("prefix={:?}", install.prefix.as_ref().unwrap())), "{line}");
+        for action in ["profile: activation;", "start: Steam handoff;"] {
+            let line = text.lines().find(|l| l.contains(action)).expect("activation and handoff diagnostics");
+            assert!(line.contains("gameId=\"g-audit\"") && line.contains(&format!("hostPath={:?}", game)), "{line}");
+            assert!(line.contains(&format!("profileJson={:?}", game.join(crate::paths::game::PROFILE)))
+                && line.contains(&format!("prefix={:?}", install.prefix.as_ref().unwrap())), "{line}");
+        }
+        assert!(text.lines().any(|l| l.contains("activation;") && l.contains("profileId=\"my-mods\"") && l.contains("result=ok, generation=1")), "{text}");
+        assert!(text.lines().any(|l| l.contains("caller=\"profile_deactivate\"") && l.contains("result=ok")), "{text}");
+        assert!(text.lines().any(|l| l.contains("caller=\"quick::cleanup_created\"") && l.contains("previousProfile=\"my-mods\"") && l.contains("result=error/")), "{text}");
+    }
 
     /// An installed pack never takes a name a profile has: "My mods (2)", "(3)"..., any case, at most 128 characters.
     #[test]
