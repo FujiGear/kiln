@@ -351,6 +351,75 @@ public sealed class BuildPropJournalTests
         }
     }
 
+    private sealed record JournalAffix(int Power);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Undo_gives_each_recreated_item_its_instance_data_without_leaving_old_records(bool noticeGone)
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var store = SavesRuntime.Store.Instances;
+        var previous = store.World;
+        var world = new FakeInstanceWorld();
+        store.World = world;
+        try
+        {
+            items.RefOf = (holder, entity, item, slot) =>
+            {
+                if (world.Items.TryGetValue(entity.Value, out var existing)) return existing.Ref;
+                world.Holders[holder.Value] = new FakeInstanceWorld.FakeHolder
+                    { Entity = holder, Identity = HolderIdentity.OfWorld(template, At, false) };
+                return world.Give(holder, slot, Rec.Of(item), reuseId: entity.Value);
+            };
+            var x = Chest(kiln, items, template);
+            items.PutGear(x, 1, Sword, 34, ItemRarity.Epic, Upgraded);
+            items.PutGear(x, 3, Sword, 34, ItemRarity.Epic, Upgraded);
+            var refs = kiln.Run(() => items.Read(x)!.Slots.Where(s => !s.IsEmpty).Select(s => s.Ref).ToArray());
+            for (var i = 0; i < refs.Length; i++)
+            {
+                var live = store.Lookup(refs[i], null, create: true)!;
+                live.Values.ByMod["journal-test"] = new(StringComparer.Ordinal)
+                {
+                    ["affix"] = new InstanceSlot { Value = new JournalAffix(i + 11), Type = typeof(JournalAffix) },
+                    ["session"] = new InstanceSlot { Json = $"{{\"Power\":{i + 21}}}", Session = true },
+                };
+            }
+            Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95059))));
+            foreach (var item in refs) store.LiveOf(item)!.Values.ByMod["journal-test"]["affix"].Value = new JournalAffix(99);
+            if (noticeGone) world.Unload(x);                          // already parked, or tracker has not noticed yet
+            else foreach (var item in refs) world.Destroy(item, seen: false);
+
+            var undo = await kiln.Run(() => Build.Undo("player:95059"));
+            Assert.True(undo!.Complete, undo.Reason);
+            var y = FakeBuildTable.LastPlaced;
+            var restored = kiln.Run(() => items.Read(y)!.Slots.Where(s => !s.IsEmpty).Select(s => s.Ref).ToArray());
+            for (var i = 0; i < restored.Length; i++)
+            {
+                var live = store.LiveOf(restored[i]);
+                Assert.NotNull(live);
+                Assert.Equal($"{{\"Power\":{i + 11}}}", live.Values.ByMod["journal-test"]["affix"].Json);
+                Assert.True(live.Values.ByMod["journal-test"]["session"].Session);
+            }
+            Assert.Equal(2, store.LiveCount);
+            Assert.All(store.Holders, h => Assert.Empty(h.Records));  // no stale copy for the matcher to attach later
+            var recordIds = restored.Select(r => store.LiveOf(r)!.RecordId).ToArray();
+            Assert.True((await kiln.Run(() => Build.Redo("player:95059")))!.Complete);
+            world.Unload(y);
+            Assert.True((await kiln.Run(() => Build.Undo("player:95059")))!.Complete);
+            var again = kiln.Run(() => items.Read(FakeBuildTable.LastPlaced)!.Slots.Where(s => !s.IsEmpty).Select(s => s.Ref).ToArray());
+            Assert.Equal(recordIds, again.Select(r => store.LiveOf(r)!.RecordId));
+            Assert.Equal(2, store.LiveCount);
+            Assert.All(store.Holders, h => Assert.Empty(h.Records));
+        }
+        finally
+        {
+            store.Clear();
+            store.World = previous;
+        }
+    }
+
     [Fact]
     public async Task An_empty_container_comes_back_empty_and_redo_leaves_it_once_something_was_put_in()
     {

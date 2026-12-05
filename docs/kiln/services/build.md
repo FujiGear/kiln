@@ -484,9 +484,12 @@ removed (kiln.items off; the prop comes back, and the reason says its items, if 
 game would not take back (no room, refused), an inventory not set up in time, a piece of gear whose values could not be
 read (it comes back at its level and rarity only), a maximum durability that the recreated gear did not keep (or that
 could not be checked), and a gem that sat in a gem slot (it comes back beside its gear, in
-the container, not in the slot). Not kept: the item entities themselves (gear comes back as new items with the same
-values, so data kept on the old item entity, such as Kiln.Saves' instance data, does not follow it) and the prop's own
-water (a barrel's). A prop placed and removed in one entry records neither. Where items cannot be read at all, a prop
+the container, not in the slot). Gear comes back as new item entities, but its Kiln.Saves instance data follows it:
+removal records the values as JSON, and undo attaches them to the exact new stamped item returned by the give. This
+includes session-only keys. Old parked copies are removed after the transfer, without changing the save matcher's
+rules. Newer data already on a recreated item is not overwritten; an unsuccessful transfer is named in `Reason` with
+`Complete = false`. Other data kept directly on the old entity and the prop's own water (a barrel's) do not follow it.
+A prop placed and removed in one entry records neither. Where items cannot be read at all, a prop
 whose template has no inventory (game data: no `InventorySetup`; a rock, a tree) records nothing, so its undo stays
 complete and its redo works; any other prop is named as above. The undo is in history (`RedoHistory`) as soon as the
 props are back, before the gives end, and the gives run on Kiln's own ticks: a caller that unloads meanwhile does not

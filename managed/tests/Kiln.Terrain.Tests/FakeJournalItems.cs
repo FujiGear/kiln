@@ -33,6 +33,8 @@ internal sealed class FakeJournalItems : IJournalItems
     public (ItemId Item, string Why)? Refuse;
     /// <summary>The game's maximum on recreated gear; a give keeps wear as a ratio, not a custom maximum.</summary>
     public int? RestoredDurabilityMax;
+    /// <summary>A real instance store's fake world can supply stamped refs for the item entities.</summary>
+    public Func<EntityId, EntityId, ItemId, int, ItemInstanceRef>? RefOf;
     /// <summary>False: game data cannot say which templates have an inventory (kiln.gamedata off).</summary>
     public bool TemplatesKnown = true;
     /// <summary>Answers complete as kiln.items completes them: continuations run asynchronously (with no synchronization
@@ -95,7 +97,8 @@ internal sealed class FakeJournalItems : IJournalItems
         {
             var s = inv.Slots[i];
             slots.Add(new InventorySlot(SlotId.Of(entity, i), s.Count > 0 ? s.Item : ItemId.None, s.Count, s.Entity, s.Level, s.Rarity,
-                InventoryCategory.Generic, 0, !s.Entity.IsNone, false, false, 0));
+                InventoryCategory.Generic, 0, !s.Entity.IsNone, false, false, 0)
+                { Ref = s.Entity.IsNone ? default : RefOf?.Invoke(entity, s.Entity, s.Item, i) ?? default });
         }
         return new InventoryContents(entity, ready, 0, 8, 8, [(entity, InventoryCategory.Generic)], slots);
     }

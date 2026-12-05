@@ -10,9 +10,9 @@
 // so, as for any prop that changed since. Whatever cannot be read or put back is named in UndoResult.Reason
 // (Complete = false), never dropped silently.
 //
-// Not kept: the item entities themselves (gear comes back as new items with the same values, so data another service or
-// mod kept on the old item entity, such as Kiln.Saves' instance data, does not follow); a gem in a gem slot comes back
-// beside its gear, not in the slot; the prop's own water (a barrel's).
+// Item entities are new, but Kiln.Saves' instance data is captured as JSON and explicitly transferred to the new stamped
+// item (InstanceStore.Journal.cs), without weakening save matching. A gem in a gem slot comes back beside its gear, not
+// in the slot; the prop's own water (a barrel's) is not kept.
 //
 // Threads: a restore runs on the tick thread from start to end, whoever called the undo. kiln.items completes its tasks
 // with their continuations run asynchronously, so an await of one would go on on the thread pool when no mod's scheduler
@@ -32,7 +32,10 @@ internal sealed record JournalGear(int Level, int Unlocked, ItemId Dye, bool Has
 /// entity; <paramref name="Gear"/>: what was read of it (null: could not be read); <paramref name="Fuel"/>: its water in
 /// units (null: none, or not readable).</summary>
 internal sealed record JournalStack(int Inventory, int Index, ItemId Item, int Count, int Level, ItemRarity? Rarity, bool Entity,
-    JournalGear? Gear, int? Fuel, string Name);
+    JournalGear? Gear, int? Fuel, string Name)
+{
+    internal JournalInstanceData? Data { get; init; }
+}
 
 /// <summary>The items a removed prop held. <paramref name="Unread"/> (not null): they could not be read, and why.</summary>
 internal sealed record JournalInventory(IReadOnlyList<JournalStack> Stacks, string? Unread);
@@ -92,7 +95,8 @@ internal static class JournalItems
             if (s.IsEmpty) continue;
             var entity = !s.ItemEntity.IsNone;
             stacks.Add(new JournalStack(IndexOf(c, s.Slot.Inventory), s.Slot.Index, s.Item, s.Count, s.Level, s.Rarity, entity,
-                entity ? IO.Gear(s) : null, entity ? IO.Fuel(s.ItemEntity) : null, s.DisplayName));
+                entity ? IO.Gear(s) : null, entity ? IO.Fuel(s.ItemEntity) : null, s.DisplayName)
+                { Data = entity ? SavesRuntime.Store.Instances.CaptureJournal(s.Ref) : null });
         }
         return new(stacks, null);
     }
@@ -197,6 +201,19 @@ internal static class JournalItems
                     why.Add($"the maximum durability of {s.Name} ({gear.DurabilityMax}) could not be checked after it was put back into {name}");
                 else if (!restored.HasDurability || restored.DurabilityMax != gear.DurabilityMax)
                     why.Add($"{s.Name} was put back into {name} without its maximum durability ({gear.DurabilityMax}; now {restored.DurabilityMax})");
+            }
+            if (s.Data is { } data)
+            {
+                foreach (var note in data.Why) why.Add($"{s.Name}: {note}");
+                string? failed;
+                try
+                {
+                    var item = r.ItemEntity.IsNone ? default : io.Read(container)?.Slots
+                        .FirstOrDefault(slot => slot.ItemEntity == r.ItemEntity)?.Ref ?? default;
+                    failed = SavesRuntime.Store.Instances.RestoreJournal(data, item);
+                }
+                catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { failed = e.Message; }
+                if (failed is not null) why.Add($"the instance data of {s.Name} could not be put back into {name} ({failed})");
             }
             if (s.Fuel is { } units)
             {
