@@ -795,17 +795,41 @@ internal static class ServerDialogLook
     public static void FieldLabel(UiDraw ui, string text)
     {
         var c = ui.Cursor;
-        if (ui.MeasureStyledText(text, GameTextStyle.UiSecondary, LabelSize).Height <= 0)
+        var (lw, lh) = ui.MeasureStyledText(text, GameTextStyle.UiSecondary, LabelSize);
+        if (lh <= 0)
         {
             ui.TextWrapped(text);
             return;
         }
         var h = LabelSize * SystemDraw.LineEm * S;  // the face's line (SystemDraw.Line)
-        var lines = c.AvailWidth > 0 ? TextFit.Wrap(text, c.AvailWidth, x => ui.MeasureStyledText(x, GameTextStyle.UiSecondary, LabelSize).Width) : [text];
-        using (ui.TokenOverride(SystemDraw.InkOf(UiGameLook.Tokens, GameTextStyle.UiSecondary, UiToken.Sub)))
-            for (var i = 0; i < lines.Length; i++)
-                ui.StyledText(c.ScreenX, c.ScreenY + i * h, lines[i], GameTextStyle.UiSecondary, LabelSize);
-        ui.SetCursor(c.X, c.Y + lines.Length * h + LabelUnder * S);
+        var t = UiGameLook.Tokens;
+        var n = 1;
+        using (ui.TokenOverride(SystemDraw.InkOf(t, GameTextStyle.UiSecondary, UiToken.Sub)))
+        {
+            // a label that fits (most do) is one line as before; a longer one is wrapped once and kept (not every frame)
+            if (lw <= c.AvailWidth || c.AvailWidth <= 0) ui.StyledText(c.ScreenX, c.ScreenY, text, GameTextStyle.UiSecondary, LabelSize);
+            else
+            {
+                var lines = LabelLines(ui, text, c.AvailWidth, t.Revision);
+                for (var i = 0; i < lines.Length; i++)
+                    ui.StyledText(c.ScreenX, c.ScreenY + i * h, lines[i], GameTextStyle.UiSecondary, LabelSize);
+                n = lines.Length;
+            }
+        }
+        ui.SetCursor(c.X, c.Y + n * h + LabelUnder * S);
+    }
+
+    // wrapped labels by their text, at the width and tokens they were wrapped for (a window has a few fields; a page that
+    // changes its labels all the time starts the cache over at 64)
+    private static readonly Dictionary<string, (float Width, uint Revision, string[] Lines)> Labels = new(StringComparer.Ordinal);
+
+    private static string[] LabelLines(UiDraw ui, string text, float width, uint revision)
+    {
+        if (Labels.TryGetValue(text, out var k) && k.Width == width && k.Revision == revision) return k.Lines;
+        if (Labels.Count >= 64) Labels.Clear();
+        var lines = TextFit.Wrap(text, width, x => ui.MeasureStyledText(x, GameTextStyle.UiSecondary, LabelSize).Width);
+        Labels[text] = (width, revision, lines);
+        return lines;
     }
 
     /// <summary>The scope a dialog's text field draws in: its text at the label's 19 units (style.css: the field takes its

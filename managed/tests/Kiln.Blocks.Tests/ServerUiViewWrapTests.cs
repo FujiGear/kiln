@@ -30,6 +30,18 @@ public sealed class ServerUiViewWrapTests
     public void A_heading_is_a_separator_line_not_an_ink() => Assert.Null(ServerUiView.InkOf(ServerTextStyle.Heading));
 
     [Fact]
+    public void A_heading_is_a_separator_line_only_while_its_text_and_padding_fit()
+    {
+        // (review) ImGui's separator line pads its text 20 units on each side and ends a text that does not fit in "…" (and
+        // widens the rows): such a heading is wrapped text over a plain separator instead
+        Assert.True(ServerUiView.HeadingFits(300, 300 + 2 * ServerUiView.HeadingPad, 1));
+        Assert.False(ServerUiView.HeadingFits(300, 300 + 2 * ServerUiView.HeadingPad - 1, 1));
+        Assert.False(ServerUiView.HeadingFits(300, 300, 1));  // as wide as the rows: it would not fit beside its padding
+        Assert.False(ServerUiView.HeadingFits(300, 300 + 2 * ServerUiView.HeadingPad, 2));  // the padding at UI scale 2
+        Assert.True(ServerUiView.HeadingFits(300, 300 + 2 * ServerUiView.HeadingPad, float.NaN));  // no scale: 1
+    }
+
+    [Fact]
     public void Coloured_inks_keep_their_colours()
     {
         Assert.Null(ServerUiView.ColorOf(ServerUiView.TextInk.Plain));  // the look's own text colour

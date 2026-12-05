@@ -249,9 +249,9 @@ internal static class ServerUiView
             case "text":
                 var text = r.Text ?? "";
                 if (InkOf(ServerUiWire.StyleOf(r.Style)) is { } ink) Say(ui, ink, text);
-                // a heading: ImGui's separator line with its text, unless the text is wider than the rows (it does not
-                // wrap): then the text wrapped over a plain separator
-                else if (ui.MeasureText(text).Width <= ui.Cursor.AvailWidth) ui.Separator(text);
+                // a heading: ImGui's separator line with its text, unless the text and the line's padding are wider than the
+                // rows (it does not wrap: it would end in "…" and widen the rows): then the text wrapped over a plain separator
+                else if (HeadingFits(ui.MeasureText(text).Width, ui.Cursor.AvailWidth, UiGameLook.Scale.Scale)) ui.Separator(text);
                 else
                 {
                     Say(ui, TextInk.Plain, text);
@@ -489,6 +489,15 @@ internal static class ServerUiView
         }
         using (ui.PushColor(UiColorSlot.Text, c)) ui.TextWrapped(text);
     }
+
+    /// <summary>The padding on each side of a heading's text in ImGui's separator line, in units (its SeparatorTextPadding:
+    /// ImGui's 20 pixels, Kiln's token look 20 units).</summary>
+    internal const float HeadingPad = 20;
+
+    /// <summary>A heading <paramref name="textWidth"/> pixels wide fits on a separator line in <paramref name="avail"/> pixels
+    /// (its padding on both sides at <paramref name="scale"/> pixels per unit included).</summary>
+    internal static bool HeadingFits(float textWidth, float avail, float scale) =>
+        textWidth + 2 * HeadingPad * (scale is > 0 and < 100 ? scale : 1) <= avail;
 
     /// <summary>A link row's line: its label and the link (or its host and "…" until Show).</summary>
     internal static string LinkLine(string label, string shown) => $"{label}: {shown}";
