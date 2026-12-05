@@ -79,6 +79,42 @@ public sealed unsafe class KnowledgeShareTests
         }
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CatchUpAvailable(KnowledgeNative.ShareStatus* st)
+    {
+        st->CatchUp = 1;
+        return KnowledgeNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CatchUpUnavailable(ulong owner, KnowledgeNative.CatchUpRequest* request, ulong* id) => KnowledgeNative.Unavailable;
+
+    [Fact]
+    public void An_unavailable_catch_up_does_not_claim_the_player_is_out_of_game()
+    {
+        var field = typeof(KnowledgeNative).GetField("_table", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var saved = field.GetValue(null);
+        var t = (KnowledgeNative.ShareTable*)NativeMemory.AllocZeroed((nuint)sizeof(KnowledgeNative.ShareTable));
+        try
+        {
+            t->V29.V1.Header.Size = (uint)sizeof(KnowledgeNative.ShareTable);
+            t->ShareStatusFn = &CatchUpAvailable;
+            t->CatchUpStart = &CatchUpUnavailable;
+            field.SetValue(null, Pointer.Box(t, typeof(KnowledgeNative.Table*)));
+            // The native result also covers a backend/owner path that became unavailable after ShareStatus was read.
+            var error = Assert.Throws<NotSupportedException>(() => Knowledge.CatchUp(new EntityId(3), [new KnowledgeValue(19, 1)]));
+            Assert.Contains("not loaded", error.Message);
+            Assert.Contains("catch-ups are unavailable", error.Message);
+            Assert.Contains("Knowledge.ShareStatus", error.Message);
+            Assert.DoesNotContain("is not in game", error.Message);
+        }
+        finally
+        {
+            field.SetValue(null, saved);
+            NativeMemory.Free(t);
+        }
+    }
+
     [Fact]
     public void The_layouts_match_kiln_knowledge_h()
     {

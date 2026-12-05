@@ -449,6 +449,10 @@ foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
 | `scope.TryWithholdExperience(ids)` | tick, a player scope | since 0.2.0-dev.32.14: `WithholdExperience` with a `KnowledgeGuardResult {Player, Outcome, Reason, Ok}` instead of those exceptions: `Held`, `NotReady` (a wait: try again once `ShareStatus.GuardReady`), `PlayerNotInGame`, `Unavailable` (`quests.experience_guard` off), `QuestRewardsUnavailable`. Nothing changes on a refusal. Against a kiln.knowledge before 0.2.0-dev.32.14 not ready cannot be told apart and comes back as `QuestRewardsUnavailable` with a reason that says so. `InvalidOperationException` for the world scope or off the tick thread |
 | `Knowledge.WhenGuardReady(timeout?)` | any | since 0.2.0-dev.32.14: completes with `ShareStatus` once `GuardReady`, or the guard does not work (`ExperienceGuard` false; null without kiln.knowledge 0.2.0-dev.32.13), or after the timeout (default 10 minutes; `TimeSpan.Zero`: now) with the status of then. Checked each service tick; completes on the tick thread (at once when settled) |
 
+A catch-up start refused as unavailable throws `NotSupportedException`: the player's knowledge may not be loaded, or
+catch-ups may have become unavailable (including their owner-liveness check). The message covers both because the native
+result does not distinguish them; `Knowledge.ShareStatus` gives the current service status.
+
 **How a catch-up runs.** It waits for the world's first knowledge update and for the player's character record (it
 arrives ~3.5 s after a join and is written straight into the map, which would undo grants made before it; up to 600
 steps, then it starts anyway; `StartNow` skips the wait, and a record that arrives later makes it check every id again).
