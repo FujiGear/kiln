@@ -232,15 +232,87 @@ public sealed class BuildPropJournalTests
         Assert.Equal(300, items.Fuels[z[5].Entity]);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Undo_leaves_a_newly_placed_container_with_items_or_unreadable_items_alone(bool unreadable, bool notReady)
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        MemStatePatch.State.Clear();
+        const string owner = "player:95055";
+        var x = kiln.Run(() =>
+        {
+            using var tx = Build.BeginTransaction(Options(95055));
+            var chest = Build.PlaceProp(template, At, options: tx.Options);
+            MemStatePatch.Set(chest, "loot, lock and timer");
+            tx.Entry.States.Add(new MemStatePatch(chest, null, "loot, lock and timer", prop: true));
+            Build.PlaceProp(Guid.NewGuid(), At, options: tx.Options);   // an unrelated placement still reverses
+            return chest;
+        });
+        items.Put(x, 0, Wood, 20);
+        items.Unreadable = unreadable;
+        if (notReady) { items.Of(x).Ready = false; items.ReadyAfter = int.MaxValue; }
+
+        var (undo, edit) = await Reverse(kiln, owner, redo: false);
+        Assert.False(undo!.Complete);
+        Assert.Contains(unreadable || notReady ? "could not be read" : "holds items", undo.Reason);
+        Assert.Equal(1, undo.PropsRemoved);                            // only the unrelated prop
+        Assert.DoesNotContain(x, edit.PropsRemoved);
+        Assert.NotNull(kiln.Run(() => Build.Prop(x)));
+        Assert.Equal(20, items.Of(x).Slots[0].Count);
+        Assert.Equal("loot, lock and timer", MemStatePatch.State.GetValueOrDefault(x));
+        Assert.Equal(1, Assert.Single(Build.RedoHistory(owner)).PropsRemoved);
+    }
+
+    [Fact]
+    public async Task Undo_removes_an_empty_newly_placed_container()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = kiln.Run(() => Build.PlaceProp(template, At, options: Options(95056)));
+        items.Of(x);
+        var undo = await kiln.Run(() => Build.Undo("player:95056"));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Equal(1, undo.PropsRemoved);
+        Assert.Null(kiln.Run(() => Build.Prop(x)));
+    }
+
+    [Fact]
+    public async Task Undo_leaves_a_filled_container_that_an_earlier_undo_put_back_under_a_new_identity()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        const string owner = "player:95057";
+        var x = kiln.Run(() => Build.PlaceProp(template, At, options: Options(95057)));
+        items.Of(x);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95057))));
+        Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);
+        var y = FakeBuildTable.LastPlaced;
+        items.Put(y, 0, Wood, 20);
+
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.False(undo!.Complete);
+        Assert.Contains("holds items", undo.Reason);
+        Assert.Equal(0, undo.PropsRemoved);
+        Assert.NotNull(kiln.Run(() => Build.Prop(y)));
+        Assert.Equal(20, items.Of(y).Slots[0].Count);
+    }
+
     [Fact]
     public async Task Redo_leaves_a_container_whose_items_changed_since_alone()
     {
         using var kiln = Start();
         var (items, template) = Containers();
+        MemStatePatch.State.Clear();
+        using var registered = StateGoesWithProps();
         const string owner = "player:95031";
         var x = Chest(kiln, items, template);
         items.Put(x, 0, Wood, 20);
+        MemStatePatch.Set(x, "loot, lock and timer");
         Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95031))));
+        Removed(x);
         Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);
         var y = FakeBuildTable.LastPlaced;
         items.Put(y, 0, Wood, 15);                                    // a player took 5
@@ -251,6 +323,126 @@ public sealed class BuildPropJournalTests
         Assert.Equal(0, redo.PropsRemoved);
         Assert.NotNull(kiln.Run(() => Build.Prop(y)));
         Assert.Equal(15, items.Of(y).Slots[0].Count);
+        Assert.Equal("loot, lock and timer", MemStatePatch.State.GetValueOrDefault(y));
+        Assert.Empty(Build.History(owner));                            // no policy-only inverse of a refused removal
+    }
+
+    [Theory]
+    [InlineData(1200, true)]
+    [InlineData(600, false)]
+    public async Task Undo_names_a_maximum_durability_that_the_recreated_item_did_not_keep(int maximum, bool complete)
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.PutGear(x, 1, Sword, 34, ItemRarity.Epic, Upgraded);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95058))));
+        items.RestoredDurabilityMax = maximum;
+
+        var undo = await kiln.Run(() => Build.Undo("player:95058"));
+        Assert.Equal(complete, undo!.Complete);
+        Assert.Equal(maximum, items.Gears[items.Of(FakeBuildTable.LastPlaced).Slots[1].Entity].DurabilityMax);
+        if (complete) Assert.Empty(undo.Reason);
+        else
+        {
+            Assert.Contains("maximum durability", undo.Reason);
+            Assert.Contains("1200", undo.Reason);
+            Assert.Contains("600", undo.Reason);
+        }
+    }
+
+    private sealed record JournalAffix(int Power);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Undo_gives_each_recreated_item_its_instance_data_without_leaving_old_records(bool noticeGone, bool rollback)
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.AnswerAsync = true;
+        items.RealTicks = true;
+        async Task<UndoResult?> ReverseItems(bool redo)
+        {
+            var task = kiln.Run(() => redo ? Build.Redo("player:95059") : Build.Undo("player:95059"));
+            kiln.StepUntil(() => task.IsCompleted, 40);
+            return await task;
+        }
+        var store = SavesRuntime.Store.Instances;
+        var previous = store.World;
+        var world = new FakeInstanceWorld();
+        store.World = world;
+        try
+        {
+            items.RefOf = (holder, entity, item, slot) =>
+            {
+                Assert.True(Game.IsTickThread);
+                if (world.Items.TryGetValue(entity.Value, out var existing)) return existing.Ref;
+                world.Holders[holder.Value] = new FakeInstanceWorld.FakeHolder
+                    { Entity = holder, Identity = HolderIdentity.OfWorld(template, At, false) };
+                return world.Give(holder, slot, Rec.Of(item), reuseId: entity.Value);
+            };
+            var x = Chest(kiln, items, template);
+            items.PutGear(x, 1, Sword, 34, ItemRarity.Epic, Upgraded);
+            items.PutGear(x, 3, Sword, 34, ItemRarity.Epic, Upgraded);
+            var refs = kiln.Run(() => items.Read(x)!.Slots.Where(s => !s.IsEmpty).Select(s => s.Ref).ToArray());
+            for (var i = 0; i < refs.Length; i++)
+            {
+                var live = store.Lookup(refs[i], null, create: true)!;
+                live.Values.ByMod["journal-test"] = new(StringComparer.Ordinal)
+                {
+                    ["affix"] = new InstanceSlot { Value = new JournalAffix(i + 11), Type = typeof(JournalAffix) },
+                    ["session"] = new InstanceSlot { Json = $"{{\"Power\":{i + 21}}}", Session = true },
+                };
+            }
+            var job = rollback ? kiln.Run(() => Build.StartJob(new CellBox(64, 104, 64, 1, 1, 1), (_, _) => Voxel.Of(3), Options(95059))) : null;
+            Assert.True(kiln.Run(() => Build.RemoveProp(x, job?.Options ?? Options(95059))));
+            foreach (var item in refs) store.LiveOf(item)!.Values.ByMod["journal-test"]["affix"].Value = new JournalAffix(99);
+            if (noticeGone) world.Unload(x);                          // already parked, or tracker has not noticed yet
+            else foreach (var item in refs) world.Destroy(item, seen: false);
+
+            if (job is not null)
+            {
+                kiln.Run(job.Cancel);
+                kiln.StepUntil(() => job.Completed.IsCompleted, 40);
+                var result = await job.Completed;
+                Assert.True(result.Canceled);
+                Assert.True(result.RollbackComplete, result.Reason);
+            }
+            else
+            {
+                var undo = await ReverseItems(redo: false);
+                Assert.True(undo!.Complete, undo.Reason);
+            }
+            var y = FakeBuildTable.LastPlaced;
+            var restored = kiln.Run(() => items.Read(y)!.Slots.Where(s => !s.IsEmpty).Select(s => s.Ref).ToArray());
+            for (var i = 0; i < restored.Length; i++)
+            {
+                var live = store.LiveOf(restored[i]);
+                Assert.NotNull(live);
+                Assert.Equal($"{{\"Power\":{i + 11}}}", live.Values.ByMod["journal-test"]["affix"].Json);
+                Assert.True(live.Values.ByMod["journal-test"]["session"].Session);
+            }
+            Assert.Equal(2, store.LiveCount);
+            Assert.All(store.Holders, h => Assert.Empty(h.Records));  // no stale copy for the matcher to attach later
+            Assert.Equal(0, items.OffTick);
+            if (rollback) return;
+            var recordIds = restored.Select(r => store.LiveOf(r)!.RecordId).ToArray();
+            Assert.True((await ReverseItems(redo: true))!.Complete);
+            world.Unload(y);
+            Assert.True((await ReverseItems(redo: false))!.Complete);
+            var again = kiln.Run(() => items.Read(FakeBuildTable.LastPlaced)!.Slots.Where(s => !s.IsEmpty).Select(s => s.Ref).ToArray());
+            Assert.Equal(recordIds, again.Select(r => store.LiveOf(r)!.RecordId));
+            Assert.Equal(2, store.LiveCount);
+            Assert.All(store.Holders, h => Assert.Empty(h.Records));
+        }
+        finally
+        {
+            store.Clear();
+            store.World = previous;
+        }
     }
 
     [Fact]

@@ -69,10 +69,14 @@ internal sealed class JournalStateReversal(JournalEntry entry, JournalEntry inve
     private readonly HashSet<EntityId> _fresh = new();  // put back by this reversal, no patch applied to it yet
     private readonly List<JournalStatePatch> _waiting = new();
 
-    public void Before()
+    public void Before(IReadOnlySet<EntityId>? kept = null)
     {
         for (var i = entry.States.Count - 1; i >= 0; i--)
-            if (!Apply(entry.States[i], last: false)) _waiting.Add(entry.States[i]);
+        {
+            var patch = entry.States[i];
+            if (kept is not null && (kept.Contains(patch.Entity) || JournalStates.AliasOf(patch.Entity) is { } now && kept.Contains(now))) continue;
+            if (!Apply(patch, last: false)) _waiting.Add(patch);
+        }
     }
 
     public void PutBack(EntityId was, EntityId now)

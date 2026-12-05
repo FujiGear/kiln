@@ -16,6 +16,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Kiln.Saves.Tests/FakeInstanceWorld.cs" Link="FakeInstanceWorld.cs" />
     <ProjectReference Include="../../services/Kiln.Terrain/Kiln.Terrain.csproj" />
     <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />

@@ -16,6 +16,9 @@
     <InternalsVisibleTo Include="Kiln.Pets.Tests" />
     <InternalsVisibleTo Include="Kiln.World.Tests" />
     <InternalsVisibleTo Include="Kiln.Terrain" />
+    <!-- Build's session journal carries instance values across a container's removal and recreation. -->
+    <InternalsVisibleTo Include="Kiln.Build" />
+    <InternalsVisibleTo Include="Kiln.Terrain.Tests" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <!-- Kiln.ModValues: its ledger's explicit-owner records (CharacterStore), the live character sessions and the
          sidecar's reserved projection (CharacterSync). Kiln.Saves never references it. -->
