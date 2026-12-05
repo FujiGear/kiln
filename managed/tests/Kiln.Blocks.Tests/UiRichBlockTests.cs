@@ -62,9 +62,10 @@ public sealed class UiRichBlockTests : IDisposable
         public string? ShowTab;   // the tab ImGui shows this frame (null: the forced one, else the first)
         public HashSet<string> Toggle { get; } = new();
         public string? ThrowOn;
+        public Action<string>? OnText;
         public int Pushes, Pops, Nodes, TreePops, Tables, TableEnds, Bars, BarEnds, Tabs, TabEnds;
 
-        public void Text(string text, Color? color, bool wrap) { if (ThrowOn != null && text.Contains(ThrowOn)) throw new InvalidOperationException("boom"); Calls.Add("text:" + text); }
+        public void Text(string text, Color? color, bool wrap) { OnText?.Invoke(text); if (ThrowOn != null && text.Contains(ThrowOn)) throw new InvalidOperationException("boom"); Calls.Add("text:" + text); }
         public void Disabled(string text) => Calls.Add("disabled:" + text);
         public bool Button(string label) { Calls.Add("button:" + label); return Clicks.Remove(label); }
         public bool Checkbox(string label, ref bool value) { Calls.Add($"checkbox:{label}={value}"); if (!Clicks.Remove(label)) return false; value = !value; return true; }
@@ -508,10 +509,36 @@ public sealed class UiRichBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_deep_open_tree_does_not_consume_one_call_frame_per_level()
+    {
+        var keys = Enumerable.Range(0, 200).Select(i => $"n{i}").ToArray();
+        var state = new Dictionary<string, UiStateDefinition> { ["open"] = new UiStringSetState(keys) };
+        var root = new UiTreeNodeDefinition("leaf", "Leaf");
+        foreach (var key in keys) root = new(key, "Branch", [root]);
+        Define("w", W(state, new TreeRow { Id = "tree", Expanded = "state.open", Roots = [root] }));
+        int depth = 0, before = new System.Diagnostics.StackTrace().FrameCount;
+        var c = Frame(Open(), new Canvas { OnText = text => { if (text == "Leaf") depth = new System.Diagnostics.StackTrace().FrameCount - before; } });
+        Assert.InRange(depth, 1, 64);
+        Assert.Equal(keys.Length, c.TreePops);
+        Assert.Equal(c.Pushes, c.Pops);
+    }
+
+    [Fact]
+    public async Task Tree_labels_do_not_need_a_combined_Int32_byte_count()
+    {
+        var shared = new string('x', 1 << 20);
+        var label = new UiText(Enumerable.Range(0, 2048).ToDictionary(i => $"lang{i}", _ => shared));
+        using var reg = UiDataRegistry.Define(Mod, "tree", new UiDataSchema(UiDataShape.Tree));
+        var write = UiDataRegistry.Publish(Mod, "tree", new UiDataSnapshot.Tree([new("root", null, label, new Dictionary<string, UiScalar>())]));
+        UiDataRegistry.Commit();
+        Assert.True((await write).Ok);
+    }
+
+    [Fact]
     public void Trees_are_not_limited_to_eight_levels_or_512_nodes()
     {
         var nodes = Enumerable.Range(0, 10_000).Select(i => ($"n{i}", i == 0 ? null : $"n{i - 1}", (UiText)"x", (IReadOnlyDictionary<string, UiScalar>?)null)).ToList();
-        var tree = UiDataRegistry.Tree([], nodes).Item1;
+        var tree = UiDataRegistry.Tree([], nodes);
         Assert.Equal(nodes.Count, tree.Nodes.Length);
         Assert.Equal(nodes.Count - 1, tree.Nodes[^1].Depth);
     }

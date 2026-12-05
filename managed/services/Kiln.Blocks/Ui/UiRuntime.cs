@@ -438,7 +438,6 @@ internal static class UiRuntime
         UiDataRegistry.ResetForTests();
         UiStats.ResetForTests();
         UiImages.ResetForTests();
-        UiWindowState.ResetForTests();
         _sessionSeen = false;
         lock (Gate)
         {

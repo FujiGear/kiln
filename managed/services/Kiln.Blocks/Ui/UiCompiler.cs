@@ -784,18 +784,23 @@ internal static class UiCompile
             {
                 UiDataRegistry.CheckFields(UiDataShape.Tree, fields);
                 var flat = new List<(string, string?, UiText, IReadOnlyDictionary<string, UiScalar>?)>();
-                void Flatten(IReadOnlyList<UiTreeNodeDefinition>? nodes, string? parent)
+                var pending = new Stack<(UiTreeNodeDefinition Node, string? Parent)>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                void Push(IReadOnlyList<UiTreeNodeDefinition>? nodes, string? parent)
                 {
-                    foreach (var n in nodes ?? [])
-                    {
-                        if (n == null) throw new ArgumentException("a null node");
-                        flat.Add((n.Key, parent, n.Label, Coerce(fields, n.Values)));
-                        Flatten(n.Children, n.Key);
-                    }
+                    if (nodes == null) return;
+                    for (var i = nodes.Count - 1; i >= 0; i--) pending.Push((nodes[i], parent));
                 }
-                Flatten(t.Roots, null);
+                Push(t.Roots, null);
+                while (pending.TryPop(out var next))
+                {
+                    var n = next.Node ?? throw new ArgumentException("a null node");
+                    if (!seen.Add(n.Key)) throw new ArgumentException($"node key \"{n.Key}\" twice in the tree");
+                    flat.Add((n.Key, next.Parent, n.Label, Coerce(fields, n.Values)));
+                    Push(n.Children, n.Key);
+                }
                 if (flat.Count == 0) throw new ArgumentException("a tree with no nodes shows nothing");
-                plan.StaticTree = UiDataRegistry.Tree(fields, flat).Item1;
+                plan.StaticTree = UiDataRegistry.Tree(fields, flat);
             }
             catch (Exception e) when (e is ArgumentException or UiDataRegistry.UiDataRefusal) { throw Fail(ctx, $"{path}.roots", e.Message); }
         }
