@@ -65,7 +65,7 @@ const void* find(std::string_view name, uint32_t v) {
 namespace profile { const void* table() { return nullptr; } }
 namespace progress { const void* table() { return nullptr; } }
 namespace compat {
-const OriginalCodeApi original{{sizeof(OriginalCodeApi), kOriginalCodeVersion}, nullptr, nullptr, nullptr};
+const OriginalCodeApi original{{sizeof(OriginalCodeApi), kOriginalCodeVersion}, nullptr, nullptr, nullptr, nullptr, nullptr};
 const OriginalCodeApi* original_code_table() { return &original; }  // stands for the core's compat.cpp table
 }  // namespace compat
 namespace tasks_svc {
@@ -80,7 +80,7 @@ const KilnLaunchInternalApi internal_own{{sizeof(KilnLaunchInternalApi), KILN_LA
 const KilnLaunchInternalApi* internal_table() { return &internal_own; }  // stands for launch.cpp's internal table
 }  // namespace launch
 namespace hooks {
-const KilnHooksInternalApi internal_own{{sizeof(KilnHooksInternalApi), KILN_HOOKS_INTERNAL_VERSION}, nullptr, nullptr};
+const KilnHooksInternalApi internal_own{{sizeof(KilnHooksInternalApi), KILN_HOOKS_INTERNAL_VERSION}, nullptr, nullptr, nullptr, nullptr};
 const KilnHooksInternalApi* internal_table() { return &internal_own; }  // stands for hooks_protect.cpp's table
 }  // namespace hooks
 namespace mod_values {
@@ -241,10 +241,13 @@ void internal_hooks_views() {
         check(api_service(name, 1) == nullptr, std::string("the plugins' view never resolves it").append(mode).c_str());
         check(api_service_managed_host(name, 1) == nullptr,
               std::string("nor the managed host's view").append(mode).c_str());
-        check(api_service_services(name, 2) == nullptr, std::string("...not for a later version").append(mode).c_str());
+        check(api_service_services(name, KILN_HOOKS_INTERNAL_VERSION) == &hooks::internal_own,
+              std::string("...at its version").append(mode).c_str());
+        check(api_service_services(name, KILN_HOOKS_INTERNAL_VERSION + 1) == nullptr,
+              std::string("...not for a later version").append(mode).c_str());
     }
     g_hooks = true;
-    const KilnHooksInternalApi spoof{{sizeof(KilnHooksInternalApi), 1}, nullptr, nullptr};
+    const KilnHooksInternalApi spoof{{sizeof(KilnHooksInternalApi), 1}, nullptr, nullptr, nullptr, nullptr};
     alive.insert(7);
     service_owner_add(7);
     const int before = caps::published;

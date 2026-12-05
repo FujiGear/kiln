@@ -302,7 +302,7 @@ bool KILN_CALL f_original_read(uintptr_t address, uint8_t* out, size_t size) {
     return true;
 }
 const kiln::compat::OriginalCodeApi kOriginalCode{{sizeof(kiln::compat::OriginalCodeApi), kiln::compat::kOriginalCodeVersion},
-                                                  &f_original_rule, &f_original_used, &f_original_read};
+                                                  &f_original_rule, &f_original_used, &f_original_read, nullptr, nullptr};
 
 // What st_text_target's entry holds: "E9 -> outside the exe" for a native's entry hook.
 std::string entry_text() {

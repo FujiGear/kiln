@@ -24,6 +24,7 @@
 #include <thread>
 #include <vector>
 
+#include "../../compat/original_code_service.h"
 #include "common.h"
 #include "image.h"
 #include "kfc_host.h"
@@ -341,6 +342,41 @@ void standin_install(size_t only = 6) {
     }
 }
 
+// ---- Kiln's own code changes (kfc_host.h code_changes; kiln-core serves them through compat's OriginalCodeApi v3) ----
+// kiln-core's original-code table, as compat.cpp builds it: its v3 members are kiln.hooks' own (hooks_internal.h).
+uint64_t KILN_CALL oc_generation() { return kiln::hooks::code_changes_generation(); }
+size_t KILN_CALL oc_changes(uint8_t* out, size_t capacity, uint64_t* generation) {
+    return kiln::hooks::code_changes(out, capacity, generation);
+}
+const kiln::compat::OriginalCodeApi kOriginalCode{{sizeof(kiln::compat::OriginalCodeApi), kiln::compat::kOriginalCodeVersion},
+                                                  nullptr, nullptr, nullptr, &oc_generation, &oc_changes};
+bool g_original_code = true;  // the fake api serves kiln.internal.original-code
+struct Change {
+    uintptr_t at;  // live address
+    std::vector<uint8_t> original, installed;
+};
+// The list through the adapter's table, as kfc-runtime fetches it; false when it is malformed or did not fit.
+bool host_changes(std::vector<Change>& out, uint64_t* generation) {
+    out.clear();
+    std::vector<uint8_t> bytes(g_host->code_changes(nullptr, 0, nullptr));
+    if (g_host->code_changes(bytes.data(), bytes.size(), generation) != bytes.size()) return false;
+    auto u32 = [&](size_t k) {
+        return uint32_t(bytes[k]) | uint32_t(bytes[k + 1]) << 8 | uint32_t(bytes[k + 2]) << 16 | uint32_t(bytes[k + 3]) << 24;
+    };
+    uint64_t end = 0;
+    for (size_t k = 0; k < bytes.size();) {
+        if (bytes.size() - k < 8) return false;
+        const uint32_t rva = u32(k), n = u32(k + 4);
+        k += 8;
+        if (!n || n > (bytes.size() - k) / 2 || rva < end) return false;
+        out.push_back({kiln::g_image.base + rva, {bytes.begin() + k, bytes.begin() + k + n},
+                       {bytes.begin() + k + n, bytes.begin() + k + 2 * n}});
+        k += 2 * n;
+        end = uint64_t{rva} + n;
+    }
+    return true;
+}
+
 void reset_seen() {
     for (auto& s : g_seen) s.calls = 0, s.a = s.b = s.c = 0;
 }
@@ -506,6 +542,8 @@ int main() {
     api.abi_version = KILN_ABI_VERSION;
     api.service = [](KilnStr name, uint32_t min) -> const void* {
         if (std::string_view(name.ptr, name.len) == KILN_BUILD_SERVICE) return g_fake_build;
+        if (std::string_view(name.ptr, name.len) == kiln::compat::kOriginalCodeService)
+            return g_original_code && min <= kiln::compat::kOriginalCodeVersion ? &kOriginalCode : nullptr;
         return std::string_view(name.ptr, name.len) == KILN_HOOKS_SERVICE && g_service->available && g_service->version >= min
                    ? g_service->table
                    : nullptr;
@@ -545,6 +583,13 @@ int main() {
         check(ksf::host_table(nullptr, 7) == nullptr, "no table without an API");
     }
     if (!g_host) return 1;
+    check(g_host->code_changes_generation && g_host->code_changes,
+          "the table carries Kiln's own code changes (kiln-core's original-code table v3)");
+    g_original_code = false;
+    const ksf::KfcHost* plain = ksf::host_table(&api, 7);
+    check(plain && !plain->code_changes_generation && !plain->code_changes,
+          "without kiln-core's original-code table v3: neither member (the runtime judges every change as before)");
+    g_original_code = true;
     ksf::host_table(&api, 7);  // the table keeps the last api: the real one
 
     // ---- find_signature ----
@@ -607,6 +652,68 @@ int main() {
         check(t && !(*t)["foreignBefore"].is_null(), "hooks.json records that entity_manager was chained over a foreign hook");
         const json* t0 = target_of(m, g_placed[0].target);
         check(t0 && (*t0)["foreignBefore"].is_null(), "and game_thread, nobody else's, is not marked foreign");
+    }
+    // ---- Kiln's own code changes, as the runtime's original-code reader gets them (dev.32.19, sf-hostpatch) ----
+    {
+        std::puts("== Kiln's own code changes handed to the runtime");
+        std::vector<Change> list;
+        uint64_t generation = 0;
+        const bool parsed = host_changes(list, &generation);
+        check(parsed && generation == g_host->code_changes_generation(),
+              "the list is well formed, at the generation the table answers now", std::to_string(list.size()) + " change(s)");
+        // each place's detour: Kiln's bytes over the file's own (what the runtime reads as the file's), except
+        // entity_manager, whose bytes Kiln wrote over another module's jump: listed with that jump as its original, so the
+        // runtime (which needs the original to be the file's) still judges it as another module's change
+        bool exact = parsed, foreign_kept = false;
+        size_t listed_at[6] = {}, missing[6] = {};
+        for (size_t i = 0; i < 6; ++i) {
+            const auto at = reinterpret_cast<uintptr_t>(kPlaces[i].fn);
+            std::vector<bool> in_list(kPlaces[i].total, false);
+            for (const Change& c : list) {
+                if (c.at + c.installed.size() <= at || c.at >= at + kPlaces[i].total) continue;
+                ++listed_at[i];
+                const uint8_t* file = pristine(reinterpret_cast<void*>(c.at));
+                if (std::memcmp(c.installed.data(), reinterpret_cast<const void*>(c.at), c.installed.size())) exact = false;
+                if (i != 1 && std::memcmp(c.original.data(), file, c.original.size())) exact = false;
+                if (i == 1 && std::memcmp(c.original.data(), file, c.original.size())) foreign_kept = true;
+                for (size_t k = 0; k < c.installed.size(); ++k)
+                    if (c.at + k >= at && c.at + k < at + kPlaces[i].total) in_list[c.at + k - at] = true;
+            }
+            // every byte of the place that differs from the file's is listed (entity_manager's foreign bytes aside)
+            if (i != 1)
+                for (size_t k = 0; k < kPlaces[i].total; ++k)
+                    if (live(kPlaces[i].fn)[k] != pristine(kPlaces[i].fn)[k] && !in_list[k]) ++missing[i];
+        }
+        bool all_listed = foreign_kept;
+        for (size_t i = 0; i < 6; ++i) all_listed = all_listed && listed_at[i] && !missing[i];
+        check(exact && all_listed,
+              "each of the six detours is listed: every byte Kiln wrote (the live one) over the file's own, nothing else; "
+              "entity_manager's over the other module's jump, with that jump as its original (the runtime keeps judging it)",
+              std::to_string(listed_at[0]) + "/" + std::to_string(listed_at[1]) + "/" + std::to_string(listed_at[2]) + "/" +
+                  std::to_string(listed_at[3]) + "/" + std::to_string(listed_at[4]) + "/" + std::to_string(listed_at[5]) +
+                  " change(s); missing " + std::to_string(missing[0] + missing[2] + missing[3] + missing[4] + missing[5]) +
+                  (foreign_kept ? "" : "; entity_manager's original read as the file's"));
+        // a patch Kiln switches on later (kiln-content's stack guard is one): the generation moves, the list has it
+        const auto* hooks = static_cast<const KilnHooksApi*>(g_service->table);
+        const uintptr_t later = reinterpret_cast<uintptr_t>(&game_dup_b) + 6;  // add rax, 0x7000: the 0x70 byte
+        const uint8_t value = 0x71;
+        KilnHandle patch = 0;
+        const uint64_t before = g_host->code_changes_generation();
+        check(hooks->patch(9, later, &value, 1, &patch) == KILN_OK && g_host->code_changes_generation() != before,
+              "a kiln.hooks patch switched on later moves the generation");
+        bool held = false;
+        check(host_changes(list, &generation) && generation == g_host->code_changes_generation(), "...the list is fetched again");
+        for (const Change& c : list)
+            if (c.at == later && c.original == std::vector<uint8_t>{0x70} && c.installed == std::vector<uint8_t>{0x71}) held = true;
+        check(held, "...and holds it: the file's byte and the patch's");
+        const uint64_t patched = g_host->code_changes_generation();
+        held = false;
+        check(hooks->unpatch(patch) == KILN_OK && g_host->code_changes_generation() != patched &&
+                  host_changes(list, &generation),
+              "unpatching it moves the generation again");
+        for (const Change& c : list)
+            if (c.at == later) held = true;
+        check(!held && *reinterpret_cast<const uint8_t*>(later) == 0x70, "...and the list no longer holds it");
     }
     check(log_has("ShroudForge engine hook entity_manager at rva"), "kiln.log says where each hook went");
     check(log_has("chained over"), "kiln.log says 'chained over' for the foreign hook");

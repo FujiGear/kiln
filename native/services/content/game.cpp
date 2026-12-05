@@ -6,10 +6,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <mutex>
+#include <vector>
 
+#include "../../core/src/hooks_protect_internal.h"
 #include "content.h"
 #include "nearwin.h"
 
@@ -233,10 +237,31 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
     return done;
 }
 
-bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t value) {
-    uint8_t now = 0;
-    if (!rdv(address, now) || (now != expect && now != value)) return false;
-    if (now == value) return true;
+// The guards' code bytes (store.cpp: the stack and level guards) go through kiln.internal.hooks v2 patch_code: kiln.hooks
+// records them as Kiln's own change, so code_state reads them MANAGED and hosted ShroudForge reads the exe file's byte
+// there (since 0.2.0-dev.32.19; before, the unrecorded byte made ShroudForge refuse the whole file and its spawns stayed
+// "not ready"). Switching a guard back off undoes that patch. Without the table, or when kiln.hooks refuses, the byte is
+// written directly as before.
+namespace {
+struct CodePatch {
+    uintptr_t address;
+    uint8_t original, installed;
+    KilnHandle handle;
+};
+std::mutex g_code_mu;
+std::vector<CodePatch> g_code_patches;  // under g_code_mu; newest last
+
+const KilnHooksInternalApi* code_patcher() {
+    if (!g_api) return nullptr;
+    const auto* t = static_cast<const KilnHooksInternalApi*>(
+        g_api->service(KilnStr{KILN_HOOKS_INTERNAL_SERVICE, sizeof(KILN_HOOKS_INTERNAL_SERVICE) - 1}, 2));
+    return t && t->header.size >= offsetof(KilnHooksInternalApi, unpatch_code) + sizeof(t->unpatch_code) && t->patch_code &&
+                   t->unpatch_code
+               ? t
+               : nullptr;
+}
+
+bool write_code_byte(uintptr_t address, uint8_t value) {
     DWORD old = 0;
     if (!VirtualProtect(reinterpret_cast<void*>(address), 1, PAGE_EXECUTE_READWRITE, &old)) return false;
     const bool ok = guarded_copy(address, &value, 1);
@@ -244,6 +269,40 @@ bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t value) {
     VirtualProtect(reinterpret_cast<void*>(address), 1, old, &dummy);
     FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(address), 1);
     return ok;
+}
+}  // namespace
+
+bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t value) {
+    uint8_t now = 0;
+    if (!rdv(address, now) || (now != expect && now != value)) return false;
+    if (now == value) return true;
+    std::lock_guard lock(g_code_mu);
+    const KilnHooksInternalApi* t = code_patcher();
+    // Our own newest patch here put `expect` over `value`: undo it (the byte goes back through kiln.hooks)
+    for (auto it = g_code_patches.rbegin(); it != g_code_patches.rend(); ++it) {
+        if (it->address != address) continue;
+        if (t && it->installed == now && it->original == value) {
+            const KilnResult rc = t->unpatch_code(it->handle);
+            g_code_patches.erase(std::next(it).base());
+            if (rc == KILN_OK && rdv(address, now) && now == value) return true;
+            if (!rdv(address, now) || (now != expect && now != value)) return false;
+            if (now == value) return true;
+        }
+        break;
+    }
+    if (t) {
+        KilnHandle h = 0;
+        const KilnResult rc = t->patch_code(g_owner, address, &value, 1, &h);
+        if (rc == KILN_OK && h) {
+            g_code_patches.push_back({address, now, value, h});
+            return true;
+        }
+        static std::atomic<bool> once{false};
+        if (!once.exchange(true))
+            logf(KILN_LOG_WARN, "kiln.hooks did not record a guard's code byte (result %d); it is written directly, and "
+                 "hosted ShroudForge reads it as another module's change", static_cast<int>(rc));
+    }
+    return write_code_byte(address, value);
 }
 
 // ---- target allocation: chunks of 256 KB within reach of the data they point into (the policy: nearmem.cpp) ----

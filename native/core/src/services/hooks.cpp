@@ -283,8 +283,8 @@ KilnResult KILN_CALL h_code_state(uintptr_t address, size_t size, uint32_t* stat
 // restore + drop a patch; g_mutex held
 void restore_patch_locked(std::vector<Patch>::iterator it) {
     auto code_guard = code::registry().lock();
+    code::registry().remove_locked(it->code_token);  // before the bytes go back (hooks_code.h add_locked)
     poke(it->addr, it->original.data(), it->original.size());
-    code::registry().remove_locked(it->code_token);
     patches().erase(it);
 }
 
@@ -369,6 +369,12 @@ KilnResult unpatch_bytes(KilnHandle h, const char* outcome) {
     return KILN_OK;
 }
 
+uint64_t code_changes_generation() { return code::registry().changes(); }
+
+size_t code_changes(uint8_t* out, size_t capacity, uint64_t* generation) {
+    return code::registry().code_changes(code_image(), out, capacity, generation);
+}
+
 size_t restore_gate_patches(KilnOwner owner) {
     std::vector<KilnHandle> gone;
     {
@@ -378,8 +384,8 @@ size_t restore_gate_patches(KilnOwner owner) {
             if (it->owner == owner && it->via_gate) {
                 gone.push_back(it->handle);
                 auto code_guard = code::registry().lock();
+                code::registry().remove_locked(it->code_token);  // before the bytes go back (hooks_code.h add_locked)
                 poke(it->addr, it->original.data(), it->original.size());
-                code::registry().remove_locked(it->code_token);
                 it = ps.erase(it);
             } else {
                 ++it;
@@ -803,8 +809,8 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
         for (auto it = ps.begin(); it != ps.end();) {
             if (it->owner == owner) {
                 auto code_guard = code::registry().lock();
+                code::registry().remove_locked(it->code_token);  // before the bytes go back (hooks_code.h add_locked)
                 poke(it->addr, it->original.data(), it->original.size());
-                code::registry().remove_locked(it->code_token);
                 restored.push_back(it->handle);
                 it = ps.erase(it);
                 ++removed;

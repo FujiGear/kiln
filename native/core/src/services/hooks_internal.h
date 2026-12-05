@@ -84,13 +84,19 @@ void set_native_tier(const NativeTier* tier);
 //  - patch_bytes: patch's (its handle in *out, the bytes it replaced in *original); via_gate: made by kiln.gate's raw tier,
 //    restored by restore_gate_patches when its owner retires;
 //  - unpatch_bytes: unpatch's; outcome ("unpatched", "restored") is told to the Native tier (nullptr: nothing told);
-//  - restore_gate_patches: restores every via_gate patch of the owner (its retire), tells the Native tier; how many.
+//  - restore_gate_patches: restores every via_gate patch of the owner (its retire), tells the Native tier; how many;
+//  - code_changes_generation, code_changes: Kiln's own changes to the exe's code (every detour and patch recorded in
+//    hooks_code.h's registry) for a hosted runtime that compares the code with the exe file (hosted ShroudForge, through
+//    compat's OriginalCodeApi v3; the list format and the generation's rule: Registry::code_changes, changes). The
+//    generation takes no lock; the list takes the code lock and may throw std::bad_alloc.
 bool copy_bytes(void* dst, uintptr_t src, size_t n);
 KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester, std::string* before = nullptr);
 KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_t n, KilnHandle* out, bool via_gate,
                        std::vector<uint8_t>* original);
 KilnResult unpatch_bytes(KilnHandle h, const char* outcome);
 size_t restore_gate_patches(KilnOwner owner);
+uint64_t code_changes_generation();
+size_t code_changes(uint8_t* out, size_t capacity, uint64_t* generation);
 
 // The Native tier's back-end pieces (hooks_gate.cpp): the class of [a, a + n) (KILN_GATE_RAW_*, the most restrictive class
 // of the regions it spans), and a "sym:<name>[+|-<offset>]:<bytes>" ref's address and length (false: no such symbol or a

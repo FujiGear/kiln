@@ -141,7 +141,7 @@ int main(int,char** argv){
  std::memcpy(mod.data()+0x700,signature.data(),signature.size());
  disk=file;
  const kiln::compat::OriginalCodeApi rules{{sizeof(kiln::compat::OriginalCodeApi),kiln::compat::kOriginalCodeVersion},nullptr,[](uint32_t rva){++used_calls;used_rva=rva;},
- &kiln::compat::original_read};
+ &kiln::compat::original_read,nullptr,nullptr};
  kiln::compat::selected=&rules;
  const char service[]="kiln.internal.original-code";
  check(kiln::api_service({service,sizeof(service)-1},2)==&rules,"any KilnApi caller can reach the private table by name");

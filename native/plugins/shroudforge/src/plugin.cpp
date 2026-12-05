@@ -749,8 +749,9 @@ void offer_engine_hooks() {
     if (!why) {
         bool accepted = false;
         if (invoke(set_host, &accepted, table) && accepted) {
-            logf(KILN_LOG_INFO, "ShroudForge's native runtime takes its engine hooks from kiln.hooks (host interface v%u)",
-                 table->version);
+            logf(KILN_LOG_INFO, "ShroudForge's native runtime takes its engine hooks from kiln.hooks (host interface v%u)%s",
+                 table->version,
+                 table->code_changes ? "; it reads Kiln's own changes to the game's code as the exe file's bytes" : "");
             set_status("engineHooks", "kiln.hooks");
             return;
         }

@@ -346,6 +346,200 @@ bool has_state(const void* raw) {
     return raw && static_cast<const KilnServiceHeader*>(raw)->size >= offsetof(KilnHooksApi, code_state) + sizeof(h->code_state) && h->code_state;
 }
 }
+// ---- Kiln's own changes for hosted ShroudForge (Registry::changes, Registry::code_changes; OriginalCodeApi v3) ----
+struct Listed {
+    uint32_t rva, size;
+    std::vector<uint8_t> original, installed;
+    bool operator==(const Listed&) const = default;
+};
+// The list as ShroudForge's parser reads it (the fork's code-inventory/kiln_host_code.h parse()): false when malformed.
+bool parse_list(const std::vector<uint8_t>& bytes, std::vector<Listed>& out) {
+    out.clear();
+    auto u32 = [&](size_t at) {
+        return uint32_t(bytes[at]) | uint32_t(bytes[at + 1]) << 8 | uint32_t(bytes[at + 2]) << 16 | uint32_t(bytes[at + 3]) << 24;
+    };
+    uint64_t end = 0;
+    for (size_t at = 0; at < bytes.size();) {
+        if (bytes.size() - at < 8) return false;
+        const uint32_t rva = u32(at), size = u32(at + 4);
+        at += 8;
+        if (!size || size > (bytes.size() - at) / 2 || rva < end) return false;
+        out.push_back({rva, size, {bytes.begin() + at, bytes.begin() + at + size},
+                       {bytes.begin() + at + size, bytes.begin() + at + 2 * size}});
+        at += 2 * size;
+        end = uint64_t{rva} + size;
+    }
+    return true;
+}
+// Fetched as ShroudForge fetches it (kiln_host_code.h Source::fetch_locked): its size, then the list, again when it grew.
+std::vector<Listed> list_of(Registry& r, uint64_t* generation = nullptr) {
+    std::vector<uint8_t> bytes;
+    uint64_t g = 0;
+    for (;;) {
+        const size_t need = r.code_changes(image, bytes.empty() ? nullptr : bytes.data(), bytes.size(), &g);
+        if (need <= bytes.size()) { bytes.resize(need); break; }
+        bytes.resize(need);
+    }
+    if (generation) *generation = g;
+    std::vector<Listed> out;
+    if (!parse_list(bytes, out)) out.assign(1, Listed{~0u, 0, {}, {}});  // a malformed answer: no list matches
+    return out;
+}
+std::string show(const std::vector<Listed>& l) {
+    std::string s;
+    char b[32];
+    for (const auto& x : l) {
+        std::snprintf(b, sizeof b, "[rva %u +%u ", x.rva, x.size);
+        s += b;
+        for (uint8_t v : x.original) std::snprintf(b, sizeof b, "%02x", v), s += b;
+        s += "->";
+        for (uint8_t v : x.installed) std::snprintf(b, sizeof b, "%02x", v), s += b;
+        s += "]";
+    }
+    return s.empty() ? "(empty)" : s;
+}
+
+void code_changes_list() {
+    file.fill(0x90); live = file; disk = true; readable = true; torn = false;
+    Registry r;
+    constexpr uint32_t t0 = text - base;  // the first .text byte's rva
+    uint64_t g = 0;
+    check(list_of(r, &g).empty() && g == r.changes(), "no record: an empty list, at the current generation");
+    check(r.code_changes(image, nullptr, 0, nullptr) == 0, "...of size 0 (no generation asked: fine)");
+
+    // A detour: the bytes it wrote, as one change.
+    const uint64_t g0 = r.changes();
+    uint64_t detour;
+    { auto guard = r.lock();
+      detour = r.add_locked(text + 8, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}, true);
+      check(r.changes() != g0, "add_locked moves the generation before the writer writes the bytes");
+      std::memcpy(live.data() + 24, "\xE9\x01\x02\x03\x04", 5); }
+    const uint64_t g1 = r.changes();
+    auto l = list_of(r, &g);
+    check(l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}}} && g == g1,
+          "a detour: one change (rva, the file's bytes, the bytes Kiln wrote) at that generation", show(l));
+    // only a recorded change moves it: observations, chain faults and link changes move code_state's generation only
+    uint32_t state = 99; uint64_t observed = 0;
+    r.code_state(image, text, 64, &state, &observed);
+    live[60] ^= 1;  // a foreign byte: another observation
+    r.code_state(image, text, 64, &state, &observed);
+    live[60] ^= 1;
+    r.note_chain_fault();
+    { auto guard = r.lock(); r.touch_locked(); }
+    check(r.changes() == g1, "code_state observations, chain faults and link changes leave it (no refetch for them)");
+
+    // The capacity rule: all of the list or nothing.
+    const size_t need = r.code_changes(image, nullptr, 0, nullptr);
+    std::vector<uint8_t> small(need - 1, 0xAB);
+    check(need == 8 + 10 && r.code_changes(image, small.data(), small.size(), &g) == need &&
+              std::all_of(small.begin(), small.end(), [](uint8_t v) { return v == 0xAB; }),
+          "a buffer one byte short: the size it takes, nothing written");
+
+    // Layers: a patch over the detour's bytes unwinds to the file's byte; one over a byte something else changed in
+    // between, or under a record that is no continuation, is left out.
+    uint64_t upper;
+    { auto guard = r.lock(); upper = r.add_locked(text + 9, {0x01}, {0x77}, true); live[25] = 0x77; }
+    l = list_of(r);
+    check(l == std::vector<Listed>{{t0 + 8, 1, {0x90}, {0xE9}}, {t0 + 9, 1, {0x90}, {0x77}}, {t0 + 10, 3, {0x90, 0x90, 0x90}, {2, 3, 4}}},
+          "a patch over a detour's byte: the file's byte under it, as its own change (a run ends where the newest record "
+          "changes)", show(l));
+    { auto guard = r.lock(); r.remove_locked(upper); live[25] = 0x01; }
+    uint64_t broken;
+    { auto guard = r.lock(); broken = r.add_locked(text + 9, {0x55}, {0x66}, true); live[25] = 0x66; }
+    l = list_of(r);
+    check(l == std::vector<Listed>{{t0 + 8, 1, {0x90}, {0xE9}}, {t0 + 10, 3, {0x90, 0x90, 0x90}, {2, 3, 4}}},
+          "a patch whose original is not the byte under it (something wrote between): that byte left out", show(l));
+    { auto guard = r.lock(); r.remove_locked(broken); live[25] = 0x01; }
+    uint64_t odd;
+    { auto guard = r.lock(); odd = r.add_locked(text + 40, {0x90, 0x90}, {0xCC, 0xCC}, false); }
+    l = list_of(r);
+    check(l.size() == 1 && l[0].rva == t0 + 8, "a record that is no continuation: its bytes left out", show(l));
+    { auto guard = r.lock(); r.remove_locked(odd); }
+    uint64_t same;
+    { auto guard = r.lock(); same = r.add_locked(text + 40, {0x90, 0x91, 0x90}, {0xCC, 0x91, 0xCC}, true); }
+    l = list_of(r);
+    check(l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}},
+                                   {t0 + 40, 1, {0x90}, {0xCC}}, {t0 + 42, 1, {0x90}, {0xCC}}},
+          "a byte a record leaves as it was: not listed (the record's run splits around it)", show(l));
+    { auto guard = r.lock(); r.remove_locked(same); }
+    // outside .text (a hook in an opened module, or the header before .text): left out, also for the part of a record
+    // that crosses its edge
+    uint64_t outside, edge;
+    { auto guard = r.lock();
+      outside = r.add_locked(base + 4, {0x90}, {0xCC}, true);
+      edge = r.add_locked(text + 94, {0x90, 0x90, 0x90, 0x90}, {0xCC, 0xCD, 0xCE, 0xCF}, true); }
+    l = list_of(r);
+    check(l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}}, {t0 + 94, 2, {0x90, 0x90}, {0xCC, 0xCD}}},
+          "bytes outside .text are left out, the part of a record inside it is listed", show(l));
+    { auto guard = r.lock(); r.remove_locked(outside); r.remove_locked(edge); }
+
+    // A change switched on later, and one taken back: the generation moves each time, and the list follows.
+    const uint64_t before_later = r.changes();
+    uint64_t later;
+    { auto guard = r.lock(); later = r.add_locked(text + 70, {0x90}, {0xEB}, true); live[86] = 0xEB; }
+    l = list_of(r, &g);
+    check(r.changes() != before_later && g == r.changes() &&
+              l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}}, {t0 + 70, 1, {0x90}, {0xEB}}},
+          "a patch switched on later: the generation moved and the list holds it", show(l));
+    const uint64_t before_undo = r.changes();
+    { auto guard = r.lock(); r.remove_locked(later);
+      check(r.changes() != before_undo, "remove_locked moves the generation before the writer puts the bytes back");
+      live[86] = 0x90; }
+    l = list_of(r, &g);
+    check(g == r.changes() && l.size() == 1 && l[0].rva == t0 + 8, "...taken back: the list no longer holds it", show(l));
+    { auto guard = r.lock(); r.remove_locked(detour); }
+
+    // The protocol ShroudForge follows (kiln_host_code.h Source::Read): take the list and its generation, copy the live
+    // bytes, then ask the generation; unchanged, so the list covers every byte copied. A writer adds and removes
+    // multi-byte changes as hooks.cpp does (record, then write; unrecord, then write back) while a reader checks that
+    // every read it keeps is exactly the file's bytes with the listed changes applied: never a half-written change, and
+    // never a change the list it holds does not have.
+    {
+        constexpr size_t n = 32;
+        static std::array<std::atomic<uint8_t>, n> code;
+        for (auto& c : code) c.store(0x90, std::memory_order_relaxed);
+        std::atomic<bool> stop{false};
+        std::atomic<unsigned> kept{0}, refetched{0}, bad{0};
+        std::thread writer([&] {
+            const std::vector<uint8_t> original(8, 0x90);
+            for (unsigned i = 0; i < 20000; ++i) {
+                const size_t at = (i * 5) % (n - 8);
+                std::vector<uint8_t> installed(8);
+                for (size_t k = 0; k < 8; ++k) installed[k] = static_cast<uint8_t>(0xA0 + (i + k) % 16);
+                uint64_t token;
+                { auto guard = r.lock();
+                  token = r.add_locked(text + at, original, installed, true);
+                  for (size_t k = 0; k < 8; ++k) code[at + k].store(installed[k], std::memory_order_relaxed); }
+                { auto guard = r.lock();
+                  r.remove_locked(token);
+                  for (size_t k = 0; k < 8; ++k) code[at + k].store(0x90, std::memory_order_relaxed); }
+            }
+            stop.store(true);
+        });
+        std::thread reader([&] {
+            while (!stop.load()) {
+                uint64_t g_list = 0;
+                const auto changes = list_of(r, &g_list);
+                std::array<uint8_t, n> copy{};
+                for (size_t k = 0; k < n; ++k) copy[k] = code[k].load(std::memory_order_relaxed);
+                if (r.changes() != g_list) { ++refetched; continue; }
+                std::array<uint8_t, n> expected;
+                expected.fill(0x90);
+                for (const auto& c : changes)
+                    for (size_t k = 0; k < c.size; ++k)
+                        if (c.rva - t0 + k < n) expected[c.rva - t0 + k] = c.installed[k];
+                if (copy != expected) ++bad;
+                ++kept;
+            }
+        });
+        writer.join();
+        reader.join();
+        check(kept > 0 && bad == 0, "a reader that keeps a copy only when the generation did not move never sees a half-written "
+              "change or one its list lacks", std::to_string(kept.load()) + " kept, " + std::to_string(refetched.load()) +
+              " read again, " + std::to_string(bad.load()) + " wrong");
+    }
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // a hang (test-hooks-code.sh's time limit) still shows how far it got
     static_assert(offsetof(KilnHooksApi, read_original) == 296);
@@ -546,6 +740,7 @@ int main() {
     protected_records();
     refusal_counts();
     protected_race();
+    code_changes_list();
     std::printf("hooks_code_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

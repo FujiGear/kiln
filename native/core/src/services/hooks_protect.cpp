@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.internal.hooks v1 (../hooks_protect_internal.h): code ranges Kiln's own services protect for their engine calls.
+// kiln.internal.hooks v2 (../hooks_protect_internal.h): code ranges Kiln's own services protect for their engine calls,
+// and (v2) kiln.hooks patches of a Kiln service's own, recorded without a raw entry.
 // gate: binder raw (the Native tier's code registry: reads of the exe's code for the protected engine-call ranges)
 // The ranges live in kiln.hooks' code registry (hooks_code.h) under the lock kiln.hooks' writers of game code hold:
 // hooks.cpp's patch and write and hooks_chain.cpp's first detour on a target refuse an overlap there, before they read
@@ -124,10 +125,26 @@ KilnResult KILN_CALL describe_code_conflict(uintptr_t address, size_t size, char
     }
 }
 
+// v2: kiln.hooks' patch body without the Native tier's record (hooks_internal.h patch_bytes, unpatch_bytes with no
+// outcome): a Kiln service's change is binder code, not a raw entry
+KilnResult KILN_CALL patch_code(uint64_t owner, uintptr_t address, const void* bytes, size_t n, KilnHandle* out) {
+    if (!owner || !address || !out) return KILN_ERR_INVALID_ARGUMENT;
+    return patch_bytes(owner, address, bytes, n, out, false, nullptr);
+}
+KilnResult KILN_CALL unpatch_code(KilnHandle handle) {
+    try {
+        return unpatch_bytes(handle, nullptr);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
 const KilnHooksInternalApi kInternalTable = {
     {sizeof(KilnHooksInternalApi), KILN_HOOKS_INTERNAL_VERSION},
     &h_protect_code_ranges,
     &describe_code_conflict,
+    &patch_code,
+    &unpatch_code,
 };
 
 }  // namespace

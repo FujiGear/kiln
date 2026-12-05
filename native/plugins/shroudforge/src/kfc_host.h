@@ -44,10 +44,21 @@ struct KfcHost {
     uint32_t(__cdecl* voxel_write_ready)(void);
     bool(__cdecl* voxel_write)(const int32_t* origin, const uint32_t* dimensions, const uint16_t* values, size_t count,
                                uint32_t* outcome);
+    // Since dev.32.19, optional, both or neither: Kiln's own changes to the game's code (kiln.hooks' detours, mid hooks
+    // and patches, kiln-content's guards), which kfc-runtime's original-code reader then reads as the exe file's bytes
+    // where they hold exactly; another module's change is judged as before. generation: moves before Kiln writes or puts
+    // back a change it lists; any thread, no lock. code_changes: the list, records `uint32 rva, uint32 size,
+    // original[size], installed[size]` (little-endian, sorted, not overlapping), written only when `capacity` holds it
+    // all; returns its size; *generation: the generation it belongs to; takes kiln.hooks' code lock. Kiln serves both
+    // from kiln-core (compat's OriginalCodeApi v3, host_hooks.cpp).
+    uint64_t(__cdecl* code_changes_generation)(void);
+    size_t(__cdecl* code_changes)(uint8_t* out, size_t capacity, uint64_t* generation);
 };
 // kfc-runtime reads this layout as the fork's KfcRuntimeHost (abi/runtime_host.h): members are only ever appended.
 static_assert(sizeof(void*) != 8 || (offsetof(KfcHost, remove_hook) == 24 && offsetof(KfcHost, voxel_write_ready) == 32 &&
-                                     offsetof(KfcHost, voxel_write) == 40 && sizeof(KfcHost) == 48),
+                                     offsetof(KfcHost, voxel_write) == 40 &&
+                                     offsetof(KfcHost, code_changes_generation) == 48 &&
+                                     offsetof(KfcHost, code_changes) == 56 && sizeof(KfcHost) == 64),
               "KfcHost must keep KfcRuntimeHost's layout");
 
 using KfcSetHost = bool(__cdecl*)(const KfcHost*);

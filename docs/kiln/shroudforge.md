@@ -147,6 +147,11 @@ Things to know:
   `runtime.ecs` does not depend on either.
 - Kiln's own services may change the same game data your mod changes (for example game settings). The last write wins.
   Use `runtime.overrides` so ShroudForge restores your changes when your mod is switched off.
+- ShroudForge compares the game's code with the game's exe file before it offers some functions, such as
+  `runtime.world.entity.spawn`. Since 0.2.0-dev.32.19 Kiln tells the bundled runtime which changes to the game's code
+  are Kiln's own (its hooks for Kiln mods, and its stack and level guards), and ShroudForge accepts them as the original
+  code, so they no longer keep such a function "not ready". Changes that other mods' DLLs make to the game's code are
+  still judged by ShroudForge as before.
 - The Kiln Launcher and in-game Mods panel read your `extended.mod.json` metadata: label, description, control,
   min/max/step, text lengths, typed options, groups, `enabledWhen` and `applyAt` / `restartRequired`. Declare them fully.
   Kiln accepts whatever ShroudForge's own schema accepts (its 1.7.9 schema and every 1.8 snapshot), and refuses what

@@ -72,7 +72,7 @@ const void* host_table();  // kiln.internal.tasks.host v1 (tasks_host.h); nullpt
 }  // namespace kiln::tasks_svc
 
 namespace kiln::hooks {
-const KilnHooksInternalApi* internal_table();  // kiln.internal.hooks v1 (hooks_protect_internal.h; services/hooks_protect.cpp)
+const KilnHooksInternalApi* internal_table();  // kiln.internal.hooks v2 (hooks_protect_internal.h; services/hooks_protect.cpp)
 // The Native tier (services/hooks_gate.cpp, dev.32 round 3, the Gate): KilnApi's advanced members answered by the raw
 // tier's back-end, counted per calling module (`caller`: the member's return address)
 KilnResult native_symbol(const void* caller, std::string_view name, uintptr_t* out);

@@ -409,6 +409,16 @@ std::vector<Rule> native_wait_rules(Facts* facts) {
 }
 
 namespace {
+// v3: Kiln's own code changes for hosted ShroudForge (original_code_service.h; hooks_internal.h)
+uint64_t KILN_CALL original_changes_generation() { return hooks::code_changes_generation(); }
+size_t KILN_CALL original_changes(uint8_t* out, size_t capacity, uint64_t* generation) {
+    try {
+        return hooks::code_changes(out, capacity, generation);
+    } catch (...) {
+        if (generation) *generation = hooks::code_changes_generation();
+        return 0;
+    }
+}
 KilnStr KILN_CALL original_rule(KilnStr mod) {
     std::lock_guard lock(g_mu);
     const Facts facts = gather_facts(chain_rows(), {}, false, false);
@@ -438,7 +448,8 @@ bool KILN_CALL original_read(uintptr_t address, uint8_t* out, size_t size) {
     __try { return sigdb::file_bytes(address, out, size); }
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
-const OriginalCodeApi kOriginalCodeTable{{sizeof(OriginalCodeApi), kOriginalCodeVersion}, &original_rule, &original_used, &original_read};
+const OriginalCodeApi kOriginalCodeTable{{sizeof(OriginalCodeApi), kOriginalCodeVersion}, &original_rule, &original_used, &original_read,
+                                         &original_changes_generation, &original_changes};
 } // namespace
 const OriginalCodeApi* original_code_table() { return &kOriginalCodeTable; }
 

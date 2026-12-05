@@ -102,6 +102,9 @@ private:
     std::vector<Replacement> replacements_;
     uint64_t next_token_ = 1;
     std::atomic<uint64_t> generation_{1};
+    // Moves only when a record is added or removed (add_locked, remove_locked), before the writer changes the bytes:
+    // code_changes() below. generation_ also moves for observations, which a hosted runtime must not refetch for.
+    std::atomic<uint64_t> changes_{1};
     // Only the last range asked about is kept, so a query for another range moves the generation (kiln_hooks.h says
     // so). A map of every range callers ever asked about would grow for the life of the process.
     uintptr_t observed_address_ = 0;
@@ -153,17 +156,30 @@ public:
     }
     // Writers call these ONLY while holding lock(), including the physical write. Prepare all allocations before
     // changing code. Tokens are never reused; a detour's fact is process-lifetime, as is its trampoline.
+    // A writer records a change BEFORE it writes the bytes, and removes the record BEFORE it writes the old bytes back
+    // (both moves changes_ first): a hosted runtime that copied live bytes and then sees changes_ unmoved knows the list
+    // it holds covers every byte it copied (code_changes() below).
     uint64_t add_locked(uintptr_t address, const std::vector<uint8_t>& original,
                         const std::vector<uint8_t>& installed, bool continuation) {
         const auto token = next_token_++;
         replacements_.push_back({token, address, original, installed, continuation});
         touch_locked();
+        changes_moved_locked();
         return token;
     }
     void remove_locked(uint64_t token) {
         const auto it = std::find_if(replacements_.begin(), replacements_.end(),
                                     [=](const auto& r) { return r.token == token; });
-        if (it != replacements_.end()) { replacements_.erase(it); touch_locked(); }
+        if (it != replacements_.end()) {
+            replacements_.erase(it);
+            touch_locked();
+            changes_moved_locked();
+        }
+    }
+    // The fence keeps the writer's bytes after the move for a reader on another thread (changes() fences too).
+    void changes_moved_locked() {
+        changes_.fetch_add(1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_seq_cst);
     }
     void touch_locked() { generation_.fetch_add(1, std::memory_order_relaxed); }
     // Diagnostics only (hooks_foreign.h; lock() held): the offset of the first byte of [address, address + size) that
@@ -217,6 +233,81 @@ public:
         *state = result;
         *generation = generation_.load(std::memory_order_relaxed);
         return KILN_OK;
+    }
+
+    // ---- Kiln's own changes, for a hosted runtime that reads the exe file's code (OriginalCodeApi v3) ----
+    // The number that moves before a writer changes or puts back bytes it records (add_locked, remove_locked). Any
+    // thread, no lock: ShroudForge asks it after every copy of live code it compares (fork abi/runtime_host.h).
+    uint64_t changes() const {
+        std::atomic_thread_fence(std::memory_order_seq_cst);  // after the caller's copy of the live bytes
+        return changes_.load(std::memory_order_seq_cst);
+    }
+    // The changes Kiln's records leave in the image's .text now, as the fork's abi/runtime_host.h code_changes list:
+    // records `uint32 rva, uint32 size, original[size], installed[size]` (little-endian, rva from image.base), sorted,
+    // not overlapping. Written to `out` only when `capacity` holds all of it; returns the bytes it takes. *generation:
+    // changes() of this list. The records are copied under lock(), so a change a writer is making is finished first.
+    // Per byte, the records over it are unwound newest first as classify() does: installed is the newest record's
+    // byte, original the oldest's, and every older record's installed byte must be the newer one's original (else
+    // something wrote between them: the byte is left out). A byte under a record that is not a continuation or whose
+    // sizes differ is left out (classify() cannot explain it either), as is one whose net change is none, and one outside
+    // .text (a hook in an opened module). A run ends where the newest record changes, so one record's bytes are judged
+    // together and apart from a neighbour's.
+    size_t code_changes(const Image& image, uint8_t* out, size_t capacity, uint64_t* generation) {
+        std::vector<Replacement> records;
+        uint64_t seen = 0;
+        {
+            auto guard = lock();
+            records = replacements_;
+            seen = changes_.load(std::memory_order_seq_cst);
+        }
+        if (generation) *generation = seen;
+        struct Byte {
+            uintptr_t at;
+            uint64_t top;  // the newest record's token
+            uint8_t original, installed;
+        };
+        std::vector<uintptr_t> places;
+        for (const Replacement& r : records)
+            for (size_t i = 0; i < r.installed.size(); ++i) places.push_back(r.address + i);
+        std::sort(places.begin(), places.end());
+        places.erase(std::unique(places.begin(), places.end()), places.end());
+        std::vector<Byte> bytes;
+        for (const uintptr_t at : places) {
+            if (!valid_range(image, at, 1) || at - image.base > std::numeric_limits<uint32_t>::max()) continue;
+            bool known = true, first = true;
+            Byte b{at, 0, 0, 0};
+            uint8_t value = 0;
+            for (auto it = records.rbegin(); it != records.rend() && known; ++it) {
+                if (at < it->address || at - it->address >= it->installed.size()) continue;
+                if (!it->continuation || it->original.size() != it->installed.size()) { known = false; break; }
+                const size_t offset = at - it->address;
+                if (first) {
+                    b.top = it->token, b.installed = it->installed[offset], value = b.installed, first = false;
+                } else if (value != it->installed[offset]) {
+                    known = false;
+                    break;
+                }
+                value = it->original[offset];
+            }
+            if (!known || first || value == b.installed) continue;
+            b.original = value;
+            bytes.push_back(b);
+        }
+        // Serialized: runs of neighbouring bytes under the same newest record.
+        std::vector<uint8_t> list;
+        for (size_t i = 0; i < bytes.size();) {
+            size_t j = i + 1;
+            while (j < bytes.size() && bytes[j].at == bytes[j - 1].at + 1 && bytes[j].top == bytes[i].top) ++j;
+            const auto rva = static_cast<uint32_t>(bytes[i].at - image.base);
+            const auto size = static_cast<uint32_t>(j - i);
+            for (const uint32_t v : {rva, size})
+                for (int k = 0; k < 4; ++k) list.push_back(static_cast<uint8_t>(v >> (8 * k)));
+            for (size_t k = i; k < j; ++k) list.push_back(bytes[k].original);
+            for (size_t k = i; k < j; ++k) list.push_back(bytes[k].installed);
+            i = j;
+        }
+        if (out && list.size() <= capacity) std::copy(list.begin(), list.end(), out);
+        return list.size();
     }
 
     // ---- protected ranges (kiln.internal.hooks, ../hooks_protect_internal.h) ----

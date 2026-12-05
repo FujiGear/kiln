@@ -27,6 +27,14 @@
  *    loader lock (from DllMain or a TLS callback). It never stops a thread and adds no wait to an install beyond the
  *    code lock the install already takes.
  * With no protection registered, kiln.hooks behaves exactly as without this table.
+ *
+ * v2 (Kiln 0.2.0-dev.32.19): patch_code / unpatch_code, kiln.hooks' patch and unpatch for a Kiln service's own changes
+ * to the game's code (kiln-content's stack and level guards). The change is recorded in kiln.hooks' code registry like
+ * any kiln.hooks patch (code_state reads it MANAGED; hosted ShroudForge reads it as the exe file's bytes, compat's
+ * OriginalCodeApi v3), but it is binder code, not a raw entry: the Gate notes nothing for it. A protected range refuses
+ * it like any patch (KILN_ERR_UNAVAILABLE). patch_code: 1..4096 bytes at `address` (kiln.hooks patch's rules), the
+ * handle in *out; unpatch_code: the bytes the patch replaced go back (KILN_ERR_NOT_FOUND: no such patch). Any thread;
+ * both take kiln.hooks' patch mutex and code lock and log one line; never under the loader lock.
  */
 #pragma once
 #include <cstddef>
@@ -35,7 +43,7 @@
 #include "kiln_api.h"
 
 #define KILN_HOOKS_INTERNAL_SERVICE "kiln.internal.hooks"
-#define KILN_HOOKS_INTERNAL_VERSION 1u
+#define KILN_HOOKS_INTERNAL_VERSION 2u
 
 #define KILN_HOOKS_PROTECT_MAX_PER_CALL 32u                /* a recipe's ranges (kiln_engine_layout.h kCallRanges) */
 #define KILN_HOOKS_PROTECT_MAX_RANGES 256u                 /* every owner's ranges together */
@@ -56,11 +64,15 @@ typedef struct KilnHooksInternalApi {
      * a redirect's destination if identifiable. The destination is not proof of who wrote a patch.
      * Never use the result for admission. Returns NOT_FOUND if no foreign byte is stable enough to report. */
     KilnResult(KILN_CALL* describe_code_conflict)(uintptr_t address, size_t size, char* note, size_t note_size);
+    /* v2 */
+    KilnResult(KILN_CALL* patch_code)(uint64_t owner, uintptr_t address, const void* bytes, size_t n, KilnHandle* out);
+    KilnResult(KILN_CALL* unpatch_code)(KilnHandle handle);
 } KilnHooksInternalApi;
 
 }  // extern "C"
 
 static_assert(sizeof(KilnCodeRange) == 16 && offsetof(KilnCodeRange, size) == 8, "KilnCodeRange");
-static_assert(sizeof(KilnHooksInternalApi) == 24 && offsetof(KilnHooksInternalApi, protect_code_ranges) == 8 &&
-              offsetof(KilnHooksInternalApi, describe_code_conflict) == 16,
-              "kiln.internal.hooks v1 (Kiln-internal; checked with the build stamp, not an ABI promise)");
+static_assert(sizeof(KilnHooksInternalApi) == 40 && offsetof(KilnHooksInternalApi, protect_code_ranges) == 8 &&
+              offsetof(KilnHooksInternalApi, describe_code_conflict) == 16 &&
+              offsetof(KilnHooksInternalApi, patch_code) == 24 && offsetof(KilnHooksInternalApi, unpatch_code) == 32,
+              "kiln.internal.hooks v2 (Kiln-internal; checked with the build stamp, not an ABI promise)");

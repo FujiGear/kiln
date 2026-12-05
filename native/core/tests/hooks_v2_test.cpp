@@ -3130,9 +3130,10 @@ void test_protected_ranges() {
     std::puts("-- kiln.internal.hooks: code protected for engine calls refuses installs, patches and writes over it");
     namespace code = kiln::hooks::code;
     const KilnHooksInternalApi* I = kiln::hooks::internal_table();
-    check(I && I->header.size == sizeof(KilnHooksInternalApi) && I->header.size == 24 &&
-              I->header.version == KILN_HOOKS_INTERNAL_VERSION && I->protect_code_ranges && I->describe_code_conflict,
-          "kiln.internal.hooks v1: protect_code_ranges and diagnostic entry available");
+    check(I && I->header.size == sizeof(KilnHooksInternalApi) && I->header.size == 40 &&
+              I->header.version == KILN_HOOKS_INTERNAL_VERSION && I->protect_code_ranges && I->describe_code_conflict &&
+              I->patch_code && I->unpatch_code,
+          "kiln.internal.hooks v2: protect_code_ranges, the diagnostic entry, patch_code and unpatch_code available");
     const size_t base_count = code::registry().protected_count();
     const KilnStr why{"engine call PropSpawnSubmit", 27};
     auto protect = [&](KilnOwner o, uintptr_t at, size_t n) {
@@ -3213,6 +3214,50 @@ void test_protected_ranges() {
               A->unpatch(p) == KILN_OK && *reinterpret_cast<const uint8_t*>(a + 16) == after,
           "a patch right after the range (adjacent) is allowed");
     check(A->write(a - 1, &before, 1) == KILN_OK, "a write right before the range (adjacent) is allowed");
+
+    // v2: patch_code / unpatch_code (kiln-content's stack and level guards): kiln.hooks' patch, recorded for code_state
+    // and for hosted ShroudForge's list of Kiln's own changes (code_changes), refused over protected code like any patch
+    {
+        const auto listed = [](uintptr_t at, uint8_t original, uint8_t installed, uint64_t* generation) {
+            std::vector<uint8_t> list(kiln::hooks::code_changes(nullptr, 0, nullptr));
+            if (kiln::hooks::code_changes(list.data(), list.size(), generation) != list.size()) return false;
+            const auto u32 = [&](size_t k) {
+                return uint32_t(list[k]) | uint32_t(list[k + 1]) << 8 | uint32_t(list[k + 2]) << 16 | uint32_t(list[k + 3]) << 24;
+            };
+            for (size_t k = 0; k + 8 <= list.size();) {
+                const uint32_t rva = u32(k), n = u32(k + 4);
+                if (rva == at - kiln::g_image.base && n == 1 && list[k + 8] == original && list[k + 9] == installed) return true;
+                k += 8 + 2 * size_t{n};
+            }
+            return false;
+        };
+        snapshot_file(reinterpret_cast<void*>(a + 16));  // the file's bytes there: the ones the code has now
+        KilnHandle q = 0;
+        check(I->patch_code(5, a + 4, &x, 1, &q) == KILN_ERR_UNAVAILABLE && !q && same_as(a, a_file),
+              "v2 patch_code over protected code: KILN_ERR_UNAVAILABLE, nothing written");
+        const uint64_t g0 = kiln::hooks::code_changes_generation();
+        uint64_t lg = 0;
+        check(I->patch_code(6, a + 16, &flipped, 1, &q) == KILN_OK && q &&
+                  *reinterpret_cast<const uint8_t*>(a + 16) == flipped && state_of(a + 16, 1) == KILN_CODE_MANAGED,
+              "v2 patch_code beside it: written, and code_state reads it MANAGED (Kiln's own)");
+        const uint64_t g1 = kiln::hooks::code_changes_generation();
+        check(g1 != g0 && listed(a + 16, after, flipped, &lg) && lg == g1,
+              "...the code-change generation moved, and the list hosted ShroudForge reads holds it (rva, file byte, "
+              "installed byte) with that generation");
+        const uint64_t g_observed = kiln::hooks::code_changes_generation();
+        state_of(a, 16);
+        state_of(a + 16, 1);
+        check(kiln::hooks::code_changes_generation() == g_observed,
+              "...code_state observations do not move it (only a recorded change does)");
+        check(I->unpatch_code(q) == KILN_OK && *reinterpret_cast<const uint8_t*>(a + 16) == after &&
+                  kiln::hooks::code_changes_generation() != g1 && !listed(a + 16, after, flipped, nullptr),
+              "v2 unpatch_code: the byte goes back, the generation moves and the list no longer holds it");
+        check(I->unpatch_code(q) == KILN_ERR_NOT_FOUND, "...a second unpatch_code: KILN_ERR_NOT_FOUND");
+        check(I->patch_code(0, a + 16, &flipped, 1, &q) == KILN_ERR_INVALID_ARGUMENT &&
+                  I->patch_code(6, a + 16, &flipped, 1, nullptr) == KILN_ERR_INVALID_ARGUMENT &&
+                  *reinterpret_cast<const uint8_t*>(a + 16) == after,
+              "v2 patch_code without an owner or a handle out: KILN_ERR_INVALID_ARGUMENT, nothing written");
+    }
 
     // A mod retrying a refused hook every tick does not flood kiln.log: per requesting owner and protected range, the
     // 1st, 2nd, 4th, 8th, ... refusal is logged.

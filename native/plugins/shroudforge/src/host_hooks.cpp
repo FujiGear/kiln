@@ -10,8 +10,14 @@
 //                     reproduces what the runtime's own trampoline did: call the runtime's callback with the registers
 //                     of the hook's kind, then run the displaced instruction(s) (Kiln relocates them).
 //   remove_hook       revoke. Per-hook state is never freed (a thread may still be inside the handler).
+//   code_changes_generation, code_changes (since dev.32.19)
+//                     Kiln's own changes to the game's code, from kiln-core's original-code table (v3): the runtime
+//                     reads them as the exe file's bytes where they hold exactly, so Kiln's detours, mid hooks and guards
+//                     no longer make its original-code checks (runtime.world.entity.spawn's contract) refuse.
 //
 // Hot-path rule: the handlers below take no locks and allocate nothing.
+#include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -20,6 +26,7 @@
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_hooks.h"
+#include "../../compat/original_code_service.h"
 #include "kfc_host.h"
 #include "sf_internal.h"
 
@@ -114,7 +121,35 @@ void __cdecl remove_hook(uint64_t handle) {
     if (g_hooks && handle) g_hooks->revoke(handle);
 }
 
-KfcHost g_table = {sizeof(KfcHost), kHostVersion, &find_signature, &install_hook, &remove_hook, nullptr, nullptr};
+// Kiln's own code changes (kfc_host.h), forwarded to kiln-core's original-code table
+std::atomic<const kiln::compat::OriginalCodeApi*> g_code{nullptr};
+
+uint64_t __cdecl code_changes_generation() {
+    const auto* code = g_code.load(std::memory_order_acquire);
+    return code ? code->code_changes_generation() : 0;
+}
+
+size_t __cdecl code_changes(uint8_t* out, size_t capacity, uint64_t* generation) {
+    const auto* code = g_code.load(std::memory_order_acquire);
+    if (!code) {
+        if (generation) *generation = 0;
+        return 0;
+    }
+    return code->code_changes(out, capacity, generation);
+}
+
+KfcHost g_table = {sizeof(KfcHost), kHostVersion, &find_signature, &install_hook, &remove_hook, nullptr, nullptr,
+                   nullptr, nullptr};
+
+const kiln::compat::OriginalCodeApi* original_code(const KilnApi* api) {
+    if (!api || !api->service) return nullptr;
+    const auto* code = static_cast<const kiln::compat::OriginalCodeApi*>(api->service(
+        KilnStr{kiln::compat::kOriginalCodeService, std::strlen(kiln::compat::kOriginalCodeService)}, 3));
+    return code && code->header.size >= offsetof(kiln::compat::OriginalCodeApi, code_changes) + sizeof(code->code_changes) &&
+                   code->code_changes_generation && code->code_changes
+               ? code
+               : nullptr;
+}
 
 }  // namespace
 
@@ -124,6 +159,11 @@ const KfcHost* host_table(const KilnApi* api, KilnOwner owner) {
     g_hooks = hooks;
     g_owner = owner;
     host_voxels_attach(api, owner, &g_table);  // ShroudForge's voxel writes through kiln.build (host_voxels.cpp)
+    // Kiln's own code changes: both members or neither (an older kiln-core: the runtime judges every change as before)
+    const auto* code = original_code(api);
+    g_code.store(code, std::memory_order_release);
+    g_table.code_changes_generation = code ? &code_changes_generation : nullptr;
+    g_table.code_changes = code ? &code_changes : nullptr;
     return &g_table;
 }
 
