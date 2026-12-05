@@ -173,17 +173,48 @@ fn write_refused(e: Error) -> Error {
     if e.code == ErrorCode::NotFound { Error { code: ErrorCode::Permission, ..e } } else { e }
 }
 
+/// 550 is often just "Unavailable" (or localized). For ambiguous 450/501/553 replies,
+/// require a missing path, not an unsupported command, a busy file or a refused transfer.
+fn path_reply_code(code: u16, text: &str, otherwise: ErrorCode) -> ErrorCode {
+    let lower = text.to_ascii_lowercase();
+    let has = |phrases: &[&str]| phrases.iter().any(|p| lower.contains(p));
+    if has(&["denied", "forbidden", "not permitted", "not allowed", "not authorized", "not authorised", "insufficient privilege", "no access", "permission"]) {
+        return if code == 550 { ErrorCode::Permission } else { otherwise };
+    }
+    // A missing command/option or certificate is not a missing file, even on a path command.
+    let missing_subject = ["command", "parameter", "argument", "option", "certificate"].iter().any(|subject| {
+        lower.match_indices(subject).any(|(i, word)| {
+            let rest = &lower[i + word.len()..];
+            lower[..i].ends_with("no such ") || [" not found", " was not found", " doesn't exist", " does not exist"].iter().any(|s| rest.starts_with(s))
+        })
+    });
+    if missing_subject || has(&["unknown command", "invalid parameter", "invalid argument"])
+        || lower.split_ascii_whitespace().any(|w| matches!(w.trim_matches([':', '.', ',']), "syntax" | "tls" | "ssl" | "ssl/tls")) {
+        return otherwise;
+    }
+    if code == 550 || has(&["no such file", "no such directory", "no such folder", "no such path", "not found", "does not exist", "doesn't exist", "cannot find"]) {
+        ErrorCode::NotFound
+    } else {
+        otherwise
+    }
+}
+
 /// An FTP reply as an error, with the code the session's retries understand.
 fn reply_error(what: &str, code: u16, text: &str) -> Error {
-    let e = match code {
+    let cmd = what.split_whitespace().next().unwrap_or("");
+    let mut e = match code {
         421 | 425 | 426 => ErrorCode::Network,
         450 | 451 => ErrorCode::Busy,
         530 | 532 => ErrorCode::AuthFailed,
-        550 if text.to_ascii_lowercase().contains("permission") || text.to_ascii_lowercase().contains("denied") => ErrorCode::Permission,
-        550 => ErrorCode::NotFound,
         553 => ErrorCode::Permission,
         _ => ErrorCode::Io,
     };
+    if matches!(code, 450 | 501 | 550 | 553) && matches!(cmd, "MLSD" | "LIST" | "NLST" | "CWD" | "SIZE" | "MDTM" | "RETR" | "MLST") {
+        e = path_reply_code(code, text, e);
+    } else if code == 550 && matches!(cmd, "RNFR" | "RNTO" | "DELE" | "RMD" | "MKD" | "STOR" | "APPE") {
+        let lower = text.to_ascii_lowercase();
+        e = if lower.contains("permission") || lower.contains("denied") { ErrorCode::Permission } else { ErrorCode::NotFound };
+    }
     let text = text.lines().next().unwrap_or("").trim();
     Error::new(e, format!("{what}: the server answered {code} {text}"))
 }
@@ -415,7 +446,9 @@ impl Ftp {
         if let Err(e) = r {
             return Err(net_error("reading a listing", e));
         }
-        self.close_data(data, false, "the listing")?;
+        if let Err(e) = self.close_data(data, false, cmd) {
+            return if e.code == ErrorCode::NotFound { Ok(None) } else { Err(e) };
+        }
         Ok(Some(String::from_utf8_lossy(&raw).into_owned()))
     }
 
@@ -423,8 +456,10 @@ impl Ftp {
         let (code, text) = self.cmd(&format!("CWD {abs}"))?;
         match code {
             250 | 200 => Ok(true),
-            550 => Ok(false),
-            _ => Err(reply_error("CWD", code, &text)),
+            _ => {
+                let e = reply_error("CWD", code, &text);
+                if e.code == ErrorCode::NotFound { Ok(false) } else { Err(e) }
+            },
         }
     }
 
@@ -447,7 +482,7 @@ impl Ftp {
                 Err(e) => return Err(e),
             }
         }
-        Ok(Some(self.read_listing(&format!("LIST {abs}"))?.map(|t| parse_list(&t, now)).unwrap_or_default()))
+        Ok(self.read_listing(&format!("LIST {abs}"))?.map(|t| parse_list(&t, now)))
     }
 
     /// What the folder above lists for `p` (the Unix listing: a link is a link, never what it points to).
@@ -480,7 +515,7 @@ impl Transport for Ftp {
             // some servers' MLSD gives a link the type of what it points to: the Unix listing (ls -l, which never
             // follows a link) says which folders are links, and those are never entered
             if entries.iter().any(|e| e.kind == Kind::Dir) {
-                let unix = self.list_unix(&abs)?.unwrap_or_default();
+                let Some(unix) = self.list_unix(&abs)? else { return Ok(None) };
                 for e in entries.iter_mut().filter(|e| e.kind == Kind::Dir) {
                     if unix.iter().any(|u| u.name == e.name && u.kind == Kind::Link) {
                         e.kind = Kind::Link;
@@ -499,8 +534,10 @@ impl Transport for Ftp {
             let (code, text) = self.cmd(&format!("MLST {abs}"))?;
             let e = match code {
                 250 => text.lines().skip(1).find_map(|l| parse_mlsd(l.trim_start())).map(|e| Entry { name, ..e }),
-                550 | 501 => None,
-                _ => return Err(reply_error("MLST", code, &text)),
+                _ => {
+                    let e = reply_error("MLST", code, &text);
+                    if e.code == ErrorCode::NotFound { None } else { return Err(e) }
+                },
             };
             // a folder by MLST may be a link (see list): the Unix listing of the folder above says
             if let Some(d) = &e
@@ -530,15 +567,22 @@ impl Transport for Ftp {
                 let mtime = if self.feat.mdtm {
                     match self.cmd(&format!("MDTM {abs}"))? {
                         (213, t) => parse_time14(t.trim()),
-                        _ => None,
+                        // Some servers advertise MDTM but do not implement it for reads.
+                        (500 | 502 | 504, _) => None,
+                        (code, text) => {
+                            let e = reply_error("MDTM", code, &text);
+                            return if e.code == ErrorCode::NotFound { Ok(None) } else { Err(e) };
+                        }
                     }
                 } else {
                     None
                 };
                 Ok(Some(Entry { name, kind: Kind::File, size, mtime }))
             }
-            550 => Ok(None),
-            _ => Err(reply_error("SIZE", code, &text)),
+            _ => {
+                let e = reply_error("SIZE", code, &text);
+                if e.code == ErrorCode::NotFound { Ok(None) } else { Err(e) }
+            },
         }
     }
 
@@ -549,7 +593,7 @@ impl Transport for Ftp {
         }
         let mut data = self.open_data(&format!("RETR {abs}"))?;
         let n = std::io::copy(&mut data, to).map_err(|e| net_error(&format!("reading {p}"), e))?;
-        self.close_data(data, false, &format!("reading {p}"))?;
+        self.close_data(data, false, &format!("RETR {abs}"))?;
         Ok(n)
     }
 
@@ -565,7 +609,7 @@ impl Transport for Ftp {
         };
         let mut data = self.open_data(&cmd).map_err(write_refused)?;
         let n = std::io::copy(from, &mut data).map_err(|e| net_error(&format!("writing {p}"), e))?;
-        self.close_data(data, true, &format!("writing {p}"))?;
+        self.close_data(data, true, &cmd)?;
         Ok(n)
     }
 
@@ -575,7 +619,7 @@ impl Transport for Ftp {
         match code {
             257 | 250 => Ok(()),
             550 | 521 if self.dir_exists(&abs)? => Err(Error::new(ErrorCode::AlreadyExists, format!("{p} exists"))),
-            _ => Err(write_refused(reply_error(&format!("creating {p}"), code, &text))),
+            _ => Err(write_refused(reply_error(&format!("MKD {abs}"), code, &text))),
         }
     }
 
@@ -866,12 +910,52 @@ mod tests {
     }
 
     #[test]
+    fn path_reply_codes_require_missing_path_text_except_for_550() {
+        for cmd in ["MLSD", "LIST", "NLST", "CWD", "SIZE", "RETR", "MLST", "MDTM"] {
+            for text in ["", "Unavailable", "Failed to change directory.", "Fichier introuvable", "CWD failed. \"/mods\": directory not found."] {
+                assert_eq!(reply_error(cmd, 550, text).code, ErrorCode::NotFound, "{cmd}: {text}");
+            }
+            for code in [501, 450, 553] {
+                for text in ["No such directory.", "File NOT FOUND", "Directory doesn't exist", "CANNOT FIND the path", "Directory does not exist", "MLSD command failed: No such directory"] {
+                    assert_eq!(reply_error(cmd, code, text).code, ErrorCode::NotFound, "{cmd}: {code} {text}");
+                }
+            }
+            for (code, text, want) in [
+                (501, "Syntax error", ErrorCode::Io),
+                (501, "No such option", ErrorCode::Io),
+                (501, "Command not found", ErrorCode::Io),
+                (550, "Operation not permitted", ErrorCode::Permission),
+                (550, "Access is forbidden", ErrorCode::Permission),
+                (550, "No access", ErrorCode::Permission),
+                (550, "Access error\n Win32 error: Access is denied.\nEnd", ErrorCode::Permission),
+                (550, "TLS required", ErrorCode::Io),
+                (550, "SSL certificate was not found", ErrorCode::Io),
+                (501, "Option not found", ErrorCode::Io),
+                (550, "Permission denied", ErrorCode::Permission),
+                (501, "Permission denied: cannot find path", ErrorCode::Io),
+                (450, "File busy", ErrorCode::Busy),
+                (553, "Forbidden filename", ErrorCode::Permission),
+                (530, "Path not found", ErrorCode::AuthFailed), (532, "Path not found", ErrorCode::AuthFailed),
+                (421, "Not found", ErrorCode::Network), (425, "Not found", ErrorCode::Network), (426, "Not found", ErrorCode::Network),
+            ] {
+                assert_eq!(reply_error(cmd, code, text).code, want, "{cmd}: {code} {text}");
+            }
+        }
+        // A missing-path phrase on a non-read command must not change its error or retries.
+        for cmd in ["STOR", "APPE", "MKD", "DELE", "RNFR", "RNTO", "REST", "TYPE", "PASV"] {
+            assert_eq!(reply_error(cmd, 450, "No such path").code, ErrorCode::Busy, "{cmd}");
+            assert_eq!(reply_error(cmd, 501, "No such command").code, ErrorCode::Io, "{cmd}");
+            assert_eq!(reply_error(cmd, 553, "Path not found").code, ErrorCode::Permission, "{cmd}");
+        }
+    }
+
+    #[test]
     fn reply_codes_map_to_what_the_session_retries() {
         assert_eq!(reply_error("x", 421, "closing").code, ErrorCode::Network);
         assert_eq!(reply_error("x", 450, "busy").code, ErrorCode::Busy);
         assert_eq!(reply_error("x", 530, "Login incorrect.").code, ErrorCode::AuthFailed);
-        assert_eq!(reply_error("x", 550, "No such file").code, ErrorCode::NotFound);
-        assert_eq!(reply_error("x", 550, "Permission denied.").code, ErrorCode::Permission);
+        assert_eq!(reply_error("RNFR", 550, "No such file").code, ErrorCode::NotFound);
+        assert_eq!(reply_error("RNFR", 550, "Permission denied.").code, ErrorCode::Permission);
         assert_eq!(reply_error("x", 553, "Could not create file.").code, ErrorCode::Permission);
         // a refused write is Permission however the host words it (the callers fall back on it or name the file)
         assert_eq!(write_refused(reply_error("STOR", 550, "Forbidden filename")).code, ErrorCode::Permission);

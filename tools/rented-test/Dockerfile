@@ -8,6 +8,7 @@ RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 
     && useradd -m -s /bin/bash kiln && echo 'kiln:kiln-test-pass' | chpasswd \
     && mkdir -p /home/kiln/game /home/kiln/.ssh /run/sshd /var/run/vsftpd/empty \
     && echo '{"name":"rented test"}' > /home/kiln/game/enshrouded_server.json \
+    && touch /home/kiln/game/enshrouded_server.exe \
     && chown -R kiln:kiln /home/kiln && chmod 700 /home/kiln/.ssh \
     && openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=kiln-rented-test" -keyout /etc/ssl/private/vsftpd.key -out /etc/ssl/certs/vsftpd.pem 2>/dev/null \
     && ssh-keygen -A >/dev/null

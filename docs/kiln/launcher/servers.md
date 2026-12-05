@@ -415,7 +415,9 @@ player types another), user name, password (SFTP: or an OpenSSH key file and its
 host's file manager shows it (`/` when the login starts there, an absolute path, or one relative to the login's folder).
 Optional: the host panel's address (shown as a button) and a speed limit in KiB/s. Plain FTP needs the player's
 "I understand" (the password and files travel unencrypted). Link tries the connection first and says when the folder
-has no `enshrouded_server.exe` (Link anyway). The record: `<data>/servers/<id>.json` (runner `rented`, no folder) and
+shows neither `enshrouded_server.exe` nor `enshrouded_server.json` (Link anyway). Reading a linked FTP/FTPS server
+requires the game folder and `enshrouded_server.exe` to be visible; a missing optional mod folder does not stop the read.
+The record: `<data>/servers/<id>.json` (runner `rented`, no folder) and
 `<data>/servers/rented/<id>/connection.json` (`RentedSpec`: host, port, protocol, user, auth kind and key path, dir,
 pin, plainOk, limitKib, panelUrl), never the password.
 
