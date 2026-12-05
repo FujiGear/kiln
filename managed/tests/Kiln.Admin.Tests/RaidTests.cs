@@ -38,7 +38,7 @@ public sealed class RaidTests : AdminTest
     private RaidEngine.RunState Run => Assert.Single(_engine.Active);
 
     [Fact]
-    public void Groups_have_1_to_16_lines_of_1_to_20_and_their_loot_is_game_none_or_labels()
+    public void Groups_have_no_line_or_count_ceiling_and_their_loot_is_game_none_or_labels()
     {
         var g = _groups["Pack"];
         Assert.Equal(5, g.Size);
@@ -49,8 +49,9 @@ public sealed class RaidTests : AdminTest
         Assert.Equal(1, labels.Lines[0].Count);
         Assert.Contains("lines", Assert.Throws<AdminError>(() => GroupSpec.Parse(Obj("""{"name":"G","lines":[]}"""))).Message);
         var seventeen = new JsonArray([.. Enumerable.Range(0, 17).Select(_ => (JsonNode)Obj("""{"what":"w"}"""))]);
-        Assert.Throws<AdminError>(() => GroupSpec.Parse(new JsonObject { ["name"] = "G", ["lines"] = seventeen }));
-        Assert.Contains("line 2: count", Assert.Throws<AdminError>(() => GroupSpec.Parse(Obj("""{"name":"G","lines":[{"what":"w"},{"what":"w","count":21}]}"""))).Message);
+        Assert.Equal(17, GroupSpec.Parse(new JsonObject { ["name"] = "G", ["lines"] = seventeen }).Lines.Count);
+        Assert.Equal(21, GroupLine.Parse(Obj("""{"what":"w","count":21}""")).Count);
+        Assert.Contains("line 2: count", Assert.Throws<AdminError>(() => GroupSpec.Parse(Obj("""{"name":"G","lines":[{"what":"w"},{"what":"w","count":0}]}"""))).Message);
         Assert.Contains("loot", Assert.Throws<AdminError>(() => GroupSpec.Parse(Obj("""{"name":"G","lines":[{"what":"w","loot":"lots"}]}"""))).Message);
     }
 
@@ -62,9 +63,9 @@ public sealed class RaidTests : AdminTest
         Assert.Equal((null, true, 30, true), (r.EveryMinutes, r.OnlyWhenOccupied, r.WarnSeconds, r.Enabled));
         Assert.Throws<AdminError>(() => RaidSpec.Parse(Obj("""{"name":"N","group":"Pack"}""")));
         Assert.Throws<AdminError>(() => RaidSpec.Parse(Obj("""{"name":"N","group":"Pack","zone":"Base","place":"Gate"}""")));
-        Assert.Contains("everyMinutes", Assert.Throws<AdminError>(() => RaidSpec.Parse(Obj("""{"name":"N","group":"Pack","zone":"Base","everyMinutes":14}"""))).Message);
-        Assert.Contains("everyMinutes", Assert.Throws<AdminError>(() => RaidSpec.Parse(Obj("""{"name":"N","group":"Pack","zone":"Base","everyMinutes":1441}"""))).Message);
-        Assert.Contains("warnSeconds", Assert.Throws<AdminError>(() => RaidSpec.Parse(Obj("""{"name":"N","group":"Pack","zone":"Base","warnSeconds":301}"""))).Message);
+        Assert.Equal(1, RaidSpec.Parse(Obj("""{"name":"N","group":"Pack","zone":"Base","everyMinutes":1}""")).EveryMinutes);
+        Assert.Equal(1441, RaidSpec.Parse(Obj("""{"name":"N","group":"Pack","zone":"Base","everyMinutes":1441}""")).EveryMinutes);
+        Assert.Equal(301, RaidSpec.Parse(Obj("""{"name":"N","group":"Pack","zone":"Base","warnSeconds":301}""")).WarnSeconds);
     }
 
     [Fact]
@@ -146,9 +147,9 @@ public sealed class RaidTests : AdminTest
         Assert.Equal(16, _host.Orders.Count);
         Assert.Equal(RaidEngine.Phase.Spawning, run.Phase);
         Pass(5);
-        Assert.Equal(40, _host.Orders.Count);
-        Assert.Equal(CreatureBudget.Cap, _budget.Alive);
-        Assert.Equal(320 - 40, _engine.RunJson(run)["pending"]!.GetValue<int>());
+        Assert.Equal(96, _host.Orders.Count);
+        Assert.Equal(CreatureBudget.Cap - 40 + 96, _budget.Alive);
+        Assert.Equal(320 - 96, _engine.RunJson(run)["pending"]!.GetValue<int>());
     }
 
     [Fact]
@@ -243,11 +244,12 @@ public sealed class RaidTests : AdminTest
         again.RemoveGroup("Pack");
         Assert.Empty(again.GroupsJson());
         for (var i = 0; i < GroupSpec.Max; i++) again.SetGroup(new JsonObject { ["name"] = $"g{i}", ["lines"] = new JsonArray(Obj("""{"what":"w"}""")) });
-        Assert.Contains("32", Assert.Throws<AdminError>(() => again.SetGroup(Obj("""{"name":"more","lines":[{"what":"w"}]}"""))).Message);
+        again.SetGroup(Obj("""{"name":"more","lines":[{"what":"w"}]}"""));
+        Assert.Equal(33, again.Groups.Count());
     }
 
     [Fact]
-    public void A_file_with_more_than_32_groups_loads_the_first_32()
+    public void A_file_with_more_than_32_groups_loads_them_all()
     {
         var items = new JsonArray([.. Enumerable.Range(0, GroupSpec.Max + 3).Select(i => (JsonNode)new JsonObject
         {
@@ -256,8 +258,18 @@ public sealed class RaidTests : AdminTest
         File.WriteAllText(Path.Combine(Dir, "groups.json"), new JsonObject { ["format"] = 1, ["groups"] = items }.ToJsonString());
         var store = new RaidStore(Dir, _engine);
         store.Load(Log);
-        Assert.Equal(GroupSpec.Max, store.Groups.Count());
-        Assert.Null(store.Group($"g{GroupSpec.Max}"));
+        Assert.Equal(35, store.Groups.Count());
+        Assert.NotNull(store.Group($"g{GroupSpec.Max}"));
+    }
+
+    [Fact]
+    public void More_than_64_raids_and_16_running_raids_are_allowed()
+    {
+        for (var i = 0; i < 65; i++)
+            _engine.Put(RaidSpec.Parse(Obj($$"""{"id":"r{{i}}","name":"R","group":"Pack","zone":"Base"}""")));
+        Assert.Equal(65, _engine.Count);
+        for (var i = 0; i < 17; i++) _engine.Launch(null, "Pack", "Pack", "Base", null, 0);
+        Assert.Equal(17, _engine.Active.Count);
     }
 
     [Fact]

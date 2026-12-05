@@ -41,8 +41,7 @@ internal static partial class Ops
             var guidText = req["guid"]?.GetValue<string>() ?? throw new AdminError("guid must be a template GUID");
             if (!Guid.TryParse(guidText, out var guid) || Spawn.Template(guid) is not { } template)
                 throw new AdminError("guid must be a template GUID");
-            var count = req["count"] is null ? 1 : (int)Number(req, "count");
-            if (count < 1 || count > 20) throw new AdminError("count must be 1 to 20");
+            var count = CreatureOrders.Count(req);
             var at = new WorldPosition(Number(req, "x"), Number(req, "y"), Number(req, "z"));
             var spread = req["spread"] is null ? 4 : Number(req, "spread");
             var spawned = await Spawn.Group(template.Name, at, count, spread, new SpawnOptions { Tag = AdminTag });

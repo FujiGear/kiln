@@ -30,26 +30,28 @@ export const CREATURES_ADMIN_TOPICS = ["spawners", "raids"] as const;
 
 // ---------------------------------------------------------------- limits (the server checks the same; Ops.*.cs)
 
+// Numeric ceilings below are the server's Int32 fields/collection counts or the Float64 representation, not policy caps.
+const INT32_MAX = 2 ** 31 - 1;
 export const LIMITS = {
   nameMax: 48,
   noteMax: 256,
   places: 128,
-  spawners: 64,
-  groups: 32,
-  groupLines: 16,
-  raids: 64,
-  count: { min: 1, max: 20 },
-  summonCount: { min: 1, max: 50 },
+  spawners: INT32_MAX,
+  groups: INT32_MAX,
+  groupLines: INT32_MAX,
+  raids: INT32_MAX,
+  count: { min: 1, max: INT32_MAX },
+  summonCount: { min: 1, max: INT32_MAX },
   /** A creature's level: a whole number from 1, with no upper end of Kiln's (since 0.2.0-dev.32.17; the game keeps a
    *  creature at most at its template's Level_Max, Kiln.Admin CreatureOrders.Level). Health and damage are factors
    *  above 0 (1 = the game's), with no ends of Kiln's either: only 0, below and not-a-number mean nothing. */
   level: { min: 1 },
-  respawnSeconds: { min: 10, max: 86_400, default: 300 },
-  radius: { min: 32, max: 512, default: 128 },
-  spread: { min: 0, max: 64, default: 4 },
-  everyMinutes: { min: 15, max: 1440 },
-  warnSeconds: { min: 0, max: 300, default: 30 },
-  aliveInAll: 256,
+  respawnSeconds: { min: 0, max: INT32_MAX, default: 300 },
+  radius: { min: 0, max: Number.MAX_VALUE, default: 128 },
+  spread: { min: 0, max: Number.MAX_VALUE, default: 4 },
+  everyMinutes: { min: 0, max: INT32_MAX },
+  warnSeconds: { min: 0, max: INT32_MAX, default: 30 },
+  aliveInAll: INT32_MAX,
   raidMinutes: 15,
 } as const;
 

@@ -1,5 +1,5 @@
 // /servers/:id/admin/spawn: spawn creatures by template (picked from the creature catalog, the
-// enemies the server has seen, or a GUID), 1 to 20 at a time, next to a player or at coordinates; remove everything
+// enemies the server has seen, or a GUID), any positive Int32 count at a time, next to a player or at coordinates; remove everything
 // spawned from here. The seen types as a table; the spawn form beside it.
 import { useMemo, useState } from "react";
 import { useAdminCall, useAdminQuery, useAdminState, useHasOp } from "../../api/admin";
@@ -12,6 +12,7 @@ import type { EnemiesResult, SpawnResult } from "../types";
 import { CreaturePickerView, useCreatureRows, type CreatureRow } from "../pick/CreaturePicker";
 import { creatureLabel } from "../pick/names";
 import { Stepper } from "../pick/controls";
+import { LIMITS } from "../api/creatures-admin";
 import { Button, Field, Page, PageHeader, Select, SplitPage, Table, TextInput, confirm, toastError, toastOk } from "../ui";
 
 const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -71,7 +72,7 @@ function SpawnPage() {
       if (r.error) return toastError({ message: r.error });
       pos = r.pos!;
     }
-    if (!Number.isInteger(n) || n < 1 || n > 20) return toastError({ message: t("admin.spawn.countRange") });
+    if (!Number.isInteger(n) || n < 1 || n > LIMITS.summonCount.max) return toastError({ message: t("admin.spawners.outOfRange", { field: t("admin.spawn.howMany"), min: 1, max: LIMITS.summonCount.max }) });
     if (!GUID.test(p.guid)) return toastError({ message: t("admin.spawn.notGuid") });
     spawn.mutate({ guid: p.guid, count: n, x: pos.x, y: pos.y, z: pos.z, spread }, {
       onSuccess: (r) => toastOk(r.failed ? t("admin.spawn.spawnedFailed", { spawned: r.spawned, label: p.label, failed: r.failed }) : t("admin.spawn.spawned", { spawned: r.spawned, label: p.label })),
@@ -102,8 +103,8 @@ function SpawnPage() {
               {where === "coords" ? <CoordInputs value={coords} onChange={setCoords} /> : null}
             </Field>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <Field label={t("admin.spawn.howMany")} htmlFor="spawn-n"><Stepper id="spawn-n" label={t("admin.spawn.howMany")} value={count} integer min={1} max={20} onCommit={(v) => setCount(v ?? 1)} /></Field>
-              <Field label={t("admin.spawn.spread")} htmlFor="spawn-s"><Stepper id="spawn-s" label={t("admin.spawn.spread")} value={spread} min={0} max={50} unit={t("admin.pick.unit.metres")} onCommit={(v) => setSpread(v ?? 0)} /></Field>
+              <Field label={t("admin.spawn.howMany")} htmlFor="spawn-n"><Stepper id="spawn-n" label={t("admin.spawn.howMany")} value={count} integer min={1} max={LIMITS.summonCount.max} onCommit={(v) => setCount(v ?? 1)} /></Field>
+              <Field label={t("admin.spawn.spread")} htmlFor="spawn-s"><Stepper id="spawn-s" label={t("admin.spawn.spread")} value={spread} min={0} unit={t("admin.pick.unit.metres")} onCommit={(v) => setSpread(v ?? 0)} /></Field>
             </div>
             <div className="k-row" style={{ justifyContent: "flex-end" }}>
               <Button type="submit" variant="primary" loading={spawn.isPending}>{t("admin.spawn.title")}</Button>

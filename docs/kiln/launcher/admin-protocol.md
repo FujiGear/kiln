@@ -268,21 +268,21 @@ and `content_entry`.
 | | `creature_set` | entity, field (level, faction, scale, xp, speed, damage, home, loot-labels, loot-slots, loot-off, feature-on, feature-off, arsenal, resist:&lt;kind&gt;), value (number, text, true/false, {x,y,z}, [min,max]) |
 | | `creature_ai` | entity, path (component.field), value? (sets) |
 | | `creature_reset` | entity |
-| | `creature_spawn` (async) | what (variant id or template), x, y, z \| place (0.2.0-dev.31.33), count? (1-50), level? (a whole number from 1), health? (above 0), damage? (above 0; kiln.creatures still caps the damage multiplier at ×1000 until 0.2.0-dev.32.18) (0.2.0-dev.31.33; no upper ends of Kiln.Admin's since 0.2.0-dev.32.17) -> {what, entities, level, health, damage}; tag "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's). See "Places, spawners, groups and raids" below |
+| | `creature_spawn` (async) | what (variant id or template), x, y, z \| place (0.2.0-dev.31.33), count? (a whole number from 1), level? (a whole number from 1), health? (above 0), damage? (above 0; kiln.creatures still caps the damage multiplier at ×1000 until 0.2.0-dev.32.18) (0.2.0-dev.31.33; no upper ends of Kiln.Admin's since 0.2.0-dev.32.17) -> {what, entities, level, health, damage}; tag "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's). See "Places, spawners, groups and raids" below |
 | | `creature_variants` | - |
 | | `creature_command` | entity, action (attack, guard, stopguard, stay, heal, moveto), target? \| x, y, z |
 | places (Ops.Places.cs, 0.2.0-dev.31.33; always) | `places_list` | - -> [{name, pos, note}] |
 | | `places_set` | name, x, y, z, note? (adds, or replaces the place of that name) -> the list |
 | | `places_remove` | name (refused while a spawner or raid uses it) -> the list |
 | spawners (Ops.Spawners.cs, 0.2.0-dev.31.33) | `spawners_list` | - -> [{id, name, what, place, x?, y?, z?, count, level, health, damage, respawnSeconds, radius, spread, enabled, pos, status: {id, alive, active, nextRespawnAt, error}}] |
-| | `spawners_set` | id?, name, what, place? \| x, y, z, count (1-20), level?, health?, damage? (as `creature_spawn`), respawnSeconds (10-86400, 300), radius (32-512, 128), spread? (0-64, 4), enabled (true) -> the list |
+| | `spawners_set` | id?, name, what, place? \| x, y, z, count (a whole number from 1), level?, health?, damage? (as `creature_spawn`), respawnSeconds (nonnegative, 300), radius (nonnegative, 128), spread? (nonnegative, 4), enabled (true) -> the list |
 | | `spawners_remove` | id -> the list |
 | | `spawners_reset` | id? (none: every spawner) -> the list |
 | groups, raids (Ops.Raids.cs, 0.2.0-dev.31.33) | `groups_list` | - -> [{name, lines: [{what, count, level, health, damage, loot}], size}] |
-| | `groups_set` | name, lines (1-16): [{what, count (1-20), level?, health?, damage? (as `creature_spawn`), loot?: "game" \| "none" \| a loot label collection's GUID}] -> the list |
+| | `groups_set` | name, lines (1-16): [{what, count (a whole number from 1), level?, health?, damage? (as `creature_spawn`), loot?: "game" \| "none" \| a loot label collection's GUID}] -> the list |
 | | `groups_remove` | name (refused while a raid uses it) -> the list |
 | | `raids_list` | - -> {raids: [{id, name, group, zone, place, everyMinutes, onlyWhenOccupied, warnSeconds, enabled, nextAt, waiting, running}], active: [run], recent: [run]} |
-| | `raids_set` | id?, name, group, zone \| place, everyMinutes? (15-1440; none: no schedule), onlyWhenOccupied (true), warnSeconds (0-300, 30), enabled (true) -> as raids_list; a raid on a calm zone is kept, with `warning` in the answer (its creatures leave the players inside alone) |
+| | `raids_set` | id?, name, group, zone \| place, everyMinutes? (nonnegative; none: no schedule), onlyWhenOccupied (true), warnSeconds (nonnegative, 30), enabled (true) -> as raids_list; a raid on a calm zone is kept, with `warning` in the answer (its creatures leave the players inside alone) |
 | | `raids_remove` | id (a running raid ends) -> as raids_list |
 | | `raid_launch` | id, warnSeconds? \| group, zone \| place, name?, warnSeconds? (0) -> the run |
 | | `raid_stop` | id? (a run id or a raid id; none: every running raid) -> as raids_list |
@@ -388,7 +388,7 @@ Kilnwarden only: the Kiln Launcher does not show these; its `@kiln/admin-ui` pag
 `AdminSpawnersPage` and `AdminRaidsPage`, and `launcher/src/admin/api/creatures-admin.ts` has the typed calls.
 - **Files.** `kiln/data/kiln-admin/places.json`, `spawners.json`, `groups.json`, `raids.json`: `{"format": 1, "<kind>":
   [...]}`, written atomically at every change. Each change logs one `kiln-admin:` line. Names are 1 to 48 characters;
-  at most 128 places, 64 spawners, 32 groups (16 lines each), 64 raids. Every write op answers the new list.
+  at most 128 places; no Kiln-side count limit on spawners, groups, group lines or raids. Every write op answers the new list.
 - **Spawners.** Once a second Kiln.Admin looks at the players in game. A spawner is *active* while one is within its
   radius: it spawns its missing creatures, and a dead one comes back `respawnSeconds` after it died (only while active;
   a delay that ends while nobody is near waits for the next player). Two minutes after the last player went further
@@ -401,13 +401,13 @@ Kilnwarden only: the Kiln Launcher does not show these; its `@kiln/admin-ui` pag
   raid waits until a player is inside. `warnSeconds` broadcasts a warning to everyone first. Its creatures spawn within
   8 m of the target's centre and are sent at the nearest player inside or within 48 m of it (the game's threat event,
   again every 10 s). It ends when they are all dead, after 15 minutes (the rest is taken away), on `raid_stop`, or
-  when its raid is removed. One run per saved raid at a time, 16 runs at most.
+  when its raid is removed. One run per saved raid at a time; no Kiln-side limit on concurrent runs.
   A run: `{run, raid, name, group, target, pos, phase: warning|spawning|fighting|over, startsAt, endsAt, alive, pending,
   total, killed, failed, error, endReason, endedAt}` (times in Unix milliseconds).
-- **Budget.** Spawners and raids together keep at most 256 creatures up and spawn at most 16 a second. Their creatures
+- **Budget.** Spawners and raids spawn at most 16 a second, without refusing the rest or limiting how many stay alive. Their creatures
   are Transient (never written to the save) and go when Kiln.Admin unloads (a reload leaves none behind).
 - **Level, health, damage** (spawners, group lines, `creature_spawn`). Level and damage (and a line's loot) go into a
-  private creature variant Kiln.Admin registers for each distinct setting (at most 256 a session). Health, which the
+  private creature variant Kiln.Admin registers for each distinct setting (no Kiln-side session quota). Health, which the
   game derives and does not let anyone write, is a factor on the damage of every hit the creature takes: health ×2 takes
   half of each hit (the fraction carries to the next hit), ×0.5 twice as much. It applies in Kiln.Combat's
   `EntityHurtEvent`, after the game's armour, susceptibilities, block and crit, so weapons, spells, weak spots, AI
@@ -429,7 +429,7 @@ Kilnwarden only: the Kiln Launcher does not show these; its `@kiln/admin-ui` pag
   op writes `config.json`), it is read when Kiln.Admin loads, and when on it is logged as a warning.
 - **Unreadable files.** A file Kiln.Admin cannot read (broken JSON, another `format`) is moved aside to
   `<file>.unreadable-<UTC time>` with a warning, and Kiln.Admin starts without it; the next change writes a new file.
-  Entries over a limit (128 places, 32 groups, 64 spawners or raids) are skipped at load with a warning.
+  Places over the 128-place limit are skipped at load with a warning; spawners, groups and raids have no count quota.
 
 ### Teams, PvP, bases and protected objects (0.2.0-dev.31.33)
 
@@ -470,7 +470,7 @@ docs/re/admin-protect.md 4).
   read is skipped after the file as it was is copied aside (`zones.json.unreadable-<UTC time>`; a file that is not JSON is
   moved aside), so the next change loses nothing. Written atomically at every change; each change logs
   one `kiln-admin:` line; an unreadable file is moved aside as for the creature files. Names are 1 to 48 characters; at
-  most 32 teams of 64 members, 256 protected objects. Bases with an owner or protection have no Kiln cap (since
+  most 64 members per team. Trusted admin team counts, protected-object counts and remembered founders have no Kiln-side quota; the player-facing `/team create` guard still allows at most 32 teams. Bases with an owner or protection have no Kiln cap (since
   0.2.0-dev.32.17; before: 256).
 - **Teams.** A player (SteamID64) is in one team at most: `teams_set` refuses a member of another team, `teams_member
   add` moves them. When a team's last leader leaves, its longest member leads; a team that had no leader (run from the

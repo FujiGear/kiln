@@ -156,8 +156,7 @@ internal static partial class Ops
             var place = CreatureDataFile.OptString(req, "place");
             var at = place is null ? new WorldPosition(Number(req, "x"), Number(req, "y"), Number(req, "z"))
                 : Places?.Get(place)?.Position ?? throw new AdminError($"no place named '{place}'");
-            var count = req["count"] is null ? 1 : (int)Number(req, "count");
-            if (count is < 1 or > 50) throw new AdminError("count: 1 to 50");
+            var count = CreatureOrders.Count(req);
             var level = CreatureOrders.Level(req);
             var health = CreatureOrders.Health(req);
             var damage = CreatureOrders.Damage(req);
@@ -369,6 +368,7 @@ internal sealed class HealthFactors
 /// the world's hits are untouched. The handler is Kiln.Admin's, so the factors end when it unloads.</para></summary>
 internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : ICreatureHost
 {
+    [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int PrivateVariantsMax = 256;
     private readonly Dictionary<string, string> _variants = new(StringComparer.OrdinalIgnoreCase);
     private readonly Random _rng = new();
@@ -518,8 +518,6 @@ internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : I
         if (o.Level is null && o.Damage is null && o.Loot == "game") return null;
         var key = $"{o.What}|{o.Level}|{o.Damage:R}|{o.Loot}";
         if (_variants.TryGetValue(key, out var id)) return id;
-        if (_variants.Count >= PrivateVariantsMax)
-            throw new AdminError($"more than {PrivateVariantsMax} different level, damage and loot settings this session: reuse some, or reload Kiln.Admin");
         id = "kiln-admin-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key.ToLowerInvariant())))[..12];
         var lootOff = o.Loot == "none" ? true : (bool?)null;
         Guid? labels = Guid.TryParse(o.Loot, out var g) ? g : null;

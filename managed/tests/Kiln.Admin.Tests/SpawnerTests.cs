@@ -135,7 +135,7 @@ public sealed class SpawnerTests : AdminTest
     }
 
     [Fact]
-    public void At_most_16_spawn_per_pass_and_256_are_alive_in_all()
+    public void Spawns_are_paced_but_more_than_256_can_stay_alive()
     {
         for (var i = 0; i < 14; i++)
             _engine.Put(Spec($$"""{"id":"s{{i}}","name":"S{{i}}","what":"Enemy_Wolf","x":0,"y":0,"z":0,"count":20,"radius":100}"""));
@@ -143,22 +143,23 @@ public sealed class SpawnerTests : AdminTest
         Pass();
         Assert.Equal(CreatureBudget.PerPass, _host.Orders.Count);
         Pass(40);
-        Assert.Equal(CreatureBudget.Cap, _host.Orders.Count);
-        Assert.Equal(CreatureBudget.Cap, _engine.Alive);
-        Assert.Equal(CreatureBudget.Cap, _budget.Alive);
+        Assert.Equal(280, _host.Orders.Count);
+        Assert.Equal(280, _engine.Alive);
+        Assert.Equal(280, _budget.Alive);
         _host.Kill(_engine.Creatures("s0")[0]);
         Pass();
-        // the dead one waits for its delay; a slot that never had a creature takes the freed place
-        Assert.Equal(CreatureBudget.Cap, _budget.Alive);
-        Assert.Equal(CreatureBudget.Cap + 1, _host.Orders.Count);
+        // The dead one waits for its delay; every other slot was already filled.
+        Assert.Equal(279, _budget.Alive);
+        Assert.Equal(280, _host.Orders.Count);
     }
 
     [Fact]
-    public void At_most_64_spawners()
+    public void More_than_64_spawners_are_kept()
     {
         for (var i = 0; i < SpawnerSpec.Max; i++)
             _engine.Put(Spec($$"""{"id":"s{{i}}","name":"S","what":"w","x":0,"y":0,"z":0}"""));
-        Assert.Contains("64", Assert.Throws<AdminError>(() => _engine.Put(Spec("""{"id":"one-more","name":"S","what":"w","x":0,"y":0,"z":0}"""))).Message);
+        _engine.Put(Spec("""{"id":"one-more","name":"S","what":"w","x":0,"y":0,"z":0}"""));
+        Assert.Equal(65, _engine.Specs.Count());
         _engine.Put(Spec("""{"id":"s3","name":"renamed","what":"w","x":0,"y":0,"z":0}"""));  // an edit is fine
     }
 
@@ -266,14 +267,17 @@ public sealed class SpawnerTests : AdminTest
         Assert.Null(Spec("""{"name":"W","what":"w","x":1,"y":2,"z":3,"health":1,"damage":1}""").Health);
         foreach (var (field, bad) in new[]
         {
-            ("count", "0"), ("count", "21"), ("count", "1.5"), ("level", "0"), ("level", "1.5"), ("level", "3e9"), ("health", "0"),
-            ("health", "-2"), ("damage", "0"), ("damage", "-1"), ("damage", "1e39"), ("respawnSeconds", "9"), ("respawnSeconds", "86401"), ("radius", "31"),
-            ("radius", "513"), ("spread", "-1"), ("enabled", "1"), ("id", "\"Bad Id\""),
+            ("count", "0"), ("count", "1.5"), ("level", "0"), ("level", "1.5"), ("level", "3e9"), ("health", "0"),
+            ("health", "-2"), ("damage", "0"), ("damage", "-1"), ("damage", "1e39"), ("respawnSeconds", "-1"), ("radius", "-1"),
+            ("spread", "-1"), ("enabled", "1"), ("id", "\"Bad Id\""),
         })
         {
             var e = Assert.Throws<AdminError>(() => Spec($$"""{"name":"W","what":"w","x":1,"y":2,"z":3,"{{field}}":{{bad}}}"""));
             Assert.Contains(field, e.Message);
         }
+        var large = Spec("""{"name":"W","what":"w","x":1,"y":2,"z":3,"count":21,"respawnSeconds":86401,"radius":513,"spread":65}""");
+        Assert.Equal((21, 86401, 513.0, 65.0), (large.Count, large.RespawnSeconds, large.Radius, large.Spread));
+        Assert.Equal(0, Spec("""{"name":"W","what":"w","x":1,"y":2,"z":3,"respawnSeconds":0,"radius":0}""").RespawnSeconds);
         // no ceiling of Kiln's on strength (0.2.0-dev.32.17): boss tiers far past the old 100 / x10 / x10
         var boss = Spec("""{"name":"W","what":"w","x":1,"y":2,"z":3,"level":250,"health":100,"damage":20}""");
         Assert.Equal((250, 100.0, 20.0), (boss.Level, boss.Health, boss.Damage));

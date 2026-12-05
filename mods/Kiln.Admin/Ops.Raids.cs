@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Enemy group templates and raids (KAP groups_*, raids_*, raid_launch, raid_stop, topic "raids"). A group is a list
 // of lines {what, count, level?, health?, damage?, loot}; a raid sends a group at a target (one of Kiln.Admin's zones
-// by name, or a place), now ("Launch now") or on a schedule (off by default; every 15 min to 24 h, optionally only
-// while a player is inside the target; a warning broadcast 0 to 300 s before). A running raid's creatures go for the
+// by name, or a place), now ("Launch now") or on a schedule (off by default; any nonnegative interval, optionally only
+// while a player is inside the target; a nonnegative warning delay before). A running raid's creatures go for the
 // nearest player in the target (the game's threat event) and the raid ends when they are all dead, or after 15 minutes
 // (whatever is left is taken away). Creatures are Transient and DespawnOnUnload, as the spawners'. The rules live in
 // RaidEngine over ICreatureHost (managed/tests/Kiln.Admin.Tests/RaidTests.cs).
@@ -11,12 +11,13 @@ using System.Text.RegularExpressions;
 
 namespace Kiln.Admin;
 
-/// <summary>One line of a group: <c>{what, count 1-20, level?, health?, damage?, loot: "game" | "none" | labels}</c>.</summary>
+/// <summary>One line of a group: <c>{what, count from 1, level?, health?, damage?, loot: "game" | "none" | labels}</c>.</summary>
 internal sealed record GroupLine(string What, int Count, int? Level, double? Health, double? Damage, string Loot)
 {
+    [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int CountMax = 20;
 
-    public static GroupLine Parse(JsonObject o) => new(CreatureOrders.What(o), CreatureDataFile.Int(o, "count", 1, CountMax, 1),
+    public static GroupLine Parse(JsonObject o) => new(CreatureOrders.What(o), CreatureDataFile.Int(o, "count", 1, int.MaxValue, 1),
         CreatureOrders.Level(o), CreatureOrders.Health(o),
         CreatureOrders.Damage(o), CreatureOrders.Loot(o));
 
@@ -26,17 +27,19 @@ internal sealed record GroupLine(string What, int Count, int? Level, double? Hea
     };
 }
 
-/// <summary>A named group template (up to 16 lines).</summary>
+/// <summary>A named group template (one or more lines).</summary>
 internal sealed record GroupSpec(string Name, IReadOnlyList<GroupLine> Lines)
 {
+    [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int Max = 32;
+    [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int LinesMax = 16;
     public int Size => Lines.Sum(l => l.Count);
 
     public static GroupSpec Parse(JsonObject o)
     {
         var name = CreatureDataFile.Name(CreatureDataFile.OptString(o, "name"));
-        if (o["lines"] is not JsonArray a || a.Count is < 1 or > LinesMax) throw new AdminError($"lines: 1 to {LinesMax}");
+        if (o["lines"] is not JsonArray a || a.Count < 1) throw new AdminError("lines: at least 1");
         var lines = new List<GroupLine>();
         foreach (var n in a)
         {
@@ -59,7 +62,9 @@ internal sealed record GroupSpec(string Name, IReadOnlyList<GroupLine> Lines)
 /// <summary>A raid as kept and as <c>raids_set</c> takes it.</summary>
 internal sealed partial record RaidSpec
 {
+    [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int Max = 64;
+    [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int EveryMin = 15, EveryMax = 1440, WarnMax = 300;
     public required string Id { get; init; }
     public required string Name { get; init; }
@@ -90,9 +95,9 @@ internal sealed partial record RaidSpec
             Group = CreatureDataFile.Name(CreatureDataFile.OptString(o, "group"), "group"),
             Zone = zone,
             Place = place,
-            EveryMinutes = CreatureDataFile.OptInt(o, "everyMinutes", EveryMin, EveryMax),
+            EveryMinutes = CreatureDataFile.OptInt(o, "everyMinutes", 0, int.MaxValue),
             OnlyWhenOccupied = CreatureDataFile.Bool(o, "onlyWhenOccupied", true),
-            WarnSeconds = CreatureDataFile.Int(o, "warnSeconds", 0, WarnMax, 30),
+            WarnSeconds = CreatureDataFile.Int(o, "warnSeconds", 0, int.MaxValue, 30),
             Enabled = CreatureDataFile.Bool(o, "enabled", true),
         };
     }
@@ -131,6 +136,7 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
     /// <summary>A creature is sent at its nearest player again this often (the player may have moved, or died).</summary>
     public const long RetargetMs = 10_000;
     public const int RecentMax = 10;
+    [Obsolete("Former Kiln-side limit, no longer enforced.")]
     public const int ActiveMax = 16;
     public const string TagPrefix = "kiln-admin:raid:";
 
@@ -180,7 +186,6 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
     {
         if (!_raids.ContainsKey(spec.Id))
         {
-            if (_raids.Count >= RaidSpec.Max) throw new AdminError($"at most {RaidSpec.Max} raids");
             _order.Add(spec.Id);
         }
         var old = _raids.GetValueOrDefault(spec.Id);
@@ -207,7 +212,6 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
     public RunState Launch(string? raidId, string name, string group, string? zone, string? place, int warnSeconds)
     {
         if (raidId is not null && _active.Any(r => r.RaidId == raidId)) throw new AdminError($"raid '{name}' is already running");
-        if (_active.Count >= ActiveMax) throw new AdminError($"at most {ActiveMax} raids at once");
         var g = groupOf(group) ?? throw new AdminError($"no group named '{group}'");
         var target = targetOf(zone, place) ?? throw new AdminError(zone is not null ? $"no zone named '{zone}'" : $"no place named '{place}'");
         var now = host.NowMs;
@@ -464,11 +468,6 @@ internal sealed class RaidStore(string dir, RaidEngine engine)
             try
             {
                 var g = GroupSpec.Parse(o);
-                if (!_groups.ContainsKey(g.Name) && _groups.Count >= GroupSpec.Max)
-                {
-                    log.Warn($"{GroupsFile}: more than {GroupSpec.Max} groups; '{g.Name}' and the rest skipped");
-                    break;
-                }
                 PutGroup(g);
             }
             catch (AdminError e)
@@ -492,7 +491,6 @@ internal sealed class RaidStore(string dir, RaidEngine engine)
     public GroupSpec SetGroup(JsonObject req)
     {
         var g = GroupSpec.Parse(req);
-        if (!_groups.ContainsKey(g.Name) && _groups.Count >= GroupSpec.Max) throw new AdminError($"at most {GroupSpec.Max} groups");
         PutGroup(g);
         SaveGroups();
         return g;
@@ -641,7 +639,7 @@ internal static partial class Ops
         // {id, warnSeconds?} (a saved raid) | {group, zone | place, warnSeconds?, name?}
         bridge.Register("raid_launch", req =>
         {
-            var warnOverride = CreatureDataFile.OptInt(req, "warnSeconds", 0, RaidSpec.WarnMax);
+            var warnOverride = CreatureDataFile.OptInt(req, "warnSeconds", 0, int.MaxValue);
             RaidEngine.RunState run;
             if (Str(req, "id") is { } id)
             {
