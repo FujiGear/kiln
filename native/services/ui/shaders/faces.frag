@@ -3,6 +3,11 @@
 // finite planes, render size; faces_core.h linear_depth / covered / face_alpha / depth_texel). The sky (0) covers
 // nothing. Compiled by gen_faces.sh into faces_spv.h.
 #version 450
+#ifdef KILN_HDR_OUTPUT
+#extension GL_GOOGLE_include_directive : require
+#include "overlay_color.glsl"
+layout(constant_id = 0) const uint output_mode = 1;
+#endif
 layout(set = 0, binding = 0, r32f) uniform readonly image2D scene;
 layout(push_constant) uniform P {
     vec4 r0, r1, r2;
@@ -29,4 +34,7 @@ void main() {
     }
     if (a <= 0.0) discard;
     o = vec4(v_color.rgb, a);
+#ifdef KILN_HDR_OUTPUT
+    o.rgb = overlay_output(o.rgb, output_mode);
+#endif
 }

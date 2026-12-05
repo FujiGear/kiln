@@ -86,6 +86,7 @@ struct ImGui_ImplVulkan_PipelineInfo
 {
     VkRenderPass                    RenderPass;                     // Ignored if using dynamic rendering
     uint32_t                        Subpass;                        //
+    uint32_t                        KilnOutputMode = 0;             // Private: 0 original SDR, 1 HDR10 PQ, 2 linear scRGB
     VkSampleCountFlagBits           MSAASamples = {};               // 0 defaults to VK_SAMPLE_COUNT_1_BIT
     ImVector<VkDynamicState>        ExtraDynamicStates;             // Optional, allows to insert more dynamic states into our VkPipeline
 #ifdef IMGUI_IMPL_VULKAN_HAS_DYNAMIC_RENDERING

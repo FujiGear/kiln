@@ -28,6 +28,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
 #include "shaders/faces_spv.h"
+#include "shaders/overlay_spv.h"
 #include "ui.h"
 #include "vk_external.h"
 #include "vk_work_gate.h"
@@ -199,9 +200,9 @@ struct Gpu {
     Fns fn;
     VkDescriptorSetLayout draw_dsl = VK_NULL_HANDLE, copy_dsl = VK_NULL_HANDLE;
     VkPipelineLayout draw_pl = VK_NULL_HANDLE, copy_pl = VK_NULL_HANDLE;
-    VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, comp = VK_NULL_HANDLE;
+    VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, comp = VK_NULL_HANDLE, frag_hdr = VK_NULL_HANDLE;
     VkPipeline copy_pipe = VK_NULL_HANDLE;
-    std::vector<std::pair<VkRenderPass, VkPipeline>> pipes;  // per overlay render pass (newest last)
+    std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;  // per pass + output mode (newest last)
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     Image dummy;
@@ -269,6 +270,7 @@ void destroy_gpu(Gpu* g) {
         if (g->copy_pipe) f.vkDestroyPipeline(g->device, g->copy_pipe, nullptr);
         if (g->vert) f.vkDestroyShaderModule(g->device, g->vert, nullptr);
         if (g->frag) f.vkDestroyShaderModule(g->device, g->frag, nullptr);
+        if (g->frag_hdr) f.vkDestroyShaderModule(g->device, g->frag_hdr, nullptr);
         if (g->comp) f.vkDestroyShaderModule(g->device, g->comp, nullptr);
         if (g->draw_pl) f.vkDestroyPipelineLayout(g->device, g->draw_pl, nullptr);
         if (g->copy_pl) f.vkDestroyPipelineLayout(g->device, g->copy_pl, nullptr);
@@ -450,13 +452,21 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     return g;
 }
 
-// The faces' pipeline for the overlay's render pass (made once per pass; a pass the overlay no longer uses goes later).
-VkPipeline pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents) {
+// Per overlay pass + output transfer (a color-space change may keep the same pass); old pipelines retire as before.
+VkPipeline pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents, uint32_t output_mode) {
+    const auto key = std::make_pair(pass, output_mode);
     for (auto& [p, pipe] : g->pipes)
-        if (p == pass) return pipe;
+        if (p == key) return pipe;
+    if (output_mode && !g->frag_hdr) {
+        g->frag_hdr = make_module(g, kui::color::kFacesHdrFragSpv, sizeof kui::color::kFacesHdrFragSpv);
+        if (!g->frag_hdr) return VK_NULL_HANDLE;
+    }
+    const VkSpecializationMapEntry entry{0, 0, sizeof output_mode};
+    const VkSpecializationInfo spec{1, &entry, sizeof output_mode, &output_mode};
     const VkPipelineShaderStageCreateInfo stages[2] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, g->vert, "main", nullptr},
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, g->frag, "main", nullptr},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT,
+         output_mode ? g->frag_hdr : g->frag, "main", output_mode ? &spec : nullptr},
     };
     const VkVertexInputBindingDescription binding{0, sizeof(KilnRenderFace), VK_VERTEX_INPUT_RATE_INSTANCE};
     const VkVertexInputAttributeDescription attrs[4] = {
@@ -520,7 +530,7 @@ VkPipeline pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents) {
         g->retired.push_back(r);
         g->pipes.erase(g->pipes.begin());
     }
-    g->pipes.emplace_back(pass, pipe);
+    g->pipes.emplace_back(key, pipe);
     return pipe;
 }
 
@@ -872,7 +882,7 @@ bool prepare(const Frame& f) {
     }
     std::vector<KilnHandle> failed;
     uint32_t drawn = 0;
-    const VkPipeline pipe = g && !plan.draws.empty() ? pipeline_locked(g, f.pass, f.presents) : VK_NULL_HANDLE;
+    const VkPipeline pipe = g && !plan.draws.empty() ? pipeline_locked(g, f.pass, f.presents, f.output_mode) : VK_NULL_HANDLE;
     for (const kfaces::Draw& d : plan.draws) {
         Buffer* b = pipe ? buffer_locked(g, d.data, d.count, f.serial) : nullptr;
         if (!b) {

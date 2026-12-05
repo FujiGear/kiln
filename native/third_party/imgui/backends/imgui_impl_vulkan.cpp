@@ -119,6 +119,7 @@
 #include "imgui.h"
 #ifndef IMGUI_DISABLE
 #include "imgui_impl_vulkan.h"
+#include "../../../services/ui/shaders/overlay_spv.h"
 #include <stdio.h>
 #ifndef IM_MAX
 #define IM_MAX(A, B)    (((A) >= (B)) ? (A) : (B))
@@ -1096,6 +1097,25 @@ static VkPipeline ImGui_ImplVulkan_CreatePipeline(VkDevice device, const VkAlloc
     stage[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
     stage[1].module = bd->ShaderModuleFrag;
     stage[1].pName = "main";
+
+    // Kiln: keep the original SDR module and pipeline state byte-for-byte; only HDR selects a conversion shader.
+    VkShaderModule hdr = VK_NULL_HANDLE;
+    ImGui_ImplVulkan_ScopeExit hdr_cleanup{[&]() { if (hdr) vkDestroyShaderModule(device, hdr, allocator); }};
+    const VkSpecializationMapEntry output_entry{0, 0, sizeof(uint32_t)};
+    const VkSpecializationInfo output_spec{1, &output_entry, sizeof(uint32_t), &info->KilnOutputMode};
+    if (info->KilnOutputMode != 0)
+    {
+        VkShaderModuleCreateInfo shader_info = {};
+        shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        shader_info.codeSize = sizeof(kui::color::kOverlayFragSpv);
+        shader_info.pCode = kui::color::kOverlayFragSpv;
+        VkResult err = vkCreateShaderModule(device, &shader_info, allocator, &hdr);
+        if (err < 0) hdr = VK_NULL_HANDLE; // failed outputs are not owned handles (same fail-fast contract as SDR)
+        check_vk_result(err);
+        if (err < 0) return VK_NULL_HANDLE;
+        stage[1].module = hdr;
+        stage[1].pSpecializationInfo = &output_spec;
+    }
 
     VkVertexInputBindingDescription binding_desc[1] = {};
     binding_desc[0].stride = sizeof(ImDrawVert);

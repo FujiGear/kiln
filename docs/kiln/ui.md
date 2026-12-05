@@ -2007,8 +2007,10 @@ token of an ended scope or of another frame does nothing; a scope never ended is
   through untouched. No ImGui frame, no GPU work.
 - Something to draw: one ImGui frame and one command buffer (one render pass over the swapchain image) per present.
   `Ui.Status.FrameMs` is the CPU cost of the last overlay frame.
-- Resize, minimise and SDR↔HDR swapchain changes are handled. HDR (PQ) output is not tone-mapped yet, so the overlay
-  is too bright there.
+- Resize, minimise and SDR↔HDR swapchain changes are handled, including colour-space changes at the same format.
+  ImGui menus, HUD, windows and world-face batches use 200-nit paper white on HDR10 (sRGB decoded to linear, converted
+  to Rec.2020 and PQ encoded) and floating-point extended-linear sRGB (scRGB, where 1.0 is 80 nits). SDR uses the
+  original shaders unchanged; alpha stays coverage.
 - Work under the overlay (kiln.screen) is called only while it says it has something to do; otherwise the present reads one counter.
 - No wheel open: the wheel costs one atomic read per frame and per input message.
 - A middle or side button or wheel message (and its raw record) looks for its twin among at most 32 waiting presses,

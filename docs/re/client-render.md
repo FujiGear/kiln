@@ -52,8 +52,10 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
    Before the overlay, subscribers of the pre-overlay callback (kiln.screen's full-screen effects) may submit their own work the same way: it waits
    on the game's semaphores, and the overlay and the present wait on its semaphore instead. `vkCreateSwapchainKHR` adds the usage they asked for
    (`TRANSFER_SRC` for kiln.screen) where the surface supports it.
-4. Swapchain recreation (resize, minimise, SDR↔HDR) destroys the old resources (after their fences); a format change
-   rebuilds ImGui's pipeline (`ImGui_ImplVulkan_CreateMainPipeline`). `vkDestroyDevice` shuts the ImGui backend down.
+4. Swapchain recreation (resize, minimise, SDR↔HDR) destroys the old resources (after their fences); a format or output-transfer
+   change rebuilds ImGui's pipeline (`ImGui_ImplVulkan_CreateMainPipeline`). HDR10 and floating-point scRGB select
+   200-nit fragment variants for ImGui and world faces (`shaders/overlay_color.glsl`); SDR keeps the original shaders.
+   The faces' pipeline cache keys on both the pass and output mode. `vkDestroyDevice` shuts the ImGui backend down.
 5. ImGui's texture uploads (font atlas) submit on the present queue and wait for it (`vkQueueWaitIdle`) — once at the
    first frame, and when new glyphs are needed. The font atlas and images are RGBA32 (width × height × 4 bytes), with
    a host-visible staging copy. Vertex/index buffers grow to the frame's geometry, aligned to the driver's requirements;

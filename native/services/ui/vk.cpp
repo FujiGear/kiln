@@ -60,6 +60,7 @@
 #include "vk_swap_resources.h"
 #include "vk_work_gate.h"
 #include "imgui_vulkan_memory.h"
+#include "overlay_color.h"
 
 namespace kui {
 namespace {
@@ -244,6 +245,7 @@ struct Device {
     bool imgui_vk = false;      // ImGui_ImplVulkan_Init done for this device
     VkRenderPass imgui_pass = VK_NULL_HANDLE;  // render pass the ImGui pipeline was made for
     VkFormat imgui_format = VK_FORMAT_UNDEFINED;
+    uint32_t imgui_output_mode = 0;
 };
 
 struct Swap {
@@ -252,6 +254,7 @@ struct Swap {
     HWND hwnd = nullptr;
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    uint32_t output_mode = 0;
     VkExtent2D extent{};
     uint32_t min_images = 2;
     bool drawable = false;  // created with COLOR_ATTACHMENT usage
@@ -541,10 +544,11 @@ bool ensure_swap_resources(Device& d, Swap& s) {
 }
 
 bool ensure_imgui_vulkan(Device& d, Swap& s, VkQueue queue, uint32_t family) {
-    if (d.imgui_vk && d.imgui_format == s.format) return true;
+    if (d.imgui_vk && d.imgui_format == s.format && d.imgui_output_mode == s.output_mode) return true;
     if (d.imgui_vk) {
-        // the swapchain format changed (e.g. SDR -> HDR): rebuild ImGui's pipeline for a compatible render pass
+        // Format or transfer changed (even at the same format): rebuild with the swapchain's HDR/SDR output.
         ImGui_ImplVulkan_PipelineInfo pi{};
+        pi.KilnOutputMode = s.output_mode;
         pi.RenderPass = s.pass;
         pi.Subpass = 0;
         pi.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
@@ -552,6 +556,7 @@ bool ensure_imgui_vulkan(Device& d, Swap& s, VkQueue queue, uint32_t family) {
         VkRenderPass old = d.imgui_pass;
         d.imgui_pass = s.pass;
         d.imgui_format = s.format;
+        d.imgui_output_mode = s.output_mode;
         bool still_used = false;
         for (auto& [k, o] : g_swaps)
             if (o.pass == old) still_used = true;
@@ -578,6 +583,7 @@ bool ensure_imgui_vulkan(Device& d, Swap& s, VkQueue queue, uint32_t family) {
     ii.CheckVkResultFn = &check_vk;
     ii.MinImageCount = std::max<uint32_t>(2, s.min_images);
     ii.ImageCount = std::max<uint32_t>(ii.MinImageCount, static_cast<uint32_t>(s.images.size()));
+    ii.PipelineInfoMain.KilnOutputMode = s.output_mode;
     ii.PipelineInfoMain.RenderPass = s.pass;
     ii.PipelineInfoMain.Subpass = 0;
     ii.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
@@ -588,6 +594,7 @@ bool ensure_imgui_vulkan(Device& d, Swap& s, VkQueue queue, uint32_t family) {
     d.imgui_vk = true;
     d.imgui_pass = s.pass;
     d.imgui_format = s.format;
+    d.imgui_output_mode = s.output_mode;
     logf(KILN_LOG_INFO, "ui: ImGui Vulkan backend ready (queue family %u, %zu images)", family, s.images.size());
     return true;
 }
@@ -815,6 +822,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         ff.commands = cb;
         ff.pass = s->pass;
         ff.extent = s->extent;
+        ff.output_mode = s->output_mode;
         ff.serial = capture.serial;
         ff.presents = capture.presents;
         faces_drawn = faces::prepare(ff);
@@ -1338,6 +1346,7 @@ VkResult VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInf
     s.swapchain = *out;
     s.format = ci->imageFormat;
     s.color_space = ci->imageColorSpace;
+    s.output_mode = color::output_mode(s.format, s.color_space);
     s.extent = ci->imageExtent;
     s.min_images = ci->minImageCount;
     s.drawable = drawable;
