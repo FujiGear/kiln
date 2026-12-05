@@ -4064,6 +4064,7 @@
       "throughSteam": "Steam 経由。",
       "kilnInstalled": "Kiln {version} をインストールしました",
       "switchBackDetail": "このゲームにはベータ版の Kiln {from} が入っていました。このランチャーにはリリース版が付属しています。",
+      "profileNotReady": "ゲームは起動していません。設定でプロファイルを確認して、もう一度お試しください。{reason}",
       "switchBackFailed": "Kiln {to} をインストールできませんでした: ゲームはベータ版の Kiln {from} で起動します",
       "directly": "直接起動しました。"
     },

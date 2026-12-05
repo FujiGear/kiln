@@ -79,6 +79,7 @@ pub fn link_entry(url: &str) -> bool {
 
 pub fn run() {
     panic_to_log();
+    kiln_manage::logs::use_launcher_log(commands::app::launcher_log);
     // (feature sfi: kiln-mode activations run the archive inspector the Kiln installed in each game
     // folder brought, its version and SHA-256 from that install: kiln_manage::sfi_inspection::Installed)
     #[cfg(feature = "sfi")]

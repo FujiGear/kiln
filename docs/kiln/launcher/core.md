@@ -40,7 +40,8 @@ for Windows the integration tests build (`cargo xwin test --no-run --target x86_
   folder; `add/remove/known` keep `<data>/installs/<id>.json` = `{format, install, receipt?, added, updated}`;
   `status` = `GameStatus` (running, `started`: when the game process started, whoever started it, Steam updating,
   `install::status`, active profile, play-once pending, boot.json, launch options + the
-  `WINEDLLOVERRIDES="dinput8=n,b" %command%` advice); `path_mode` (contracts.md 6).
+  `WINEDLLOVERRIDES="dinput8=n,b" %command%` advice); `path_mode` (contracts.md 6). The override check also reads
+  `WINEDLLOVERRIDES` inherited by the launcher unless the command prefix before Steam's `%command%` replaces it. An explicit builtin or disabled DLL entry beats the prefix's `user.reg` and the runner default.
 - **Install ids** are stable: the receipt's `installId` when Kiln is installed, else `game::path_install_id(dir)`, a
   UUID from sha256(canonical path). The first install keeps that UUID as `installId`, so the id does not change.
 - `proc::list`, `proc::find_game(install)` (Linux: comm + argv[0] as a `Z:\` path or the cwd; Windows: the image

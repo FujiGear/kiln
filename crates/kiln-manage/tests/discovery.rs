@@ -286,6 +286,61 @@ fn records_status_and_launch_options_info() {
     let _ = fs::remove_dir_all(&f.home);
 }
 
+#[test]
+fn only_steam_command_environment_assignments_count() {
+    for (line, want) in [
+        ("%command% WINEDLLOVERRIDES=dinput8=n", None),
+        ("WINEDLLOVERRIDES=dinput8=n", None), // without %command% Steam appends game arguments
+        ("NOT_WINEDLLOVERRIDES=dinput8=n %command%", None),
+        ("A='WINEDLLOVERRIDES=dinput8=n' %command%", None),
+        ("WINEDLLOVERRIDES=dinput8=n WINEDLLOVERRIDES= %command%", Some("")),
+        ("env WINEDLLOVERRIDES='mshtml=;dxgi,dinput8=n,b' gamemoderun %command%", Some("mshtml=;dxgi,dinput8=n,b")),
+        ("env -u WINEDLLOVERRIDES %command%", Some("")),
+        ("gamemoderun env WINEDLLOVERRIDES=dinput8=b %command%", Some("dinput8=b")),
+        ("gamescope -f -- env WINEDLLOVERRIDES=dinput8= %command%", Some("dinput8=")),
+        ("gamemoderun WINEDLLOVERRIDES=dinput8=n %command%", None),
+        ("WINEDLLOVERRIDES=mshtml=;dinput8=n %command%", None), // an unquoted semicolon starts a new command
+    ] {
+        assert_eq!(game::overrides_in_launch_options(line).as_deref(), want, "{line}");
+    }
+}
+
+/// Environment overrides count too; use child test processes rather than changing this parallel harness's env.
+#[test]
+fn native_dinput8_advice_counts_environment_overrides() {
+    const CHILD: &str = "KILN_TEST_EXPECT_DINPUT8_OVERRIDE";
+    if let Ok(expected) = std::env::var(CHILD) {
+        let f = fake_steam("env-dinput8-advice");
+        let roots = [root_of(&f)];
+        let install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+        fs::remove_file(f.root.join("userdata/111/config/localconfig.vdf")).unwrap();
+        fs::remove_file(f.root.join("userdata/222/config/localconfig.vdf")).unwrap();
+        fs::remove_file(f.root.join("config/config.vdf")).unwrap();
+        let info = game::launch_options_info(&install, &roots).unwrap();
+        write(&f.root.join("userdata/111/config/localconfig.vdf"), fixture("localconfig-override.vdf").replace("dinput8=n,b", "dinput8=b,n"));
+        let replaced = game::launch_options_info(&install, &roots).unwrap();
+        // Neither a native registry entry nor a runner's native default beats an explicit Wine load order.
+        write(&install.prefix.as_ref().unwrap().join("user.reg"), "[Software\\\\Wine\\\\DllOverrides]\n\"dinput8\"=\"native,builtin\"\n");
+        write(&f.root.join("config/config.vdf"), r#""InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" { "1203620" { "name" "GE-Proton11-12-x86_64" } } } } } }"#);
+        for (dlls, native) in [("mshtml=;dxgi,dinput8=b", false), ("dinput8=", false), ("mshtml=", true)] {
+            write(&f.root.join("userdata/111/config/localconfig.vdf"), fixture("localconfig-override.vdf").replace("dinput8=n,b", dlls));
+            let actual = game::launch_options_info(&install, &roots).unwrap();
+            assert_eq!((actual.has_dll_override, actual.advice.is_none()), (native, native), "{dlls}: {actual:?}");
+        }
+        fs::remove_dir_all(&f.home).unwrap();
+        assert_eq!(info.has_dll_override, expected == "yes", "{info:?}");
+        assert_eq!(info.advice.is_none(), expected == "yes", "{info:?}");
+        assert!(!replaced.has_dll_override && replaced.advice.is_some(), "Steam's launch options replace the environment: {replaced:?}");
+        return;
+    }
+    for (value, expected) in [("dinput8=n,b", "yes"), ("*=n,b", "yes"), ("dinput8=b,n", "no"), ("*=n,b;dinput8=b", "no"), ("mshtml=", "no")] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "native_dinput8_advice_counts_environment_overrides", "--nocapture"])
+            .env(CHILD, expected).env("WINEDLLOVERRIDES", value).output().unwrap();
+        assert!(output.status.success(), "{value}: {}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    }
+}
+
 /// The per-app Steam compatibility tool determines routine advice, not what is installed.
 /// An actual "No Kiln" failure retains the explicit override as a fallback.
 #[cfg(unix)]

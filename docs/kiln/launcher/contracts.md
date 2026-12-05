@@ -1325,9 +1325,13 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    (0.2.0-dev.31.25, KR-NXM5) Every mode but `vanilla`: refuse (`refused`, `detail: {ualOverProxy: true}`) when Kiln's
    receipt is there but `dinput8.dll` is Ultimate ASI Loader again (another mod manager re-deployed it over Kiln's
    proxy; `install::ual_over_proxy`). The sentence says so and points to Repair on the Runtime page.
-2. Mode `profile`: nothing to write (Steam's Play button does the same). Modes `vanilla`/`no-mods`: write
-   play-once.ini. Mode `once`: render the profile into `kiln/profile.once.json` (+ `kiln/chain/once.ini`: its dllmain
-   natives and its chain plan, so the single start follows this profile's compat rules and late list), then
+2. Hold the data folder's `quick.lock` (adds, activations and deactivations) through the Steam or direct handoff,
+   not until the game starts or exits. Runtime repair and a modded start also exclude each other through the game cook lock.
+   Mode `profile`: check the profile selected at Play (`profileId`, if known) and
+   refresh `kiln/profile.json`. A mismatch, a missing profile after waiting for a writer, or a failed refresh refuses
+   the start. With Kiln installed and no profile selected, the launcher asks before using the game folder's drop-ins. Modes `vanilla`/`no-mods`: write play-once.ini. Mode `once`: render the profile into
+   `kiln/profile.once.json` (+ `kiln/chain/once.ini`: its dllmain natives and its chain plan, so the single start follows
+   this profile's compat rules and late list), then
    play-once.ini `mode=profile`. (0.2.0-dev.32.7) Modes `profile` and `once` with `unverifiedBuild` (the player pressed
    Continue on the launcher's unverified-build question): write `kiln/unverified-start.json`, so the game does not ask
    again; every other start removes it, and a start that fails after this step takes it back with the play-once flag.

@@ -1085,7 +1085,7 @@ pub(crate) fn refresh(
     if !render_routed(dirs, &profile, install, mode, &d.route, pinned)
         .is_ok_and(|fresh| same_file(&fresh, &file))
     {
-        return super::activate(dirs, &profile.id, install).map(Some);
+        return super::activate_locked(dirs, &profile.id, install).map(Some);
     }
     // never change a copy mid-game
     if running_process(install)?.is_some() {

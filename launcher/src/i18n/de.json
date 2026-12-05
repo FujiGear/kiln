@@ -4143,6 +4143,7 @@
       "throughSteam": "Über Steam.",
       "kilnInstalled": "Kiln {version} installiert",
       "switchBackDetail": "Dieses Spiel hatte Kiln {from} aus der Beta; das der Release-Version gehört zu diesem Launcher.",
+      "profileNotReady": "Das Spiel wurde nicht gestartet. Prüfe dein Profil in den Einstellungen und versuche es erneut. {reason}",
       "switchBackFailed": "Kiln {to} ließ sich nicht installieren: Das Spiel startet mit Kiln {from} aus der Beta",
       "directly": "Direkt gestartet."
     },

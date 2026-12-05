@@ -78,6 +78,11 @@ left out is still read and redacted (for the preview, `Report::left_out`) but is
 All files together are cut at 6 MiB before compression (the zip is usually well under 1 MiB). A listing stops at 2000
 lines. A file that is cut says so in its first line.
 
+The launcher log records profile activation and Steam handoff with the resolved game id, host game folder,
+profile file and Proton prefix. Deactivation also records its command or internal caller, the previous profile id
+and the result (success or an error code). These diagnostics contain no mod settings or environment values;
+the report redacts their paths in the same way as the other launcher log lines.
+
 ### summary.txt
 
 - **System:** OS (Windows edition, version and build from the registry; on Linux `/etc/os-release` and the kernel), a

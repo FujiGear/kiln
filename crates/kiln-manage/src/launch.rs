@@ -29,7 +29,7 @@ pub enum LaunchMode {
 #[serde(rename_all = "camelCase")]
 pub struct LaunchRequest {
     pub mode: LaunchMode,
-    /// mode once: the profile to use.
+    /// Mode once: the profile to use. Mode profile: the profile the player expects to be active, when known.
     #[serde(default)]
     pub profile_id: Option<String>,
     /// Skip the automatic save backup.
@@ -374,8 +374,20 @@ impl Gate for Ungated {
 /// [`play_via`] with `gate` asked right before the start's flag, backup and opener.
 pub fn play_gated(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves: Option<&[crate::saves::SaveDir]>,
                   starter: Starter<'_>, gate: &mut dyn Gate) -> Result<LaunchResult> {
-    // Clear an earlier attempt before any validation, profile refresh or preflight can refuse this one.
+    with_play_lock(dirs, install, |waited| play_locked(dirs, install, request, saves, starter, gate, waited))
+}
+
+fn with_play_lock<T>(dirs: &DataDirs, install: &GameInstall, run: impl FnOnce(bool) -> Result<T>) -> Result<T> {
+    let available = crate::quick::try_hold(dirs)?;
+    let waited = available.is_none();
+    let _quick = match available { Some(lock) => lock, None => crate::quick::hold(dirs)? };
+    // Clearing an earlier attempt is a write too. Do not clear the approval of a handoff still in flight.
     clear_unverified_answer(&install.path)?;
+    run(waited)
+}
+
+fn play_locked(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves: Option<&[crate::saves::SaveDir]>,
+               starter: Starter<'_>, gate: &mut dyn Gate, waited: bool) -> Result<LaunchResult> {
     if let Some(p) = crate::proc::find_game(install)? {
         return Err(Error::new(ErrorCode::GameRunning, format!("{} is already running (pid {})", install.exe, p.pid))
             .with_detail(serde_json::json!({ "pid": p.pid })));
@@ -409,13 +421,28 @@ pub fn play_gated(dirs: &DataDirs, install: &GameInstall, request: &LaunchReques
     // the active profile as it is now: a profile changed since its activation (kilnctl, the profile pages) is
     // written again, or the game would load the mods of the old profile.json
     let activation = if request.mode == LaunchMode::Profile {
-        crate::profile::refresh_active(dirs, install).map_err(|e| {
+        let refresh = || {
+            if waited || request.profile_id.is_some() {
+                let file = crate::profile::read_game_profile(&install.path)?;
+                if file.is_none_or(|f| request.profile_id.as_ref().is_some_and(|id| &f.id != id)) {
+                    return Err(Error::new(ErrorCode::Refused, "No matching profile is active. Load your profile in Settings, then press Play again."));
+                }
+            }
+            crate::profile::refresh_active(dirs, install)
+        };
+        refresh().map_err(|mut e| {
             // a mod changed in its Library folder says what it is and what to do by itself (library::changed_error):
             // "the active profile changed" in front of it would name the wrong thing
             if e.detail.as_ref().is_some_and(|d| d.get("libraryChanged").is_some()) {
                 return e;
             }
-            let msg = format!("the active profile changed and cannot be applied: {}", e.message);
+            let mut detail = match e.detail.take() {
+                Some(serde_json::Value::Object(o)) => serde_json::Value::Object(o),
+                other => serde_json::json!({ "cause": other }),
+            };
+            detail["profileNotReady"] = true.into();
+            e.detail = Some(detail);
+            let msg = format!("the active profile cannot be applied: {}", e.message);
             Error { message: msg, ..e }
         })?
     } else { None };
@@ -546,6 +573,9 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
     // 3. Steam starts the game (never its config), or the launcher starts the exe itself
     let (uri, via, asked) = match starter {
         Starter::Steam(opener) => {
+            let file = if request.mode == LaunchMode::Once { crate::paths::game::PROFILE_ONCE } else { crate::paths::game::PROFILE };
+            crate::logs::launcher_event(dirs, "start", &format!("Steam handoff; {}, mode={:?}",
+                crate::logs::profile_context(install, file), request.mode));
             // Steam run supports per-launch arguments; rungameid is unchanged for every ordinary start.
             let uri = match &unverified_nonce {
                 Some(nonce) => format!("steam://run/{}//--kiln-unverified-start={nonce}/", install.app_id),
@@ -581,16 +611,18 @@ pub fn direct_log(dirs: &DataDirs, install: &GameInstall) -> std::path::PathBuf 
 
 /// The launch flow as the install starts (its record: through Steam, or directly with its Proton/Wine and prefix).
 pub fn play(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest) -> Result<LaunchResult> {
-    clear_unverified_answer(&install.path)?;
-    let roots = crate::steam::roots().unwrap_or_default();
-    match crate::direct::mode_of(dirs, install) {
-        crate::direct::StartMode::Steam => play_with(dirs, install, request, None, &desktop_open),
-        crate::direct::StartMode::Direct => {
-            let cmd = crate::direct::plan(install, &crate::direct::settings(dirs, install), &roots)?;
-            let log = direct_log(dirs, install);
-            play_via(dirs, install, request, None, Starter::Direct(&cmd, &|c| crate::direct::spawn(c, Some(&log)).map(|_| ())))
+    with_play_lock(dirs, install, |waited| {
+        match crate::direct::mode_of(dirs, install) {
+            crate::direct::StartMode::Steam => play_locked(dirs, install, request, None, Starter::Steam(&desktop_open), &mut Ungated, waited),
+            crate::direct::StartMode::Direct => {
+                let roots = crate::steam::roots().unwrap_or_default();
+                let cmd = crate::direct::plan(install, &crate::direct::settings(dirs, install), &roots)?;
+                let log = direct_log(dirs, install);
+                let go = |c: &crate::direct::DirectCommand| crate::direct::spawn(c, Some(&log)).map(|_| ());
+                play_locked(dirs, install, request, None, Starter::Direct(&cmd, &go), &mut Ungated, waited)
+            }
         }
-    }
+    })
 }
 
 #[cfg(test)]

@@ -8,6 +8,153 @@ use kiln_manage::saves::SaveDir;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
+/// A first activation (also an add's first profile) has not published profile.json yet. Play must wait for
+/// quick.lock, then read that file, rather than treating the pending profile as the legacy drop-in layout.
+#[test]
+fn play_waits_for_the_pending_profile_before_asking_steam() {
+    use kiln_manage::{profile, quick};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let root = std::env::temp_dir().join(format!("km-launch-pending-profile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let game = root.join("game");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+    let dirs = DataDirs::at(root.join("data"));
+    let inst = GameInstall {
+        id: "g-pending-profile".into(), kind: GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+    };
+    let p = profile::create(&dirs, "My mods", None).unwrap();
+    // Stage a real rendered profile; publish it only when the writer holding quick.lock finishes.
+    profile::activate(&dirs, &p.id, &inst).unwrap();
+    let published = game.join("kiln/profile.json");
+    let staged = root.join("pending.json");
+    std::fs::rename(&published, &staged).unwrap();
+    for publish in [false, true] {
+        let pending = quick::hold(&dirs).unwrap();
+        let answer = game.join("kiln/unverified-start.json");
+        std::fs::write(&answer, b"other handoff").unwrap();
+        let (enter, entered) = mpsc::channel();
+        let (open, opened) = mpsc::channel();
+        let (d, g) = (dirs.clone(), inst.clone());
+        let play = std::thread::spawn(move || {
+            enter.send(()).unwrap();
+            let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
+            launch::play_with(&d, &g, &req, Some(&[]), &|_| {
+                open.send(profile::read_game_profile(&g.path)?.map(|f| f.id)).unwrap();
+                // The start keeps the lock until the handoff, not just until refresh_active returns.
+                assert!(quick::try_hold(&d)?.is_none());
+                Ok(())
+            })
+        });
+        entered.recv().unwrap();
+        let early = opened.recv_timeout(Duration::from_millis(200));
+        let answer_while_locked = std::fs::read(answer).ok();
+        if publish { std::fs::rename(&staged, &published).unwrap(); }
+        drop(pending);
+        let result = play.join().unwrap();
+        assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)), "Steam was asked before activation finished: {early:?}");
+        assert_eq!(answer_while_locked.as_deref(), Some(b"other handoff".as_slice()), "queued Play changed another start before taking the lock");
+        if publish {
+            result.unwrap();
+            assert_eq!(opened.recv().unwrap().as_ref(), Some(&p.id));
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(error.detail.unwrap()["profileNotReady"], true);
+            assert!(opened.try_recv().is_err() && launch::last_launch(&dirs, &inst).unwrap().is_none());
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A pack activation or another window removing the profile cannot change it during handoff.
+#[test]
+fn profile_changes_wait_for_the_steam_handoff() {
+    use kiln_manage::profile;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let root = std::env::temp_dir().join(format!("km-deactivate-play-{}", std::process::id()));
+    let dirs = DataDirs::at(root.join("data"));
+    let game = root.join("game");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    let inst = GameInstall { id: "g-play".into(), kind: GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+    let p = profile::create(&dirs, "My mods", None).unwrap();
+    profile::activate(&dirs, &p.id, &inst).unwrap();
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: Some(p.id), skip_backup: true, unverified_build: None };
+    for deactivate in [false, true] {
+        let (go, wait) = mpsc::channel();
+        let (began, entered) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let (dirs, inst) = (&dirs, &inst);
+            scope.spawn(move || {
+                wait.recv().unwrap();
+                began.send(()).unwrap();
+                if deactivate { profile::deactivate_report_as(dirs, inst, "profile_deactivate").unwrap(); }
+                else { profile::activate(dirs, "my-mods", inst).unwrap(); }
+                done.send(()).unwrap();
+            });
+            launch::play_with(dirs, inst, &req, Some(&[]), &|_| {
+                go.send(()).unwrap();
+                entered.recv().unwrap();
+                assert!(matches!(finished.recv_timeout(Duration::from_millis(200)), Err(mpsc::RecvTimeoutError::Timeout)),
+                    "profile change overtook the Steam handoff (deactivate={deactivate})");
+                Ok(())
+            }).unwrap();
+        });
+    }
+    assert!(profile::read_game_profile(&game).unwrap().is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_profile_write_failure_refuses_play_instead_of_starting_without_mods() {
+    use kiln_manage::profile;
+    let root = std::env::temp_dir().join(format!("km-launch-profile-write-error-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let game = root.join("game");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+    let dirs = DataDirs::at(root.join("data"));
+    let inst = GameInstall {
+        id: "g-profile-write-error".into(), kind: GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+    };
+    let mut p = profile::create(&dirs, "My mods", None).unwrap();
+    let selected = LaunchRequest { mode: LaunchMode::Profile, profile_id: Some(p.id.clone()), skip_backup: true, unverified_build: None };
+    let refuse = |req: &LaunchRequest| {
+        let e = launch::play_with(&dirs, &inst, req, Some(&[]), &|_| Ok(())).unwrap_err();
+        assert!(e.detail.as_ref().is_some_and(|d| d["profileNotReady"] == true), "{e:?}");
+        assert!(launch::last_launch(&dirs, &inst).unwrap().is_none());
+    };
+    // An unsuccessful first write leaves no profile.json. A different profile is no substitute either.
+    let obstacle = game.join("kiln/profile.json.tmp");
+    std::fs::create_dir(&obstacle).unwrap();
+    assert!(profile::activate(&dirs, &p.id, &inst).is_err());
+    refuse(&selected);
+    std::fs::remove_dir(obstacle).unwrap();
+    let other = profile::create(&dirs, "Other", None).unwrap();
+    profile::activate(&dirs, &other.id, &inst).unwrap();
+    refuse(&selected);
+    profile::activate(&dirs, &p.id, &inst).unwrap();
+    p.name = "Changed mods".into();
+    profile::save(&dirs, &p).unwrap();
+    std::fs::create_dir(game.join("kiln/profile.json.tmp")).unwrap();
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
+    let e = launch::play_with(&dirs, &inst, &req, Some(&[]), &|_| panic!("Steam must not be asked after a failed write")).unwrap_err();
+    assert!(e.message.contains("cannot be applied"), "{e}");
+    assert_eq!(e.detail.unwrap()["profileNotReady"], true);
+    assert_eq!(profile::read_game_profile(&game).unwrap().unwrap().name.as_deref(), Some("My mods"));
+    assert!(launch::last_launch(&dirs, &inst).unwrap().is_none());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn modes_write_play_once_backup_on_change_and_open_steam() {
     let root = std::env::temp_dir().join(format!("km-launch-{}", std::process::id()));
@@ -97,7 +244,13 @@ fn a_start_with_mods_never_overlaps_a_cook_of_the_game() {
     launch::play_with(&dirs, &inst, &req(LaunchMode::Vanilla), Some(&[]), &opener).unwrap();
     assert_eq!(opened.borrow().len(), 1);
     drop(cooking);
-    launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&[]), &opener).unwrap();
+    launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&[]), &|uri| {
+        // Repair uses install_report too. It must refuse before even verifying the bundle during this handoff.
+        let e = kiln_manage::install::install_report(&dirs, &inst, &root.join("missing-bundle"),
+            &Default::default(), &mut kiln_manage::task::NoProgress).unwrap_err();
+        assert_eq!(e.code, kiln_manage::ErrorCode::Busy, "repair bypassed the Play lock: {e}");
+        opener(uri)
+    }).unwrap();
     assert_eq!(opened.borrow().len(), 2);
     // a start was just made: "Cook again" is refused for a while (kiln_manage::cook::AFTER_START)
     assert!(launch::started_within(&dirs, &inst, std::time::Duration::from_secs(120)));

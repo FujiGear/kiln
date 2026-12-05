@@ -29,6 +29,7 @@ full = ["zip", "sevenz", "http", "admin", "jsonc", "saves", "server", "gameart",
 sfi-scan = ["dep:sfi-package", "dep:sfi-policy"]
 
 [dependencies]
+shlex = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

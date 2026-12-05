@@ -24,6 +24,7 @@ import type { BuildCheck, GameId, KilnError, LaunchRequest, LaunchResult, Prefli
 import { t } from "../i18n";
 
 type StartWarningRequest =
+  | { kind: "no-profile" }
   | { kind: "sfi"; preflight: Preflight; round: number }
   | { kind: "unverified-build"; build: string };
 
@@ -51,6 +52,17 @@ function queueStartWarning(warning: StartWarningRequest): Promise<boolean> {
 
 export function askStartWarnings(preflight: Preflight, round = 0): Promise<boolean> {
   return queueStartWarning({ kind: "sfi", preflight, round });
+}
+
+/** With Kiln installed but no profile selected, starting with just the game folder is a choice, not a fallback. */
+export async function confirmProfileChoice(req: LaunchRequest, installed: boolean): Promise<void> {
+  if (installed && req.mode === "profile" && !req.profileId && !(await queueStartWarning({ kind: "no-profile" }))) throw canceledStart();
+}
+
+function profileRefusal(e: unknown): unknown {
+  const k = api.toKilnError(e);
+  return (k.detail as { profileNotReady?: boolean } | null)?.profileNotReady
+    ? { ...k, message: t("shell.play.profileNotReady", { reason: k.message }) } : e;
 }
 
 function askUnverifiedBuild(build: string): Promise<boolean> {
@@ -129,7 +141,7 @@ export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, as
     return await io.play(gameId, req);
   } catch (e) {
     const first = preflightOf(e);
-    if (!first) throw e;
+    if (!first) throw profileRefusal(e);
     p = first;
   }
   for (let round = 0; ; round++) {
@@ -149,7 +161,7 @@ export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, as
       const next = preflightOf(e);
       if (!next) {
         await io.cancel(gameId, p.token).catch(() => false);
-        throw e;
+        throw profileRefusal(e);
       }
       p = next;
     }
