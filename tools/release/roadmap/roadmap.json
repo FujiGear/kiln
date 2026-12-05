@@ -11,8 +11,7 @@
           "title": "ShroudForge mods place and remove things again",
           "text": "ShroudForge mods that place or remove things (for example SpiderHook's grappling hook) work again when Kiln is changing game code for another mod (such as Kiln Auto Loot's bigger stacks).",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -27,29 +26,25 @@
           "title": "Undo brings removed props back as they were",
           "text": "Undoing a removal in a building mod such as Shaper puts props back at the size they had, chests and stations with their items, and loot chests with their settings.",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "No freeze on big build edits and undos",
           "text": "Big build edits and undos are spread over several server steps instead of freezing the server for a moment, and large pastes finish much faster.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Mods' item changes kept after a single-player quit",
           "text": "Item changes made by mods, such as Reward Overhaul's affixes, are kept when you quit a single-player world from the pause menu and come back, and changes already lost this way come back when Kiln can be sure which item each belongs to.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Base protection for item moves, discards, containers and Flame Altars",
           "text": "On servers that use Kiln's base protection, or a mod that checks these actions, protection now also applies to item moves, discards, container actions (sort, area deposit, upgrade) and Flame Altar actions. Such an action may go through one game step (about 17 ms) later than before; servers with neither see no change.",
           "area": "core",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Player events without the protection service",
@@ -67,8 +62,7 @@
           "title": "FTP installs on hosts like G-Portal",
           "text": "The launcher installs Kiln on rented servers over FTP also on hosts that refuse temporary file names or limit connections, such as G-Portal. A file the host refuses is named in the error, with the hint that the server pack can be uploaded by hand instead.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Advanced Terrain Edit's logs in support reports",
@@ -85,8 +79,7 @@
         {
           "title": "Bulk block writes and chest-safe removals",
           "text": "The framework for building mods that write large edits in bulk, block by block, as one undo step, and that never destroy a chest's items when they clear props.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Tool features after a server stops",
@@ -98,8 +91,7 @@
           "title": "Flame Altar removal for web panels",
           "text": "Kiln Admin removes Flame Altars also when the game's placement checks are off, and web panels such as Kilnwarden get a clear refusal when nothing was changed.",
           "area": "servers",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -113,8 +105,7 @@
         {
           "title": "Protected teleport for mods",
           "text": "Town portal, waypoint and home mods built on Kiln's protected teleport hold the player in place until the ground at the destination has loaded, then let them land without fall damage or the glider opening; if it never loads, the player is brought back. Built for GitHub #183.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Glider boost strength",
@@ -126,8 +117,7 @@
           "title": "EMF mods: players, item names and permissions",
           "text": "EMF mods such as Companion and Mage Skills hear when a player joins, leaves or dies, EMF mods show the game's item names in your language, and Villager Jobs can ask for a player's game permissions.",
           "area": "compat",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Harvesting for mods",
@@ -137,8 +127,7 @@
         {
           "title": "GPU frame clock",
           "text": "Mods that fill the game's own UI images, such as map tiles, know when the game is done with an image before they refill it, instead of guessing a number of frames. Built for GitHub #184.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Experience guard details and map discoveries",
@@ -149,8 +138,7 @@
         {
           "title": "Greeneye mods can use Kiln",
           "text": "A Greeneye Loader mod running on Kiln can reach Kiln's services with an owner of its own, without linking Kiln; under Greeneye's own loader it keeps its own path.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "No more short freezes",
@@ -162,15 +150,13 @@
           "title": "Menus follow the display scale",
           "text": "Kiln's menus follow a Windows display-scale change right away, and no longer come out too small or clipped at high display scaling.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Back during a screen switch",
           "text": "Pressing Back while a mod's queued screen switch waits now closes the screen instead of opening the queued one. Built for GitHub #181.",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Windows dedicated servers start with Kiln",
@@ -198,15 +184,13 @@
           "title": "Creative in a paused hosted world",
           "text": "In a world you host, Creative switches pressed from the pause menu now apply when the game resumes, and the menu says so, instead of being dropped without a word. A press that cannot be sent now says why.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Clicks land on Kiln's cursor",
           "text": "Clicks in Kiln's menus land where Kiln's cursor is, also with Windows' high-DPI override on, after the cursor slipped onto a second monitor, or when the game lost focus. The Windows arrow no longer shows next to Kiln's cursor, and the cursor is larger on 4K screens.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Water for building mods",
@@ -227,22 +211,19 @@
         {
           "title": "Props at any size",
           "text": "Building mods such as Shaper can place props (furniture, decorations, chests) bigger or smaller, and undo and redo keep the size. Kiln keeps the size across restarts while the mod is installed.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "No pause every 10 seconds",
           "text": "Hosted and dedicated servers with many mods loaded no longer pause briefly every 10 seconds.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Protected stations' buttons",
           "text": "On servers with Kiln's base protection, players the protection keeps out can no longer change, stop, fill or water a base's kilns, smelters, looms and other production stations.",
           "area": "core",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Flame Altar pages and server-checked crafting screens",
@@ -253,14 +234,12 @@
           "title": "No error box from a mod's menu",
           "text": "A small mistake in a mod's menu no longer puts an error box over the game: Kiln logs it once, naming the mod, and keeps going, and the game and every other window carry on.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Safer teleports",
           "text": "Town portal, waypoint and home mods built on Kiln's protected teleport no longer drop you through ground that has not loaded: you wait until it is there, then land without fall damage.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Undo for loot chest settings",
@@ -270,21 +249,18 @@
         {
           "title": "Map menu entries from the server",
           "text": "Server mods, such as an admin panel, can add entries to your map's menu without you installing them; you see only the ones you may use.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Creature strength without limits in Kiln Admin",
           "text": "Server admins can give creatures from Kiln Admin's spawners, raid groups and Summon any level and health, and damage up to x1000.",
           "area": "servers",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Flame Altars from Kiln Admin",
           "text": "Web admin panels such as Kilnwarden can place and remove Flame Altars where the game's own placement checks allow, and read the ground height anywhere on the map.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         }
       ]
     },
@@ -310,20 +286,17 @@
         {
           "title": "Framework for building mods",
           "text": "Building and world-editing mods can preview terrain and block faces, show see-through shapes in the world, add WorldEdit-style // commands, use keys and the mouse wheel for their tools, aim the game's building cursor at a spot in mid-air, make hammer shapes out of any material, offer the game's shapes at up to four times their size, and widen digging, raking and growing.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Bases, rule zones and Flame Altars for mods",
           "text": "Mods can keep a base's owner and members, give areas of a world their own rules (no building, no terraforming, no glider, no respawning, visitors only), keep players from travelling to chosen Flame Altars, leave chosen altars out of the altar limit and hide them from other players.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Loot chests and buildings from data packs",
           "text": "Mods can turn a chest into a loot chest that refills and can be locked behind a key, and data packs can place buildings once per world, on an admin's /structure command or on an event, with no code.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Easier to read server admin map",
@@ -341,21 +314,18 @@
           "title": "Fall mods in a joined game",
           "text": "Mods that slow or stop falls, or forbid the glider, now work in a game that joined a server: the joined game's own falls are predicted with the mod's rules, not only applied by the server.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Remove on a mod's map pin",
           "text": "Remove in the map's menu now removes a mod's marker pin from the player's map and leaves their own pins alone; the removal reaches the marker's owner, the mod that placed it.",
           "area": "content",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Mod entries in a crafting screen's top bar",
           "text": "Navigation sessions let mods put their own entries in an NPC's or a station's crafting screen's top bar on game clients, for example one entry per survivor for a warehouse mod, moved through with Q/E, LB/RB or the mouse.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Sturdier after a game update",
@@ -642,22 +612,19 @@
         {
           "title": "Add a data pack from the website",
           "text": "Review a pack from the Data Pack Generator in the launcher, then choose a profile and approve the install.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Spell and ammo picker hooks",
           "text": "Mods can add rows to the Q/scroll picker on the updated client.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Map ground search",
           "text": "Map actions find the first real crossing into solid ground instead of returning a starting point already in solid.",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -671,27 +638,23 @@
         {
           "title": "Damage and attack speed for mods",
           "text": "Mods read every part of a hit and change the final damage, and set attack speed per weapon category; Kiln reads what the game's own speed skills do per weapon.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Kiln's UI kit for mods",
           "text": "Mods can build windows from the same pieces as Kiln's own menus: tiles, item slots, the book-and-inspector layout, the controller focus and the game's sounds.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Launcher: tray, notices and safer bulk switches",
           "text": "A tray icon and desktop notices while the launcher is hidden, a notice when mods did not start, and All on / All off in the menu with Undo and restore.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Servers: backups and a steadier network",
           "text": "A dedicated server backs up the world before a start without mods, and keeps sending while its network falls behind on the measured builds.",
           "area": "servers",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Security fix",
@@ -712,28 +675,24 @@
           "title": "Safe start without mods",
           "text": "Starting without mods says that a modded world loses what mods added when the game saves, and the launcher backs up your saves (with Kiln's world records) first.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Item screens on the updated client",
           "text": "Item tooltips, details, slots, inventory panels, the confirm dialog and mod-opened chest screens work on the current game client.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Patch #2 content",
           "text": "Kiln knows the new items, the new Scavengers and the new pet Pipsqueak.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "ShroudForge 1.8.2",
           "text": "Bundled ShroudForge is updated to 1.8.2, stays off on a game build it has no profile for, and no longer rewrites the game's files without a startup mod.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -748,8 +707,7 @@
           "title": "ShroudForge on the current client",
           "text": "Kiln's bundled ShroudForge has a profile for client build 27063612, so it no longer searches for one at every start and its in-game features work there.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -764,43 +722,37 @@
           "title": "Continue on an unverified game version",
           "text": "When the game updates before Kiln does, the game asks whether to continue with mods anyway instead of turning them off; dedicated servers continue with a warning.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "The second client update",
           "text": "Kiln knows client build 27063612, the game fix that came one minute after 0.2.0-dev.32.5.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "ShroudForge and markers on the updated client",
           "text": "ShroudForge mods' in-game features and map markers sent from servers work on client build 27054636.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Enemy targets on the updated server",
           "text": "Mods can set and clear an enemy's target again on dedicated server 27054986, and freshly spawned creatures can be targeted on every build.",
           "area": "servers",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Play while an update is queued",
           "text": "The launcher no longer holds Play and Kiln installs while Steam only has a game update queued. Thanks HadToRegister.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Another launcher still running",
           "text": "A newly started launcher says Kiln Launcher is already running and offers to show it or close it, instead of a dead end.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -815,15 +767,13 @@
           "title": "The updated game client",
           "text": "Kiln knows client build 27054636: its hooks, menu and C# mods run again. A few client screens and helpers stay off until the next patch.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Tool and SET mods on the updated server",
           "text": "Terraforming tool mods and SET mods that change combat XP work on dedicated server build 27054986.",
           "area": "servers",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -838,21 +788,18 @@
           "title": "The updated Enshrouded server",
           "text": "Kiln knows dedicated server build 27054986: registry edits, gear, gems, item gives with options, pickups and ShroudForge mods work there as before. Terraforming tool mods, enemy targets and SET combat XP follow in a patch.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "EML mods on Windows 10",
           "text": "EML mods load again on native Windows 10 when Kiln rebuilds the game data after a game update. Thanks yzc03371552-gif (GitHub #171).",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Command browser",
           "text": "Kiln's menu lists every chat command you may use, how each is typed, and puts one into the chat for you. Thanks bisdat (pull request 169).",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         }
       ]
     },
@@ -866,58 +813,49 @@
         {
           "title": "Your mod's own section in Kiln's menu",
           "text": "Mods can add up to two sections of their own to Kiln's menu, under a Mods caption, with their icon and a count; the settings rows are more compact. Thanks Jace (EMBER #14a) and HadToRegister.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Mod API 0.2.36",
           "text": "Mods made with this dev kit need this Kiln: buff grants that end at a rejoin and report their end, places read at world start, villager follow and hold options. Mods made for older Kiln keep working. Thanks Marshall (Living Legends).",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Chests, stations and Flame Altars opened by a mod",
           "text": "Mods can open a storage chest's, a production station's or a Flame Altar's own screen for you, only after the server checks with the game's rules that you could open it yourself. Thanks Jace (EMBER #14d).",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Villagers who follow",
           "text": "Kiln's framework for villager mods: a villager follows you out of bed, waits and catches up when you are out of reach, keeps his home in another base, and a topic that ends the talk closes it. Thanks Marshall (Living Legends #48 to #52).",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Zones as boxes",
           "text": "A zone can be a box with a size per side, up to 4000 m; Kilnwarden 0.2.4 brings the box editor and the Kiln Launcher draws boxes as boxes. Thanks AlphaNovaLight.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Which config.txt your mods really use",
           "text": "The launcher shows the live settings file of EML, XHL and ShroudForge mods, what differs from the package's default, and puts the default back with Undo. Thanks HadToRegister.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "A modpack onto a server",
           "text": "Drop a Kiln modpack on a server's Mods page: its server-side mods go on the server, and the dialog says why the others stay off. Thanks Genshi.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Mod recipes clear their new mark",
           "text": "Mod recipes clear their yellow new mark on hover like the game's own after one restart, and stacked chests keep their own mod data. Thanks Oryx593.",
           "area": "content",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Crafting stock while a world runs",
           "text": "storage.craftingStock takes live changes and reloaded data packs, with clients following the server's lists. Thanks Jace.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Support reports and game starts",
@@ -937,90 +875,76 @@
           "title": "In-game UI redesign",
           "text": "Kiln's menu is one full-screen page in the game's look: Mods, Settings, Keys, Server, Conflicts and Tools, the world blurred behind it, as large as the game's menus at any resolution, controller navigation everywhere, settings that apply as you change them with Undo, a clear X in search, slider wheel steps and fixed Keys columns (thanks HadToRegister). Notices stack at the left with the game's sound.",
           "area": "content",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Mod API 0.2.35 and windows in the game's look",
           "text": "Mods made with this dev kit need this Kiln. Their windows get the game's frame and font, the widget set Kiln's menu uses, icons and generated settings forms. Mods made for older Kiln keep working and keep their window look.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Your character, questions and crafting screens in mod windows",
           "text": "Mods can show a live picture of your character (kiln#167), ask in the game's own confirmation dialog and open an NPC's or a station's crafting screen. Thanks Jace (EMBER #14c, #14d).",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Your own map pins and world label styles",
           "text": "Mods can read, add and remove the map pins of your character, on your game only, and show world labels in the game's text styles. Thanks Jace (EMBER #15, #19).",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Building for you no longer depends on your crosshair",
           "text": "Mods that place or remove for you (More Flame Altars, for one) no longer fail when your crosshair points at the sky; the game still checks reach, base, space, materials and permissions.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Your own looks",
           "text": "Client registries for the world settings menu's slider steps, the fog's look, the map's zoom, the start-up logos and the map's fast-travel action: a look mod changes only your game, and servers never check it.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Jump types, loot levels, view distances and layouts",
           "text": "Mods can change the jump the game picks, the level of new loot in chests and bodies, how far you see other players, and include the staff or bow in equipment layouts. Saved items keep their level when a maximum is lowered. Thanks Jace (EMBER #13, #16, #18) and Enhok (kiln#168).",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Personal resource patches",
           "text": "A mod can mark one patch as yours only: dedicated servers skip it and joins no longer warn about it. Thanks Jace (EMBER #11).",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Balance changes reach players at once",
           "text": "Balance changes while a world runs reach joined players within about a second; loaded characters follow a new level cap and experience, loaded gear new durability. Ability timings take any duration, and the named world-setting presets are a registry.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Creature targets in the Gate",
           "text": "ai.target lets mods set or hold the creature a monster fights; villager holds report a spot they cannot reach.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Hook reports without false clashes",
           "text": "kiln.log no longer reports Kiln's own hook as another mod's (XHL Planting Assistant), slow world steps name their slowest hooks, and memory reads stay safe after a DLL unloads.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "User group rights are saved under the game's own keys",
           "text": "The launcher's Server settings page saved user group rights under keys the game ignored, so groups such as Admin lost their rights at the next start. Rights now save under the game's keys and old ones move at the next start or save. Thanks BeerdedFury for the report.",
           "area": "servers",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Support reports without Discord",
           "text": "The launcher can send a support report without a Discord sign-in where the support service offers it, keeps your reports with the Kiln team's replies, and keeps its private files owner-only on Windows. Linux restarts cleanly after an update.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "New Kilnwarden Safe zones heal only when you ask",
           "text": "In Kilnwarden from 0.2.3, a new Safe zone starts with healing off; zones you have keep their switches. Thanks AlphaNovaLight.",
           "area": "servers",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         }
       ]
     },
@@ -1034,68 +958,57 @@
         {
           "title": "Windows frame rate with mods made for older Kiln",
           "text": "On Windows, dev.32 could drop to a few frames a second with mods made for older Kiln that read game memory often, such as the XHL ports: each read asked Windows about a whole memory block. A read now asks only about the pages it touches. Thanks HadToRegister for the report.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Mod API 0.2.34",
           "text": "Mods made with this dev kit need this Kiln. Additive API, the Game save build flag, and the Nexus SDK file carries kiln debug's helper unpacked.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Content at join and network retries",
           "text": "The server's content arrives even when a message is lost at the join; every network message Kiln drops is in kiln.log. Joining applies a big content state with fewer writes. Mod channels work at once in a world you host; a frozen client holds back only its own messages. NetChannel.Ready and ReachesServer.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Slot locks, equipment layouts and spell combat previews",
           "text": "Slot locks when hosting, Sort Inventory and transfers respect Keeps; material tweaks without a false warning. Saved equipment layouts put gear in exact storage cells, and spell previews compute per-hit damage.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Building tools keep their names in mod windows",
           "text": "Shapes keep their own names in lists; two kinds of name and shown icons let mods follow the game. kiln lint: recipe keys are checked correctly.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "NPC lines at join on older clients",
           "text": "Kiln provides the framework for NPC dialogue mods. Speech and dialogue snapshots are sent again when the character exists. kiln.repl message receive hooks refuse an unsafe jump.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Open folder, Open file and command help",
           "text": "Open folder and Open file on Linux get a clean AppImage environment, as do Steam, Wine, tar and link setup. launcher.log says started, not opened, when it cannot know. Open settings files in their app, Show in folder fallback, no app for the file type advice, and command help only shows your arguments.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Calm zones and heal zones",
           "text": "Calm zones work through Kiln shelter, with enemy hits, aggro and buffs covered and documented hazard limits. Zone effects, partial edits keep the zone, saved in zones.json, and bases list their altars.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Zone presets and base altars",
           "text": "The Zones page has the same tiles as the map; the PvP tile tells you when PvP is off. Zones say what they are, each Flame Altar of a base is listed, the map groups altars by base, a raid on a calm zone says so. Fixes and wording in eleven languages; what the pages read is documented. For hosts of @kiln/admin-ui, presets use the host feature switch.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Movement, glider tuning and registries",
           "text": "Movement registry with live step heights, fall distances and discovery range, restart slope angles and six refused fields. Items schema 0.1.9, balance schema 0.1.4, component selectors, resource-patch remove by condition, and who won a registry field.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Unified EML Tweaks on reused ShroudForge starts",
           "text": "ShroudForge export reuse and diagnostics keep pickaxe fade and saved settings working. kiln.log explains ShroudForge starts; startup pass state distinguishes ran and reused using the pass record. Read-only exports keep their content and flag.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         }
       ]
     },
@@ -1179,54 +1092,46 @@
         {
           "title": "The Gate: mod changes saved, owned and undone",
           "text": "Values mods hold or write on creatures, characters, gear and the world are saved with the world, named after their mod on the Conflicts page and undone when the mod is removed, also EMF, SET, Shroudtopia and Greeneye mods' changes. The mods you play today keep their numbers.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Materials, spawners, sight and taming on the registries",
           "text": "Building and terrain materials, natural spawners, tool wear, enemy sight, which animals are tameable and the bait they like, skill-tree links, appended drop stacks and the game's texts join the registries, and mods can add creatures, buffs, perks, abilities, skill nodes and crafting stations.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Registries of your own",
           "text": "Mods declare registries that other mods' data packs edit, with every writer shown in Conflicts. Kiln's own loot tables, rarity rolls, station menus, player rules and gem sockets are such registries.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Names instead of ids",
           "text": "The Conflicts page and the admin pickers show the names players see (\"Wood Logs\"), with the id on hover, and every registry entry, pet and taming choice has a DisplayName.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Your own packs open as your profile",
           "text": "Opening a pack you made in Pack Studio offers Play your profile and Update your profile from the pack instead of a second copy (thanks AlphaNovaLight).",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Save Editor keeps the game's item levels",
           "text": "The Save Editor only sets item levels the game keeps when the world loads, and marks a saved level the game would reset with a one-click fix.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Messages at the join and server windows",
           "text": "Kiln messages sent right after a player joins are no longer lost, and server windows say their first message again until the player's game answers.",
           "area": "servers",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Villager holds and follows",
           "text": "A villager held at a spot comes back to it after the game's own unstuck teleport, and followers keep walking with you (thanks Marshall, Living Legends).",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -1241,36 +1146,31 @@
           "title": "Every game thing has a display name",
           "text": "Items, creatures, buffs, skill nodes, quests, NPCs, stations, recipes, gems, props and places have a DisplayName for players that is never null and never a debug name: the game's text, Kiln's names, the mod's, else a readable name made from the debug name (DisplayNames.FromDebugName).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Admin pickers look finished and show real names",
           "text": "The server admin pages' pickers keep names whole in narrow lists, show what players call each item, creature and recipe (from your own game in the launcher, from Kiln's public asset API assets.kiln.nexus in Kilnwarden), with bigger icons on rarity tiles, phone layouts and nearby chests for Lock an object (thanks AlphaNovaLight).",
           "area": "servers",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Restart settings and the Studio's Capture",
           "text": "A \"(restart)\" setting in the in-game Mod Manager shows the value Apply saved instead of looking thrown away, and the modpack Studio's Capture names its profile and can take the settings of an installed copy of your pack (thanks AlphaNovaLight).",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Places, free beds, owned buffs and dropped orders",
           "text": "Mods can name the game's place a player is in (Places, PlaceChangedEvent), give a bed only while it is free (Survivors.AssignBedIfFree), keep their own share of a buff (Abilities.GrantBuff), hear when a fight order is dropped (VillagerCombatChange.Refused) and ask factions without a throw (Factions.TryBetween) (thanks Marshall, Living Legends).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Notices in the game's own HUD, and quest XP lines",
           "text": "Mods can show a notice as a line under the game's +XP line (NoticePlace.GameLine) or as a banner like LEVEL UP! (NoticePlace.Banner), and quest XP given while you talk to an NPC now shows its +XP line when the dialogue closes (thanks Marshall, Living Legends).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         }
       ]
     },
@@ -1285,36 +1185,31 @@
           "title": "Saved world settings stick in hosted worlds",
           "text": "A mod's Settings.Save() in a hosted or single-player world now survives the world's own autosaves, leaving and the shutdown save, so the main menu and the next start show the saved values (thanks netjunk).",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Followers wait for you to land",
           "text": "A villager following or escorting you, and any creature guarding a player through Kiln, no longer teleports next to you in mid-air while you glide, fall or fly; he walks after you and is brought over once you land (thanks Marshall, Living Legends).",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Villagers appearing, renewed buffs and placed notices",
           "text": "Mods get every villager once as it appears (Villagers.AppearedOrPresent), can renew a buff's time with no gap (Abilities.RenewBuff), and can show a server notice in any corner or the top centre (Notices.ShowAt) (thanks Marshall, Living Legends).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Pickaxes read as tools, and rented hosts in the guide",
           "text": "Game input reads a held pickaxe as a tool, the analyzer no longer flags server windows in a mod that lists Stations, and the dedicated server guide lists the rented hosts players tried: GTXGaming and G-Portal work, Nitrado doesn't (thanks AlphaNovaLight and Katzen_Opa).",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Admin pages: pick instead of typing ids",
           "text": "The server admin pages pick creatures, items (with icon, category and rarity), players, permission nodes, game data entries and map positions from lists, with steppers, choices and switches instead of typed ids and values; a raw id still works everywhere (thanks AlphaNovaLight).",
           "area": "servers",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         }
       ]
     },
@@ -1329,71 +1224,61 @@
           "title": "Player against player",
           "text": "Kiln provides the framework for PvP: a server mod can put players in groups whose weapon, arrow and spell hits land on each other as normal hits; Kiln.Admin's Teams & PvP page uses it with teams, friendly fire, safe zones and arenas (thanks AlphaNovaLight and Felup).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Private bases, chests and doors",
           "text": "Kiln provides the framework for private bases: a mod can refuse item moves the game never checks (quick stack, move all, destroy, area deposit), sorting, storage upgrades and Flame Altar actions, and lock one chest, door, station, bed or altar for its owners; Kiln.Admin protects bases and locks objects for teams (thanks AlphaNovaLight and Felup).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Spawners, raids and summons with levels",
           "text": "Kiln.Admin keeps creatures at saved places with persistent spawners, sends enemy groups at your zones on a schedule as raids, and summons creatures with their own level, health and damage, for Kilnwarden 0.2.0's pages (thanks AlphaNovaLight and Felup).",
           "area": "servers",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Powers, item edits and cheaper skills",
           "text": "Kiln.Admin gives one player powers that end when they leave, keeps item edits across restarts, sets a level cap and skill points per level, and makes skill unlocks half price or free (players need Kiln on their game for that), for Kilnwarden 0.2.0 (thanks AlphaNovaLight and Felup).",
           "area": "servers",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Server stats and a combat tally",
           "text": "Kiln.Admin answers uptime, versions, players, the world file and save times in one call, keeps a per-player combat tally that survives restarts, and lists each player's group, rights, team and powers, for Kilnwarden 0.2.0 (thanks AlphaNovaLight and Felup).",
           "area": "servers",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Server windows in the Kiln menu",
           "text": "Kiln provides the framework for windows a server offers its players in the Kiln menu's new Server section, with password fields sealed end to end to the server and links that ask before they open; Kilnwarden 0.2.0's setup window is the first user (thanks AlphaNovaLight and Felup).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Villager companions that fight",
           "text": "Kiln provides the framework for villager companions that fight: a mod can give the game's survivors a combat body with the player's own moves and order them to escort a player, hold a post or watch a base, and Kiln never lets a fighting villager die (thanks Marshall, Living Legends).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Held villagers, homes and shared talk topics",
           "text": "Mods can keep a villager at a station without moving his home, set his home where he stands, find his bed again after a load, give many villagers one set of talk topics, show a player a notice on screen in single player, and greet every player once (thanks Marshall, Living Legends).",
           "area": "api",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         },
         {
           "title": "Chain Lightning no longer fills the impact memory",
           "text": "Chain Lightning's and Lightning Channel's stamina hits end after 2 seconds, kiln.log names the hits the game can no longer end and what made them, and a server can switch on a cleanup of leaked hits; the melee hits' own leak is still being tracked down (kiln#116, thanks Fuzen777).",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Rented servers in the launcher",
           "text": "Link a rented server over SFTP, FTPS or FTP and install, update, switch and remove its mods and Kiln from the Servers page, each change shown as a plan with a backup first and the password in your system's keyring (thanks AlphaNovaLight).",
           "area": "launcher",
-          "kind": "new",
-          "gamePending": true
+          "kind": "new"
         }
       ]
     },
@@ -1408,62 +1293,53 @@
           "title": "The creative menu in plain words",
           "text": "The creative menu's Rules page is now Powers: a check box for each power with a line of help, grouped under four headings, values with their units, and a sentence when a power can't be switched on; /creative status lists every creative hook, in all 11 languages (thanks AlphaNovaLight).",
           "area": "core",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Free crafting without the materials",
           "text": "With creative mode's free crafting on, Craft and Craft x10 work without the materials on hand, in your inventory, at crafting stations and with NPC crafters; the game's own recipe requirements and water still apply (thanks AlphaNovaLight).",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "God mode ends with its player",
           "text": "God mode given from an admin page ends when that player leaves, so the next player in the slot no longer starts in god mode.",
           "area": "servers",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "A server pack without .exe files",
           "text": "The server pack leaves out the three .exe files a server never runs, so rented hosts that block .exe uploads take it; a command's console result keeps links as written (thanks AlphaNovaLight).",
           "area": "servers",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Flame Altars on the admin map",
           "text": "The admin map draws your server's Flame Altars and their build zones, makes a zone from a click with a handle to size it, and teleports players, yourself first, to a clicked spot; Kilnwarden 0.1.8 shows the same (thanks AlphaNovaLight).",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Coloured mod pins on the map",
           "text": "Kiln provides the framework for a mod's pin on the world map to take one of the game's 8 pin colours (thanks cykel-far, kiln#162).",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "One row for a mod Shroudtopia stood aside for",
           "text": "A mod that another engine runs and Shroudtopia stood aside for, such as AZJ Loot Multiplier under ShroudForge, shows in the Kiln menu once, with a note (thanks HadToRegister).",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Attack speed on bows, pickaxes and tool skills",
           "text": "Kiln provides the framework for attack speed mods such as Combat And Attack Tweaks to speed up bow shots, pickaxe swings and tool skills too, and joined players now get the server's speeds for their own swings and shots (thanks p0nx77 and the Combat And Attack Tweaks author).",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Followers keep their bed",
           "text": "A villager a mod has following you or waiting somewhere, such as Living Legends' Sidekicks, keeps his home and his bed: Kiln no longer moves his home when he catches up with you (thanks Marshall, Living Legends).",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -1477,39 +1353,33 @@
         {
           "title": "Drag and drop mods onto a server",
           "text": "Drop mod archives, folders or DLLs on a launcher-managed server's Mods page, or use Add mods: Kiln shows where each mod goes in the server's folder, refuses mods the server cannot use with the reason, and can add the mod to your own profile too (thanks Genshi).",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Servers come back after restarts and crashes",
           "text": "Kiln provides the framework for keeping a dedicated server running: the Kiln Launcher starts a server again after a restart asked for through Kiln.Admin or after a crash, with a limit, and can update the game with SteamCMD first; a plain Windows server gets the same from kilnctl supervise, and the launcher can use your own SteamCMD (thanks Genshi).",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "A web panel can remove a server mod at the next start",
           "text": "Kiln provides the framework for a web panel (Kilnwarden 0.1.5) to stage a mod folder's removal for the next start, with one rollback, as staged updates already work.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Melee hits at high attack speed",
           "text": "Kiln provides the framework for fast swings to land: while a speed mod sets a player's melee speed above 2x, Kiln checks for hits between server ticks with the game's own weapon hitbox and damage, with an off switch for server admins (thanks to the Combat And Attack Tweaks author).",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Mod-changed settings stay with a hosted world",
           "text": "Kiln provides the framework for a mod's saved game settings in single player and a co-op game you host to be saved with the world itself, shown in the world settings as Custom (thanks netjunk).",
           "area": "api",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "The Kiln MCP server for modding agents",
           "text": "AI coding agents can look up Kiln's API, schemas, capabilities and releases, check a mod's files and kiln.log, and draft API requests through the Kiln MCP server, locally with kiln mcp or hosted at frostdev.io/kiln/mcp.",
-          "area": "tools",
-          "gamePending": true
+          "area": "tools"
         },
         {
           "title": "Support Kiln, on About",
@@ -1529,46 +1399,39 @@
           "title": "Settings of removed mods are marked and can be cleared",
           "text": "The Configs window no longer shows the settings of mods you removed as if they were live: they sit apart as \"Not installed\", read-only, and Clear or Clear all moves them into Kiln's settings backups. Your installed mods' settings are never touched (thanks HTR).",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Flamebound Ledger runs on Kiln as it is",
           "text": "Flamebound Ledger's item transfers no longer need the Ledger's own Kiln host setup, which only worked on one Kiln version. From this release the Ledger uses Kiln's checked moves; update the Ledger when its new version is out.",
           "area": "core",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Checked item moves for mods",
           "text": "Kiln provides the framework for checked item moves: a mod can move items out of a slot only while the slot still holds what the mod last saw, and only into the exact slot it names, so a drag made on an old view or a request sent twice never moves the wrong items.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Mod map markers can show their own names",
           "text": "Kiln provides the framework for a mod's markers on the world map to show their own names in the game's map tooltip, such as \"Golden chest 3\", instead of \"Custom marker\" (thanks cykel-far, #160).",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Mod markers keep their own icons on the map",
           "text": "Two mod markers that moved past each other on the world map could show each other's icons until the map redrew its markers. Each mod marker now keeps its own icon.",
           "area": "content",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Attack, bow and tool speed for mods",
           "text": "Kiln provides the framework for mods to make players attack, draw bows and swing tools faster or slower, on dedicated servers and in hosted games, with joined players seeing their own character at the new speed (thanks to the Combat And Attack Tweaks author).",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "The game's own input actions for mods",
           "text": "Kiln provides the framework for mods to see and press the game's own actions, such as attack, block, dodge and jump, as the game mapped them to your keys or controller, only while you are playing.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Ask for a missing API",
@@ -1589,8 +1452,7 @@
           "title": "No more main-menu crash on Windows 11 with content mods",
           "text": "On Windows 11 the game reads its files through a newer Windows reader that Kiln did not answer, so a mod's own models, materials and textures read as empty and the game stopped in the main menu (\"error loading streamed texture mip tail\" in its log). Kiln now has the game use its standard reader, the one it uses on Windows 10 and with its --disable-ioring launch option (thanks Rebur, KR-KZRX).",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Support reports spot this crash",
@@ -1611,8 +1473,7 @@
           "title": "Mod markers on the world map no longer flicker",
           "text": "The game rebuilds its list of map markers in every frame, and Kiln added the mods' icons only at the game's 60 steps per second, so above 60 fps they blinked. Kiln now puts them back after every frame's rebuild; the game's own markers, Kiln's compass strip and its world labels were never affected (thanks cykel-far, #159).",
           "area": "content",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -2402,28 +2263,24 @@
         {
           "title": "Camera control",
           "text": "Mods can play camera paths for cutscenes, set a follow camera, field of view and shake, and lock a player's camera mode for a time.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Inventory owners, over-menu draws, and slider steps",
           "text": "Mods can query the kinds of inventory owners, list a base's containers, draw world overlays over menus by request, and set the steps used by config sliders.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Item icons",
           "text": "Item icon buttons keep their layout when scrolled out of view, and players can configure icon-cache limits.",
           "area": "content",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Clearer player-storage and crafting diagnostics",
           "text": "Kiln reports which stage failed when a modded bag could not be set up and how far linked-stock payment got for a player craft.",
           "area": "servers",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Require a specific dev build",
@@ -2693,14 +2550,12 @@
         {
           "title": "ShroudForge mods on Kiln's own engine",
           "text": "Kiln can run ShroudForge mods (Lua packages, EML packages that need ShroudForge's runtime, and package DLLs made for ShroudForge 1.7.9) on its own engine. It is off by default: Kiln's bundled ShroudForge (1.8.1 since dev.30) stays the default, and kiln mode is a choice on the ShroudForge card in Settings.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "EML packages and textures in kiln mode",
           "text": "In kiln mode, EML packages that need ShroudForge's runtime run on the same engine, and these packages can decode and encode game textures in Lua as ShroudForge's image functions do. Plain EML mods keep running on Kiln's EML engine as before.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "Share to Crucible asks first",
@@ -2729,8 +2584,7 @@
           "title": "Kiln's overlay next to ReShade",
           "text": "The overlay crash guard no longer turns Kiln's overlay off after ReShade's slow first frames, and an unseen Kiln menu falls back to the game's own Mods rows.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Pack Studio reads the game's items",
@@ -2760,8 +2614,7 @@
         {
           "title": "ShroudForge's glider pitch under Kiln",
           "text": "ShroudForge 1.8's native glider pitch patch (Unlimited Flight's Upward Gliding) works under Kiln; Kiln's own glide steering hook now goes in only when a mod asks for it.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         }
       ]
     },
@@ -2784,14 +2637,12 @@
         {
           "title": "Pack updates keep your changes",
           "text": "Updates keep the settings you changed, the mods you added and your own data edits, ask when you and the creator changed the same setting, and can be undone.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Pack Studio",
           "text": "Pack makers build packs in the launcher: mods and optional mods, captured settings, data editors, load order and conflicts, a test copy, credits, and publishing link-only or public.",
-          "area": "tools",
-          "gamePending": true
+          "area": "tools"
         },
         {
           "title": "Packs are checked",
@@ -2811,50 +2662,42 @@
         {
           "title": "Packs on servers",
           "text": "A published pack goes onto one of your servers in one step, with its server mods and game settings, and joining players get its mods offered; passwords and bans never travel in a pack.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "An item's rarity",
           "text": "Mods can read and set an item's rarity, its unlocked enhancements and its level, on the item itself.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Stronger single items",
           "text": "Mods can make one item stronger, tougher or longer lasting than others of its type, and it keeps that wherever it goes.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Any item value, with or without code",
           "text": "Data packs can set any item's values without code, in the numbers the tooltip shows (power, damage, armour, speed, perks, socket, durability), and mods can do the same from C#.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Modded values in the game's tooltips",
           "text": "The game's own item tooltips show modded values and extra lines from mods, in the game's colours.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Rarity upgrades",
           "text": "Mods can upgrade an item's rarity from code or with a station or forge action, at the cost and chance they choose; an upgraded item gets its next enhancement slot.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Rarity rolls at crafting and loot",
           "text": "Items a mod names can roll their rarity when they are crafted or found as loot.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Hooks into the game's own inventory screens",
           "area": "api",
-          "text": "Mods can mark the game's inventory slots, take clicks on them that know the item they hold, and dock a panel with buttons beside the backpack and a chest's screen, knowing which chest is open.",
-          "gamePending": true
+          "text": "Mods can mark the game's inventory slots, take clicks on them that know the item they hold, and dock a panel with buttons beside the backpack and a chest's screen, knowing which chest is open."
         },
         {
           "title": "Client hooks for mods",
@@ -2875,8 +2718,7 @@
           "title": "Kiln's save writing on the task pool",
           "text": "Kiln's own save writing runs on Kiln's task pool, in the same order as before, with everything queued written whole when you quit.",
           "area": "core",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Data conflicts between mods",
@@ -2899,8 +2741,7 @@
           "title": "No freeze at a first start under Wine",
           "text": "A first start no longer freezes now and then under Wine or Proton while Kiln sets up its hooks.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Play once with EML mods on ShroudForge",
@@ -2976,8 +2817,7 @@
           "title": "See what is in a support report",
           "text": "Before a report is saved or sent, the launcher shows what it holds and what was replaced, and other mods' logs can be left out.",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Support reports take out more personal details",
@@ -2995,15 +2835,13 @@
           "title": "ShroudLink's chest names without endless scans",
           "text": "With Kiln, chest names come from the game's own name table, and a short search runs only for a name a mod asks for.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Enshrouded ModLoader's mods in the loader's order",
           "text": "Mods for Enshrouded ModLoader start in that loader's order, so CarryOn and Belt Lantern can run together.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "A lighter Linux launcher without compositing",
@@ -3030,8 +2868,7 @@
           "title": "AMD FSR 4 should no longer draw dark scenes too dark",
           "text": "Kiln no longer adds six Vulkan extensions to the game's device for FSR 4, as in a working FSR 4 setup in this game. AMD FSR's Auto stays on FSR 3.1 until FSR 4 is confirmed on an RX 9000 card.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "A Kiln task's crash stops its mod first",
@@ -3052,8 +2889,7 @@
           "title": "AMD FSR Auto runs FSR 3.1 for now",
           "text": "AMD FSR's Auto runs FSR 3.1 on every card until FSR 4 is confirmed in this game. FSR 4 stays a choice of its own, FSR 4 (experimental), which may render dark scenes too dark.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -3067,15 +2903,13 @@
         {
           "title": "Mods for AndyPimms' Enshrouded ModLoader",
           "text": "Mods for Enshrouded ModLoader, such as CarryOn and Belt Lantern, run in Kiln without that loader: add the zip and switch it on. Game client only, single player and hosting.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "Kiln with XHL-Core",
           "text": "With XHL-Core installed, the main menu reads \"Kiln with XHL-Core\" and XHL-Core's warning line shows under it again; Kiln warns when one XHL mod is on twice.",
           "area": "compat",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Station screens count station outputs",
@@ -3086,8 +2920,7 @@
         {
           "title": "Nine more languages",
           "text": "Kiln in German, Russian, French, Spanish, Brazilian Portuguese, Japanese, Polish, Italian and Korean: machine translations, corrections welcome on GitHub (#90 to #98).",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Kiln's language and keys for mods",
@@ -3104,22 +2937,19 @@
           "title": "AMD FSR on AMD cards",
           "text": "Kiln's AMD FSR runs on AMD graphics cards, and a change of upscaler applies at once while FSR 3 runs in a world (a choice that needs a game restart says so first).",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "AMD FSR 4 in dark scenes",
           "text": "FSR 4 measures the picture's exposure itself and gets new inputs for the game's dark scenes. Not yet confirmed on an RX 9000 card. FSR 3.1 stays a choice under AMD FSR version.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Hooks inside other mods' DLLs",
           "text": "A Kiln mod can hook code inside another mod's DLL once it opens it (Hooks.Module), for mods that extend other mods, such as a fix for Creative Mode's search.",
           "area": "api",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "The game's original code for native plugins",
@@ -3130,8 +2960,7 @@
           "title": "ShroudLink's chest-name scan",
           "text": "ShroudLink's chest-name scan no longer makes the game stutter on PCs with few cores or a page file on a hard drive.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Client and server copies in one download",
@@ -3210,32 +3039,27 @@
         {
           "title": "A better upscaler behind the game's FSR 3",
           "text": "With FSR 3 chosen in the game, Kiln can run AMD FSR 4, FSR 3.1 or Intel XeSS in its place; the files download in the launcher. FSR 4 and XeSS on an Intel card are not yet seen in a game.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Kiln tasks",
-          "text": "Mods can run heavy work on Kiln's own worker threads and hand the result back to the game in small pieces, with world reads and writes from a task as an experimental API. Seen on a hosting client; dedicated servers and world writes wait for a game test.",
-          "area": "api",
-          "gamePending": true
+          "text": "Mods can run heavy work on Kiln's own worker threads and hand the result back to the game in small pieces, with world reads and writes from a task as an experimental API.",
+          "area": "api"
         },
         {
           "title": "Kiln's Discord in the launcher",
           "text": "A Community page brings the Kiln Discord into the launcher: Send to Kiln support, your posts and their replies, and Rich Presence. All of it optional.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Kiln in Simplified Chinese",
           "text": "The launcher and Kiln's own texts in the game in Simplified Chinese, translated by XiaoHuLi666 (XHL).",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "The game's own texts for mods",
           "text": "Client mods can read the text the game shows for any of its texts, and an item's tooltip rows, in the player's language.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Kiln beside OptiScaler",
@@ -3259,8 +3083,7 @@
           "title": "EMF's Lua mods from EMF's download",
           "text": "Adding EMF's download in the launcher brings in its Lua mods.",
           "area": "compat",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Mods' programs in your own world",
@@ -3271,29 +3094,25 @@
         {
           "title": "Repair for removed Kiln files",
           "text": "When an antivirus removed one of Kiln's files, the launcher names it and offers Repair, and it says when an antivirus blocks an install.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Upscaler files download in the launcher",
           "text": "AMD's and Intel's upscaler files download in the launcher's Graphics settings and on the Deck.",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Linux: an empty launcher window explained",
           "text": "When the launcher's page has not come up after 15 seconds, it says why instead of staying empty.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Linux: WebKit's sandbox, your choice",
           "text": "The launcher checks whether WebKit's sandbox can start on your system and lets you choose.",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Linux: drawing without the GPU at start",
@@ -3358,8 +3177,7 @@
           "title": "Antivirus blocks named",
           "text": "When an antivirus blocks Kiln's install, the launcher says so instead of only \"Access is denied\".",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "XHL-Core's log in support reports",
@@ -3371,8 +3189,7 @@
           "title": "ShroudForge settings on a Steam Deck SD card",
           "text": "ShroudForge mod settings changed in the game apply on a Steam Deck with the game on an SD card.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Changed mod copies are never lost silently",
@@ -3419,8 +3236,7 @@
           "title": "Kiln's own steps at the game's exit",
           "text": "At a normal exit Kiln cancels queued tasks, closes the engine's write gate and parks the task pool, on native Windows too.",
           "area": "core",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Wraps in the prediction storage",
@@ -3445,14 +3261,12 @@
         {
           "title": "Custom game folders",
           "text": "The launcher can play a copy of Enshrouded that no Steam library knows, such as an older build or a copy on another drive, with the same profile, backups and reports.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Station outputs as stock",
           "text": "A production station can lend its finished items to its base, for fills and for players' crafts (GitHub #68, proposed by bisdat).",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "More resource patches",
@@ -3523,20 +3337,17 @@
         {
           "title": "Kiln's menus in the game's look",
           "text": "Kiln's own windows use the game's colours and font, read from your game; a translucent look, Kiln's classic look or a mod's theme can be chosen.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Kiln in your language",
           "text": "The launcher and Kiln's in-game menus can be translated; Chinese, Japanese and Korean use the game's own fonts.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Themes for mods' windows",
           "text": "Mods can define a theme and a font for their own windows and offer the theme to the player.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Chat history, by bisdat",
@@ -3546,36 +3357,31 @@
         {
           "title": "The launcher's icon on Linux",
           "text": "The AppImage adds its own app-menu entry and icon, so Linux desktops show Kiln's icon.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Faster starts on hard drives",
           "text": "Kiln no longer freezes the loading screen for seconds on a PC with hard disks; its checks and small writes moved off the game's thread. Thanks to HadToRegister.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "ShroudForge skips an unneeded rebuild",
           "text": "ShroudForge no longer applies its asset mods again at every start while nothing changed.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Linux: config edits stay",
           "text": "With a Flatpak or Snap Steam, a value set in the launcher's Configs page is no longer replaced by the game's older copy.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Kiln's mark back in the main menu",
           "text": "Kiln's mark is back before its line in the main menu.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Less disk writing with ShroudForge",
@@ -3624,8 +3430,7 @@
         {
           "title": "Item icons and names in mod windows",
           "text": "Mods can show the game's own item icons and item names, in the player's language.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Chest gems at the Shroud Forge",
@@ -3635,8 +3440,7 @@
         {
           "title": "Mod panels at production stations",
           "text": "A mod's crafting panel can show next to a production station's screen, not only at a workbench.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "More boot patches",
@@ -3726,8 +3530,7 @@
           "title": "Mods for EMF 0.6.14",
           "text": "Mods built with EMF 0.6.13 and 0.6.14 start on Kiln, EMF's Lua mod among them. The seven functions EMF added there answer as EMF documents when a feature isn't there yet (GitHub #43).",
           "area": "compat",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Kiln's windows take no stray clicks",
@@ -3908,8 +3711,7 @@
           "title": "Item Skill Descriptions beside Auto Doors",
           "text": "Item Skill Descriptions and Auto Doors run side by side: the tooltips show the skill text and the doors open. Shroudlink's K tab keeps working next to both.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -4072,16 +3874,14 @@
       "features": [
         {
           "title": "Boot mods in your game",
-          "text": "Boot mods such as More Flame Altars work in a world you host and when you join a server, with no setting. Seen in a hosted world; joining a server still waits for a game test.",
+          "text": "Boot mods such as More Flame Altars work in a world you host and when you join a server, with no setting.",
           "area": "core",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Boot mods compared at the join",
           "text": "When you join a server, Kiln checks that each boot mod you share made the same game data as on the server, and names the mod when your settings differ.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Roll back a mod update",
@@ -4096,8 +3896,7 @@
         {
           "title": "Restore the game's data",
           "text": "When files another mod loader left in the game folder stop Kiln's EML mods, the launcher offers to move them aside, with an undo.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Why a start was stopped",
@@ -4117,144 +3916,122 @@
         {
           "title": "Wrap the game's systems",
           "text": "Mods can run code before, after or instead of the game's own systems, for each entity, without patching the game's code, and can add systems of their own.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Typed function hooks",
           "text": "Advanced mods can hook game functions with typed arguments, including floats and structs, and Kiln checks each against the running game before it goes in.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Cancelable events",
           "text": "Mods can refuse a death, a walk-over pickup or an equipment change, and watch health, stamina, mana and inventories change.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Faster Impact natives",
           "text": "A mod's own Impact natives can answer in the same step, attach to the game's own scripts without copying them, and run first in a weapon's or a perk's hit.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Programs in the client world",
           "text": "Client mods can run programs in the player's own game world, on a hosted or a joined game.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Equipment set swaps",
           "text": "Mods can swap a player's gear as one set: every slot changes or none does.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "More buffs and world programs",
           "text": "Mods together can clone 4,096 buffs (1,024 before), Kiln and mods together can register 64 world programs (32 before), and mods can ask how much room is left.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Larger NPC roster",
           "text": "Mods together can add up to 93 roster NPCs instead of 29.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "VFX budget",
           "text": "Mods can read how much room for VFX is left and get a clear answer when they define one. The room itself stays as it is in this release.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Material sets for new shapes",
           "text": "Mods can give a new building shape its own set of materials in the build menu.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "EMF programs in your own world",
           "text": "EMF mods' programs and events run in the player's own game world too, hosted or joined.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "Hooks only when needed",
           "text": "Kiln hooks the game's building, crafting, spawning and entity functions only when a mod uses them, and leaves them untouched for other loaders otherwise.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "ShroudForge mods that spawn things",
-          "text": "ShroudForge mods that spawn things into the world, such as SpiderHook's grapple, work under Kiln again when none of your Kiln mods uses building events: Kiln no longer hooks those game functions unless a mod needs them. Beside a Kiln mod that does, ShroudForge's search should now find the spawn code anyway (thanks to AlexK-Notable's fix); not yet seen in a game.",
+          "text": "ShroudForge mods that spawn things into the world, such as SpiderHook's grapple, work under Kiln again when none of your Kiln mods uses building events: Kiln no longer hooks those game functions unless a mod needs them. Beside a Kiln mod that does, ShroudForge's search should now find the spawn code anyway (thanks to AlexK-Notable's fix).",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "EML mods that need ShroudForge",
           "text": "EML mods that bring a DLL for ShroudForge to load, such as Quiver & Spellbook, run whole: Kiln starts ShroudForge for them, or skips them with the reason, never half.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "EML mods with their own DLL on Windows",
           "text": "With ShroudForge mods in the profile, EML mods that bring their own DLL (Auto Loot Plus, Endless Chests) switch on.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Auto Loot Plus next to Ultimate ASI Loader",
           "text": "Kiln keeps Auto Loot Plus (installed from its package) ahead of Ultimate ASI Loader, so its F8 menu comes up. Its looting needs a build for the current game version.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Shroudtopia mods that are only a DLL",
           "text": "They switch on with the profile, and the in-game list says where an off Shroudtopia mod is switched off.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "EMF windows fit their content",
           "text": "An EMF mod's window, such as the Beastmaster stable, grows with what is in it up to most of the screen, then scrolls.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Frame generation mods",
           "text": "Frame generation mods (NVIDIA Streamline) no longer crash the game at start: Kiln's overlay drawing steps aside, and mods' keys, menu entries and loading keep working. While Streamline is installed, mod windows and on-screen drawing are off.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "EML failures say why",
           "text": "When Kiln's EML loader cannot prepare the game's data, the log and each mod's status name the step and the cause.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Start display while you play",
           "text": "The launcher no longer says Kiln has said nothing for a whole session while you play.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Several chained DLL mods in the game's list",
           "text": "Each chained dinput8.dll mod gets its own row in Kiln's in-game list, without the ImGui popup.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "The pause menu fits the screen",
@@ -4302,8 +4079,7 @@
           "title": "Linux: Ultimate ASI Loader next to Kiln",
           "text": "The Steam launch option names xinput9_1_0 too, and Kiln's logs say when Wine loaded its own copy of a chained DLL.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -4316,23 +4092,17 @@
         {
           "title": "Content on the first start",
           "text": "Mods can add items, spells, statuses, effects and talents that exist from a server's first start, with no second restart. Until the game test, players' games do not load such mods, so a server whose players need one refuses Kiln players.",
-          "area": "api",
-          "gamePending": true,
-          "held": "hosted"
+          "area": "api"
         },
         {
           "title": "Change the game's own data",
           "text": "Boot mods can change values the game reads once at start, such as experience per level or how many Flame Altars a base may have.",
-          "area": "content",
-          "gamePending": true,
-          "held": "hosted"
+          "area": "content"
         },
         {
           "title": "Settings in OnBoot",
           "text": "A boot mod can read its own settings in OnBoot, so a level cap or an altar count can come from them. KilnBoot in the SDK makes a project a boot mod.",
-          "area": "api",
-          "gamePending": true,
-          "held": "hosted"
+          "area": "api"
         },
         {
           "title": "Mod update checks",
@@ -4347,44 +4117,32 @@
         {
           "title": "Questions about the world",
           "text": "Server mods can cast rays, find the ground, check line of sight and find nearby entities, and creature brains can stop seeing through walls.",
-          "area": "api",
-          "gamePending": true,
-          "held": "hosted"
+          "area": "api"
         },
         {
           "title": "Path search",
           "text": "Server mods can ask the game's own path search for a walking route, or only whether a place can be reached.",
-          "area": "api",
-          "gamePending": true,
-          "held": "hosted"
+          "area": "api"
         },
         {
           "title": "Terrain overlays",
           "text": "Mods can add ore veins, mounds, tunnels and small landforms that stay after a restart and that players without the mod also see.",
-          "area": "content",
-          "gamePending": true,
-          "held": "hosted"
+          "area": "content"
         },
         {
           "title": "Weapon follow-up moves",
           "text": "A weapon's moves can lead into each other, for example a block that goes on into the weapon's own parry.",
-          "area": "content",
-          "gamePending": true,
-          "held": "all"
+          "area": "content"
         },
         {
           "title": "Tool wear",
           "text": "Mods can make an axe or pickaxe wear faster, slower or not at all.",
-          "area": "content",
-          "gamePending": true,
-          "held": "hosted"
+          "area": "content"
         },
         {
           "title": "Values in the game's UI",
           "text": "Client mods can show their own numbers and bars in the game's item details, inventory slots and health, stamina and mana display.",
-          "area": "content",
-          "gamePending": true,
-          "held": "all"
+          "area": "content"
         },
         {
           "title": "Block kinds of your own",
@@ -4399,16 +4157,12 @@
         {
           "title": "Prop scale that lasts",
           "text": "Mods can resize props per axis, and the size stays after a restart. It changes how big a prop looks, not its collision.",
-          "area": "api",
-          "gamePending": true,
-          "held": "all"
+          "area": "api"
         },
         {
           "title": "List of content files",
           "text": "Mods can list every content file the game serves, the game's own and every mod's, and where each comes from.",
-          "area": "api",
-          "gamePending": true,
-          "held": "hosted"
+          "area": "api"
         },
         {
           "title": "Game types by script name",
@@ -4434,8 +4188,7 @@
           "title": "Beside in-place patches",
           "text": "Kiln mods keep working when another loader changed the game's code before Kiln started; before, some Kiln features switched off.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Beside other hook engines",
@@ -4560,14 +4313,12 @@
         {
           "title": "Kick and ban commands",
           "text": "Servers get Kiln's own /kick, /ban (with an optional duration), /unban and /bans commands, and mods can refuse a player at login.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Remove and list buffs",
           "text": "Mods can take a buff off a player, creature or NPC, and list the buffs an entity has.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Where a player looks",
@@ -4577,27 +4328,23 @@
         {
           "title": "Equip and unequip items",
           "text": "Mods can put an item from a player's backpack on, or take one off, using the game's own equip checks.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Choose the weather",
           "text": "Mods can start a weather type such as rain for a set time or hold it, and follow every weather change.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Rolled item bonuses",
           "text": "Mods can define affixes and roll them onto single items. All 39 of the game's stats work while the item is held or worn.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Item data in players' games",
           "text": "A value a mod keeps on one item can now be sent to the player holding it, or to players nearby.",
           "area": "api",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Saved world writes",
@@ -4613,8 +4360,7 @@
         {
           "title": "Mouse key bindings",
           "text": "Key bindings can use the side buttons, the middle button and the wheel, with Ctrl, Shift or Alt.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Scrolling pause menu",
@@ -4754,8 +4500,7 @@
         {
           "title": "Weapons with their own moves",
           "text": "Mods can give weapons their own attacks, blocks and casts, with timing and chains, and held models that animate.",
-          "area": "content",
-          "gamePending": true
+          "area": "content"
         },
         {
           "title": "Player animation states",
@@ -4770,8 +4515,7 @@
         {
           "title": "Typed game data",
           "text": "Mods can read every game component and event through typed structs, checked against the running game before use.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Unit tests without the game",
@@ -4781,8 +4525,7 @@
         {
           "title": "Guided client checks",
           "text": "Mod authors can write checks a tester plays in the game, with keys to record pass, fail or skip.",
-          "area": "tools",
-          "gamePending": true
+          "area": "tools"
         },
         {
           "title": "Stable mod API 0.2.1",
@@ -4798,15 +4541,13 @@
         {
           "title": "Move the data folder",
           "text": "The launcher can move everything Kiln keeps to another folder or drive, checking the copy before it switches.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Quieter mod folder notices",
           "text": "Notices about mod folders come once instead of at every change, and a Notes view shows them again.",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Cooking for servers",
@@ -4855,8 +4596,7 @@
         {
           "title": "Black window fallback",
           "text": "When the launcher's page does not come up, it starts again without the GPU. A setting turns this on or off.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "XHL-Core 2.x recognised",
@@ -4880,8 +4620,7 @@
           "title": "XHL-Core starts its mods",
           "text": "XHL-Core now starts its plugins under Kiln, so XHL mods and their settings appear.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Skill Search box",
@@ -4900,8 +4639,7 @@
         {
           "title": "One list of all mods",
           "text": "The main screen lists every mod you added, for any loader, plus hand-installed ones, each with an on/off switch.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Profiles in Settings",
@@ -4983,8 +4721,7 @@
           "title": "Mods page next to overlays",
           "text": "The in-game Mods page is no longer empty next to ReShade or another graphics overlay.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -5027,8 +4764,7 @@
           "title": "Shroudlink MODS tab",
           "text": "Kiln no longer fights Shroudlink's client addon over the game window, which could lose the game's window.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -5041,108 +4777,92 @@
         {
           "title": "In-game mod manager",
           "text": "MODS in the game's main menu opens a page listing the mods of every framework, their state and reasons, with search.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Support report",
           "text": "The Logs page saves one zip with logs and a plain summary, with names, paths, ids and tokens removed.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Mods as they are shared",
           "text": "The Library accepts other frameworks' mods with their own ids and files as they are, instead of refusing them.",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "7z and rar archives",
           "text": "The launcher reads 7z archives, and rar archives when a tool such as 7-Zip or unrar is installed.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Game-folder packages",
           "text": "Packages shaped like the game folder, and DLL mods with their data files, import as the right mods.",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Mods in the game folder",
           "text": "The launcher lists mods you extracted into the game folder, whether they load, and adds them in one click.",
-          "area": "launcher",
-          "gamePending": true
+          "area": "launcher"
         },
         {
           "title": "Drop-in switch per framework",
           "text": "Profile settings have a drop-in folder switch for EML, ShroudForge, Greeneye, Flame, Shroudtopia, Enshwick and shroudlink.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "Mods load with any loader",
           "text": "When another framework's own loader is installed, the launcher copies profile mods where it reads them. A mod never runs twice.",
           "area": "compat",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Data-only mods",
           "text": "A Kiln mod can be data only, with a manifest and content files and no code to run.",
-          "area": "api",
-          "gamePending": true
+          "area": "api"
         },
         {
           "title": "Faster first start",
           "text": "The first start with EML mods no longer reads all game data, and a small window shows progress for long steps.",
           "area": "compat",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Lighter launcher",
           "text": "The launcher uses far less CPU next to a running game, and its first status check is much faster.",
           "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Non-ASCII paths",
           "text": "Cyrillic, Chinese or accented user names and game folders no longer crash quests or stop SET mods loading.",
           "area": "core",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Windows server item registration",
           "text": "New items and recipes register again on native Windows dedicated servers.",
           "area": "servers",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Reinstall keeps your profile",
           "text": "After uninstalling and reinstalling Kiln, the profile you used is active again.",
           "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "SET mods with C# mods",
           "text": "SET mods load again when C# mods are on.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "shroudlink MODS tab",
           "text": "shroudlink's client addon is now added as a mod of its own, so its in-game MODS tab can appear.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         }
       ]
     },
@@ -5155,20 +4875,17 @@
         {
           "title": "One hook registry",
           "text": "Every hook Kiln places goes through one registry, with ordered chains of handlers that other loaders' mods share.",
-          "area": "core",
-          "gamePending": true
+          "area": "core"
         },
         {
           "title": "Load DLL mods late",
           "text": "Closed-source DLL mods such as XHL-Core can load after Kiln and ShroudForge, with a one-click switch for hook overlaps.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "Compatibility rules",
           "text": "Compatibility rules can warn about, load late, or switch off a DLL or mod known to clash.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "Faster EML starts",
@@ -5186,8 +4903,7 @@
           "title": "Smoother play",
           "text": "Mod status lines never stall the menu, tick or frame, and EMF portraits are drawn off the boot thread.",
           "area": "core",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "Mods safe while playing",
@@ -5199,8 +4915,7 @@
           "title": "Chat next to EMF hooks",
           "text": "Kiln's chat commands no longer hide players' lines when an EMF mod hooks chat in front of Kiln.",
           "area": "compat",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Linked home folders",
@@ -5232,8 +4947,7 @@
           "title": "EMF 0.6 support",
           "text": "Kiln supports EMF 0.6 (API 27), including its hidden-chat networking and portrait generation.",
           "area": "compat",
-          "kind": "improved",
-          "gamePending": true
+          "kind": "improved"
         },
         {
           "title": "More building blocks",
@@ -5322,26 +5036,22 @@
         {
           "title": "EML and ShroudForge mods",
           "text": "EML mods, including ShroudForge mods, run on Kiln. ShroudForge comes with Kiln, or you can use your own.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "EMF mods",
           "text": "EMF mods made for EMF 0.3.3 up to 0.5.1 run on Kiln, and EMF support is installed by default.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "SET, Enshwick and more",
           "text": "SET Lua mods, Enshwick mods, Greeneye, Shroudtopia, Creative Mode (Flame) and shroudlink server mods run on Kiln.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "Kiln steps aside",
           "text": "If another loader is installed too, Kiln steps aside or chains it. Installing Kiln never switches another loader off.",
-          "area": "compat",
-          "gamePending": true
+          "area": "compat"
         },
         {
           "title": "Manage every framework's mods",
