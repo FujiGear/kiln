@@ -15,6 +15,14 @@
 #include "services/kiln_render.h"
 #include "../../../third_party/imgui/backends/imgui_impl_vulkan.cpp"
 
+// The extracted render-texture sample entry point receives this fake registry's descriptor ID.
+namespace kui::vk {
+bool external_sample(ExternalTexture id, uint64_t* tex_id) {
+    if (tex_id) *tex_id = id;
+    return id != 0;
+}
+}
+
 namespace {
 int checks = 0, errors = 0, allocations = 0, fail_at = 0, after_failure = 0;
 bool failed = false;
@@ -23,6 +31,10 @@ const char* error_call = nullptr;
 bool upload_in_flight = false;
 uint32_t last_output_mode = 0;
 VkShaderModule last_fragment = VK_NULL_HANDLE;
+VkPipeline bound_pipeline = VK_NULL_HANDLE;
+std::map<VkPipeline, uint32_t> pipeline_modes;
+std::map<VkPipeline, VkShaderModule> pipeline_fragments;
+std::vector<uint32_t> drawn_modes;
 uintptr_t next_handle = 32;
 std::map<uintptr_t, std::vector<unsigned char>> live;
 void check(bool ok, const char* why) {
@@ -101,7 +113,12 @@ VkResult VKAPI_CALL pipelines(VkDevice d, VkPipelineCache, uint32_t, const VkGra
     }
     const VkResult r = create(d, i, a, out);
     if (r != VK_SUCCESS) *out = VK_NULL_HANDLE; // pipeline creation explicitly defines failed elements as null
+    else { pipeline_modes[*out] = last_output_mode; pipeline_fragments[*out] = last_fragment; }
     return r;
+}
+void VKAPI_CALL bind_pipeline(VkCommandBuffer, VkPipelineBindPoint, VkPipeline pipe) { bound_pipeline = pipe; }
+void VKAPI_CALL draw_indexed(VkCommandBuffer, uint32_t, uint32_t, uint32_t, int32_t, uint32_t) {
+    drawn_modes.push_back(pipeline_modes.at(bound_pipeline));
 }
 VkResult maybe_fail(const char* name) {
     called();
@@ -167,6 +184,8 @@ void functions() {
     ImGuiImplVulkanFuncs.pfn_vkEndCommandBuffer = end;
     ImGuiImplVulkanFuncs.pfn_vkQueueSubmit = submit;
     ImGuiImplVulkanFuncs.pfn_vkQueueWaitIdle = idle;
+    ImGuiImplVulkanFuncs.pfn_vkCmdBindPipeline = bind_pipeline;
+    ImGuiImplVulkanFuncs.pfn_vkCmdDrawIndexed = draw_indexed;
     g_FunctionsLoaded = true;
 }
 void reset(int at) { allocations = after_failure = 0; fail_at = at; failed = false; }
@@ -208,20 +227,73 @@ void output_pipelines() {
     for (uint32_t mode : {0u, 1u, 2u, 1u, 0u}) {
         auto p = info().PipelineInfoMain; output_mode(p, mode);
         ImGui_ImplVulkan_CreateMainPipeline(&p);
-        check(last_output_mode == mode, "PQ and scRGB pipelines select their HDR output transfer");
-        check(mode ? last_fragment != sdr : last_fragment == sdr, "SDR keeps the original shader; HDR uses its conversion shader");
-        check(live.size() == before, "pipeline rebuild frees its temporary shader module");
+        const auto main = ImGui_ImplVulkan_GetBackendData()->Pipeline;
+        check(pipeline_modes.at(main) == mode, "PQ and scRGB pipelines select their HDR output transfer");
+        check(mode ? pipeline_fragments.at(main) != sdr : pipeline_fragments.at(main) == sdr, "SDR keeps the original shader; HDR uses its conversion shader");
+        check(live.size() == before + (mode ? 1 : 0), "pipeline rebuild owns only the main and HDR-native pipelines, no temporary shader module");
     }
     finish();
-    for (uint32_t mode : {1u, 2u}) for (int at : {1, 2}) {
+    for (uint32_t mode : {1u, 2u}) for (int at : {1, 2, 3}) {
         start(); const size_t before_failure = live.size(); reset(at);
         auto p = info().PipelineInfoMain; output_mode(p, mode);
         bool caught = false;
         try { ImGui_ImplVulkan_CreateMainPipeline(&p); } catch (VkResult) { caught = true; }
         check(caught && after_failure == 0, "HDR shader/pipeline failure stops without further driver work");
-        check(live.size() + 1 == before_failure, "failed HDR rebuild frees its shader and the replaced pipeline");
+        check(live.size() + (at < 3 ? 1 : 0) == before_failure, "failed HDR rebuild frees its shader and replaced pipelines; a completed main pipeline stays owned until teardown");
         finish();
     }
+}
+// Dependent lookup keeps the regression executable on the reviewed backend, before it could tag native captures.
+template<class T> void tag_output(T set, uint32_t mode) {
+    if constexpr (requires { ImGui_ImplVulkan_KilnSetTextureOutputMode(set, mode); })
+        ImGui_ImplVulkan_KilnSetTextureOutputMode(set, mode);
+}
+namespace captured_source {
+struct Gpu { VkFormat format; VkColorSpaceKHR colorspace; uint64_t ext; };
+namespace krtex { struct Texture { uint32_t state = KILN_RENDER_TEXTURE_READY; void* gpu = nullptr; }; }
+struct Core {
+    krtex::Texture texture;
+    krtex::Texture* by_image(KilnHandle image) { return image == 1 ? &texture : nullptr; }
+} g_core;
+std::mutex g_rt_mu;
+#include "texture_sample_under_test.inc"
+}
+void captured_output() {
+    start();
+    const auto capture = reinterpret_cast<VkDescriptorSet>(uintptr_t{101});
+    ImDrawList list(nullptr); // hand-built commands, no shared draw-list state or vertex uploads
+    for (ImTextureID texture : {102u, 101u, 102u, 0u, 101u}) {
+        ImDrawCmd cmd; cmd.ClipRect = {0, 0, 1280, 720}; cmd.ElemCount = 3;
+        if (texture) cmd.TexRef = ImTextureRef(texture);
+        else cmd.UserCallback = ImGui_ImplVulkan_DrawCallback_ResetRenderState;
+        list.CmdBuffer.push_back(cmd);
+    }
+    ImDrawData dd; dd.DisplaySize = {1280, 720}; dd.FramebufferScale = {1, 1};
+    dd.CmdLists.push_back(&list); dd.CmdListsCount = 1;
+    auto draw = [&]() {
+        drawn_modes.clear();
+        ImGui_ImplVulkan_RenderDrawData(&dd, reinterpret_cast<VkCommandBuffer>(uintptr_t{10}));
+    };
+    for (uint32_t mode : {1u, 2u, 0u, 1u}) {
+        auto p = info().PipelineInfoMain; output_mode(p, mode);
+        ImGui_ImplVulkan_CreateMainPipeline(&p);
+        captured_source::Gpu source{mode == 2 ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_A2B10G10R10_UNORM_PACK32,
+            mode == 1 ? VK_COLOR_SPACE_HDR10_ST2084_EXT : mode == 2 ? VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT : VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 101};
+        captured_source::g_core.texture.gpu = &source;
+        uint64_t tex_id = 0;
+        check(captured_source::texture_sample(1, &tex_id) && tex_id == 101, "real render-texture sample entry tags the native descriptor");
+        draw();
+        check(drawn_modes == std::vector<uint32_t>{mode, 0, mode, 0},
+              "native HDR capture bypasses conversion; ordinary UI and reset callbacks retain their output mode");
+        if (mode) {
+            tag_output(capture, mode == 1 ? 2 : 1); draw();
+            check(drawn_modes == std::vector<uint32_t>{mode, mode, mode, mode}, "only matching output-encoded textures bypass conversion");
+            tag_output(capture, mode);
+        }
+        ImGui_ImplVulkan_RemoveTexture(capture); draw();
+        check(drawn_modes == std::vector<uint32_t>{mode, mode, mode, mode}, "descriptor removal clears its native-output tag before handle reuse");
+    }
+    finish();
 }
 namespace faces_output {
 struct Retired { VkPipeline pipeline = VK_NULL_HANDLE; uint64_t after = 0; };
@@ -503,7 +575,15 @@ void external_failure() {
 }
 } // namespace
 int main() {
-    output_pipelines(); faces_output::test();
+    output_pipelines(); captured_output(); faces_output::test();
+    for (uint32_t mode : {1u, 2u}) for (int at = 1; at <= 15; ++at) {
+        ImGui::CreateContext(); functions(); reset(at); auto i = info(); output_mode(i.PipelineInfoMain, mode);
+        bool caught = false;
+        try { ImGui_ImplVulkan_Init(&i); } catch (VkResult) { caught = true; }
+        check(caught && after_failure == 0, "HDR init failure, including native passthrough pipeline, stops further driver work");
+        check(ImGui::GetIO().BackendRendererUserData == nullptr, "failed HDR init releases both pipelines and detaches backend");
+        finish();
+    }
     successful_upload(); budget_allocation_requests(); budget_tests(); external_failure(); draw_buffer_failure(); swap_teardown();
     for (VkResult r : {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_VALIDATION_FAILED_EXT, VK_ERROR_DEVICE_LOST, VK_ERROR_UNKNOWN}) {
         injected_result = r; texture_failure(2);

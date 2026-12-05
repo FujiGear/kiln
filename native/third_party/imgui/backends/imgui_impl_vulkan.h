@@ -179,6 +179,9 @@ struct ImGui_ImplVulkan_RenderState
 };
 IMGUI_IMPL_API ImGui_ImplVulkan_RenderState* ImGui_ImplVulkan_GetRenderState();
 
+// Kiln private, overlay thread only: a captured texture already uses this HDR output encoding (0 removes the tag).
+IMGUI_IMPL_API void             ImGui_ImplVulkan_KilnSetTextureOutputMode(VkDescriptorSet texture, uint32_t mode);
+
 //-------------------------------------------------------------------------
 // Internal / Miscellaneous Vulkan Helpers
 //-------------------------------------------------------------------------

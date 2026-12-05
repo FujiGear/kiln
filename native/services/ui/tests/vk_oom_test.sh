@@ -10,7 +10,7 @@ mkdir -p "$out"
 imgui=$here/../../../third_party/imgui
 # The stored shader is reproducible and valid, and a color-space-only swapchain change reaches both pipeline paths.
 bash "$here/../shaders/gen_overlay.sh" --check
-python3 -I - "$here/../vk.cpp" "$here/../faces.cpp" "$out/faces_pipeline_under_test.inc" <<'PY'
+python3 -I - "$here/../vk.cpp" "$here/../faces.cpp" "$out/faces_pipeline_under_test.inc" "$here/../render_texture.cpp" "$out/texture_sample_under_test.inc" <<'PY'
 import pathlib, sys
 s = pathlib.Path(sys.argv[1]).read_text()
 assert 's.output_mode = color::output_mode(s.format, s.color_space);' in s
@@ -21,6 +21,10 @@ faces = pathlib.Path(sys.argv[2]).read_text()
 start = faces.index('VkPipeline pipeline_locked(')
 end = faces.index('// A batch', start)
 pathlib.Path(sys.argv[3]).write_text(faces[start:end])
+texture = pathlib.Path(sys.argv[4]).read_text()
+start = texture.index('bool texture_sample(')
+end = texture.index('\nvoid ready(', start)
+pathlib.Path(sys.argv[5]).write_text(texture[start:end])
 PY
 san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined)
 for f in imgui imgui_draw imgui_tables imgui_widgets; do

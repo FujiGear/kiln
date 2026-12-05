@@ -2010,7 +2010,10 @@ token of an ended scope or of another frame does nothing; a scope never ended is
 - Resize, minimise and SDR↔HDR swapchain changes are handled, including colour-space changes at the same format.
   ImGui menus, HUD, windows and world-face batches use 200-nit paper white on HDR10 (sRGB decoded to linear, converted
   to Rec.2020 and PQ encoded) and floating-point extended-linear sRGB (scRGB, where 1.0 is 80 nits). SDR uses the
-  original shaders unchanged; alpha stays coverage.
+  original shaders unchanged; alpha stays coverage. HDR render-texture captures keep their existing output encoding
+  when drawn, rather than being converted a second time.
+  HDR10 still blends PQ-encoded values directly, so translucent areas and anti-aliased edges are approximate rather
+  than linear-light blends; scRGB blends in linear light.
 - Work under the overlay (kiln.screen) is called only while it says it has something to do; otherwise the present reads one counter.
 - No wheel open: the wheel costs one atomic read per frame and per input message.
 - A middle or side button or wheel message (and its raw record) looks for its twin among at most 32 waiting presses,

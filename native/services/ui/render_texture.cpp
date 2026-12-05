@@ -26,6 +26,8 @@
 #include <vector>
 
 #include "render_texture_core.h"
+#include "overlay_color.h"
+#include "backends/imgui_impl_vulkan.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
 #include "ui.h"
@@ -521,7 +523,10 @@ bool texture_sample(KilnHandle image, uint64_t* tex_id) {
     krtex::Texture* t = g_core.by_image(image);
     if (!t || t->state != KILN_RENDER_TEXTURE_READY || !t->gpu) return false;
     auto* g = static_cast<Gpu*>(t->gpu);
-    return g->ext && kui::vk::external_sample(g->ext, tex_id);
+    if (!g->ext || !kui::vk::external_sample(g->ext, tex_id)) return false;
+    if (tex_id) ImGui_ImplVulkan_KilnSetTextureOutputMode(reinterpret_cast<VkDescriptorSet>(*tex_id),
+                                                      kui::color::output_mode(g->format, g->colorspace));
+    return true;
 }
 
 void ready(const KilnApi* api, KilnOwner owner) {
