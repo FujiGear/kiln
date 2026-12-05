@@ -2251,7 +2251,7 @@ pub fn build(input: &ReportInput) -> Report {
     } else {
         let _ = writeln!(ls, "kiln.log:      none");
     }
-    check_ioring_content(&mut cx, game);
+    check_ioring_content(&mut cx, game, receipt.as_ref().map(|r| r.runtime.version.as_str()));
     check_server_rights(&mut cx, game);
     let proxy_log = cx.add_tail(crate::paths::game::PROXY_LOG, SMALL_LOG_MAX);
     cx.add_tail("kiln/logs/eml.log", SMALL_LOG_MAX);
@@ -3066,16 +3066,21 @@ fn server_rights_finding(config: &str) -> Option<String> {
         does not read: in {} of {} groups; {}.", l.rights.join(", "), l.affected, l.groups, parts.join("; ")))
 }
 
-fn check_ioring_content(cx: &mut Ctx, game: &Path) {
+fn check_ioring_content(cx: &mut Ctx, game: &Path, installed_version: Option<&str>) {
     let Ok(Some((game_log, _))) = tail(&rel(game, "enshrouded.log"), GAME_LOG_SCAN_MAX) else { return };
-    let kiln_log = tail(&rel(game, "kiln/logs/kiln.log"), KILN_LOG_MAX).ok().flatten().map(|(t, _)| t).unwrap_or_default();
-    if let Some(text) = ioring_content_finding(&game_log, &kiln_log) {
+    let (kiln_log, kiln_log_incomplete) = match tail(&rel(game, "kiln/logs/kiln.log"), KILN_LOG_MAX) {
+        Ok(log) => log.unwrap_or_default(),
+        Err(_) => (String::new(), true),
+    };
+    if let Some(text) = ioring_content_finding(&game_log, &kiln_log, installed_version, kiln_log_incomplete) {
         cx.find("ioring-kiln-content", Level::Problem, text);
     }
 }
 
 /// The finding's sentence, or None. `game_log`: enshrouded.log; `kiln_log`: kiln.log (its last boot is read).
-fn ioring_content_finding(game_log: &str, kiln_log: &str) -> Option<String> {
+/// Without a boot, the installed version distinguishes old Kiln's read path from a newer Kiln that did not start.
+/// A truncated or unreadable kiln.log cannot establish that Kiln did not start just because its boot line is missing.
+fn ioring_content_finding(game_log: &str, kiln_log: &str, installed_version: Option<&str>, kiln_log_incomplete: bool) -> Option<String> {
     let mip_tail = game_log.contains("error loading streamed texture mip tail");
     let ring_eof = game_log.lines().any(|l| l.contains("PopIoRingCompletion returned with error") && l.to_ascii_lowercase().contains("0x80070026"));
     if !mip_tail && !ring_eof {
@@ -3112,6 +3117,16 @@ fn ioring_content_finding(game_log: &str, kiln_log: &str) -> Option<String> {
     if kiln_entries == 0 && (boot_found || !ring_on_kiln) {
         return None;
     }
+    let what = if mip_tail { "stopped with \"error loading streamed texture mip tail: eof reached\"" } else { "could not read Kiln's content (PopIoRingCompletion: end of file)" };
+    // KR-TQU9: newer installs already keep the game off the ring when Kiln starts. With no boot, explain that it did not.
+    if !boot_found && let Some(version) = installed_version.and_then(crate::semver::SemVersion::try_parse)
+        && version.compare(&crate::semver::SemVersion::parse("0.2.0-dev.31.29").expect("valid version")).is_ge()
+    {
+        if kiln_log_incomplete {
+            return None;
+        }
+        return Some(format!("The game {what}. Kiln did not start in this game session, so the game read Kiln's content as empty."));
+    }
     // the mods whose blobs Kiln served: "assets: <folder>\<id>\<version>: icons 0, textures 0, resources 2, blobs 2, errors 0"
     // (a library mod), or "assets: <game>\kiln\mods\<folder>: ..." (a drop-in)
     let mut mods: Vec<String> = Vec::new();
@@ -3134,7 +3149,6 @@ fn ioring_content_finding(game_log: &str, kiln_log: &str) -> Option<String> {
         }
     }
     let whose = if mods.is_empty() { "a mod's".to_string() } else { format!("{}'s", mods.join(", ")) };
-    let what = if mip_tail { "stopped with \"error loading streamed texture mip tail: eof reached\"" } else { "could not read Kiln's content (PopIoRingCompletion: end of file)" };
     Some(format!(
         "The game {what}. On Windows 11 the game reads its files through the I/O ring (IoRing), and Kiln 0.2.0-dev.31.28 and older \
          answer their own content ({whose} models, materials or VFX) only on the older read path, so the game read an empty file. \
@@ -3712,7 +3726,7 @@ mod ioring_content_tests {
 
     #[test]
     fn kzrx_names_ioring_the_launch_option_and_the_mod() {
-        let t = ioring_content_finding(GAME, KILN).expect("finding");
+        let t = ioring_content_finding(GAME, KILN, None, false).expect("finding");
         assert!(t.contains("error loading streamed texture mip tail"), "{t}");
         assert!(t.contains("IoRing") && t.contains("--disable-ioring"), "{t}");
         assert!(t.contains("kiln-storage-terminal's") && !t.contains("kiln-auto-loot"), "{t}");
@@ -3721,29 +3735,146 @@ mod ioring_content_tests {
     #[test]
     fn the_ring_eof_alone_with_kiln_blobs_is_enough() {
         let game = "[E 00:00:04,877] [os] PopIoRingCompletion returned with error: id:1 result-code:0x80070026\n";
-        let t = ioring_content_finding(game, KILN).expect("finding");
+        let t = ioring_content_finding(game, KILN, None, false).expect("finding");
         assert!(t.contains("PopIoRingCompletion") && t.contains("--disable-ioring"), "{t}");
     }
 
     #[test]
     fn no_finding_without_the_failure_or_without_kiln_content() {
         // a clean start
-        assert!(ioring_content_finding("[I 00:00:03,924] [os] Using IO Ring API for async io queue ''\n", KILN).is_none());
+        assert!(ioring_content_finding("[I 00:00:03,924] [os] Using IO Ring API for async io queue ''\n", KILN, None, false).is_none());
         // the failure on the ring, but Kiln served nothing and the ring never read its container: not this problem
         let fatal = "[I 00:00:03,904] Using IoRing for async io...\n[X 00:00:05,748] error loading streamed texture mip tail: eof reached\n";
         let no_blobs = "[I 08:30:13.776] [kiln] Kiln 0.2.0-dev.31.28 starting (pid 1)\n\
             [I 08:30:35.952] [service:kiln-assets.dll] assets: content map rebuilt: 101511 game blobs + 0 Kiln entries (generation 2)\n";
-        assert!(ioring_content_finding(fatal, no_blobs).is_none());
+        assert!(ioring_content_finding(fatal, no_blobs, None, false).is_none());
         // only the last boot counts: an older boot's blobs do not make this start's failure Kiln's
         let older = format!("{KILN}[I 09:00:00.000] [kiln] Kiln 0.2.0-dev.31.28 starting (pid 2)\n");
-        assert!(ioring_content_finding(fatal, &older).is_none());
-        assert!(ioring_content_finding(fatal, KILN).is_some());
+        assert!(ioring_content_finding(fatal, &older, None, false).is_none());
+        assert!(ioring_content_finding(fatal, KILN, None, false).is_some());
     }
 
     #[test]
     fn the_ring_on_kilns_container_counts_without_kiln_log() {
-        let t = ioring_content_finding(GAME, "").expect("finding");
+        let t = ioring_content_finding(GAME, "", None, false).expect("finding");
         assert!(t.contains("a mod's models"), "{t}");
+    }
+
+    #[test]
+    fn no_boot_uses_the_installed_kiln_version() {
+        let game = std::env::temp_dir().join(format!("km-report-ioring-words-{}", std::process::id()));
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::write(game.join("enshrouded.log"), GAME).unwrap();
+        let input = super::ReportInput {
+            game_dir: Some(game.clone()),
+            dirs: Some(crate::paths::DataDirs::at(game.join("launcher"))),
+            roots: Some(Vec::new()),
+            redactor: Some(super::Redactor::default()),
+            ..Default::default()
+        };
+        let mut findings = Vec::new();
+        for (version, modern) in [
+            ("0.2.0-dev.31.9", false),
+            ("0.2.0-dev.31.28", false),
+            ("0.2.0-dev.31.28+20261205.abcdef0", false),
+            ("0.2.0-dev.31.29", true),
+            ("0.2.0-dev.31.29+20261205.abcdef0", true),
+            ("0.2.0-dev.32.20", true),
+            ("0.2.0-dev.32.20+20261205.abcdef0", true),
+            ("0.2.0", true),
+        ] {
+            let receipt = serde_json::json!({
+                "format": 1, "installId": "ioring-words", "installed": "2026-12-05T10:00:00Z",
+                "runtime": {"version": version}, "side": "client", "files": [],
+            });
+            std::fs::write(game.join("kiln/.install.json"), serde_json::to_vec(&receipt).unwrap()).unwrap();
+            let report = super::build(&input);
+            let text = report.findings.iter().find(|f| f.id == "ioring-kiln-content").map(|f| f.text.clone());
+            findings.push((version, modern, text));
+        }
+        std::fs::remove_dir_all(game).unwrap();
+        let legacy = ioring_content_finding(GAME, "", None, false).expect("legacy finding");
+        for (version, modern, text) in findings {
+            let text = text.expect(version);
+            if modern {
+                assert!(text.contains("Kiln did not start in this game session, so the game read Kiln's content as empty"), "{version}: {text}");
+                assert!(!text.contains("31.28") && !text.contains("--disable-ioring") && !text.contains("update Kiln"), "{version}: {text}");
+            } else {
+                assert_eq!(text, legacy, "{version}");
+            }
+        }
+    }
+
+    #[test]
+    fn modern_wording_keeps_the_failure_and_content_guards() {
+        let version = Some("0.2.0-dev.32.20");
+        let bypass = "[I 00:00:03,915] [os] Enabled bypass io for file 'kiln-content.dat'\n";
+        for failure in [
+            "[X 00:00:05,748] error loading streamed texture mip tail: eof reached\n",
+            "[E 00:00:04,877] [os] PopIoRingCompletion returned with error: id:1 result-code:0x80070026\n",
+        ] {
+            let game = format!("{bypass}{failure}");
+            let text = ioring_content_finding(&game, "", version, false).expect("finding");
+            assert!(text.contains("Kiln did not start in this game session"), "{text}");
+            assert!(!text.contains("31.28") && !text.contains("--disable-ioring"), "{text}");
+            assert!(ioring_content_finding(failure, "", version, false).is_none());
+        }
+        assert!(ioring_content_finding(bypass, "", version, false).is_none());
+        assert!(ioring_content_finding(GAME, "", Some("invalid"), false).unwrap().contains("31.28"));
+        // A visible boot line remains usable even in a shortened tail, and the installed version
+        // must not override evidence of an older Kiln actually serving content in that boot.
+        assert_eq!(ioring_content_finding(GAME, KILN, version, true), ioring_content_finding(GAME, KILN, None, false));
+    }
+
+    #[test]
+    fn an_incomplete_log_does_not_prove_kiln_did_not_start() {
+        let game = std::env::temp_dir().join(format!("km-report-ioring-words-truncated-{}", std::process::id()));
+        std::fs::create_dir_all(game.join("kiln/logs")).unwrap();
+        std::fs::write(game.join("enshrouded.log"), GAME).unwrap();
+        let input = super::ReportInput {
+            game_dir: Some(game.clone()),
+            dirs: Some(crate::paths::DataDirs::at(game.join("launcher"))),
+            roots: Some(Vec::new()),
+            redactor: Some(super::Redactor::default()),
+            ..Default::default()
+        };
+        // The full file has a boot line, but the report's bounded tail keeps only later lines.
+        let padding = "padding\n".repeat(super::KILN_LOG_MAX as usize / 8 + 1);
+        let content = KILN.split_once('\n').unwrap().1;
+        let mut findings = Vec::new();
+        for retained in [Some(content), Some(""), None] {
+            let log = game.join("kiln/logs/kiln.log");
+            if let Some(retained) = retained {
+                std::fs::write(&log, format!("{KILN}{padding}{retained}")).unwrap();
+            } else {
+                // A directory fails the same read helper on every platform, unlike permissions.
+                std::fs::remove_file(&log).unwrap();
+                std::fs::create_dir(&log).unwrap();
+            }
+            for (version, modern) in [
+                ("0.2.0-dev.31.28", false),
+                ("0.2.0-dev.31.29", true),
+                ("0.2.0-dev.32.20", true),
+            ] {
+                let receipt = serde_json::json!({
+                    "format": 1, "installId": "ioring-words", "installed": "2026-12-05T10:00:00Z",
+                    "runtime": {"version": version}, "side": "client", "files": [],
+                });
+                std::fs::write(game.join("kiln/.install.json"), serde_json::to_vec(&receipt).unwrap()).unwrap();
+                let report = super::build(&input);
+                let text = report.findings.iter().find(|f| f.id == "ioring-kiln-content").map(|f| f.text.clone());
+                findings.push((version, modern, text));
+            }
+        }
+        std::fs::remove_dir_all(game).unwrap();
+        for (version, modern, text) in findings {
+            if modern {
+                assert!(text.is_none(), "{version}: {text:?}");
+            } else {
+                let text = text.expect(version);
+                assert!(text.contains("Kiln 0.2.0-dev.31.28 and older") && text.contains("--disable-ioring"), "{version}: {text}");
+            }
+        }
     }
 
     // review-3129: Windows 10, Proton and a Kiln that keeps the game off the ring (0.2.0-dev.31.29) read through the game's
@@ -3753,10 +3884,10 @@ mod ioring_content_tests {
         let fallback = "[I 00:00:03,904] [os] Could not find IORing Api function 'QueryIoRingCapabilities' - IORing not available\n\
             [I 00:00:03,904] [os] Using platform specific Async I/O implementation!\n\
             [X 00:00:05,748] error loading streamed texture mip tail: eof reached\n";
-        assert!(ioring_content_finding(fallback, KILN).is_none());
+        assert!(ioring_content_finding(fallback, KILN, None, false).is_none());
         // the same fatal on the ring (its start line) is this problem
         let ring = "[I 00:00:03,904] Using IoRing for async io...\n[X 00:00:05,748] error loading streamed texture mip tail: eof reached\n";
-        assert!(ioring_content_finding(ring, KILN).is_some());
+        assert!(ioring_content_finding(ring, KILN, None, false).is_some());
     }
 
     // review-3129: Kiln's container is on the ring in every start of an older Kiln on Windows 11, also with no mod blob. When
@@ -3765,9 +3896,9 @@ mod ioring_content_tests {
     fn the_ring_on_kilns_container_is_not_enough_when_the_last_boot_served_no_blob() {
         let none = "[I 08:30:13.776] [kiln] Kiln 0.2.0-dev.31.28 starting (pid 1)\n\
             [I 08:30:16.182] [service:kiln-assets.dll] assets: <home>\\AppData\\Local\\Kiln\\library\\kiln\\kiln-auto-loot\\0.2.13+433c9b12: icons 0, textures 0, resources 1, blobs 0, errors 0\n";
-        assert!(ioring_content_finding(GAME, none).is_none());
+        assert!(ioring_content_finding(GAME, none, None, false).is_none());
         let zero = format!("{none}[I 08:30:35.952] [service:kiln-assets.dll] assets: content map rebuilt: 101511 game blobs + 0 Kiln entries (generation 2)\n");
-        assert!(ioring_content_finding(GAME, &zero).is_none());
+        assert!(ioring_content_finding(GAME, &zero, None, false).is_none());
     }
 
     // review-3129: a mod in kiln/mods (a drop-in folder, no version folder under it) is named by its own folder.
@@ -3776,7 +3907,7 @@ mod ioring_content_tests {
         let kiln = "[I 08:30:13.776] [kiln] Kiln 0.2.0-dev.31.28 starting (pid 1)\n\
             [I 08:30:16.190] [service:kiln-assets.dll] assets: G:\\SteamLibrary\\steamapps\\common\\Enshrouded\\kiln\\mods\\my-dyes: icons 0, textures 4, resources 2, blobs 3, errors 0\n\
             [I 08:30:35.952] [service:kiln-assets.dll] assets: content map rebuilt: 101511 game blobs + 7 Kiln entries (generation 9)\n";
-        let t = ioring_content_finding(GAME, kiln).expect("finding");
+        let t = ioring_content_finding(GAME, kiln, None, false).expect("finding");
         assert!(t.contains("my-dyes's") && !t.contains("mods's"), "{t}");
     }
 }
