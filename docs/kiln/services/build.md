@@ -1009,7 +1009,7 @@ structure's mod.
   the game replicates them.
 - What a structure writes is a normal Kiln.Build edit: the base, zone and altar rules of its flags apply, it shows in
   `BuildEditingEvent` / `BuildEditEvent` (label `structure <mod>:<name>`), and the limits [below](#limits) hold
-  (4 M cells per schematic, Kiln's save regions).
+  (one .NET cell array per schematic, Kiln's save regions).
 - Not shown on a real server yet (host tests only): placing at the world's first start, the record across a restart,
   and a structure far from every player (its tiles load as for any paste).
 
@@ -1189,7 +1189,7 @@ the base 780 m away, visible at once after the teleport, gone after undo). 4 and
 - Building blocks are written as cells; the game's own blueprint path (item shape + inventory) is not called.
 - A prop placed at a scale collides at its template's own size after a restart (the game's save keeps no scale; Kiln sets
   the drawn scale again, [Prop scale](#prop-scale-since-020-dev3217)). Props are not moved in place.
-- At most 4096 cells per axis and 4 M cells per call; schematics up to 4 M cells.
+- At most 4096 cells per axis and 4 M cells per Build call. A schematic can hold whatever fits in one .NET cell array (`Array.MaxLength`); KSCHEM v1 keeps its 32-bit dimensions and packed lengths. This does not enlarge an individual Build call.
 - Large areas evict other voxel tiles from the server's cache (the game reloads what it needs near players).
 
 ## The contract (dev.27)

@@ -140,6 +140,7 @@ public sealed class Schematic
     private static readonly byte[] Magic = "KSCHEM\r\n"u8.ToArray();
 
     private readonly Voxel[] _cells;
+    private const int CellChunk = 1 << 20; // byte spans have an Int32 length even when the cell array is larger
 
     /// <summary>Builds a schematic from cells (x fastest, then y, then z). The array is used as it is, not copied: leave it
     /// alone afterwards.</summary>
@@ -150,13 +151,13 @@ public sealed class Schematic
     /// <param name="props">The props, or none.</param>
     /// <param name="anchor">The paste point in cells from the low corner; default the bottom centre.</param>
     /// <param name="cellSize">The cell edge in metres; default 0.5.</param>
-    /// <exception cref="ArgumentException">A size is not positive, the schematic has more than 4194304 cells, or
+    /// <exception cref="ArgumentException">A size is not positive, the schematic cannot fit in one .NET array, or
     /// <paramref name="cells"/> does not hold one cell per position.</exception>
     public Schematic(int sizeX, int sizeY, int sizeZ, Voxel[] cells, IReadOnlyList<SchematicProp>? props = null, CellPos? anchor = null,
         double cellSize = 0.5)
     {
-        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0 || (long)sizeX * sizeY * sizeZ > 1 << 22)
-            throw new ArgumentException("schematic size must be 1..4194304 cells");
+        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0 || (long)sizeX * sizeY > Array.MaxLength / sizeZ)
+            throw new ArgumentException("schematic size must be positive and fit in one .NET array");
         if (cells.Length != (long)sizeX * sizeY * sizeZ) throw new ArgumentException("cell count does not match the size");
         SizeX = sizeX;
         SizeY = sizeY;
@@ -221,7 +222,8 @@ public sealed class Schematic
             BitConverter.TryWriteBytes(dims[4..], SizeY);
             BitConverter.TryWriteBytes(dims[8..], SizeZ);
             h.AppendData(dims);
-            h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(_cells.AsSpan()));
+            for (var at = 0; at < _cells.Length; at += Math.Min(CellChunk, _cells.Length - at))
+                h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(_cells.AsSpan(at, Math.Min(CellChunk, _cells.Length - at))));
             foreach (var p in Props) h.AppendData(Encoding.UTF8.GetBytes($"{p.Template}|{p.Offset}|{p.Rotation}|{p.ItemId};"));
             return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
         }
@@ -316,7 +318,8 @@ public sealed class Schematic
         using (var ms = new MemoryStream())
         {
             using (var z = new DeflateStream(ms, CompressionLevel.SmallestSize, true))
-                z.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(_cells.AsSpan()));
+                for (var at = 0; at < _cells.Length; at += Math.Min(CellChunk, _cells.Length - at))
+                    z.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(_cells.AsSpan(at, Math.Min(CellChunk, _cells.Length - at))));
             packed = ms.ToArray();
         }
         using var w = new BinaryWriter(output, Encoding.UTF8, true);
@@ -354,28 +357,32 @@ public sealed class Schematic
         var version = r.ReadUInt32();
         if (version != FormatVersion) throw new InvalidDataException($".kschem version {version} (this Kiln reads {FormatVersion})");
         var jlen = r.ReadUInt32();
-        if (jlen > 64 << 20) throw new InvalidDataException("header too large");
+        if (jlen > Array.MaxLength) throw new InvalidDataException("header too large");
         if (Overruns(input, jlen)) throw new InvalidDataException("the header is longer than the data");
         var header = JsonNode.Parse(r.ReadBytes((int)jlen))!.AsObject();
         var size = header["size"]!.AsArray();
         int sx = (int)size[0]!, sy = (int)size[1]!, sz = (int)size[2]!;
+        if (sx <= 0 || sy <= 0 || sz <= 0 || (long)sx * sy > Array.MaxLength / sz) throw new InvalidDataException("bad size");
         var count = (long)sx * sy * sz;
-        if (sx <= 0 || sy <= 0 || sz <= 0 || count > 1 << 22) throw new InvalidDataException("bad size");
         var plen = r.ReadUInt32();
-        // a length the data cannot hold is an error, not an allocation of that size (a mod's file; 4 M cells deflate to far less)
-        if (plen > 64 << 20 || Overruns(input, plen)) throw new InvalidDataException("the cell data is longer than the data");
+        // Keep the v1 u32 lengths and reject lengths the stream or one byte array cannot hold.
+        if (plen > Array.MaxLength || Overruns(input, plen)) throw new InvalidDataException("the cell data is longer than the data");
         var packed = r.ReadBytes((int)plen);
         var cells = new Voxel[count];
         using (var z = new DeflateStream(new MemoryStream(packed), CompressionMode.Decompress))
         {
-            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(cells.AsSpan());
-            var got = 0;
-            while (got < bytes.Length)
+            for (var at = 0; at < cells.Length; at += Math.Min(CellChunk, cells.Length - at))
             {
-                var n = z.Read(bytes[got..]);
-                if (n <= 0) throw new InvalidDataException("cell data is short");
-                got += n;
+                var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(cells.AsSpan(at, Math.Min(CellChunk, cells.Length - at)));
+                var got = 0;
+                while (got < bytes.Length)
+                {
+                    var n = z.Read(bytes[got..]);
+                    if (n <= 0) throw new InvalidDataException("cell data is short");
+                    got += n;
+                }
             }
+            if (z.ReadByte() != -1) throw new InvalidDataException("cell data is longer than the size");
         }
         var props = new List<SchematicProp>();
         if (header["props"] is JsonArray pa)
