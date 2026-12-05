@@ -1051,10 +1051,7 @@ fn block_shapes_and_relational_bounds_match_compiler_contract() {
         files.push(path);
     }
     let Some(modules) = ajv_modules(&root) else { panic!("shape parity requires AJV") };
-    let output = std::process::Command::new("node").arg(root.join("crates/kiln-manage/tests/lint/ajv-check.mjs"))
-        .arg(root.join("schema")).arg(modules).arg("kiln-blocks.schema.json").args(&files).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let rows: Vec<Value> = String::from_utf8_lossy(&output.stdout).lines().map(|s| serde_json::from_str(s).unwrap()).collect();
+    let rows = ajv_check(&root, &modules, "kiln-blocks.schema.json", &files);
     assert_eq!(rows.len(), files.len());
     for (c, row) in cases.as_array().unwrap().iter().zip(rows) {
         if row["valid"] != c["schemaValid"] { bad.push(format!("{}: AJV {row}", c["name"])); }
