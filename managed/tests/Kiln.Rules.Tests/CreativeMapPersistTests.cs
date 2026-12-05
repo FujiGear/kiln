@@ -274,14 +274,14 @@ public sealed class CreativeMapPersistTests : IDisposable
     }
 
     [Fact]
-    public void AnOversizedConfigIsIgnoredRatherThanReadWithoutABound()
+    public void A_valid_config_over_one_megabyte_is_read()
     {
         Directory.CreateDirectory(_dir);
         System.IO.File.WriteAllText(File, new string(' ', 1024 * 1024) +
             $$"""{ "warned": true, "worlds": { "{{A1.World}}": { "{{A1.CharacterKey}}": "whole" } } }""");
         CreativeMap.Book.Pending.GetAwaiter().GetResult();
-        Assert.Equal(0, CreativeMap.Book.Get(A1));
-        Assert.False(CreativeMap.Book.Warned);
+        Assert.Equal(3, CreativeMap.Book.Get(A1));
+        Assert.True(CreativeMap.Book.Warned);
     }
 
     [Fact]
@@ -418,16 +418,25 @@ public sealed class CreativeMapPersistTests : IDisposable
     }
 
     [Fact]
-    public void TheConfigHasAnEntryBoundAsWellAsAByteBound()
+    public void More_than_1024_preferences_and_one_megabyte_are_read_and_saved()
     {
         Directory.CreateDirectory(_dir);
         var chars = new JsonObject();
-        for (var i = 1; i <= CreativeMapBook.MaxEntries + 1; i++) chars[new Guid(i, 0, 0, new byte[8]).ToString("N")] = "whole";
+        for (var i = 1; i <= 25_000; i++) chars[new Guid(i, 0, 0, new byte[8]).ToString("N")] = "whole";
         var root = new JsonObject { ["warned"] = true, ["worlds"] = new JsonObject { [A1.World] = chars } };
         System.IO.File.WriteAllText(File, root.ToJsonString());
         CreativeMap.Book.Pending.GetAwaiter().GetResult();
-        Assert.False(CreativeMap.Book.Warned);
-        Assert.Equal(0, CreativeMap.Book.Get(A1 with { Character = new Guid(1, 0, 0, new byte[8]) }));
+        Assert.True(CreativeMap.Book.Warned);
+        Assert.Equal(3, CreativeMap.Book.Get(A1 with { Character = new Guid(1, 0, 0, new byte[8]) }));
+        Assert.Null(CreativeMap.Book.Put(A1, 1));
+        Assert.Null(CreativeMap.Book.PutBoost(A1, 2));
+        CreativeMap.Book.Pending.GetAwaiter().GetResult();
+        Assert.True(new FileInfo(File).Length > 1 << 20);
+        var loaded = new CreativeMapBook(() => File);
+        _ = loaded.Get(A1);
+        loaded.Pending.GetAwaiter().GetResult();
+        Assert.Equal(1, loaded.Get(A1));
+        Assert.Equal(2, loaded.GetBoost(A1));
     }
 
     [Fact]
