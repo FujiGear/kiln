@@ -146,7 +146,7 @@ internal sealed class LootChestRecord
         /// <summary>The next stack to give; those before it are in.</summary>
         [JsonPropertyName("next")] public int Next { get; set; }
         /// <summary>Items that did not fit.</summary>
-        [JsonPropertyName("lost")] public int Lost { get; set; }
+        [JsonPropertyName("lost")] public long Lost { get; set; }
     }
 
     internal sealed class StackData
@@ -649,7 +649,7 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
         var stacks = fill.Stacks.Select(s => new LootStack(s.Name, s.Count)).ToList();
         world.Log(LogLevel.Info, $"loot chests: {Describe(live)}: fill {rec.Fills}: {(stacks.Count == 0 ? "nothing came up" : string.Join(", ", stacks.Select(s => $"{s.Item} x{s.Count}")))}" +
                                  $"{(fill.Lost > 0 ? $" ({fill.Lost} did not fit)" : "")}{(Locked(rec) && rec.Unlocks > 0 ? "; locked again" : "")}");
-        var filled = new LootChestFilledEvent(live.Chest, stacks, fill.Lost, rec.Fills);
+        var filled = new LootChestFilledEvent(live.Chest, stacks, (int)Math.Min(fill.Lost, int.MaxValue), rec.Fills);
         Later(() => world.Post(filled));
     }
 

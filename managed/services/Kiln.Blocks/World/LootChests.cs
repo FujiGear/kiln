@@ -436,7 +436,7 @@ public sealed class LootChestFilledEvent : KilnEvent
     public EntityId Chest { get; }
     /// <summary>The stacks the fill gave (by the game's item names), as rolled.</summary>
     public IReadOnlyList<LootStack> Stacks { get; }
-    /// <summary>How many items did not fit.</summary>
+    /// <summary>How many items did not fit, saturated at Int32.MaxValue.</summary>
     public int Lost { get; }
     /// <summary>The chest's fills so far, this one included.</summary>
     public int Fills { get; }

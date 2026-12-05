@@ -207,6 +207,20 @@ public sealed class LootChestTests
 
     // ---- the policy and what is kept ----
 
+    [Theory]
+    [InlineData(ItemsStatus.UnknownItem)]
+    [InlineData(ItemsStatus.NoRoom)]
+    public void A_resumed_large_fill_reports_losses_without_wrapping_the_event(ItemsStatus status)
+    {
+        var record = new LootChestRecord { Owner = "m", Policy = LootChestRecord.FromPolicy(Loot()),
+            Fill = new() { Lost = int.MaxValue - 1, Stacks = [new() { Item = Scrap.Value, Name = "Scrap", Count = 3 }] } };
+        core.Loaded(ChestA, record.ToJson());
+        world.GiveFails = status;
+        core.Tick(check: false);
+        Assert.Equal(int.MaxValue, Assert.Single(world.Posted.OfType<LootChestFilledEvent>()).Lost);
+        Assert.Contains(world.Lines, s => s.Contains("2147483649 did not fit"));
+    }
+
     [Fact]
     public void Large_loot_policies_are_accepted_and_rolled()
     {
