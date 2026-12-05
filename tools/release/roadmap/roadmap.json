@@ -1,6 +1,21 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.22",
+      "date": "2026-12-05",
+      "title": "Worlds that load again",
+      "summary": "Fixes worlds that stopped loading with \"game creation failed\" after Kiln tools edited far underground or past the edge of the map. Mod API 0.2.46, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Saves the game can load back",
+          "text": "Kiln no longer saves edits too far underground, too high up or past the edge of the map, which made the whole world fail to load. kiln.log says how many edits were left out. A world that already won't load is not repaired by this.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.21",
       "date": "2026-12-05",
       "title": "Hosting, chest history and menu fixes",
@@ -5518,23 +5533,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.22",
-      "status": "next",
-      "title": "Worlds that load again",
-      "summary": "Fixes worlds that stopped loading with \"game creation failed\" after Kiln tools edited far underground or past the edge of the map. Mod API 0.2.46, unchanged.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Saves the game can load back",
-          "text": "Kiln no longer saves edits too far underground, too high up or past the edge of the map, which made the whole world fail to load. kiln.log says how many edits were left out. A world that already won't load is not repaired by this.",
-          "area": "core",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
