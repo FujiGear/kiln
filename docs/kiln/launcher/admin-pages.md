@@ -21,7 +21,7 @@ default export also works on its own route (`withAdmin` adds a provider from `us
 | `map` | Leaflet map: tiles + WebGL relief, markers, place names, find & filter, search, players gliding with the pushes, follow, waypoints, graves, zones drawn and editable, enemies near players, routes, context menus (teleport, waypoint, protect an area) | zones_list, zones_add, zones_remove, teleport, teleport_to_player, enemies |
 | `zones` | protection zones: list, add/edit (centre from a player, picked on the map or as numbers; a radius slider, on Kilnwarden a sphere or a box with a size per side; refused actions; owners from the player picker; admins), remove, the build's hooks | zones_list, zones_add, zones_remove, gameplay_status |
 | `items` | the server's item list with icon, category and rarity; the selected item's form: give to a player (quantity and level steppers, rarity choice), drop into the world | item_search, give_item, spawn_item |
-| `spawn` | the creature picker (the server's catalog + a local catalog + types the server saw; a GUID as the raw id), 1..20 next to a player or at coords, spread, labels, remove spawned | spawn, enemies, despawn_spawned, creature_catalog |
+| `spawn` | the creature picker (the server's catalog + a local catalog + types the server saw; a GUID as the raw id), any positive Int32 count next to a player or at coords, spread, labels, remove spawned | spawn, enemies, despawn_spawned, creature_catalog |
 | `world` | time of day (presets, slider, HH:MM, game-clock reset), weather reset, broadcast, live world settings (the game's ranges), make permanent | time_get, time_set, weather_reset, broadcast, settings_get, settings_set, settings_save |
 | `combat` | players' health, heal/god/kill; any entity by id (health, damage, kill); creatures near a player or coords; deaths with the killer | health, heal, god, kill, damage, enemies, state.combatDeaths |
 | `creatures` | Kiln.Creatures: catalog search with spawn (at a player or coords, any positive Int32 count), creatures nearby, inspect (state, level, values, home, loot) with set/reset through a typed control per field and commands (stay, heal, moveto, attack, guard, stopguard; the target from a player picker); changes are Kiln.Admin's layers  | creature_status, creature_catalog, creature_near, creature_inspect, creature_set, creature_reset, creature_spawn, creature_command |
@@ -134,7 +134,7 @@ Their typed calls, limits and the topic hook (`useAdminTopic`) are in `src/admin
 `src/admin/api/protect-admin.ts` (`PROTECT_ADMIN_PAGES`, `PROTECT_ADMIN_OPS`, `setProtectFeaturesShown`).
 
 Input is validated before anything reaches the game (SteamID64s, nodes, group names,
-backup names, field paths, amounts 1..10000, spawn counts 1..20, radius 1..2000 m, coordinates ±1e6, waypoint names
+backup names, field paths, amounts 1..10000, whole spawn counts 1..2147483647, radius 1..2000 m, coordinates ±1e6, waypoint names
 1..40, config paths and list sizes); Kiln.Admin validates again and its message is shown as is.
 
 ## Hooks (`src/api/admin.ts`)

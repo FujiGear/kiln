@@ -6,6 +6,7 @@ import { useAdminCall, useAdminQuery, useHasOp, type AdminPlayer } from "../../a
 import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, usePlayers, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
+import { LIMITS } from "../api/creatures-admin";
 import { Choice, FlagChips, Stepper } from "../pick/controls";
 import { useCreatureLabel, useCreatureRows } from "../pick/CreaturePicker";
 import { CreatureIcon } from "../pick/icons";
@@ -303,7 +304,7 @@ function CatalogCard({ players, onSpawned }: { players: AdminPlayer[]; onSpawned
           {hasSpawn ? (
             <>
               <span className="k-hint">{t("admin.spawn.title")}</span>
-              <Stepper label={t("admin.creatures.count")} value={count} integer min={1} max={50} onCommit={(v) => setCount(v ?? 1)} />
+              <Stepper label={t("admin.creatures.count")} value={count} integer min={LIMITS.summonCount.min} max={LIMITS.summonCount.max} onCommit={(v) => setCount(v ?? 1)} />
               {where.ui}
             </>
           ) : null}

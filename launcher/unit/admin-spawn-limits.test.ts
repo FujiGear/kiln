@@ -28,3 +28,9 @@ for (const file of readdirSync(locales).filter((f) => f.endsWith(".json"))) {
     expect(admin.spawners.footHint).not.toContain("256");
   });
 }
+
+test("the catalog's creature_spawn count picker uses the same op range as Summon", () => {
+  const catalog = readFileSync(new URL("../src/admin/pages/AdminCreaturesPage.tsx", import.meta.url), "utf8");
+  const picker = catalog.match(/<Stepper label=\{t\("admin\.creatures\.count"\)\}[^>]+>/)?.[0];
+  expect(picker).toContain("min={LIMITS.summonCount.min} max={LIMITS.summonCount.max}");
+});
