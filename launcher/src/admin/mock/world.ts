@@ -14,6 +14,7 @@ type Obj = Record<string, unknown>;
 type Any = any;
 
 export interface Fixture {
+  limits?: { maxFrame: number };
   server: { id: string; name: string };
   ops: string[];
   results: Record<string, Any>;
@@ -41,6 +42,13 @@ function num(req: Obj, key: string): number {
   return v;
 }
 
+export function spawnCount(req: Obj): number {
+  const count = req.count ?? 1;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 2 ** 31 - 1)
+    throw new OpError("count must be a whole number 1 to 2147483647");
+  return count;
+}
+
 export class MockWorld {
   fx: Fixture;
   r: Record<string, Any>;
@@ -58,7 +66,15 @@ export class MockWorld {
   backups: Any[];
   save: Any;
   changes = new Map<string, string>();
-  spawned: number[] = [];
+  // The summary-only spawn op needs one interval per request, not one entry per creature.
+  private spawned: { first: number; end: number }[] = [];
+  private killedSpawned = new Set<number>();
+  private get spawnedCount() {
+    return this.spawned.reduce((n, b) => n + (b.end - b.first), 0) - this.killedSpawned.size;
+  }
+  private isSpawned(id: number) {
+    return Number.isInteger(id) && !this.killedSpawned.has(id) && this.spawned.some((b) => b.first <= id && id < b.end);
+  }
   nextEntity = 90000;
   combatDeaths: Any[];
   log: string[] = [];
@@ -132,7 +148,7 @@ export class MockWorld {
   }
 
   state(): AdminState {
-    const st: AdminState = { clock: +(this.step / 24.5).toFixed(2), kiln: this.kiln, ready: true, players: this.playerList(), deaths: [], spawned: this.spawned.length };
+    const st: AdminState = { clock: +(this.step / 24.5).toFixed(2), kiln: this.kiln, ready: true, players: this.playerList(), deaths: [], spawned: this.spawnedCount };
     if (this.combatDeaths.length) st.combatDeaths = clone(this.combatDeaths.slice(-50));
     st.mods = {
       loaded: this.mods.filter((m) => m.state === "Loaded").length,
@@ -261,19 +277,20 @@ export class MockWorld {
   op_spawn(req: Obj) {
     const g = req.guid;
     if (typeof g !== "string" || !/^[0-9a-fA-F-]{36}$/.test(g)) throw new OpError("guid must be a template GUID");
-    const count = req.count === undefined ? 1 : num(req, "count");
-    if (count < 1 || count > 20) throw new OpError("count must be 1 to 20");
+    const count = spawnCount(req);
     num(req, "x"); num(req, "y"); num(req, "z");
-    for (let i = 0; i < count; i++) this.spawned.push(++this.nextEntity);
+    this.spawned.push({ first: this.nextEntity, end: this.nextEntity + count });
+    this.nextEntity += count;
     return { spawned: count, failed: 0, reason: null };
   }
   op_despawn_spawned() {
-    const n = this.spawned.length;
+    const n = this.spawnedCount;
+    this.killedSpawned.clear();
     this.spawned = [];
     return { removed: n, failed: 0, missing: 0 };
   }
   op_spawn_item() {
-    return { entity: ++this.nextEntity };
+    return { entity: this.nextEntity++ };
   }
   op_settings_get(req: Obj) {
     const paths = Array.isArray(req.paths) ? (req.paths as string[]) : null;
@@ -385,7 +402,7 @@ export class MockWorld {
     const e = req.entity;
     const p = this.players.find((q) => q.entity === e);
     if (p) return { entity: e, health: p.health, healthMax: p.healthMax, dead: p.health <= 0, god: p.god };
-    if (typeof e === "number" && (this.spawned.includes(e) || e >= 70000)) return { entity: e, health: 420, healthMax: 420, dead: false, god: false };
+    if (typeof e === "number" && (this.isSpawned(e) || e >= 70000)) return { entity: e, health: 420, healthMax: 420, dead: false, god: false };
     throw new OpError("That entity has no health.");
   }
   op_heal(req: Obj) {
@@ -409,8 +426,8 @@ export class MockWorld {
       setTimeout(() => (p.health = p.healthMax), 5000);
       return { entity: e, killed: true, state: "Killed" };
     }
-    if (typeof e === "number" && this.spawned.includes(e)) {
-      this.spawned = this.spawned.filter((x) => x !== e);
+    if (typeof e === "number" && this.isSpawned(e)) {
+      this.killedSpawned.add(e);
       return { entity: e, killed: true, state: "Killed" };
     }
     throw new OpError("That entity has no health.");
