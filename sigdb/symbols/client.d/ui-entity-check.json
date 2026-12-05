@@ -30,6 +30,8 @@
         "ui/EntityCheckQueryHook",
         "ui/EntityCheckCandidateCall",
         "ui/EntityCheckCandidate",
+        "ui/EntityCheckOffered",
+        "ui/EntityCheckOfferRefusal",
         "ui/EntityCheckGeometry",
         "ui/EntityCheckRefusal",
         "ui/EntityCheckTracks",

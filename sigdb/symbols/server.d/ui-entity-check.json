@@ -61,6 +61,19 @@
         }
       ]
     },
+    "ui/EntityCheckOffered": {
+      "comment": "kiln#181: candidate +0xa2, the JE immediately after cmp byte [rbx+isOffered],0 (S 0xa2e32, C 0x2a55f2, S2 0xa4782; client 27093864 0x2a83c2). The separate null-offer check comes before the compare and still refuses. Mid hook: 16 bytes, whole JE/mov/call instructions, no branch enters their interior; the hook clears only ZF during Kiln's own crafting candidate call, so only the isOffered refusal is skipped. All other candidate rules and the game's own queries are unchanged. Capture pins the JE's target to the same refusal exit as GeometryExit. docs/re/game-ui.md, Entity screens v2, crafting prompt state.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckCandidate",
+            "size": 2467
+          },
+          "offset": 20,
+          "pattern": "48 8B 18 48 89 5D 88 48 85 DB 0F 84 ?? ?? ?? ?? 80 7B 2D 00 0F 84 {ui/EntityCheckOfferRefusal:rel32} 49 8B 4C 24 30 E8 ?? ?? ?? ?? 84 C0 74 1D 80 7B 30 00"
+        }
+      ]
+    },
     "ui/EntityCheckGeometry": {
       "comment": "S and C: candidate +0x4ac (S 0xa323c, C 0x2a59fc; find[0]): the first geometry instruction after the rules' join (+0x4a4, a rip-relative movss); 15 position-independent bytes (lea, mov, mov). S2: the join itself, +0x4a4 (S2 0xa4b84; find[1]), where 27054986 first resolves the entity the range test measures from (a new call, S2 0xa40e0, with the block and the entity; its result feeds only the range test's entity argument); 19 position-independent bytes (mov, mov, mov). Both: the last rule's refusals (DestroyOnLoot, lock bit 0x04) jump to ui/EntityCheckRefusal right before it, every rule's passing path reaches it, no branch lands inside. kiln.ui.entitycheck's mid hook, active only for Kiln's own call (a thread flag): it records that every rule passed and resumes at ui/EntityCheckRefusal, so no geometry runs for Kiln.",
       "find": [
@@ -316,6 +329,8 @@
         "ui/EntityCheckQueryHook",
         "ui/EntityCheckCandidateCall",
         "ui/EntityCheckCandidate",
+        "ui/EntityCheckOffered",
+        "ui/EntityCheckOfferRefusal",
         "ui/EntityCheckGeometry",
         "ui/EntityCheckRefusal",
         "ui/EntityCheckTracks",

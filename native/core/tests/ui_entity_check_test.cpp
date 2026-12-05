@@ -81,7 +81,7 @@ constexpr uint32_t kSeqChest = 0x111, kSeqFactory = 0x222, kSeqAltar = 0x333, kS
 uint8_t code[64];  // stand-ins of the game's functions: their addresses only
 uintptr_t at(int k) { return reinterpret_cast<uintptr_t>(&code[k]); }
 const uintptr_t HOOK = at(1), CAND = at(2), GEO = at(3), REFUSAL = at(4), BUFF = at(5), TOGGLE = at(6), DAY = at(7),
-                PERMS = at(8), GUID = at(9), SEQ = at(10);
+                PERMS = at(8), GUID = at(9), SEQ = at(10), OFFERED = at(11);
 
 std::string sha = kServer;
 bool client = false, ticks_ok = true, hook_fails = false;
@@ -295,6 +295,21 @@ void wire_fakes() {
     e.call_candidate = [](uintptr_t fn, uint8_t* out, uintptr_t block, uint32_t target, uint8_t perm) {
         candidate_calls.push_back({block, target, perm});
         if (fn != CAND || candidate_faults) return false;
+        // The real candidate first requires an offer runtime, then tests its isOffered byte before any other rule.
+        // The Offered hook is on that conditional jump, after the compare; missing components still refuse before it.
+        const auto offer = comps.find({0x78ee0f23u, target});
+        if (offer == comps.end()) {
+            out[0] = 6;
+            return true;
+        }
+        KilnRegisters offered{};
+        offered.rflags = 0x202 | (offer->second[0x2d] ? 0 : 0x40);
+        for (const Mid& m : mids)
+            if (m.target == OFFERED) m.fn(&offered, nullptr);
+        if (offered.rflags & 0x40) {
+            out[0] = 6;
+            return true;
+        }
         const auto it = rules.find(target);
         const Rules r = it == rules.end() ? Rules::Pass : it->second;
         if (r == Rules::Spark) {
@@ -360,7 +375,8 @@ void setup() {
                {"ui/EntityCheckSequence", SEQ},     {"ui/EntityCheckBuffLockCall", BUFF},    {"ui/EntityCheckToggleLockCall", TOGGLE},
                {"ui/EntityCheckDaytimeLockCall", DAY}, {"ui/EntityCheckPermissionsCall", PERMS},
                {"ui/EntityCheckGuidToSeqCall", GUID}, {"ui/EntityCheckCandidateCallee", CAND},
-               {"ui/EntityCheckGeometryExit", REFUSAL}};
+               {"ui/EntityCheckGeometryExit", REFUSAL}, {"ui/EntityCheckOffered", OFFERED},
+               {"ui/EntityCheckOfferRefusal", REFUSAL}};
     g_moved.clear();
     gl = GameLayout{};
     constants = measured_on(kServer);
@@ -454,12 +470,13 @@ void ec_install() {
     CHECK(s.available == 1 && s.reason[0] == 0 && mids.empty() && tick_fn,
           "entity check: the first status schedules the hooks for the server tick (none yet)");
     tick();
-    CHECK(mids.size() == 2 && mids[0].target == GEO && mids[0].label == "ui.entity_check/Geometry" &&
-              mids[1].target == HOOK && mids[1].label == "ui.entity_check/QueryHook" && g_on.load(),
-          "entity check: on the tick the geometry hook goes in first, then the query hook");
+    CHECK(mids.size() == 3 && mids[0].target == GEO && mids[0].label == "ui.entity_check/Geometry" &&
+              mids[1].target == OFFERED && mids[1].label == "ui.entity_check/Offered" &&
+              mids[2].target == HOOK && mids[2].label == "ui.entity_check/QueryHook" && g_on.load(),
+          "entity check: on the tick the geometry and offer hooks go in before the query hook");
     status_now();
     tick();
-    CHECK(mids.size() == 2, "entity check: installed once");
+    CHECK(mids.size() == 3, "entity check: installed once");
     setup();
     client = true;
     sha = kClient;
@@ -480,6 +497,8 @@ void ec_unavailable() {
         {"a client of another build", [] { client = true; sha = kServer; }, "measured"},
         {"the feature", [] { open_features.clear(); }, "ui.entity_check"},
         {"a symbol", [] { symbols.erase("ui/EntityCheckDaytimeLock"); }, "EntityCheckDaytimeLock"},
+        {"the offer hook", [] { symbols.erase("ui/EntityCheckOffered"); }, "EntityCheckOffered"},
+        {"the offer refusal not the geometry's", [] { symbols["ui/EntityCheckOfferRefusal"] = at(31); }, "OfferRefusal"},
         {"a twin disagreeing", [] { symbols["ui/EntityCheckBuffLockCall"] = at(30); }, "BuffLockCall"},
         {"the refusal exit not the geometry's", [] { symbols["ui/EntityCheckGeometryExit"] = at(31); }, "GeometryExit"},
         {"a constant", [] { constants.erase("ui/entity_check.perm"); }, "entity_check.perm"},
@@ -1024,12 +1043,6 @@ void ec17_kinds_and_screens() {
           "entity check 32.17: an NPC (its press opens its dialog) and a station (no sequence) -> yes, no screen test");
     setup17();
     prepared();
-    comps[{0x78ee0f23u, kNpc}][0x2d] = 0;
-    const uint64_t c = ask(owner(1), kNpc, NPC);
-    step();
-    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED), "entity check 32.17: an NPC that offers nothing now -> NOT_OFFERED");
-    setup17();
-    prepared();
     uint8_t* l = tmpl(0xfba1f222u, kBench, 0x100);
     comp(0x7cd057a3u, kBench, 2);
     l[0x14] = 0x02;
@@ -1062,6 +1075,70 @@ void ec17_kinds_and_screens() {
     step();
     CHECK(ended(f, KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR) && std::strstr(result_of(f)->reason.c_str(), "22, not 12"),
           "entity check 32.17: an altar page about a chest -> NOT_AN_ALTAR");
+}
+
+// kiln#181: isOffered belongs to the interaction prompt, not to the crafting menu. Exercise both its candidate-test
+// branch and the later decision: bypassing just decide() still refuses at the candidate's branch on the real game.
+void ec_crafting_remote() {
+    for (auto [target, kind] : {std::pair{kNpc, NPC}, {kBench, STATION_CRAFT}}) {
+        setup17();
+        prepared();
+        comps[{0x78ee0f23u, target}][0x2d] = 0;  // loaded, otherwise eligible, outside the prompt's range
+        const uint64_t id = ask(owner(1), target, kind);
+        step();
+        const Got* r = result_of(id);
+        CHECK((ended(id, KILN_UI_ENTITY_SCREEN_WHY_NONE) && r->reason.empty() && candidate_calls.size() == 1 &&
+                   protect_asked.size() == 1 && comps[{0x78ee0f23u, target}][0x2d] == 0),
+              "entity check remote crafting: kind %u, not offered -> NONE, rules/protection checked, byte unchanged (%u '%s')",
+              kind, r ? r->why : 0, r ? r->reason.c_str() : "");
+        const Refusal cases[] = {
+            {"gone/no offer", [=] { comps.erase({0x78ee0f23u, target}); }, target, kind,
+             KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, "offers no interaction"},
+            {"candidate rule refuses", [=] { rules[target] = Rules::Refuse; }, target, kind,
+             KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "knowledge"},
+            {"building spark", [=] { rules[target] = Rules::Spark; }, target, kind,
+             KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "spark"},
+            {"daytime lock", [=] { tmpl(0xfba1f222u, target, 0x100)[0xa0] = 1;
+                                   comp(0x7cd057a3u, target, 2); day_locked = true; }, target, kind,
+             KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "daytime"},
+            {"permission lock", [=] { tmpl(0xfba1f222u, target, 0x100)[0x14] = 2;
+                                      comp(0x7cd057a3u, target, 2); player_perms = 1; }, target, kind,
+             KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION, "permission"},
+            {"protection", [] { deny_zone = 5; }, target, kind, KILN_UI_ENTITY_SCREEN_WHY_PROTECTED, "zone 5"},
+        };
+        for (const Refusal& c : cases) {
+            setup17();
+            prepared();
+            comps[{0x78ee0f23u, target}][0x2d] = 0;
+            c.make();
+            const uint64_t refused = ask(owner(1), c.target, c.kind);
+            step();
+            const Got* result = result_of(refused);
+            CHECK(ended(refused, c.why) && result && std::strstr(result->reason.c_str(), c.part),
+                  "entity check remote crafting: kind %u, %s still refuses (%u '%s')", kind, c.name,
+                  result ? result->why : 0, result ? result->reason.c_str() : "");
+        }
+    }
+    // A normal press and the non-crafting kinds must keep the offer branch and every other flag as they were.
+    setup17();
+    prepared();
+    KilnRegisters regs{};
+    regs.rflags = 0x246;
+    for (const Mid& m : mids)
+        if (m.target == OFFERED) m.fn(&regs, nullptr);
+    CHECK(regs.rflags == 0x246, "entity check remote crafting: the game's own offer test is unchanged");
+    t_kiln = true;
+    on_offered(&regs, nullptr);
+    CHECK(regs.rflags == 0x246, "entity check remote crafting: a non-crafting Kiln call keeps the offer branch");
+    t_crafting = true;
+    on_offered(&regs, nullptr);
+    CHECK(regs.rflags == 0x206, "entity check remote crafting: a crafting call clears only the CPU's ZF");
+    t_kiln = t_crafting = false;
+    comps[{0x78ee0f23u, kChest}][0x2d] = 0;
+    const uint64_t chest = ask(owner(1), kChest, CHEST);
+    step();
+    CHECK(ended(chest, KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED),
+          "entity check remote crafting: a chest still needs the interaction offer");
 }
 
 void ec17_protection() {
@@ -1124,6 +1201,7 @@ int main() {
     ec_moved();
     ec_wait_fault_delivery();
     ec17_kinds_and_screens();
+    ec_crafting_remote();
     ec17_protection();
     std::printf("%d passed, %d failed\n", passes, failures);
     return failures ? 1 : 0;

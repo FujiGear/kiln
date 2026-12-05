@@ -98,6 +98,9 @@ NAMES = {
             "ui/EntityCheckPermissions": 0x166280, "ui/EntityCheckGuidToSeq": 0x41550},
 }
 NAMES[S3SHA] = dict(NAMES[S2SHA])  # server 27094742: the same code at the same addresses as 27054986
+# kiln#181: the offer-byte JE is at +0xa2 in every measured candidate (the null-offer check precedes it).
+for _names in NAMES.values():
+    _names["ui/EntityCheckOffered"] = _names["ui/EntityCheckCandidate"] + 0xA2
 CAPTURED = {
     CSHA: {"ui/EntityCheckIterEntity": 0x9BF9E0, "ui/EntityCheckDaytimeRange": 0xEA2C60,
            "ui/EntityCheckDaytimeDay": 0xEA2CA0, "ui/EntityCheckDaytimeNight": 0xEA4C90,
@@ -129,7 +132,8 @@ TWINS = {"ui/EntityCheckBuffLockCall": "ui/EntityCheckBuffLock",
          "ui/EntityCheckToggleLockCall": "ui/EntityCheckToggleLock",
          "ui/EntityCheckGuidToSeqCall": "ui/EntityCheckGuidToSeq",
          "ui/EntityCheckCandidateCallee": "ui/EntityCheckCandidate",
-         "ui/EntityCheckGeometryExit": "ui/EntityCheckRefusal"}
+         "ui/EntityCheckGeometryExit": "ui/EntityCheckRefusal",
+         "ui/EntityCheckOfferRefusal": "ui/EntityCheckRefusal"}
 for _sha, _names in CAPTURED.items():
     _names.update({twin: NAMES[_sha][body] for twin, body in TWINS.items()})
 CLIENT_ONLY = {"ui/EntityCheckOpenHud"}
@@ -521,6 +525,30 @@ def cases(client, server):
 
         # ---- the candidate test ----
 
+        def test_crafting_offer_hook_skips_only_the_prompt_byte(self):
+            for side in "cs":
+                self.require(side)
+                lo = self.rva(side, "ui/EntityCheckCandidate")
+                code = self.code(side, lo, self.lay(side)["cand_size"])
+                hook = self.rva(side, "ui/EntityCheckOffered")
+                refusal = self.rva(side, "ui/EntityCheckRefusal")
+                self.assertEqual(hook, lo + 0xA2)
+                self.at(code, hook - 0xD, "test", "rbx, rbx")
+                self.at(code, hook - 0xA, "je", hex(refusal))  # missing runtime still refuses
+                self.at(code, hook - 4, "cmp", "byte ptr [rbx + 0x2d], 0")
+                self.at(code, hook, "je", hex(refusal))
+                self.assertEqual(self.rva(side, "ui/EntityCheckOfferRefusal"), refusal)
+                # A relocatable 16-byte JE/mov/call block: no branch enters its interior. The trampoline executes
+                # this JE with only ZF cleared for a crafting call, then goes on to the original spark/knowledge/etc.
+                self.assertEqual([code[hook + off].size for off in (0, 6, 11)], [6, 5, 5])
+                self.at(code, hook + 6, "mov", "rcx, qword ptr [r12 + 0x30]")
+                self.at(code, hook + 11, "call", code[hook + 11].op_str)
+                self.at(code, hook + 16, "test", "al, al")
+                self.assertFalse({t for t in self.targets(code) if hook < t < hook + 16})
+                for off in (0, 6, 11):
+                    self.assertFalse(any(op.type == X86_OP_MEM and op.mem.base == X86_REG_RIP
+                                         for op in code[hook + off].operands))
+
         def test_candidate_rules_end_at_the_geometry_site(self):
             for side in "cs":
                 self.require(side)
@@ -829,7 +857,8 @@ def cases(client, server):
                     with self.subTest(side=side, symbol=name):
                         self.refused(side, [(at, bytes([self.images[side].img[at] ^ 1]))], name, "0 matches")
                 # a hook site's own bytes
-                for name, k in (("ui/EntityCheckQueryHook", 5), ("ui/EntityCheckGeometry", 3)):
+                for name, k in (("ui/EntityCheckQueryHook", 5), ("ui/EntityCheckGeometry", 3),
+                                ("ui/EntityCheckOffered", 0)):
                     at = self.rva(side, name) + k
                     with self.subTest(side=side, byte=hex(at)):
                         self.refused(side, [(at, bytes([self.images[side].img[at] ^ 1]))])
@@ -916,6 +945,7 @@ def cases(client, server):
             for sha in (S2SHA, CSHA, C2SHA, C3SHA, C4SHA):
                 self.assertEqual(set(CONSTANTS[sha]), consts)
             self.assertEqual(named, {"ui/EntityCheckQueryHook", "ui/EntityCheckCandidate", "ui/EntityCheckGeometry",
+                                     "ui/EntityCheckOffered",
                                      "ui/EntityCheckRefusal", "ui/EntityCheckBuffLock", "ui/EntityCheckToggleLock",
                                      "ui/EntityCheckDaytimeLock", "ui/EntityCheckPermissions", "ui/EntityCheckGuidToSeq",
                                      "ui/EntityCheckSequence"} | set(TWINS) | consts)
@@ -944,7 +974,7 @@ def cases(client, server):
                 self.assertIn(f"ui/entity_check.{n}", fields)
             for name in COMPONENTS:
                 self.assertIn(f'"keen::ecs::{name}"', text)
-            for label in ("ui.entity_check/QueryHook", "ui.entity_check/Geometry"):
+            for label in ("ui.entity_check/QueryHook", "ui.entity_check/Geometry", "ui.entity_check/Offered"):
                 self.assertIn(f'"{label}"', text)
             header = (ROOT / "native/core/abi/services/kiln_ui_entity_check.h").read_text(encoding="utf-8")
             self.assertFalse(re.findall(r"0x[0-9a-fA-F]{4,}", header), "the public header carries no game address")

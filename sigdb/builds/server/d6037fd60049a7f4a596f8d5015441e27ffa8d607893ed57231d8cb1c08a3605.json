@@ -46,7 +46,7 @@
     }
   },
   "declared": {
-    "symbols": 1107,
+    "symbols": 1109,
     "constants": 1142,
     "features": 269
   },
@@ -991,6 +991,8 @@
     "ui/EntityCheckLockRules": "0xb249c",
     "ui/EntityCheckLockSuccess": "0xb25e3",
     "ui/EntityCheckLockWater": "0xb257b",
+    "ui/EntityCheckOfferRefusal": "0xa504a",
+    "ui/EntityCheckOffered": "0xa4782",
     "ui/EntityCheckPermissions": "0x166280",
     "ui/EntityCheckPermissionsCall": "0x166280",
     "ui/EntityCheckQuery": "0xa9130",
@@ -5377,6 +5379,8 @@
         "ui/EntityCheckLockRules": "static",
         "ui/EntityCheckLockSuccess": "static",
         "ui/EntityCheckLockWater": "static",
+        "ui/EntityCheckOfferRefusal": "static",
+        "ui/EntityCheckOffered": "static",
         "ui/EntityCheckPermissions": "static",
         "ui/EntityCheckPermissionsCall": "static",
         "ui/EntityCheckQuery": "static",

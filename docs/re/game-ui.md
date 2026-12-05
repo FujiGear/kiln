@@ -913,6 +913,27 @@ what the prologue saved (`rbx`, `xmm6`; `xmm7..10` are saved only after `+0x4ac`
 `+0x2a`.
 The server takes one open check per player, so the query hook calls the test at most once per player and update.
 
+#### Crafting screens: prompt state is not menu eligibility (kiln#181)
+Static inspection of client 27093864 (`12360f80…`, read as bytes, Capstone; no game run) and its reflected types/program
+catalogs distinguishes `InteractionOfferRuntime.isOffered` (`+0x2d`) from whether a crafting menu can be drawn:
+- `interaction_offer` (RVA `0x2acc70`) writes this byte and `ClientInteractionOffer`, but its program requires
+  `PlayerInRange`. Its helper (`0x2a93a0`, store at `0x2a9403`) sets the byte. Thus this is proximity-scheduled prompt
+  state, not proof that an otherwise loaded survivor has no workshop; it is not the requesting player's selection.
+- The byte can also be cleared by the prompt's logic-graph condition (`0x2acd1e`), disabled state (`+0x2e`, clear at
+  `0x2acdc2`), or `InteractionPause` (`0x2ad09e`). It does not encode a specific working/walking/sleeping NPC state.
+  `npc_active_behavior` reads the offer, not writes it (program catalog). Those prompt states are not prerequisites
+  of the direct crafting-screen path: that path reads the entity's `ClientCraftingInteraction`/workshop and the game
+  must draw its menu (the entity-screen section above); opening it plays no interaction sequence and attaches no NPC.
+  No unsafe crafting-menu state was identified from this byte; the server still decides each craft.
+- The candidate test also checks this byte before its other rules (RVA `0x2a83be` compare, `0x2a83c2` JE), so removing
+  only `decide()`'s second check would still refuse. `ui/EntityCheckOffered` pins that JE on every measured build
+  (candidate `+0xa2`, with the same preceding null-offer check and following spark test). Its mid-hook block is 16
+  bytes: JE, mov, call; no branch enters its interior. During Kiln's own crafting candidate call only, the hook clears
+  ZF, making that one refusal branch fall through without writing any component. Every other candidate rule, the
+  null-offer check, the press's locks and protection still run. The normal game's queries and non-crafting screen
+  requests still require the byte. Host regression: `ec_crafting_remote`; byte/hook qualification:
+  `test_crafting_offer_hook_skips_only_the_prompt_byte` in `ui_entity_check_sigdb_test.py`.
+
 ### 2. The press's lock check (C `0x2c5350`, S `0xb08a0`) **[dis]**
 Same code on both exes (297 instructions). It runs only for an offered target (`InteractionOfferRuntime+0x2d`, `+0x166`)
 and, when the entity has the InteractionLock template and a DynamicInteractionLock (`keen::ecs::DynamicInteractionLock`,
