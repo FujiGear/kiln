@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (kiln.content's guard code bytes; game.cpp's guarded read and write)
 // kiln.content: the guards' code bytes (store.cpp: the stack and level guards) through kiln.internal.hooks v2 patch_code
 // (../../core/src/hooks_protect_internal.h). kiln.hooks records them as Kiln's own change, so code_state reads them
 // MANAGED and hosted ShroudForge reads the exe file's byte there (since 0.2.0-dev.32.19; before, the unrecorded byte made
