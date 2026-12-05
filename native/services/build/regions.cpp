@@ -16,8 +16,13 @@
 // bases too, without a box (and a Flame Altar in the world list) for chunks a base saves already. The other two callers
 // get the game's list as its builder wrote it. When a game update breaks the world save's call-site pattern, every
 // caller gets the boxes, as up to 0.2.0-dev.30.8: a lost edit is worse than extra altars. The game's voxel writer keeps
-// at most 4,096 stored chunks per record, so a base that touches more chunks does not count as saving any, and no Kiln
-// box covers more than 4,096 chunks. Thanks bisdat (kiln#136) for the covered-chunk filter and its bounds checks.
+// at most 4,096 stored chunks per record, so a base that touches more chunks does not count as saving any. The loader
+// also rejects either section over 10 MiB: Kiln splits its own boxes to fit even worst-case encoded blocks (below).
+// A box's 0.05 m inset rounds half away from zero to chunk faces in the save's 0.5 m cells: min = 32*lo, max = 32*(hi+1).
+// The loader requires min < max, every bound > -1000, y < 9192 and x/z < 21480 (all strict). Only chunks with
+// x/z in [-31,670], y in [-31,286] can have boxes: others are left out before merging, with one warning per save.
+// Their records stay in the JSON; edits there are not saved. The same filter applies when other callers get boxes.
+// Thanks bisdat (kiln#136) for the covered-chunk filter and its bounds checks.
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -67,6 +72,18 @@ constexpr uint64_t kMaxGameEntries = 256;  // far more than the game's base limi
 // 0x83d200, the array set up at 0x83d2f8, grow callback 0x832de0; client 0x10b89b0, 0x10b8aa8, 0x10ae690;
 // docs/re/build.md §12).
 constexpr double kWriterChunks = 4096;
+// Separately, the base-record loader rejects either blob over 10 MiB (client 0x140e1a320). The voxel save writes an
+// 8-byte chunk key and 64 blocks; a compressed block's two-byte tag has 14 length bits (0xc0..0xff, then the low byte).
+// Budget the full representable payload, not a compression ratio: 8 + 64*(2 + 0x3fff) bytes per chunk, plus a generous
+// 8 KiB for the material table/header. Nine chunks fit; ten need more than 10 MiB. Water is smaller even budgeting
+// 255 layers (the source's byte count) at 3 bytes each plus a 4-byte column word: <= 1024 columns per chunk, a bit per
+// column and a 22-byte header (server 27054986 0x8f8f40). At nine chunks that is < 7 MiB. Neither bound needs compressibility.
+constexpr uint64_t kSectionBytes = 0x00a00000;
+constexpr uint64_t kVoxelHeaderBytes = 8192;
+constexpr uint64_t kVoxelChunkBytes = 8 + 64 * (2 + 0x3fff);
+constexpr uint64_t kBoxChunks = (kSectionBytes - kVoxelHeaderBytes) / kVoxelChunkBytes;
+constexpr int64_t kLoadMin = -1000;
+constexpr int64_t kLoadMax[3] = {21480, 9192, 21480};
 
 struct Box {
     int32_t lo[3], hi[3];  // chunk coordinates, inclusive
@@ -379,10 +396,11 @@ std::atomic<bool> g_unknown_told{false}, g_foreign_told{false}, g_unwalked_told{
 struct SavePlan {
     std::vector<Box> boxes;
     size_t kept = 0, covered = 0;  // kept chunks; those the game's entries of the same list save whole already
-    bool bounds = false;           // false: the game's entries could not be read, every kept chunk has a box
+    size_t skipped = 0;            // uncovered kept chunks whose boxes the game's loader would reject
+    bool bounds = false;          // false: the game's entries could not be read; all loadable kept chunks get boxes
 };
 struct LoggedPlan {
-    uint64_t added = ~uint64_t{0}, wanted = 0, kept = 0, covered = 0, entries = 0;
+    uint64_t added = ~uint64_t{0}, wanted = 0, kept = 0, covered = 0, skipped = 0, entries = 0;
     bool bounds = false;
     bool operator==(const LoggedPlan&) const = default;
 };
@@ -510,19 +528,28 @@ void load_locked() {
     KB_I("save regions: %zu chunk(s) kept for world %s (%s)", loaded, w.c_str(), reinterpret_cast<const char*>(g_file.u8string().c_str()));
 }
 
+// A Kiln box's inset rounds to chunk faces (box_bounds, kept_bound). These int64 calculations are exact even for
+// extreme coordinates in a record file: no float rounding or int32 overflow before an un-loadable chunk is rejected.
+bool chunk_loadable(const std::array<int32_t, 3>& c) {
+    for (int k = 0; k < 3; ++k) {
+        const int64_t lo = static_cast<int64_t>(c[k]) * kChunk, hi = lo + kChunk;
+        if (!(lo < hi && lo > kLoadMin && hi > kLoadMin && lo < kLoadMax[k] && hi < kLoadMax[k])) return false;
+    }
+    return true;
+}
 // A Kiln box is a record of its own, and its bounds sit 0.05 m inside its chunks, so the chunks it covers are the
-// positions it touches: a box over the voxel writer's 4,096 is cut into slabs across its longest axis, as thick as the
-// other two axes allow (a slab still too large is cut again).
+// positions it touches. Cut boxes at the section-safe chunk count (also below the writer's 4,096), into slabs across
+// the longest axis, as thick as the other two axes allow (a slab still too large is cut again).
 void split_for_writer(const Box& b, std::vector<Box>& out) {
     double extent[3], volume = 1;
     for (int k = 0; k < 3; ++k) volume *= extent[k] = static_cast<double>(b.hi[k]) - b.lo[k] + 1;
-    if (volume <= kWriterChunks) {
+    if (volume <= kBoxChunks) {
         out.push_back(b);
         return;
     }
     const int axis = extent[0] >= extent[1] && extent[0] >= extent[2] ? 0 : extent[1] >= extent[2] ? 1 : 2;
     const double cross = volume / extent[axis];
-    const int64_t step = cross >= kWriterChunks ? 1 : static_cast<int64_t>(kWriterChunks / cross);
+    const int64_t step = cross >= kBoxChunks ? 1 : static_cast<int64_t>(kBoxChunks / cross);
     for (int64_t lo = b.lo[axis]; lo <= b.hi[axis]; lo += step) {
         Box slab = b;
         slab.lo[axis] = static_cast<int32_t>(lo);
@@ -531,10 +558,19 @@ void split_for_writer(const Box& b, std::vector<Box>& out) {
     }
 }
 
-// Greedy boxes over the chunk set: runs along x, merged across z when equal, then across y; none over 4,096 chunks.
-std::vector<Box> boxes_for_chunks(const ChunkSet& chunks) {
+// Greedy boxes over loadable chunks only: runs along x, merged across z when equal, then across y. Filtering before
+// any merging/coarse bounding keeps every face inside the loader's limits, even after splitting for section sizes.
+// Only the selection changes: never erase a kept chunk from g_chunks or its JSON.
+std::vector<Box> boxes_for_chunks(const ChunkSet& chunks, size_t* skipped = nullptr) {
+    if (skipped) *skipped = 0;
     std::map<std::pair<int32_t, int32_t>, std::vector<int32_t>> rows;  // (y, z) -> sorted x
-    for (const auto& c : chunks) rows[{c[1], c[2]}].push_back(c[0]);
+    for (const auto& c : chunks) {
+        if (!chunk_loadable(c)) {
+            if (skipped) ++*skipped;
+            continue;
+        }
+        rows[{c[1], c[2]}].push_back(c[0]);
+    }
     std::vector<Box> runs;
     for (auto& [yz, xs] : rows) {
         std::sort(xs.begin(), xs.end());
@@ -589,7 +625,7 @@ std::vector<Box> boxes_for_chunks(const ChunkSet& chunks) {
     for (const Box& b : runs) split_for_writer(b, boxes);
     return boxes;
 }
-std::vector<Box> boxes_locked() { return boxes_for_chunks(g_chunks); }
+std::vector<Box> boxes_locked(size_t* skipped = nullptr) { return boxes_for_chunks(g_chunks, skipped); }
 
 bool same_bounds(const std::vector<RegionBounds>& a, const std::vector<RegionBounds>& b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(RegionBounds)) == 0);
@@ -605,10 +641,10 @@ const SavePlan& plan_locked(const std::vector<RegionBounds>* native) {
         if (bounds) {
             const ChunkSet outside = chunks_outside_regions(g_chunks, *native);
             p.covered = p.kept - outside.size();
-            p.boxes = boxes_for_chunks(outside);
+            p.boxes = boxes_for_chunks(outside, &p.skipped);
             g_plan.native = *native;
         } else {
-            p.boxes = boxes_locked();
+            p.boxes = boxes_locked(&p.skipped);
             g_plan.native.clear();
         }
         g_plan.plan = std::move(p);
@@ -849,9 +885,17 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
         now.wanted = p.boxes.size();
         now.kept = p.kept;
         now.covered = p.covered;
+        now.skipped = p.skipped;
         now.bounds = p.bounds;
         if (g_dirty) save_locked();
     }
+    // Do not deduplicate this with g_last_log: an unchanged/cached plan still leaves these edits out at every save.
+    // Known ECS callers can receive boxes in fallback mode, but are not themselves world saves. An unplaced call may
+    // be the world save, so report it too when the call-site patterns or stack walk cannot identify it.
+    if (now.skipped && who.kind != Caller::BaseZones && who.kind != Caller::BaseQuery)
+        KB_W("save regions: left out %llu kept chunk(s) because they are outside the area the game can load back "
+             "(below 500 m under the world floor, or past the world's edges); edits there are not saved",
+             static_cast<unsigned long long>(now.skipped));
     now.entries = head.count;
     HookCtx c{list, &boxes, 0};
     if (!boxes.empty() && !guarded_append(&c)) {
@@ -873,15 +917,15 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
     if (c.added < boxes.size())
         KB_W("save regions: the game's list took only %u of %zu Kiln box(es); %llu kept chunk(s) its %llu base "
              "region(s) do not save whole may not be in this save", c.added, boxes.size(),
-             static_cast<unsigned long long>(now.kept - now.covered), static_cast<unsigned long long>(head.count));
+             static_cast<unsigned long long>(now.kept - now.covered - now.skipped), static_cast<unsigned long long>(head.count));
     else if (!now.bounds)
-        KB_I("save regions: the game's save now writes %u Kiln box(es) for all %llu kept chunk(s) after its %llu base "
-             "region(s), whose bounds could not be read", c.added, static_cast<unsigned long long>(now.kept),
+        KB_I("save regions: the game's save now writes %u Kiln box(es) for %llu loadable kept chunk(s) after its %llu base "
+             "region(s), whose bounds could not be read", c.added, static_cast<unsigned long long>(now.kept - now.skipped),
              static_cast<unsigned long long>(head.count));
     else
         KB_I("save regions: the game's save now writes %u Kiln box(es) for %llu kept chunk(s) its %llu base region(s) "
              "do not save whole; the other %llu are saved with the bases", c.added,
-             static_cast<unsigned long long>(now.kept - now.covered), static_cast<unsigned long long>(head.count),
+             static_cast<unsigned long long>(now.kept - now.covered - now.skipped), static_cast<unsigned long long>(head.count),
              static_cast<unsigned long long>(now.covered));
 }
 

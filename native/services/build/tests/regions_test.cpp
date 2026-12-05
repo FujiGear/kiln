@@ -37,6 +37,29 @@ void check(bool ok, const char* text) {
     if (ok) ++passed;
     else { ++failed; std::fprintf(stderr, "FAIL: %s\n", text); }
 }
+// Independent save/load oracle: the save rounds the inset floats half away from zero to i32 half-metre cells.
+// The loader at client 0x140e1a320 accepts only strictly ordered bounds inside these strict limits.
+bool entry_loads(const uint8_t* e) {
+    float lo[3], hi[3];
+    std::memcpy(lo, e + 0x10, sizeof lo);
+    std::memcpy(hi, e + 0x20, sizeof hi);
+    for (int k = 0; k < 3; ++k) {
+        const double a = std::round(lo[k] * 2.f), b = std::round(hi[k] * 2.f);
+        const int upper = k == 1 ? 9192 : 21480;
+        if (!(a < b && a > -1000 && b > -1000 && a < upper && b < upper)) return false;
+    }
+    return true;
+}
+bool kiln_entries_load(const kb::GameArray& a) {
+    for (uint64_t i = 0; i < a.count; ++i) {
+        const uint8_t* e = a.data + i * 0x30;
+        if (regions_test::is_kiln(e) && !entry_loads(e)) return false;
+    }
+    return true;
+}
+bool loadable_chunk(const std::array<int32_t, 3>& c) {
+    return c[0] >= -31 && c[0] <= 670 && c[1] >= -31 && c[1] <= 286 && c[2] >= -31 && c[2] <= 670;
+}
 std::string bytes(const std::string& world) {
     std::ifstream f(kb::g_dir / (world + ".json"), std::ios::binary);
     return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
@@ -364,7 +387,7 @@ int main() {
         bool saved = true, exact_no_redundant = true, appended = true;
         int coarse = 0, filtered = 0;
         for (int round = 0; round < 400; ++round) {
-            const int32_t ox = static_cast<int32_t>(rnd() % 600) - 300, oz = static_cast<int32_t>(rnd() % 600) - 300;
+            const int32_t ox = static_cast<int32_t>(rnd() % 560), oz = static_cast<int32_t>(rnd() % 560);
             std::set<std::array<int32_t, 3>> chunks;
             const int n = 1 + static_cast<int>(rnd() % (round % 4 == 0 ? 600 : 40));
             for (int i = 0; i < n; ++i)
@@ -690,7 +713,7 @@ int main() {
             kb::ChunkSet solid;
             for (int32_t x = 0; x < 17; ++x)
                 for (int32_t y = 0; y < 16; ++y)
-                    for (int32_t z = 0; z < 16; ++z) solid.insert({1000 + x, y, 1000 + z});
+                    for (int32_t z = 0; z < 16; ++z) solid.insert({100 + x, y, 100 + z});
             const auto boxes = kb::boxes_for_chunks(solid);
             uint64_t volume = 0, most = 0;
             bool within = true;
@@ -699,23 +722,23 @@ int main() {
                     uint64_t(b.hi[0] - b.lo[0] + 1) * uint64_t(b.hi[1] - b.lo[1] + 1) * uint64_t(b.hi[2] - b.lo[2] + 1);
                 volume += v;
                 most = std::max(most, v);
-                const int32_t lo[3] = {1000, 0, 1000}, hi[3] = {1016, 15, 1015};
+                const int32_t lo[3] = {100, 0, 100}, hi[3] = {116, 15, 115};
                 for (int k = 0; k < 3; ++k) within = within && b.lo[k] >= lo[k] && b.hi[k] <= hi[k];
             }
-            check(boxes.size() == 2 && most <= 4096 && volume == solid.size() && within,
-                  "a solid block of 17 x 16 x 16 kept chunks: two boxes of at most 4,096 chunks, together exactly the block");
+            check(boxes.size() > 1 && most <= kb::kBoxChunks && volume == solid.size() && within,
+                  "a solid block of 17 x 16 x 16 kept chunks: section-safe boxes, together exactly the block");
             std::vector<uint8_t> store;
             FakeList l = save_with(solid, nullptr, nullptr, store);
-            check(regions_test::max_kiln_positions(l.a) <= 4096 && regions_test::every_chunk_saved(l.a, solid, false),
-                  "world save: no Kiln box over 4,096 chunk positions, every chunk of the block saved");
+            check(regions_test::max_kiln_positions(l.a) <= kb::kBoxChunks && regions_test::every_chunk_saved(l.a, solid, false),
+                  "world save: no Kiln box over the section-safe chunk count, every chunk of the block saved");
             // the coarse boxes too (over 64 runs: one box per 128 m column), here 8 x 131 x 8 chunks high
             kb::ChunkSet scattered;
             for (int32_t k = 0; k < 66; ++k) scattered.insert({k % 8, 2 * k, (k / 8) % 8});
             std::vector<uint8_t> store2;
             FakeList l2 = save_with(scattered, nullptr, nullptr, store2);
-            check(regions_test::kiln_entries(l2.a) >= 3 && regions_test::max_kiln_positions(l2.a) <= 4096 &&
+            check(regions_test::kiln_entries(l2.a) >= 3 && regions_test::max_kiln_positions(l2.a) <= kb::kBoxChunks &&
                       regions_test::every_chunk_saved(l2.a, scattered, false),
-                  "scattered edits in one 128 m column: its coarse box is cut at 4,096 chunk positions, every chunk saved");
+                  "scattered edits in one 128 m column: its coarse box is cut into section-safe boxes, every chunk saved");
         }
         kb::g_chunks = kept;
         kb::g_boxes_stale = true;
@@ -871,6 +894,143 @@ int main() {
         check(kb::water_save_box(over_hi, true, w.data()) == kb::WaterSave::Game && same(w.data(), over_hi) &&
                   kb::water_save_box(over_lo, true, w.data()) == kb::WaterSave::Game && same(w.data(), over_lo),
               "one step past the i32 (2^31, below -2^31) goes through as the game handed it");
+    }
+    {
+        // The reported failure: y = -135 makes a -4320-cell minimum, which rejects the whole world at load.
+        check(kb::boxes_for_chunks({{0, -135, 0}, {0, -32, 0}}).empty(),
+              "chunks far underground and just below the loadable floor produce no save boxes");
+        check(kb::boxes_for_chunks({{INT32_MIN, 0, 0}, {INT32_MAX, 0, 0}, {0, INT32_MIN, 0}, {0, INT32_MAX, 0},
+                                     {0, 0, INT32_MIN}, {0, 0, INT32_MAX}}).empty(),
+              "extreme record-file coordinates are rejected before arithmetic or merging can overflow");
+        for (int axis = 0; axis < 3; ++axis) {
+            const int upper = axis == 1 ? 286 : 670;
+            for (int c : {-33, -32, -31, -30, upper - 1, upper, upper + 1, upper + 2}) {
+                std::array<int32_t, 3> chunk{};
+                chunk[axis] = c;
+                const auto boxes = kb::boxes_for_chunks({chunk});
+                const bool valid = loadable_chunk(chunk);
+                check(boxes.size() == (valid ? 1 : 0),
+                      "each axis keeps its last loadable chunks and skips the first beyond either edge");
+                if (valid && boxes.size() == 1) {
+                    std::vector<uint8_t> store;
+                    FakeList l = regions_test::make_list(store);
+                    kb::append(&l.a, boxes[0], 0);
+                    float lo[3], hi[3];
+                    std::memcpy(lo, l.a.data + 0x10, sizeof lo);
+                    std::memcpy(hi, l.a.data + 0x20, sizeof hi);
+                    check(entry_loads(l.a.data) && std::round(lo[axis] * 2.f) == c * 32 &&
+                              std::round(hi[axis] * 2.f) == (c + 1) * 32,
+                          "the 0.05 m inset rounds back to exact chunk faces, including negative and upper edges");
+                }
+            }
+        }
+        bind("LOAD-LIMITS");
+        const kb::ChunkSet mixed{{0, 0, 0}, {10, -31, 10}, {10, -32, 10}, {10, -135, 10},
+                                  {-32, 0, 0}, {-31, 0, 0}, {670, 286, 670}, {671, 286, 670},
+                                  {670, 287, 670}, {670, 286, 671}};
+        kb::ChunkSet valid;
+        for (const auto& c : mixed) if (loadable_chunk(c)) valid.insert(c);
+        kb::g_chunks = mixed;
+        kb::g_dirty = kb::g_boxes_stale = true;
+        kb::regions_flush();
+        const auto records = bytes("LOAD-LIMITS");
+        const std::string warning = "save regions: left out 6 kept chunk(s) because they are outside the area the game "
+                                    "can load back (below 500 m under the world floor, or past the world's edges); "
+                                    "edits there are not saved";
+        for (int save = 0; save < 2; ++save) {
+            std::vector<uint8_t> store;
+            FakeList l = regions_test::make_list(store);
+            regions_test::add_entry(l, base_id, alo, ahi);  // the base saves chunk (0,0,0)
+            const std::vector<uint8_t> original(l.a.data, l.a.data + 0x30);
+            const int warnings = kb::warnings;
+            kb::after_save_regions(0x1000, ok, &l.a, sites);
+            check(kiln_entries_load(l.a) && regions_test::every_chunk_saved(l.a, valid, true),
+                  "mixed save list keeps every valid chunk and appends only loadable boxes");
+            check(std::memcmp(l.a.data, original.data(), original.size()) == 0,
+                  "the game's base entry is byte-identical after filtering Kiln's boxes");
+            check(kb::warnings == warnings + 1 && kb::last_warning == warning,
+                  "each world save warns once with the skipped count and plain reason, even with a cached unchanged plan");
+            check(kb::g_chunks == mixed && bytes("LOAD-LIMITS") == records,
+                  "skipping un-loadable chunks changes neither memory records nor their persisted JSON");
+        }
+        // The unreadable-base and broken-call-site fallbacks must use the same filtered plan too.
+        for (uintptr_t ret : {uintptr_t{0x1000}, uintptr_t{0x2000}, uintptr_t{0x3000}}) {
+            std::vector<uint8_t> store;
+            FakeList l = regions_test::make_list(store);
+            const float far_lo[3] = {-3000.f, -3000.f, -3000.f}, far_hi[3] = {-3016.f, -3016.f, -3016.f};
+            regions_test::add_entry(l, base_id, far_lo, far_hi);  // unreadable bounds; do not repair the game's entry
+            const std::vector<uint8_t> original(l.a.data, l.a.data + 0x30);
+            const int warnings = kb::warnings;
+            kb::after_save_regions(ret, ok, &l.a, kb::CallSites{0, 0x2000, 0x3000});
+            check(kiln_entries_load(l.a) && regions_test::every_chunk_saved(l.a, valid, false) &&
+                      std::memcmp(l.a.data, original.data(), original.size()) == 0,
+                  "world save, ECS publish and entity callback fallbacks all get filtered Kiln boxes, native entries unchanged");
+            check(kb::warnings == warnings + (ret == 0x1000 ? 1 : 0),
+                  "fallback warns for a possible world save, not for known ECS publish or entity callback calls");
+        }
+        kb::g_chunks = {{0, -135, 0}, {0, -32, 0}};
+        kb::g_boxes_stale = true;
+        {
+            std::vector<uint8_t> store;
+            FakeList l = regions_test::make_list(store);
+            const int warnings = kb::warnings;
+            kb::after_save_regions(0x1000, ok, &l.a, sites);
+            check(l.a.count == 0 && kb::warnings == warnings + 1 && kb::last_warning.find("left out 2 kept") != std::string::npos,
+                  "a save with only un-loadable chunks appends nothing but still warns once");
+        }
+        kb::g_chunks = valid;
+        kb::g_boxes_stale = true;
+        {
+            std::vector<uint8_t> store;
+            FakeList l = regions_test::make_list(store);
+            const int warnings = kb::warnings;
+            kb::after_save_regions(0x1000, ok, &l.a, sites);
+            check(kb::warnings == warnings, "no chunks skipped: no outside-area warning");
+        }
+        // Property-style sets around all six faces, with adjacent chunks across them and enough scattered runs to
+        // exercise coarse bounding boxes as well as exact merges. Check the actual appended, rounded float bounds.
+        uint64_t seed = 0x6a09e667f3bcc909ull;
+        auto rnd = [&] { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return seed; };
+        bool loads = true, saved = true, capped = true;
+        for (int round = 0; round < 240; ++round) {
+            kb::ChunkSet chunks, wanted;
+            const int32_t centres[3] = {round % 2 ? -31 : 670, round % 3 ? -31 : 286, round % 2 ? 670 : -31};
+            for (int i = 0; i < 200; ++i) {
+                std::array<int32_t, 3> c{};
+                for (int k = 0; k < 3; ++k) c[k] = centres[k] + static_cast<int32_t>(rnd() % 18) - 9;
+                chunks.insert(c);
+            }
+            for (int x = -32; x <= -30; ++x)
+                for (int y = 285; y <= 287; ++y)
+                    for (int z = 669; z <= 671; ++z) chunks.insert({x, y, z});
+            for (const auto& c : chunks) if (loadable_chunk(c)) wanted.insert(c);
+            kb::g_chunks = chunks;
+            kb::g_boxes_stale = true;
+            std::vector<uint8_t> store;
+            FakeList l = regions_test::make_list(store);
+            kb::after_save_regions(0x1000, ok, &l.a, sites);
+            loads = loads && kiln_entries_load(l.a);
+            saved = saved && regions_test::every_chunk_saved(l.a, wanted, false);
+            capped = capped && regions_test::max_kiln_positions(l.a) <= 9;
+        }
+        check(loads, "random mixed sets: every exact, merged, coarse and split Kiln box satisfies the loader's strict limits");
+        check(saved, "random mixed sets: filtering loses no loadable kept chunk");
+        check(capped, "random mixed sets: no Kiln box exceeds the section-safe nine-chunk cap");
+        // At 4,096 varied chunks a voxel section can exceed 10 MiB; splitting must also apply well inside the world.
+        // Budget the entire 14-bit block payload, not typical compression. Water: even 255 three-byte layers per column.
+        check(kb::kBoxChunks == 9 && 8192 + 9 * (8 + 64 * (2 + 16383)) <= 10 * 1024 * 1024 &&
+                  8192 + 10 * (8 + 64 * (2 + 16383)) > 10 * 1024 * 1024 &&
+                  22 + 9 * 1024 / 8 + 9 * 1024 * (4 + 255 * 3) < 10 * 1024 * 1024,
+              "the box cap fits worst-case voxel and water sections under 10 MiB without relying on compression");
+        kb::ChunkSet line;
+        for (int x = 0; x < 10; ++x) line.insert({x, 0, 0});
+        std::vector<uint8_t> store;
+        FakeList l = regions_test::make_list(store);
+        for (const auto& b : kb::boxes_for_chunks(line)) kb::append(&l.a, b, 0);
+        check(l.a.count == 2 && regions_test::max_kiln_positions(l.a) <= 9 &&
+                  regions_test::every_chunk_saved(l.a, line, false),
+              "ten adjacent chunks split into two section-safe boxes without dropping edits");
+        bind("SAVE");
     }
     kb::g_chunks = kept;
     kb::g_boxes_stale = true;

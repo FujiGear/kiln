@@ -30,6 +30,16 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   When the game saves the world, Kiln adds boxes to the list of regions that save writes, for the kept chunks the
   bases do not save whole already, so Kiln's edits are saved like a base. Inside a Kiln region the players' own
   digging is kept too. `Build.Release(box)` forgets regions (the terrain there reverts at the next restart).
+  **Only boxes the game can load back are added.** The save rounds each box's 0.05 m inset to exact chunk faces in
+  0.5 m cells: `min = 32 * firstChunk`, `max = 32 * (lastChunk + 1)`. The loader requires `min < max` on every axis,
+  every min and max strictly above -1000 cells (-500 m), both Y bounds strictly below 9192 cells (4596 m), and both
+  X/Z bounds strictly below 21480 cells (10740 m). Thus a kept chunk can get a box only when X/Z are in **[-31, 670]**
+  and Y in **[-31, 286]**, inclusive. Kiln leaves other chunks out **before merging boxes**, so neighbouring and coarse
+  boxes stay inside these bounds too. The kept-chunk JSON and `Keep`/`Release` records are unchanged: this is not a
+  limit on edits, only on what the game's save can load back. Each save that leaves chunks out logs one
+  `save regions:` warning with their count, explaining that edits below 500 m under the world floor or past the
+  world's edges are not saved. The game's own base entries are never filtered or repaired. This prevents new bad
+  records; it does not repair a save that already has them.
 - **Kiln's boxes, bases and Flame Altars** (kiln#136, thanks bisdat). The save writes one record per region, and the
   world list counts the records as Flame Altars. A base's own record keeps the terrain of the 4 m blocks its zone
   touches, so a kept 16 m chunk wholly inside a base adds no box, unless the base's zone touches more than 4,096 chunks
@@ -41,7 +51,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   and beds by, and sends to every client, are the real bases alone. (While a world loads, the game briefly treats
   every saved record, a box too, as a build zone, until the altars' own zones replace them.) Kiln decides at each save
   from the regions of that same save, so a save right after a load, when an altar's zone is still its first size,
-  still keeps every edit. When a base shrinks, moves, is abandoned or goes,
+  still keeps every edit within the loadable area. When a base shrinks, moves, is abandoned or goes,
   its kept chunks get boxes again at the next save; the JSON keeps every chunk either way. A world saved by 30.8 or
   earlier shows its extra altars until its next save. Up to 0.2.0-dev.30.8 every kept chunk had a box in every save,
   and the boxes were also base zones for the game's systems.
@@ -1169,7 +1179,8 @@ the base 780 m away, visible at once after the teleport, gone after undo). 4 and
 - Kiln tells the save-region builder's three callers apart by their call sites, which sigdb finds on each game build
   (`build/RetSaveRegionsWorldSave`, `build/RetSaveRegionsBaseZones`, `build/RetSaveRegionsBaseQuery`). On a build
   where the world save's call site is not found, Kiln's boxes go into every caller's list, as up to 0.2.0-dev.30.8, so
-  that no edit goes unsaved: each box is then also a base zone the game's systems and clients use, and past 16 zones
+  that no loadable edit goes unsaved: the same bounds and section-size filters apply there. Each box is then also a
+  base zone the game's systems and clients use, and past 16 zones
   the game's base areas go wrong. Where only the base-zone or base-query call site is not found, the world save alone
   still gets them. Either way kiln.log has a warning when kiln.build starts, naming the missing names and what Kiln
   does instead, and so does the text of the kiln.caps row `build.persist_callers`: unavailable (`symbol-missing`)
@@ -1183,7 +1194,13 @@ the base 780 m away, visible at once after the teleport, gone after undo). 4 and
   `0x83d2f8`, client `0x10b89b0` and `0x10b8aa8`). A base whose zone touches more than 4,096 chunk positions (a side
   over 240 m, which only a mod that enlarges zones makes, or exactly 240 m with a face on the 16 m grid) loses some of
   its terrain at every save, players' own building included; Kiln does not change that. Since 0.2.0-dev.30.9 Kiln's kept chunks inside such a base get boxes of their own (each box
-  one more Flame Altar), and no Kiln box covers more than 4,096 chunks: a larger one is cut into several.
+  one more Flame Altar). The loader also rejects either record section above **10 MiB**, so Kiln's own boxes use a
+  smaller cap: **nine chunks per box**, with larger boxes cut into several. This budgets the voxel format's full
+  14-bit block lengths, not a hoped-for compression ratio: an 8-byte chunk key plus 64 blocks of at most 16,383 bytes
+  and two tag bytes each, with 8 KiB reserved for the material table/header. Nine fit under 10 MiB; ten need more in
+  that worst case. Water fits too, even allowing 255 three-byte layers and a four-byte word per column, its column
+  bitset and header. This can add more extra Flame Altars than earlier versions, but never drops a loadable kept
+  chunk or changes the game's own base entries or 4,096-chunk coverage rule.
 - Hosted worlds on a game client: the definitions resolve offline on client build 26404966 (one region file per world
   GUID); not run in a hosted world yet.
 - Building blocks are written as cells; the game's own blueprint path (item shape + inventory) is not called.
