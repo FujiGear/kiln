@@ -762,6 +762,8 @@ fn predeployed(t: &Path, stage: &Path, game: &Path) {
         kiln_manage::util::copy_tree(&stage.join(comp), game).unwrap();
     }
     put(game, "kiln/mods/my-mod/kiln.mod.json", b"{\"id\": \"my-mod\"}"); // the user's, not the bundle's
+    // Coordination leaves an empty lock file; include it before taking the byte-for-byte snapshot.
+    drop(kiln_manage::state::lock_game(game, std::time::Duration::ZERO, &|| false).unwrap());
     let _ = t;
 }
 
