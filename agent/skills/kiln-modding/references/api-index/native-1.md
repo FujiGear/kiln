@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.45): part 1 of 4
+# Native ABI rows (mod API 0.2.46): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -198,7 +198,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.prop_remove_by` @208 `0.2.33`
 - kiln_build.h `KilnBuildApi.break_box_by` @216 `0.2.33`
 - kiln_build.h `KilnBuildApi.zone_query` @224 `0.2.45` — since 0.2.0-dev.32.17 at offset 224 (check header.size; feature build.placement): the game's own...
-- kiln_build.h `KilnBuildApi.write_blocks` @232 `upcoming` — since 0.2.0-dev.32.18 at offset 232 (check header.size; capability build.patches): prepared whole blocks...
+- kiln_build.h `KilnBuildApi.write_blocks` @232 `0.2.46` — since 0.2.0-dev.32.18 at offset 232 (check header.size; capability build.patches): prepared whole blocks...
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes

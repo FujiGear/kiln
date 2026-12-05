@@ -87,7 +87,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 
 ## Build — Changes the world the way the game saves and replicates it, so vanilla clients see the result: voxel cells (terrain and building blocks), shape edits (dig, add...
 - `static Add(BuildShape shape, byte material, BuildOptions? options = null) -> Task<BuildResult>` — Fills the shape with `material` (a voxel material id, e.g. from `Build.MaterialOf`).
-- `static ApplyPatches(BuildPatchSet set, int maxBlocks, BuildOptions? options = null) -> BuildPatchProgress` `upcoming` — Applies the next blocks of a `BuildPatchSet`, at most `maxBlocks`, in one native call.
+- `static ApplyPatches(BuildPatchSet set, int maxBlocks, BuildOptions? options = null) -> BuildPatchProgress` `0.2.46` — Applies the next blocks of a `BuildPatchSet`, at most `maxBlocks`, in one native call.
 - `static Available { get; } -> bool` — True when kiln.build runs on this game build (capability `kiln.build`).
 - `static BaseLimits { get; } -> BaseLimits?` `0.2.17` — How many Flame Altars the world may have now and how large their build zones are: the game's own numbers and the...
 - `static Bases { get; } -> IReadOnlyList<PlayerBase>` — Player bases (the game's base build zones, rebuilt every step).
@@ -119,7 +119,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Load(CellBox box, TimeSpan? timeout = null) -> Task<bool>` — Waits (on the tick thread) until the tiles under the box are loaded.
 - `static MaterialOf(uint itemId) -> byte` — The voxel material a building-material item places ("Stone Block" ...), 0 when none.
 - `static Paint(BuildShape shape, byte material, BuildOptions? options = null) -> Task<BuildResult>` — Gives every non-air cell inside `material`, keeping its fill.
-- `static PatchesAvailable { get; } -> bool` `upcoming` — Whether `Build.ApplyPatches` and `Build.StartPatchJob` can run: capability `build.patches` (kiln.build's block...
+- `static PatchesAvailable { get; } -> bool` `0.2.46` — Whether `Build.ApplyPatches` and `Build.StartPatchJob` can run: capability `build.patches` (kiln.build's block...
 - `static PlacedOnce { get; } -> IReadOnlyList<PlaceOnceRecord>` — The calling mod's PlaceOnce records in this world.
 - `static PlacementAvailable { get; } -> bool` `0.2.45` — True when `Build.CheckPlacementZones` and `Build.CheckPlacement` work here (`Build.PlacementCapability`).
 - `const PlacementCapability = "build.placement" -> string` `0.2.45` — The capability of `Build.CheckPlacementZones` and `Build.CheckPlacement`: the game's no-build query and...
@@ -136,7 +136,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Read(CellBox box) -> Voxel[]` — Reads the cells of a box (x fastest).
 - `static ReadAsync(CellBox box, TimeSpan? timeout = null) -> Task<Voxel[]>` — Loads the tiles, then reads.
 - `static ReadCell(CellPos c) -> Voxel` — One cell.
-- `static ReadInto(CellBox box, Span<Voxel> cells) -> bool` `upcoming` — Reads the cells of a box (x fastest) into the caller's buffer, which needs room for `CellBox.Count` cells (more is...
+- `static ReadInto(CellBox box, Span<Voxel> cells) -> bool` `0.2.46` — Reads the cells of a box (x fastest) into the caller's buffer, which needs room for `CellBox.Count` cells (more is...
 - `static Redo(string? owner = null, TimeSpan? timeout = null) -> Task<UndoResult?>` `0.2.44` — Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
 - `static RedoHistory(string? owner = null) -> IReadOnlyList<JournalInfo>` `0.2.44` — Redo history in application order, next first.
 - `static Release(CellBox box) -> long` — Forgets the save regions inside a box: their terrain reverts at the next restart unless a base covers it.
@@ -144,9 +144,9 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Replace(BuildShape shape, byte from, byte to, BuildOptions? options = null) -> Task<BuildResult>` — Cells of material `from` inside become `to`.
 - `static ShapeBox(ShapeOp op, BuildShape shape, double levelY = NaN) -> CellBox` — The cells a shape edit touches.
 - `static Smooth(BuildShape shape, float strength = 0.5, int passes = 2, BuildOptions? options = null) -> Task<BuildResult>` — Blurs the surface inside the shape (`strength` 0..1 per pass, 1..8 passes).
-- `static Snapshot(CellBox box) -> BuildSnapshot` `upcoming` — Reads a box on the tick into an immutable `BuildSnapshot` that any thread may read.
+- `static Snapshot(CellBox box) -> BuildSnapshot` `0.2.46` — Reads a box on the tick into an immutable `BuildSnapshot` that any thread may read.
 - `static StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null) -> BuildJob` `0.2.44` — Queues a cell transform.
-- `static StartPatchJob(BuildPatchSet set, BuildOptions? options = null) -> BuildJob` `upcoming` — Queues a job that applies a `BuildPatchSet`: like `Build.StartJob`, on the jobs' shared budget (`Build.JobSettings`...
+- `static StartPatchJob(BuildPatchSet set, BuildOptions? options = null) -> BuildJob` `0.2.46` — Queues a job that applies a `BuildPatchSet`: like `Build.StartJob`, on the jobs' shared budget (`Build.JobSettings`...
 - `static Status { get; } -> BuildStatus?` — kiln.build's state (any thread).
 - `static Structures { get; } -> IReadOnlyList<PackStructure>` `0.2.44` — Every structure of the loaded mods' data packs (the `"structures"` sections of their content/*.json), in pack order...
 - `static StructuresAvailable { get; } -> bool` `0.2.44` — Data-pack structures can be placed here (capability `build.structures`: kiln.build with its writes and save regions...
@@ -156,7 +156,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static TemplateOf(uint itemId) -> Guid?` — The template a prop item places, or null.
 - `static TransactionsAvailable { get; } -> bool` `0.2.44` — Whether the managed transaction/redo API is present (kiln.build must also support the underlying edits).
 - `static TryRead(CellBox box, out Voxel[] cells) -> bool` — Reads the cells of a box; false (cells still filled from what is loaded) when a tile is missing.
-- `static TryRemoveProp(EntityId entity, BuildOptions? options = null) -> PropRemoveResult` `upcoming` — Removes a prop as `Build.RemoveProp` does, and says why when it does not: no such prop, a `BuildEditingEvent`...
+- `static TryRemoveProp(EntityId entity, BuildOptions? options = null) -> PropRemoveResult` `0.2.46` — Removes a prop as `Build.RemoveProp` does, and says why when it does not: no such prop, a `BuildEditingEvent`...
 - `static Undo(string? owner = null, TimeSpan? timeout = null) -> Task<UndoResult?>` — Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*").
 - `static UndoEntry(long id, TimeSpan? timeout = null) -> Task<UndoResult?>` — Reverts a journal entry by id.
 - `static WasPlaced(string key) -> bool` — Whether the calling mod placed `key` in this world.
@@ -213,7 +213,7 @@ enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, Gam
 - `Cancel() -> void` — Requests compare-and-write rollback on subsequent ticks; idempotent.
 - `Completed { get; } -> Task<BuildJobResult>` — Terminal outcome; failures are returned with a Reason, not thrown.
 - `DisplayName { get; } -> string` — Never-null label of the edit.
-- `Hold() -> IDisposable` `upcoming` — Keeps the job open after its cells are written, so calls the caller makes with `BuildJob.Options` on later ticks...
+- `Hold() -> IDisposable` `0.2.46` — Keeps the job open after its cells are written, so calls the caller makes with `BuildJob.Options` on later ticks...
 - `Options { get; } -> BuildOptions` — Explicit options for additional Build calls (including props and pastes) to join this job.
 - `Progress { get; } -> BuildJobProgress` — Latest immutable progress snapshot.
 
@@ -250,18 +250,18 @@ enum: Waiting, Running, Paused, RollingBack, Completed
 
 ## BuildOptions — Optional settings of an edit.
 - `Actor { get; init; } -> EntityId` — The player the edit is for (zones with `BuildFlags.RespectZones`, journal owner, events); none = Kiln itself.
-- `CellsPerTick { get; init; } -> int?` `upcoming` — Jobs only (`Build.StartJob`, `Build.StartPatchJob`): this job's own pace, in cells a tick.
+- `CellsPerTick { get; init; } -> int?` `0.2.46` — Jobs only (`Build.StartJob`, `Build.StartPatchJob`): this job's own pace, in cells a tick.
 - `static Default { get; } -> BuildOptions` — The options a call uses when it is given none: no flags, no actor, journaled, the default load timeout and no label.
 - `Flags { get; init; } -> BuildFlags` — How the edit may act (`BuildFlags`).
 - `Journal { get; init; } -> bool` — Record the edit in the session journal so `Build.Undo` can revert it.
-- `KeepFilledContainers { get; init; } -> bool` `upcoming` — Props only: never destroy items with a prop.
+- `KeepFilledContainers { get; init; } -> bool` `0.2.46` — Props only: never destroy items with a prop.
 - `Label { get; init; } -> string?` — Shown in the journal and events ("paste outpost", "/build dig").
 - `LoadTimeout { get; init; } -> TimeSpan` — How long an async edit waits for the voxel tiles to stream in.
-- `MillisecondsPerTick { get; init; } -> double?` `upcoming` — Jobs only (`Build.StartJob`, `Build.StartPatchJob`): this job's own time a tick, in milliseconds, kernel calls included.
+- `MillisecondsPerTick { get; init; } -> double?` `0.2.46` — Jobs only (`Build.StartJob`, `Build.StartPatchJob`): this job's own time a tick, in milliseconds, kernel calls included.
 - `Scale { get; init; } -> float?` `0.2.45` — Props only (`Build.PlaceProp`): the prop's absolute scale, one uniform factor, the value `PlacedProp.Scale` reads...
 - `Transaction { get; init; } -> BuildTransaction?` `0.2.44` — Explicit journal group; null keeps one entry per call.
 
-## BuildPatchProgress `upcoming` — Where a `BuildPatchSet` stands: what `Build.ApplyPatches` returns after each call, and `BuildPatchSet.Progress`.
+## BuildPatchProgress `0.2.46` — Where a `BuildPatchSet` stands: what `Build.ApplyPatches` returns after each call, and `BuildPatchSet.Progress`.
 - `BlocksApplied { get; } -> int` — Blocks applied so far (read, set, committed when a cell changed, read back).
 - `BlocksLeft { get; } -> int` — Blocks still to apply.
 - `CellsChanged { get; } -> long` — Cells changed in applied blocks so far, using the intended changes if read-back failed.
@@ -274,7 +274,7 @@ enum: Waiting, Running, Paused, RollingBack, Completed
 - `Verified { get; } -> bool` — Every block applied so far read back as it was written.
 - `Waiting { get; } -> bool` — The last call stopped at a block whose voxel tiles are not loaded; they are asked for (they arrive within a few...
 
-## BuildPatchSet `upcoming` — Cell changes prepared ahead (on any thread), binned into the engine's commit blocks, for `Build.ApplyPatches` or `Build.StartPatchJob`.
+## BuildPatchSet `0.2.46` — Cell changes prepared ahead (on any thread), binned into the engine's commit blocks, for `Build.ApplyPatches` or `Build.StartPatchJob`.
 - `BuildPatchSet(VoxelGrid grid)` — An empty set for the blocks of `grid` (`Build.Grid`; its `VoxelGrid.BlockEdge` bins the cells).
 - `Add(CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected = default(ReadOnlySpan<Voxel>), ReadOnlySpan<bool> mask = default(ReadOnlySpan<bool>)) -> void` — The cells of a box, in the box's order (x fastest): `after`, each only while the world still holds its `expected`...
 - `Add(CellPos cell, Voxel after, Voxel? expected = null) -> void` — One cell: `after`, or, with `expected`, `after` only while the world still holds `expected` when its block commits.
@@ -313,7 +313,7 @@ enum: None, Zone, Base, NotLoaded, DryRun, Canceled, Changed `0.2.3`
 - `Kind { get; init; } -> ShapeKind` — The geometry of the shape.
 - `static Sphere(WorldPosition center, double radius) -> BuildShape` — A sphere around `center` with this radius (metres).
 
-## BuildSnapshot `upcoming` — The cells of a box as they were when `Build.Snapshot` read them on the tick.
+## BuildSnapshot `0.2.46` — The cells of a box as they were when `Build.Snapshot` read them on the tick.
 - `At(CellPos cell) -> Voxel` — The cell at `cell` (cell coordinates, inside `BuildSnapshot.Box`).
 - `Box { get; } -> CellBox` — The box read.
 - `Cells { get; } -> ReadOnlySpan<Voxel>` — The cells, in the box's order (x fastest).
@@ -345,7 +345,7 @@ enum: None, Zone, Base, NotLoaded, DryRun, Canceled, Changed `0.2.3`
 - `Box { get; } -> CellBox` — The selection, excluding neighbour cells read for occlusion.
 - `DisplayName { get; } -> string` — A non-null label for the snapshot.
 - `Faces { get; } -> IReadOnlyList<BuildSurfaceFace>` — Faces retained in z/y/x order, then negative/positive x, y, z.
-- `static FromCells(CellBox box, ReadOnlySpan<Voxel> cellsWithShell, BuildSurfaceMask mask, int faceBudget = 50000) -> BuildSurface` `upcoming` — The surface `Build.Surface` returns, made from cells the caller already read: no world access, so it runs on any...
+- `static FromCells(CellBox box, ReadOnlySpan<Voxel> cellsWithShell, BuildSurfaceMask mask, int faceBudget = 50000) -> BuildSurface` `0.2.46` — The surface `Build.Surface` returns, made from cells the caller already read: no world access, so it runs on any...
 - `Pages(int maxPageBytes = 60000) -> IEnumerable<byte[]>` — Compact binary pages of at most this many bytes, minimum 54.
 - `Thinned { get; } -> bool` — True when the face budget omitted faces; even, deterministic sampling, not a truncated prefix.
 - `TotalFaces { get; } -> int` — Exact number of faces before applying the caller's budget.
@@ -462,7 +462,7 @@ enum: Replace, Merge
 - `ClearProps { get; init; } -> bool` — Remove building props (UsedItem) already inside the target box first.
 - `Flags { get; init; } -> BuildFlags` — How the paste may act (`BuildFlags`), as for `BuildOptions.Flags`.
 - `Journal { get; init; } -> bool` — Record the paste as one journal entry so `Build.Undo` can revert it.
-- `KeepFilledContainers { get; init; } -> bool` `upcoming` — With `PasteOptions.ClearProps`: never destroy items.
+- `KeepFilledContainers { get; init; } -> bool` `0.2.46` — With `PasteOptions.ClearProps`: never destroy items.
 - `Label { get; init; } -> string?` — Shown in the journal and events.
 - `LoadTimeout { get; init; } -> TimeSpan` — How long the paste waits for the voxel tiles to stream in.
 - `Mode { get; init; } -> PasteMode` — Whether the schematic's air overwrites the world: `PasteMode.Replace` (the default) or `PasteMode.Merge`.
@@ -480,7 +480,7 @@ enum: Replace, Merge
 - `Props { get; init; } -> IReadOnlyList<EntityId>` — The entities of the props that were placed.
 - `PropsCleared { get; init; } -> int` — How many building props `PasteOptions.ClearProps` removed first.
 - `PropsFailed { get; init; } -> int` — How many props could not be placed.
-- `PropsKept { get; init; } -> int` `upcoming` — How many building props `PasteOptions.ClearProps` left in the box because `PasteOptions.KeepFilledContainers` was...
+- `PropsKept { get; init; } -> int` `0.2.46` — How many building props `PasteOptions.ClearProps` left in the box because `PasteOptions.KeepFilledContainers` was...
 - `PropsPlaced { get; init; } -> int` — How many props were placed.
 - `Reason { get; } -> string?` `0.2.2` — Why the paste is not ok: the cells' refusal (`BuildResult.Reason`), else how many props could not be placed; null...
 
@@ -559,10 +559,10 @@ enum: Static, Placed, Saved, All
 ## PropFlags — What a prop is (`PlacedProp.Flags`).
 enum: None, Placed, Altar, Saved
 
-## PropRemoveRefusal `upcoming` — Why `Build.TryRemoveProp` did not remove a prop.
+## PropRemoveRefusal `0.2.46` — Why `Build.TryRemoveProp` did not remove a prop.
 enum: None, NotFound, Canceled, HoldsItems, ItemsUnreadable
 
-## PropRemoveResult `upcoming` — What `Build.TryRemoveProp` did.
+## PropRemoveResult `0.2.46` — What `Build.TryRemoveProp` did.
 - `PropRemoveResult(EntityId Entity, PropRemoveRefusal Refusal, PlacedProp? Prop, int FilledSlots)`
 - `DisplayName { get; } -> string` — What players call the prop, never null or empty: `PlacedProp.DisplayName` of `PropRemoveResult.Prop`, else a name...
 - `Entity { get; init; } -> EntityId` — The entity that was asked for.
@@ -664,7 +664,7 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 
 ## VoxelGrid — The voxel grid's geometry: world metres of cell (0,0,0)'s low corner and the cell size.
 - `VoxelGrid(double CellSize, WorldPosition Origin, int CellsX, int CellsZ, int TileCells, int Level)`
-- `BlockEdge { get; init; } -> int` `upcoming` — The engine's commit block in cells per edge, as the native grid reports it: the game's voxel writer reads, changes...
+- `BlockEdge { get; init; } -> int` `0.2.46` — The engine's commit block in cells per edge, as the native grid reports it: the game's voxel writer reads, changes...
 - `CellSize { get; init; } -> double` — The edge length of a cell in metres (0.5 on the current build).
 - `CellsX { get; init; } -> int` — The grid's extent in cells along x: valid cells are below it (20480 on the current builds).
 - `CellsZ { get; init; } -> int` — The grid's extent in cells along z: valid cells are below it (20480 on the current builds).

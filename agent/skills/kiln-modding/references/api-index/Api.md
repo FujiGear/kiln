@@ -576,7 +576,7 @@ enum: None, Bool, U8, S8, U16, S16, U32, S32, U64, S64, F32, F64, Enum, Bitmask8
 
 ## KilnEvent — Base class of every event on Kiln's event bus (`Events`).
 
-## KilnHopBudget `upcoming` — A mod's own budget for its tasks' hops each world step (`KilnTaskContext.ToTick`, `KilnTaskContext.OnTick`, `KilnTaskContext.PostToTick` and their `WorldKind`...
+## KilnHopBudget `0.2.46` — A mod's own budget for its tasks' hops each world step (`KilnTaskContext.ToTick`, `KilnTaskContext.OnTick`, `KilnTaskContext.PostToTick` and their `WorldKind`...
 - `ClientMilliseconds { get; init; } -> double` — Milliseconds of each client world step the mod's hops may take: above 0 and finite, no upper limit.
 - `DisplayName { get; } -> string` — The budget as text, for logs and UI: "64 hops, 2/1/1 ms a step (server/client/menu)".
 - `HopsPerStep { get; init; } -> int` — The most hops of the mod's tasks a step runs, in every world: at least 1, no upper limit.
@@ -665,7 +665,7 @@ enum: Normal, Low, High
 ## KilnTaskQueueFullException `0.2.10` — The mod already holds as many tasks as Kiln allows one mod (1024 that have not ended).
 
 ## KilnTasks `0.2.10` — Runs a mod's heavy work off the game's tick, on Kiln's own worker threads: scans, path finding, planning, file and network IO, big calculations.
-- `HopBudget { get; set; } -> KilnHopBudget?` `upcoming` — This mod's own budget for its tasks' hops each world step (since 0.2.0-dev.32.18); null (the default) for Kiln's: 64...
+- `HopBudget { get; set; } -> KilnHopBudget?` `0.2.46` — This mod's own budget for its tasks' hops each world step (since 0.2.0-dev.32.18); null (the default) for Kiln's: 64...
 - `Run(string name, Action<KilnTaskContext> work, KilnTaskOptions? options = null) -> KilnTask` — Starts `work` on a Kiln worker and returns at once.
 - `Run(string name, Func<KilnTaskContext, Task> work, KilnTaskOptions? options = null) -> KilnTask` — Starts async `work` on a Kiln worker and returns at once.
 - `Run<T>(string name, Func<KilnTaskContext, Task<T>> work, KilnTaskOptions? options = null) -> KilnTask<T>` — Starts async `work` with a result on a Kiln worker and returns at once...
@@ -811,7 +811,7 @@ enum: Handles, Messages
 
 ## Mods — The mod list, per-mod state and inter-mod messages.
 - `static All { get; } -> IReadOnlyList<ModEntry>` — Every mod Kiln found, in load order (loaded first), then the ones that did not load.
-- `const ApiVersion = "0.2.45" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
+- `const ApiVersion = "0.2.46" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.
