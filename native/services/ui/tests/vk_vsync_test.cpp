@@ -160,6 +160,7 @@ uint64_t max_timeout = 0;
 bool timeout_wait = false, result_only = false, window_visible = true, defer_present_waits = false;
 VkResult next_present = VK_SUCCESS, create_result = VK_SUCCESS;
 std::map<VkSemaphore, bool> signalled;
+size_t live_signals = 0;
 std::vector<VkSemaphore> last_present_waits;
 std::vector<VkDescriptorSet> sampled_descriptors;
 VkSwapchainKHR next_swap = VK_NULL_HANDLE;
@@ -269,7 +270,7 @@ VkResult VKAPI_CALL present_driver(VkQueue, const VkPresentInfoKHR* p) {
         check(signalled[sem], "present replacement semaphore was actually signalled");
         // OUT_OF_DATE still enqueues this wait. Defer its execution until orderly device teardown in these cases;
         // an overlay submit fence (earlier than present) can already be signalled in the meantime.
-        if (next_present == VK_SUCCESS && !defer_present_waits) signalled[sem] = false;
+        if (next_present == VK_SUCCESS && (!defer_present_waits || sem == reinterpret_cast<VkSemaphore>(uintptr_t{7}))) signalled[sem] = false;
     }
     if (p->pResults) {
         p->pResults[0] = next_present;
@@ -291,6 +292,7 @@ void VKAPI_CALL free_buffers(VkDevice d, VkCommandPool, uint32_t n, const VkComm
 }
 void VKAPI_CALL destroy_semaphore(VkDevice d, VkSemaphore sem, const VkAllocationCallbacks* a) {
     check(!signalled[sem], "swapchain recreation never destroys a semaphore with an unconsumed present wait");
+    --live_signals;
     destroy(d, sem, a);
 }
 VkResult VKAPI_CALL create_swap(VkDevice, const VkSwapchainCreateInfoKHR*, const VkAllocationCallbacks*, VkSwapchainKHR* out) {
@@ -337,7 +339,12 @@ void initialize(Device& d) {
 #define CREATE(n, h, i) d.fn.n = &create<h, i>;
     CREATE(vkCreateImageView, VkImageView, VkImageViewCreateInfo) CREATE(vkCreateRenderPass, VkRenderPass, VkRenderPassCreateInfo)
     CREATE(vkCreateFramebuffer, VkFramebuffer, VkFramebufferCreateInfo) CREATE(vkCreateCommandPool, VkCommandPool, VkCommandPoolCreateInfo)
-    CREATE(vkCreateFence, VkFence, VkFenceCreateInfo) CREATE(vkCreateSemaphore, VkSemaphore, VkSemaphoreCreateInfo)
+    CREATE(vkCreateFence, VkFence, VkFenceCreateInfo)
+    d.fn.vkCreateSemaphore = +[](VkDevice dev, const VkSemaphoreCreateInfo* ci, const VkAllocationCallbacks* a, VkSemaphore* sem) {
+        const VkResult r = create(dev, ci, a, sem);
+        if (r == VK_SUCCESS) ++live_signals;
+        return r;
+    };
 #undef CREATE
     d.fn.vkDestroyImageView = destroy<VkImageView>; d.fn.vkDestroyRenderPass = destroy<VkRenderPass>;
     d.fn.vkDestroyFramebuffer = destroy<VkFramebuffer>; d.fn.vkDestroyCommandPool = destroy<VkCommandPool>;
@@ -390,6 +397,8 @@ void present(VkSwapchainKHR swap, uint32_t index = 0) {
 template<class D> void free_retained_semaphores(D& d) {
     if constexpr (requires { d.retired_semaphores; })
         for (auto sem : d.retired_semaphores) { signalled[sem] = false; destroy_semaphore(d.device, sem, nullptr); }
+    if constexpr (requires { d.retired_signals; })
+        for (const auto& signal : d.retired_signals) destroy_semaphore(d.device, signal.sem, nullptr);
     if constexpr (requires { d.upload_wait; }) if (d.upload_wait) destroy(d.device, d.upload_wait, nullptr);
 }
 void cleanup(Device& d) {
@@ -451,6 +460,28 @@ void additional_scenarios() {
         auto swap = recreate(d, VK_NULL_HANDLE, true, true);
         present(swap); present(swap); // shared-present images need not be reacquired
         check(overlay_submits == 0, "do not assume a shared-present image was reacquired before reusing its semaphore");
+        cleanup(d);
+    }
+    for (bool reacquire : {true, false}) {
+        Device d; initialize(d); next_present = VK_SUCCESS; timeout_wait = false;
+        auto swap = recreate(d, VK_NULL_HANDLE);
+        size_t peak = 0;
+        for (unsigned i = 0; i < 180; ++i) {
+            // Without a second acquire no frame fence proves the prior generation is off screen.
+            defer_present_waits = true;
+            present(swap);
+            if (reacquire) {
+                // The successor image's acquire completed. This queue's preceding presents on this
+                // surface consumed their waits. Its next present wait may still be outstanding.
+                for (auto& [sem, pending] : signalled) pending = false;
+                present(swap);
+            }
+            peak = std::max(peak, live_signals);
+            auto old = swap; swap = recreate(d, old); hk_destroy_swapchain(d.device, old, nullptr);
+        }
+        check(peak <= (reacquire ? 4u : 128u), "retired presentation resources are bounded across 180 actual recreates");
+        if (reacquire) check(!g_failed && overlay_submits == 360, "ordinary recreation keeps drawing cached mod resources indefinitely");
+        else check(present_calls == 180, "an unproven resize storm never stops game presentation");
         cleanup(d);
     }
     for (VkResult result : {VK_ERROR_OUT_OF_DATE_KHR, VK_SUBOPTIMAL_KHR}) {

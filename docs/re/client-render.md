@@ -54,8 +54,11 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
    (`TRANSFER_SRC` for kiln.screen) where the surface supports it.
 4. Swapchain recreation (resize, minimise, V-sync, SDR↔HDR) retires the old overlay target before the create attempt.
    Old resources wait once for their fences (100 ms maximum); a timeout retains them and disables overlay drawing, not
-   presentation. Submitted present semaphores stay owned until game device teardown: a submit fence cannot certify the
-   presentation engine consumed them. OUT_OF_DATE/SUBOPTIMAL targets are skipped until recreated. Cached mod images and
+   presentation. A submit fence alone cannot certify consumption of its own present semaphore. Kiln reclaims older
+   generations after a fenced draw on a reacquired successor image in the same swapchain chain and on the same queue
+   (the [Khronos recreation pattern](https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html)).
+   Without that proof it keeps the semaphores until device teardown. Active and retired semaphores are bounded to 128
+   per device; if no reservation fits, drawing stops rather than recycling a pending wait. OUT_OF_DATE/SUBOPTIMAL targets are skipped until recreated. Cached mod images and
    face batches survive normal recreation. A format or output-transfer
    change rebuilds ImGui's pipeline (`ImGui_ImplVulkan_CreateMainPipeline`). HDR10 and floating-point scRGB select
    200-nit fragment variants for ImGui and world faces (`shaders/overlay_color.glsl`); SDR keeps the original shaders.

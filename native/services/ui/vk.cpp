@@ -248,8 +248,9 @@ struct Device {
     VkRenderPass imgui_pass = VK_NULL_HANDLE;  // render pass the ImGui pipeline was made for
     VkFormat imgui_format = VK_FORMAT_UNDEFINED;
     uint32_t imgui_output_mode = 0;
-    // A submit fence does not certify that a presentation engine consumed its binary wait semaphore.
-    std::vector<VkSemaphore> retired_semaphores; // retained through recreates/present errors until game device teardown
+    struct RetiredSignal { VkSemaphore sem; uint64_t chain, generation; VkQueue queue; };
+    static constexpr size_t max_signals = 128; // includes active reservations: never evict an unproven wait
+    std::vector<RetiredSignal> retired_signals;
     VkFence upload_wait = VK_NULL_HANDLE;        // a timed-out upload's completion fence, likewise retained
 };
 
@@ -267,6 +268,10 @@ struct Swap {
     std::vector<VkImage> listed;  // the driver's image list, fetched once for the pre-overlay callback
     bool ready = false;     // resources below exist
     bool submitted = false; // resources may be in flight: never free these on an allocation failure
+    uint64_t chain = 0, generation = 0; // linked only by an observed oldSwapchain, never by a recycled handle
+    VkQueue submit_queue = VK_NULL_HANDLE;
+    uint32_t submitted_images = 0; // at most 16 swapchain images
+    bool mixed_queues = false, reacquired = false;
     bool wait_said = false; // at most one frame-timeout diagnostic per swapchain
     VkRenderPass pass = VK_NULL_HANDLE;
     std::vector<VkImage> images;
@@ -466,15 +471,29 @@ PFN_vkVoidFunction imgui_loader(const char* name, void*) {
 
 void destroy_swap_resources(Device& d, Swap& s, bool device_teardown = false) {
     if (s.submitted && !device_teardown) {
-        for (auto sem : s.done) if (sem) d.retired_semaphores.push_back(sem);
-        s.done.clear(); // never destroy or reuse a semaphore whose present wait may still be pending
+        for (size_t i = 0; i < s.done.size(); ++i) {
+            if (!(s.submitted_images & (1u << i))) continue; // never signalled: normal cleanup owns it
+            d.retired_signals.push_back({s.done[i], s.chain, s.generation, s.mixed_queues ? VK_NULL_HANDLE : s.submit_queue});
+            s.done[i] = VK_NULL_HANDLE;
+        }
     }
+    const bool successor_proof = s.submitted && !device_teardown && s.reacquired && !s.mixed_queues;
     if (!vkswap::destroy_resources(d, s, g_ext, g_failed.load(std::memory_order_acquire), device_teardown, +[](VkResult r) {
             logf(KILN_LOG_WARN, "ui: retired swapchain overlay wait returned %d (%s) after at most 100 ms; recreation continues without overlay drawing", static_cast<int>(r), vk_name(r));
             fail(KILN_LOG_ERROR, "its Vulkan teardown wait failed", "vkWaitForFences of the overlay's retired swapchain returned %d (%s) after at most 100 ms; drawing is off and submitted resources are retained until device teardown", static_cast<int>(r), vk_name(r));
         })) {
         g_retired_swaps.push_back(std::move(s));
         vkswap::clear_resources(s); // moved handles have exactly one owner; keep the old swapchain's metadata
+    } else if (successor_proof) {
+        // Khronos swapchain_recreation: a *completed* reacquire of a successor image proves its prior
+        // presentation finished. The draw on that reacquisition waited the game's rendering chain; all
+        // its fences just completed. Earlier generations' presents on that queue were issued first.
+        // This says nothing about the retiring generation's OWN present waits, or about another queue.
+        std::erase_if(d.retired_signals, [&](const Device::RetiredSignal& signal) {
+            if (signal.chain != s.chain || signal.generation >= s.generation || signal.queue != s.submit_queue) return false;
+            d.fn.vkDestroySemaphore(d.device, signal.sem, nullptr);
+            return true;
+        });
     }
 }
 
@@ -530,6 +549,13 @@ bool ensure_swap_resources(Device& d, Swap& s) {
     if (s.ready) return true;
     uint32_t n = 0;
     if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, nullptr) != VK_SUCCESS || n == 0 || n > 16) return false;
+    // Reserve room to retire even overlapping active swapchains. Only checked when creating resources.
+    size_t reserved = d.retired_signals.size();
+    for (const auto& [key, swap] : g_swaps) if (swap.device == d.device) reserved += swap.done.size();
+    if (reserved + n > Device::max_signals)
+        return fail(KILN_LOG_WARN, "too many Vulkan presents have no completion proof",
+                    "swapchains changed before their presents could be reclaimed; keeping their semaphores and passing through game presents");
+    d.retired_signals.reserve(Device::max_signals);
     s.images.resize(n);
     if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, s.images.data()) != VK_SUCCESS) return false;
     s.pass = (d.imgui_pass && d.imgui_format == s.format) ? d.imgui_pass : make_pass(d, s.format);
@@ -901,9 +927,14 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         return fail(KILN_LOG_ERROR, "its Vulkan submit failed",
                     "vkQueueSubmit of the overlay's frame returned %d (%s) on queue family %u", static_cast<int>(r), vk_name(r), family);
     }
+    *out_wait = s->done[index]; // publish the replacement before any bookkeeping that could fault
+    if (!s->submitted) s->submit_queue = queue;
+    else if (s->submit_queue != queue) s->mixed_queues = true;
+    const uint32_t image_bit = 1u << index;
+    if (s->submitted_images & image_bit) s->reacquired = true;
+    s->submitted_images |= image_bit;
     s->submitted = true;
     g_ext.submitted(d.device, fence, d.fn.vkGetFenceStatus);  // the images it sampled are in flight until the fence signals
-    *out_wait = s->done[index];
     g_frames.fetch_add(1, std::memory_order_relaxed);
     g_last_draw_ms.store(now_ms(), std::memory_order_relaxed);
     g_frame_ms.store(static_cast<double>(GetTickCount64() - t0));
@@ -1217,7 +1248,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
                     ImGui_ImplVulkan_Shutdown();
                     d.imgui_vk = false;
                 }
-                for (auto sem : d.retired_semaphores) d.fn.vkDestroySemaphore(dev, sem, nullptr);
+                for (auto signal : d.retired_signals) d.fn.vkDestroySemaphore(dev, signal.sem, nullptr);
                 if (d.upload_wait) d.fn.vkDestroyFence(dev, d.upload_wait, nullptr);
                 if (d.imgui_pass) d.fn.vkDestroyRenderPass(dev, d.imgui_pass, nullptr);
                 if (d.pool) d.fn.vkDestroyCommandPool(dev, d.pool, nullptr);
@@ -1366,20 +1397,25 @@ VkResult VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInf
     }
     if (r != VK_SUCCESS) return r;
     overlay_guard_stage(overlay_guard::Stage::swapchain);
-    g_swapchain_count.fetch_add(1);
+    const uint64_t generation = g_swapchain_count.fetch_add(1) + 1;
+    uint64_t chain = generation;
     g_swap_device.store(dev);
     std::lock_guard<std::mutex> lk(g_mu);
     if (g_devices.find(dev) == g_devices.end()) adopt_device(dev);
     if (ci->oldSwapchain) {
         auto it = g_swaps.find(ci->oldSwapchain);
         auto dit = g_devices.find(dev);
-        if (it != g_swaps.end() && dit != g_devices.end()) destroy_swap_resources(*dit->second, it->second);
+        if (it != g_swaps.end() && dit != g_devices.end()) {
+            chain = it->second.chain;
+            destroy_swap_resources(*dit->second, it->second);
+        }
         notify_gone(dev, ci->oldSwapchain);
         // the external images drop (kiln.preview registers its targets again from their next frame)
         g_ext.drop_all("the game's swapchain was recreated");
         g_overlay_changes.fetch_add(1, std::memory_order_acq_rel);
     }
     Swap s;
+    s.chain = chain; s.generation = generation;
     s.usage = usage;
     s.device = dev;
     s.swapchain = *out;

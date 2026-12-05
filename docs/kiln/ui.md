@@ -2011,7 +2011,8 @@ token of an ended scope or of another frame does nothing; a scope never ended is
   Cached mod images and world-face handles survive normal recreation without reloading them. Overlay fence waits are
   bounded to 100 ms each: a slow frame skips its overlay draw; a stuck upload or old-swapchain teardown turns overlay
   drawing off for the session while the game's presents continue. A swapchain reporting OUT_OF_DATE/SUBOPTIMAL is left
-  alone until recreated, without reusing its presentation semaphore.
+  alone until recreated, without reusing its presentation semaphore. If rapid recreations exhaust the overlay's
+  semaphore reserve before it can prove the older pictures finished, it stops drawing rather than blocking the game.
   ImGui menus, HUD, windows and world-face batches use 200-nit paper white on HDR10 (sRGB decoded to linear, converted
   to Rec.2020 and PQ encoded) and floating-point extended-linear sRGB (scRGB, where 1.0 is 80 nits). SDR uses the
   original shaders unchanged; alpha stays coverage. HDR render-texture captures keep their existing output encoding
