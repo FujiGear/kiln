@@ -8,6 +8,78 @@ use kiln_manage::saves::SaveDir;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
+/// A first activation (also an add's first profile) has not published profile.json yet. Play must wait for
+/// quick.lock, then read that file, rather than treating the pending profile as the legacy drop-in layout.
+#[test]
+fn play_waits_for_the_pending_profile_before_asking_steam() {
+    use kiln_manage::{profile, quick};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let root = std::env::temp_dir().join(format!("km-launch-pending-profile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let game = root.join("game");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+    let dirs = DataDirs::at(root.join("data"));
+    let inst = GameInstall {
+        id: "g-pending-profile".into(), kind: GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+    };
+    let p = profile::create(&dirs, "My mods", None).unwrap();
+    let pending = quick::hold(&dirs).unwrap();
+    let (enter, entered) = mpsc::channel();
+    let (open, opened) = mpsc::channel();
+    let (d, g) = (dirs.clone(), inst.clone());
+    let play = std::thread::spawn(move || {
+        enter.send(()).unwrap();
+        let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
+        launch::play_with(&d, &g, &req, Some(&[]), &|_| {
+            open.send(profile::read_game_profile(&g.path)?.map(|f| f.id)).unwrap();
+            // The start keeps the lock until the handoff, not just until refresh_active returns.
+            assert!(quick::try_hold(&d)?.is_none());
+            Ok(())
+        })
+    });
+    entered.recv().unwrap();
+    let early = opened.recv_timeout(Duration::from_millis(200));
+    profile::activate(&dirs, &p.id, &inst).unwrap();
+    drop(pending);
+    let result = play.join().unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)), "Steam was asked before activation finished: {early:?}");
+    result.unwrap();
+    assert_eq!(opened.recv().unwrap(), Some(p.id));
+}
+
+#[test]
+fn a_profile_write_failure_refuses_play_instead_of_starting_without_mods() {
+    use kiln_manage::profile;
+    let root = std::env::temp_dir().join(format!("km-launch-profile-write-error-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let game = root.join("game");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+    let dirs = DataDirs::at(root.join("data"));
+    let inst = GameInstall {
+        id: "g-profile-write-error".into(), kind: GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+    };
+    let mut p = profile::create(&dirs, "My mods", None).unwrap();
+    profile::activate(&dirs, &p.id, &inst).unwrap();
+    p.name = "Changed mods".into();
+    profile::save(&dirs, &p).unwrap();
+    std::fs::create_dir(game.join("kiln/profile.json.tmp")).unwrap();
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
+    let e = launch::play_with(&dirs, &inst, &req, Some(&[]), &|_| panic!("Steam must not be asked after a failed write")).unwrap_err();
+    assert!(e.message.contains("cannot be applied"), "{e}");
+    assert_eq!(profile::read_game_profile(&game).unwrap().unwrap().name.as_deref(), Some("My mods"));
+    assert!(launch::last_launch(&dirs, &inst).unwrap().is_none());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn modes_write_play_once_backup_on_change_and_open_steam() {
     let root = std::env::temp_dir().join(format!("km-launch-{}", std::process::id()));

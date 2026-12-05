@@ -376,6 +376,9 @@ pub fn play_gated(dirs: &DataDirs, install: &GameInstall, request: &LaunchReques
                   starter: Starter<'_>, gate: &mut dyn Gate) -> Result<LaunchResult> {
     // Clear an earlier attempt before any validation, profile refresh or preflight can refuse this one.
     clear_unverified_answer(&install.path)?;
+    // A first activation may not have published profile.json yet. Wait for the same lock the launcher's
+    // activations and adds hold, and keep it through the handoff so none can replace the profile beside this start.
+    let _quick = crate::quick::hold(dirs)?;
     if let Some(p) = crate::proc::find_game(install)? {
         return Err(Error::new(ErrorCode::GameRunning, format!("{} is already running (pid {})", install.exe, p.pid))
             .with_detail(serde_json::json!({ "pid": p.pid })));
