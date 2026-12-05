@@ -364,21 +364,36 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         if (!_props)
         {
             var states = new JournalStateReversal(entry, Inverse, Incomplete);  // a chest's policy goes before the chest
-            states.Before();
+            var remove = new List<PlacedProp>();
+            var kept = new HashSet<EntityId>();
             foreach (var id in entry.Placed)
             {
+                void Keep(string why)
+                {
+                    Incomplete(why); kept.Add(id);
+                    if (JournalStates.AliasOf(id) is { } alias) kept.Add(alias);
+                }
                 // Or the prop an undo/redo put it back as, if still what was placed (since 0.2.0-dev.32.17; JournalStates.cs).
                 var p = JournalStates.PlacedNow(id, entry.PlacedState.GetValueOrDefault(id), out var moved);
-                if (moved is not null) { Incomplete(moved); continue; }
+                if (moved is not null) { Keep(moved); continue; }
                 if (p is null) continue;
                 // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
                 // decides, as before 0.2.0-dev.32.16.
-                if (p.Entity == id && entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { Incomplete("a placed prop changed since and was left alone"); continue; }
+                if (p.Entity == id && entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { Keep("a placed prop changed since and was left alone"); continue; }
                 // A container whose items this history put back is removed again only while it holds exactly those (since
-                // 0.2.0-dev.32.18): items put in or taken out since are a later change, which wins.
-                if (entry.PlacedItems.TryGetValue(id, out var items) && JournalItems.Changed(p.Entity, items) is { } changed) { Incomplete(changed); continue; }
-                if (Build.RemovePropCore(p, Inverse)) _removed++; else Incomplete("a placed prop could not be removed");
+                // 0.2.0-dev.32.18): items put in or taken out since are a later change, which wins. An original placement has
+                // no restored items: leave it alone if it now holds any (or they cannot be checked).
+                if (entry.PlacedItems.TryGetValue(id, out var items))
+                {
+                    if (JournalItems.Changed(p.Entity, items) is { } changed) { Keep(changed); continue; }
+                }
+                else if (Build.KeptFilled(p) is { } filled) { Keep(filled.Reason!); continue; }
+                remove.Add(p);
             }
+            // Decide which props stay before reversing any state: a refused removal must keep its loot, lock and timers.
+            states.Before(kept);
+            foreach (var p in remove)
+                if (Build.RemovePropCore(p, Inverse)) _removed++; else Incomplete("a placed prop could not be removed");
             foreach (var p in entry.Removed)
             {
                 // Never duplicate a still-existing identity. A prop comes back at the scale it had (since 0.2.0-dev.32.18;

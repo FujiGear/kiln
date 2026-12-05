@@ -182,6 +182,22 @@ internal static class JournalItems
             if (r.Given == 0) continue;
             if (s.Entity && s.Gear is null)
                 why.Add($"{s.Name} was put back into {name} without its upgrades, dye, wear or gem slot: they could not be read when it was removed");
+            if (s.Gear is { HasDurability: true } gear)
+            {
+                // GiveLike keeps wear as a ratio of the game's maximum, not a mod's custom maximum. Read the new gear
+                // rather than treating a successful give as proof that the recorded maximum survived.
+                JournalGear? restored = null;
+                try
+                {
+                    if (!r.ItemEntity.IsNone && io.Read(container)?.Slots.FirstOrDefault(candidate => candidate.ItemEntity == r.ItemEntity) is { } slot)
+                        restored = io.Gear(slot);
+                }
+                catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { }
+                if (restored is null)
+                    why.Add($"the maximum durability of {s.Name} ({gear.DurabilityMax}) could not be checked after it was put back into {name}");
+                else if (!restored.HasDurability || restored.DurabilityMax != gear.DurabilityMax)
+                    why.Add($"{s.Name} was put back into {name} without its maximum durability ({gear.DurabilityMax}; now {restored.DurabilityMax})");
+            }
             if (s.Fuel is { } units)
             {
                 if (r.ItemEntity.IsNone) why.Add($"the water in {s.Name} could not be put back (no item entity)");

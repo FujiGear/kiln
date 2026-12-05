@@ -31,6 +31,8 @@ internal sealed class FakeJournalItems : IJournalItems
     public bool Unreadable;
     /// <summary>Gives of this item are refused with this reason.</summary>
     public (ItemId Item, string Why)? Refuse;
+    /// <summary>The game's maximum on recreated gear; a give keeps wear as a ratio, not a custom maximum.</summary>
+    public int? RestoredDurabilityMax;
     /// <summary>False: game data cannot say which templates have an inventory (kiln.gamedata off).</summary>
     public bool TemplatesKnown = true;
     /// <summary>Answers complete as kiln.items completes them: continuations run asynchronously (with no synchronization
@@ -129,7 +131,13 @@ internal sealed class FakeJournalItems : IJournalItems
         if (at < 0) return new(0, EntityId.None, "no room");
         var e = s.Entity ? new EntityId(++_nextItem) : EntityId.None;
         inv.Slots[at] = (s.Item, s.Count, e, s.Level, s.Rarity);
-        if (s.Gear is { } g) Gears[e] = g with { Gem = ItemId.None, GemLevel = 0 };  // made again with an empty gem slot
+        if (s.Gear is { } g) Gears[e] = g with
+        {
+            Gem = ItemId.None, GemLevel = 0,  // made again with an empty gem slot
+            DurabilityMax = RestoredDurabilityMax ?? g.DurabilityMax,
+            Durability = RestoredDurabilityMax is { } max && g.DurabilityMax > 0
+                ? (int)((long)g.Durability * max / g.DurabilityMax) : g.Durability,
+        };
         return new(s.Count, e, null);
     }
 

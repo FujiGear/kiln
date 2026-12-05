@@ -459,7 +459,10 @@ call for the same owner refused with `InvalidOperationException`); see Journal a
 
 Placed props are tracked by entity identity **and** their recorded template/transform/item state: a moved or changed
 prop is left alone (a prop whose state could not be read when it was placed goes by identity alone). Restored props get new entity ids, which subsequent undo/redo tracks; a missing old identity is
-never replaced by a nearest-position/template guess. Props placed then removed within a group cancel each other.
+never replaced by a nearest-position/template guess. Undoing an original placement leaves a container where it is if it
+now holds items, or its items cannot be read, and reports the refusal in `Reason` with `Complete = false`. This also
+applies when an earlier undo put the container back under a new identity. Props placed then removed within a group
+cancel each other.
 A removed prop is put back at the scale it had (since 0.2.0-dev.32.18; 0.2.0-dev.32.17: only a scale Kiln gave it, any
 other at its template's own; [Prop scale](#prop-scale-since-020-dev3217)). A scale a placement cannot set (not uniform,
 or one other than the template's own while `build.prop_scale` is off) is put back at the template's own; the result
@@ -479,7 +482,8 @@ left alone" (or that they could not be checked). The same rule holds for the und
 named in `Reason` with `Complete = false`, never dropped silently: items that could not be read when the prop was
 removed (kiln.items off; the prop comes back, and the reason says its items, if it held any, are not back), a stack the
 game would not take back (no room, refused), an inventory not set up in time, a piece of gear whose values could not be
-read (it comes back at its level and rarity only), and a gem that sat in a gem slot (it comes back beside its gear, in
+read (it comes back at its level and rarity only), a maximum durability that the recreated gear did not keep (or that
+could not be checked), and a gem that sat in a gem slot (it comes back beside its gear, in
 the container, not in the slot). Not kept: the item entities themselves (gear comes back as new items with the same
 values, so data kept on the old item entity, such as Kiln.Saves' instance data, does not follow it) and the prop's own
 water (a barrel's). A prop placed and removed in one entry records neither. Where items cannot be read at all, a prop
@@ -497,7 +501,9 @@ follows the prop's new identity. Such an edit with no transaction is an entry of
 recorded one posts a `BuildEditEvent` of that kind. Since 0.2.0-dev.32.18 a journaled prop removal (`RemoveProp`, a paste's
 `ClearProps`, an undo or redo that removes a prop) also records the state that goes with the prop, read right before the
 game destroys it: undo puts it on the prop it brings back, and redo takes it off again before it removes the prop. A loot
-chest comes back with its policy ([loot-chests.md](loot-chests.md#undo-and-redo-since-020-dev3217)).
+chest comes back with its policy ([loot-chests.md](loot-chests.md#undo-and-redo-since-020-dev3217)). If undo or redo
+leaves a prop alone because it changed or its items cannot be checked, its state is left alone too: a refused redo
+keeps the chest's loot policy, lock and timers.
 
 **A prop that undo or redo put back stands for the old one (since 0.2.0-dev.32.17).** A prop comes back from undo or redo
 as a new entity. While history still names the old one, later undos and redos of other entries use the new one: undo of
