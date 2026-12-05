@@ -25,6 +25,11 @@ internal static unsafe class RulesCaps
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
 
+    // Teleport and combat health readiness follow the hosted world, not their fixed sigdb rows: no capability change
+    // event announces every live status change. Refresh only this composed row, about once a second.
+    private static readonly ServiceCapRows ProtectedTeleportRows =
+        new(Service, () => ReportProtectedTeleport(RulesNative.Hooks), everySteps: 25, refreshOnlyWithService: true);
+
     private static void Report()
     {
         if (RulesNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
@@ -42,7 +47,7 @@ internal static unsafe class RulesCaps
                     "kiln.rules did not install the hook: this build's impact layout or kiln.types' names did not read as expected (the status detail says which)");
         var (viewState, viewReason, viewDetail) = ViewRangesRow(hooks, RulesNative.T != null, OnDedicatedServer());
         ServiceCaps.Report("rules.view_ranges", viewState, viewReason, viewDetail);
-        ReportProtectedTeleport(hooks);
+        ProtectedTeleportRows.Ensure();
     }
 
     /// <summary>The row rules.view_ranges. The view-range hooks are the local viewer's HUD, so a dedicated server never has
