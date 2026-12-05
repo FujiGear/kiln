@@ -163,8 +163,7 @@ public sealed class WheelTests : IDisposable
 
     [Theory]
     [InlineData(0)]
-    [InlineData(65)]
-    public void EntryCountsOutsideOneToSixtyFourAreRefused(int n)
+    public void Empty_wheels_are_refused(int n)
     {
         var entries = Enumerable.Range(0, n).Select(i => "e" + i).ToArray();
         Assert.NotNull(UiWheel.Check(entries, null));
@@ -200,6 +199,8 @@ public sealed class WheelTests : IDisposable
         Assert.Equal(2, UiWheel.PageCount(9));
         Assert.Equal(3, UiWheel.PageCount(20));
         Assert.Equal(8, UiWheel.PageCount(64));
+        Assert.Equal(9, UiWheel.PageCount(65));
+        Assert.Equal(268_435_456, UiWheel.PageCount(int.MaxValue));
         Assert.Equal(8, UiWheel.PageEntries);
         Assert.Equal(64, UiWheel.MaxEntries);
     }
@@ -251,9 +252,9 @@ public sealed class WheelTests : IDisposable
     }
 
     [Fact]
-    public void SixtyFourEntriesAllArrive()
+    public void More_than_sixty_four_entries_all_arrive()
     {
-        var entries = Enumerable.Range(0, 64).Select(i => $"entry {i}").ToArray();
+        var entries = Enumerable.Range(0, 65).Select(i => $"entry {i}").ToArray();
         var w = OpenWheel(entries);
         Assert.NotNull(w);
         Assert.Equal(entries, FakeKilnUi.Labels);

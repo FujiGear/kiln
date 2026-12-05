@@ -22,7 +22,7 @@ public sealed record UiWheelOptions
 }
 
 /// <summary>
-/// A radial wheel in the middle of the screen: 1 to 64 entries, 8 per page (the mouse wheel turns the page). While it is
+/// A radial wheel in the middle of the screen: one or more entries, 8 per page (the mouse wheel turns the page). While it is
 /// open Kiln has the mouse and keyboard: the pointer picks the highlighted entry, a left click on it chooses it, Esc or a
 /// right click cancels (so does letting go of the hold key in the middle). "Name (details)" shows the details on a second
 /// line. One wheel at a time. This is what EMF's <c>wheel_open</c> gives its mods.
@@ -36,7 +36,8 @@ public sealed unsafe class UiWheel : IDisposable
     /// <summary>The result of a wheel that was cancelled or closed.</summary>
     public const int Cancelled = -1;
 
-    /// <summary>The most entries a wheel takes.</summary>
+    /// <summary>The former entry-count limit, no longer enforced.</summary>
+    [Obsolete("Kiln no longer limits the number of wheel entries.")]
     public const int MaxEntries = 64;
     /// <summary>How many entries a page of the wheel shows.</summary>
     public const int PageEntries = 8;
@@ -92,7 +93,7 @@ public sealed unsafe class UiWheel : IDisposable
     public static bool Available => UiNative.T2 != null;
 
     /// <summary>How many pages <paramref name="entries"/> entries make (8 per page).</summary>
-    public static int PageCount(int entries) => entries <= 0 ? 0 : (entries + PageEntries - 1) / PageEntries;
+    public static int PageCount(int entries) => entries <= 0 ? 0 : 1 + (entries - 1) / PageEntries;
 
     /// <summary>A hold key is 0 or a keyboard key's generic virtual-key code (no mouse buttons, no VK_LSHIFT-style codes).</summary>
     public static bool IsValidHoldKey(uint vk) => vk <= 0xFF && !(vk >= 0x01 && vk <= 0x06) && !(vk >= 0xA0 && vk <= 0xA5);
@@ -100,7 +101,7 @@ public sealed unsafe class UiWheel : IDisposable
     /// <summary>Why a definition is refused, or null when it is fine.</summary>
     internal static string? Check(IReadOnlyList<string>? entries, UiWheelOptions? options)
     {
-        if (entries is null || entries.Count < 1 || entries.Count > MaxEntries) return $"a wheel has 1 to {MaxEntries} entries";
+        if (entries is null || entries.Count < 1) return "a wheel needs at least one entry";
         for (var i = 0; i < entries.Count; i++)
             if (entries[i] is null) return $"entry {i} is null";
         if (options is { } o && !IsValidHoldKey(o.HoldKey))
@@ -111,7 +112,7 @@ public sealed unsafe class UiWheel : IDisposable
     /// <summary>Opens the wheel. <paramref name="onResult"/> runs once when it ends (render thread, as the calling mod):
     /// the index of the chosen entry, or <see cref="Cancelled"/>. Returns null when no wheel can open: another wheel is
     /// open, the Kiln menu is open, there is no overlay (a dedicated server, no game window yet).</summary>
-    /// <exception cref="ArgumentException">No entries, more than 64, a null entry, or a bad hold key.</exception>
+    /// <exception cref="ArgumentException">No entries, a null entry, or a bad hold key.</exception>
     internal static UiWheel? OpenCore(IReadOnlyList<string> entries, Action<int>? onResult, UiWheelOptions? options)
     {
         if (Check(entries, options) is { } bad) throw new ArgumentException(bad, nameof(entries));
@@ -247,7 +248,7 @@ public static partial class Ui
     /// var wheel = Ui.OpenWheel(["Wolf", "Bear (level 3)", "Fox"], pick => Log.Info($"picked {pick}"),
     ///     new UiWheelOptions { Title = "Pets", HoldKey = UiWheel.HoldShift });
     /// </code></example>
-    /// <exception cref="ArgumentException">No entries, more than 64, a null entry, or a bad hold key.</exception>
+    /// <exception cref="ArgumentException">No entries, a null entry, or a bad hold key.</exception>
     public static UiWheel? OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) =>
         UiWheel.OpenCore(entries, onResult, options);
 }

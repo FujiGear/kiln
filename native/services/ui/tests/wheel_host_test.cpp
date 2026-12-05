@@ -111,6 +111,16 @@ int main() {
     const KilnStr three[] = {S("Wolf"), S("Bear (level 3)"), S("Fox")};
     KilnHandle h = 0;
 
+    // More than the old 64-entry quota is copied and rendered by the real implementation.
+    const std::vector<KilnStr> over_cap(65, S("Entry"));
+    KilnUiWheel large = def(over_cap.data(), static_cast<uint32_t>(over_cap.size()));
+    CHECK(kui::wheel_open(7, &large, on_result, nullptr, &h) == KILN_OK);
+    if (kui::wheel_active()) {
+        frame();
+        CHECK(g_vertices > 0);
+        CHECK(kui::wheel_close(h) == KILN_OK);
+    }
+
     // ---- refusals ----
     KilnUiWheel d = def(three, 3);
     CHECK(kui::wheel_open(1, &d, nullptr, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
@@ -118,7 +128,7 @@ int main() {
     KilnUiWheel bad = d;
     bad.count = 0;
     CHECK(kui::wheel_open(1, &bad, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
-    bad.count = 65;
+    bad.count = UINT32_MAX;
     CHECK(kui::wheel_open(1, &bad, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
     bad = d;
     bad.items = nullptr;
