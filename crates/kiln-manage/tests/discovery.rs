@@ -296,6 +296,10 @@ fn only_steam_command_environment_assignments_count() {
         ("WINEDLLOVERRIDES=dinput8=n WINEDLLOVERRIDES= %command%", Some("")),
         ("env WINEDLLOVERRIDES='mshtml=;dxgi,dinput8=n,b' gamemoderun %command%", Some("mshtml=;dxgi,dinput8=n,b")),
         ("env -u WINEDLLOVERRIDES %command%", Some("")),
+        ("gamemoderun env WINEDLLOVERRIDES=dinput8=b %command%", Some("dinput8=b")),
+        ("gamescope -f -- env WINEDLLOVERRIDES=dinput8= %command%", Some("dinput8=")),
+        ("gamemoderun WINEDLLOVERRIDES=dinput8=n %command%", None),
+        ("WINEDLLOVERRIDES=mshtml=;dinput8=n %command%", None), // an unquoted semicolon starts a new command
     ] {
         assert_eq!(game::overrides_in_launch_options(line).as_deref(), want, "{line}");
     }

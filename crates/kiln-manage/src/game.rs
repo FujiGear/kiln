@@ -772,9 +772,24 @@ pub fn remove(dirs: &crate::paths::DataDirs, id: &str) -> Result<()> {
 /// The effective assignment in Steam's command prefix, never an argument to the game. Without the
 /// placeholder Steam appends the entire line as arguments. Nothing here evaluates a shell command.
 pub fn overrides_in_launch_options(options: &str) -> Option<String> {
-    let words = shlex::split(options)?;
-    let end = words.iter().position(|w| w == "%command%")?;
-    let mut prefix = words[..end].iter().map(String::as_str);
+    // shlex handles shell words, not command separators: only a quoted or escaped `;` is Wine's list separator.
+    let (mut quote, mut escape) = (None, false);
+    let mut commands = options.split(|c| {
+        if escape { escape = false; }
+        else if c == '\\' && quote != Some('\'') { escape = true; }
+        else if quote == Some(c) { quote = None; }
+        else if quote.is_none() {
+            if matches!(c, '\'' | '"') { quote = Some(c); }
+            else { return matches!(c, ';' | '|' | '&' | '\n'); }
+        }
+        false
+    });
+    let (words, end) = commands.find_map(|cmd| {
+        let words = shlex::split(cmd)?;
+        let end = words.iter().position(|w| w == "%command%")?;
+        Some((words, end))
+    })?;
+    let mut prefix = words[..end].iter().map(String::as_str).peekable();
     let mut value = None;
     let mut env = false;
     while let Some(word) = prefix.next() {
@@ -783,6 +798,10 @@ pub fn overrides_in_launch_options(options: &str) -> Option<String> {
         else if env && matches!(word, "-i" | "--ignore-environment" | "--unset=WINEDLLOVERRIDES") { value = Some(String::new()); }
         else if env && matches!(word, "-u" | "--unset") {
             if prefix.next() == Some("WINEDLLOVERRIDES") { value = Some(String::new()); }
+        } else if matches!(word, "gamemoderun" | "mangohud" | "gamescope") {
+            if word == "gamescope" && !prefix.by_ref().any(|w| w == "--") { break; }
+            // A wrapper forwards argv, not shell assignments. Only a nested env can set a variable here.
+            if !matches!(prefix.peek(), Some(&"env" | &"/usr/bin/env")) { break; }
         } else if !word.contains('=') { break; } // the program: its arguments are not shell assignments
     }
     value
