@@ -5358,6 +5358,8 @@
         "offline": "Seu rascunho foi guardado. Envie quando voltar a ficar online, ou salve o relatório e poste você mesmo.",
         "relayTitle": "Não foi possível falar com o suporte do Kiln",
         "relay": "O frostdev.io não está respondendo. Seu rascunho foi guardado. Tente de novo em alguns minutos.",
+        "blockedTitle": "A solicitação foi bloqueada",
+        "blocked": "A solicitação foi bloqueada antes de chegar ao suporte do Kiln. Seu rascunho foi guardado. Tente de novo mais tarde ou entre com o Discord e envie o relatório dessa forma.",
         "notMemberTitle": "Você ainda não está no Discord do Kiln",
         "notMember": "O suporte do Kiln só publica em seu nome para membros do Discord do Kiln. Entre e aperte “Já entrei”, ou envie este relatório sem Discord.",
         "joined": "Já entrei",

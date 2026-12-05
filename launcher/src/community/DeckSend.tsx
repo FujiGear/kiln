@@ -181,10 +181,10 @@ function DeckSend() {
   const off = anon && (st.data?.anonOff || err?.kind === "anon_off");
   const errWord = (k: string) => k === "anon_off" ? t("community.send.err.anonOffTitle") : k === "offline" ? t("community.send.err.offlineTitle") : k === "not_member" ? t("community.send.err.notMemberTitle") : k === "rate_limited" ? t("community.send.err.rateTitle")
     : k === "too_big" ? t("community.send.err.bigTitle") : k === "signin" ? t("community.account.out") : k === "too_young" ? t("community.send.err.tooNewTitle")
-    : k === "not_found" ? t("community.send.err.staleTitle") : k === "discord" ? discordWords(err?.detail ?? {}, "report").title : t("community.send.err.relayTitle");
+    : k === "not_found" ? t("community.send.err.staleTitle") : k === "blocked" ? t("community.send.err.blockedTitle") : k === "discord" ? discordWords(err?.detail ?? {}, "report").title : t("community.send.err.relayTitle");
   const errText = (k: string, x: Record<string, unknown>) => k === "anon_off" ? t("community.send.err.anonOff") : k === "offline" ? t("community.send.err.offline") : k === "not_member" ? t("community.send.err.notMember")
     : k === "rate_limited" ? rateText(x, anon) : k === "too_big" ? t("community.send.err.big", { size: fmtBytes(Number(x.size ?? p?.size)), limit: fmtBytes(Number(x.limit ?? 8 * 1024 * 1024)) })
-    : k === "signin" ? t("community.send.check.signInHint") : k === "too_young" ? t("community.send.err.tooNew") : k === "not_found" ? t("community.send.err.stale") : k === "discord" ? discordWords(x, "report").text : t("community.send.err.relay");
+    : k === "signin" ? t("community.send.check.signInHint") : k === "too_young" ? t("community.send.err.tooNew") : k === "not_found" ? t("community.send.err.stale") : k === "blocked" ? t("community.send.err.blocked") : k === "discord" ? discordWords(x, "report").text : t("community.send.err.relay");
   return (
     <Dialog key="check" name="send-check" title={t("community.deck.check")} wide onClose={() => setStep("when")} backLabel={t("common.back")}
       buttons={<>

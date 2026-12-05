@@ -5576,6 +5576,8 @@
         "offline": "Twój szkic jest zachowany. Wyślij go, gdy wrócisz online, albo zapisz raport i opublikuj go sam.",
         "relayTitle": "Nie można połączyć się ze wsparciem Kiln",
         "relay": "frostdev.io nie odpowiada. Twój szkic jest zachowany. Spróbuj ponownie za kilka minut.",
+        "blockedTitle": "Żądanie zostało zablokowane",
+        "blocked": "Żądanie zostało zablokowane, zanim dotarło do wsparcia Kiln. Twój szkic jest zachowany. Spróbuj ponownie później lub zaloguj się przez Discord i wyślij raport w ten sposób.",
         "notMemberTitle": "Nie jesteś jeszcze na Discordzie Kiln",
         "notMember": "Wsparcie Kiln publikuje w Twoim imieniu tylko dla członków Discorda Kiln. Dołącz i naciśnij „Dołączyłem”, albo wyślij ten raport bez Discorda.",
         "joined": "Dołączyłem",

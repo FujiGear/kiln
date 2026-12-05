@@ -223,6 +223,12 @@ function SendError({ err, size, retry, sendWithout, sendAnon, save, recheck, sig
   const t = useT();
   const d = err.detail;
   switch (err.kind) {
+    case "blocked":
+      return <Banner tone="warn" title={t("community.send.err.blockedTitle")} actions={<>
+        <Button size="s" onClick={retry}>{t("common.retry")}</Button>
+        {signIn && <Button size="s" onClick={signIn}>{t("community.account.signIn")}</Button>}
+        <Button size="s" onClick={save}>{t("community.send.err.saveReport")}</Button>
+      </>}>{t("community.send.err.blocked")}</Banner>;
     case "anon_off":
       return <Banner tone="info" title={t("community.send.err.anonOffTitle")} actions={<>
         <Button size="s" onClick={() => open(INVITE)}>{t("community.join")}</Button>

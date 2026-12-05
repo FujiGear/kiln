@@ -122,6 +122,12 @@ test("reports without Discord use their own limits and never suggest answering h
   expect(sayLine(st({ unread: 2 }), true)).toContain("2 new replies from Kiln support");
 });
 
+test("a request blocked before support is not worded as an outage", async () => {
+  const { t } = await import("../src/i18n");
+  expect(t("community.send.err.blockedTitle")).toBe("The request was blocked");
+  expect(t("community.send.err.blocked")).toBe("The request was blocked before reaching Kiln support. Your draft is kept. Try again later, or sign in with Discord and send the report that way.");
+});
+
 test("the privacy dialog includes reports sent without signing in", async () => {
   const { PRIVACY_SECTIONS } = await import("../src/community/Privacy");
   expect(PRIVACY_SECTIONS).toContainEqual(["anonTitle", ["anon"]]);

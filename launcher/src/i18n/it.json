@@ -5358,6 +5358,8 @@
         "offline": "La tua bozza è conservata. Inviala quando torni online, o salva il report e pubblicalo tu.",
         "relayTitle": "Il supporto Kiln non è raggiungibile",
         "relay": "frostdev.io non risponde. La tua bozza è conservata. Riprova tra qualche minuto.",
+        "blockedTitle": "La richiesta è stata bloccata",
+        "blocked": "La richiesta è stata bloccata prima di raggiungere il supporto Kiln. La tua bozza è conservata. Riprova più tardi oppure accedi con Discord e invia il rapporto in quel modo.",
         "notMemberTitle": "Non sei ancora nel Discord di Kiln",
         "notMember": "Il supporto Kiln pubblica a tuo nome solo per i membri del Discord di Kiln. Entra e premi «Sono entrato», oppure invia questo report senza Discord.",
         "joined": "Sono entrato",
