@@ -879,7 +879,7 @@ KilnResult i_spawn(const KilnSpawnRequest* req, KilnEntity* out, bool may_refres
 }
 
 KilnResult i_spawn_item(uint32_t item_id, uint32_t amount, KilnVec3 position, int32_t level, uint32_t flags,
-                                  KilnStr tag, KilnStr origin, KilnEntity* out) {
+                                  KilnStr tag, KilnStr origin, KilnEntity* out, KilnOwner by = 0, int32_t rarity = -1) {
     if (out) *out = 0;
     if (!g_ok) return KILN_ERR_UNAVAILABLE;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
@@ -901,11 +901,16 @@ KilnResult i_spawn_item(uint32_t item_id, uint32_t amount, KilnVec3 position, in
     if (g_pickup_state.load(std::memory_order_acquire) == 0) resolve_pickup();
     if (g_pickup_state.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
     uint8_t data[64];
+    if (rarity >= 0 && g_pickup.rarity < 0) {
+        logw("kiln.spawn: spawn_item_ex unavailable: this build's reflected pickup has no rarity byte");
+        return KILN_ERR_UNAVAILABLE;
+    }
     kspawn::pickup::fill(g_pickup, data, item_id, amount, level);
+    if (rarity >= 0) data[g_pickup.rarity] = static_cast<uint8_t>(rarity);
     const SpawnComponent pi{g_pickup.hash, 0, data, g_pickup.size};
     std::string tg(sv(tag));
     if (tg.empty()) tg = "item";
-    return do_spawn(t, position, 0.0f, 0, flags, tg, sv(origin), &pi, out);
+    return do_spawn(t, position, 0.0f, 0, flags, tg, sv(origin), &pi, out, nullptr, 0, by);
 }
 
 KilnResult i_destroy(KilnEntity entity) {
@@ -1341,6 +1346,21 @@ KilnResult KILN_CALL t_spawn_item(uint32_t item_id, uint32_t amount, KilnVec3 po
               {{"entity", entity_key(e)}}, "kiln.spawn spawn_item");
     return rc;
 }
+KilnResult KILN_CALL t_spawn_item_ex(KilnOwner owner, uint32_t item_id, uint32_t amount, KilnVec3 position, int32_t level,
+                                     uint32_t rarity, uint32_t flags, KilnStr tag, KilnStr origin, KilnEntity* out) {
+    if (out) *out = 0;
+    if (!owner || rarity > 255) return KILN_ERR_INVALID_ARGUMENT;
+    KilnEntity e = 0;
+    const KilnResult rc = guarded("spawn_item_ex", [&] {
+        return i_spawn_item(item_id, amount, position, level, flags, tag, origin, &e, owner, static_cast<int32_t>(rarity));
+    });
+    if (out) *out = e;
+    if (rc == KILN_OK)
+        noted(owner, g_ws_spawn, {{"item", item_id}, {"amount", amount}, {"level", level}, {"rarity", rarity},
+              {"position", {position.x, position.y, position.z}}, {"origin", std::string(sv(origin))}},
+              {{"entity", entity_key(e)}}, "Spawn.SpawnItem");
+    return rc;
+}
 KilnResult KILN_CALL t_destroy(KilnEntity entity) { return destroy_for(0, entity, "kiln.spawn destroy (a caller without an owner)"); }
 KilnResult KILN_CALL t_destroy_by(KilnOwner owner, KilnEntity entity) {
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
@@ -1521,7 +1541,8 @@ KilnResult KILN_CALL t_refresh(uint32_t* live) {
 
 uint32_t KILN_CALL t_world_state() { return world_state(); }
 uint32_t KILN_CALL t_capabilities() {
-    return static_cast<uint32_t>(KILN_SPAWN_CAP_COMPONENTS) | (world_reads() ? static_cast<uint32_t>(KILN_SPAWN_CAP_ORIGIN) : 0u);
+    return static_cast<uint32_t>(KILN_SPAWN_CAP_COMPONENTS) | (world_reads() ? static_cast<uint32_t>(KILN_SPAWN_CAP_ORIGIN) : 0u) |
+        (g_pickup_state.load(std::memory_order_acquire) == 1 && g_pickup.rarity >= 0 ? static_cast<uint32_t>(KILN_SPAWN_CAP_PICKUP_RARITY) : 0u);
 }
 
 const KilnSpawnApi kTable = {
@@ -1545,6 +1566,7 @@ const KilnSpawnApi kTable = {
     &t_spawn_by,
     &t_destroy_by,
     &t_origin,  // since 0.2.0-dev.32.12
+    &t_spawn_item_ex,
 };
 
 }  // namespace

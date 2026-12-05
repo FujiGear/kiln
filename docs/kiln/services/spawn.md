@@ -11,6 +11,26 @@ keep a per-world list of what Kiln spawned so it can be removed again. Engine ev
 | Managed | `managed/services/Kiln.Spawn/` → `kiln/host/Kiln.Spawn.dll`, static class `Kiln.Spawn` |
 | Test | `mods/tests/spawn-test/` (three boots; PASS/FAIL lines) |
 
+## Explicit-rarity pickups (upcoming mod API 0.2.47)
+
+The native table appends `spawn_item_ex` at byte 160 (x64); every older slot and struct stays unchanged.
+It accepts an owner, item id, count, position, level, rarity, flags, tag and origin, and returns the spawned entity.
+Like `spawn_item`, it runs on the server tick thread after the world is running. The amount must fit the game's
+16-bit pickup count (1..65535), and rarity must fit its byte (0..255); wider values are refused, never truncated.
+Owner 0 is refused. Unlike a new gameplay policy, this is just an explicit field of the game's pickup component.
+
+`capabilities() & KILN_SPAWN_CAP_PICKUP_RARITY` says this build's reflected pickup has a rarity byte. Without it,
+the new call returns `KILN_ERR_UNAVAILABLE`, clears the output entity and logs the missing field. The service uses
+`DynamicRuntimePickupItem.data` on newer builds and `PickupItem` on older ones, as the existing pickup path does.
+No game-layout offset is passed by a mod. The action and spawn-origin record name the supplied owner.
+The legacy `spawn_item` slot still leaves rarity at its default.
+
+C#: `Spawn.ItemWithRarity(itemId, amount, position, rarity, level, options)` is a thin wrapper, tick thread and a
+mod context, returning the same completed `Task<EntityId>` as `Spawn.Item`. An older native table throws
+`KilnUnavailableException`; no existing C# member changed. Tests: `native/services/spawn/tests/gate_spawn_test.cpp`
+(two reflected pickup layouts, payload rarity, caller ownership, refusals) through `tests/run.sh`. Host tests and
+managed compilation do not establish in-game pickup/loot behavior; the merged Windows/game checks remain pending.
+
 ## C# quick start
 
 Reference the assembly like every service: `<ProjectReference Include=".../managed/services/Kiln.Spawn/Kiln.Spawn.csproj"

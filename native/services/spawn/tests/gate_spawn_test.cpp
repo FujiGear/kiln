@@ -436,6 +436,33 @@ void test_item_pickup_per_build() {
     resolve_pickup();
 }
 
+void test_item_pickup_ex() {
+    using Fn = KilnResult(KILN_CALL*)(KilnOwner, uint32_t, uint32_t, KilnVec3, int32_t, uint32_t, uint32_t, KilnStr, KilnStr, KilnEntity*);
+    // Frozen v1 tail: origin is at 152. The new function must append, never move a legacy slot.
+    check(kTable.header.size >= 168, "spawn_item_ex appends at byte 160");
+    if (kTable.header.size < 168) return;
+    Fn ex = nullptr;
+    std::memcpy(&ex, reinterpret_cast<const uint8_t*>(&kTable) + 160, sizeof ex);
+    check(ex != nullptr, "spawn_item_ex is published");
+    if (!ex) return;
+    for (const auto* build : {&fake_pickup_types::kNew, &fake_pickup_types::kOld}) {
+        fake_pickup_types::g_build = build;
+        resolve_pickup();
+        g_noted.clear();
+        KilnEntity e = 0;
+        check(ex(77, 722268629, 5, {1, 2, 3}, 3, 4, KILN_SPAWN_NO_TRACK, {"emf", 3}, {"emf:raids", 9}, &e) == KILN_OK && e,
+              "explicit rarity pickup creates an entity on either reflected layout");
+        const auto* bytes = pickup_component(g_pickup.hash);
+        check(bytes && bytes->at(g_pickup.rarity) == 4, "the pickup keeps its requested rarity");
+        check(g_noted.size() == 1 && g_noted[0].owner == 77, "the pickup Gate action belongs to its caller");
+        const auto made = g_next_entity;
+        check(ex(0, 1, 1, {1, 2, 3}, 0, 0, 0, {}, {}, &e) == KILN_ERR_INVALID_ARGUMENT && e == 0,
+              "the owned pickup refuses owner 0 without creating anything");
+        check(ex(77, 1, 1, {1, 2, 3}, 0, 256, 0, {}, {}, &e) == KILN_ERR_INVALID_ARGUMENT && e == 0 && made == g_next_entity,
+              "rarity wider than the game's byte is refused, not truncated");
+    }
+}
+
 }  // namespace gst
 
 int main() {
@@ -459,6 +486,7 @@ int main() {
     test_template_family_and_old_sizes();
     test_ownerless_old_calls();
     test_item_pickup_per_build();
+    test_item_pickup_ex();
     tracker::flush(2000);
     std::error_code ec;
     std::filesystem::remove_all(g_data_dir, ec);
