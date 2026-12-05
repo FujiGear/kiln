@@ -4,6 +4,7 @@ import { tex, ttex } from './ui.js';
 import ItemEditor, { FancyPanel } from './ItemEditor.jsx';
 import { SlotView, Stepper, Separator } from './components.jsx';
 import { t } from './i18n.js';
+import { useCharacterLevelCap } from '../kiln/character-level.js';
 
 // O índice é a posição do bit na máscara, por isso a ordem do vetor não pode mudar — o que muda
 // é onde cada um aparece na tela.
@@ -34,6 +35,7 @@ const SLOT = 118;
 
 export default function Character({ model, setModel }) {
   const [sel, setSel] = useState(0);
+  const levelCap = useCharacterLevelCap();
   // a lista do save é densa: a peça de índice k ocupa o k-ésimo espaço aceso na máscara.
   // Sem isso, faltando um anel tudo o que vem depois aparece uma casa antes no boneco.
   const acesos = [];
@@ -80,7 +82,7 @@ export default function Character({ model, setModel }) {
       <div className="doll-stats">
         <div className="stat-row">
           <span className="caps small">{t('Nível')}</span>
-          <Stepper value={model.level} min={1} max={50} onChange={(v) => setModel({ ...model, level: v })} />
+          <Stepper value={model.level} min={1} max={levelCap} onChange={(v) => setModel({ ...model, level: v })} />
         </div>
         <div className="stat-row">
           <span className="caps small">{t('XP no nível')}</span>

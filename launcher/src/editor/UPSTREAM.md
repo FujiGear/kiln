@@ -28,6 +28,7 @@ Unchanged: `data/*` except `items.json` and `conhecimento.json`, `shared/*` exce
 | `src/itemstats.js` | gameart: `copiarEstatisticas(de, para)`: a mod item uses its base item's attribute lines |
 | `src/ui.js` | gameart: `itemIcon` uses an entry's own `icon` (mod items) when it has one |
 | `src/Catalog.jsx` | gameart: the item list is built when the catalog opens (mod items merge after the module loads) |
+| `src/Character.jsx` | the character level stepper shares `kiln/character-level.js` with Kiln's Equipment view instead of stopping at 50 |
 | `shared/character-exact.mjs`, `shared/storage-witness.mjs`, `shared/player-storage.mjs` | Kiln's exact inventory codec and KPS1 witness, separate from the heuristic parser. `src/tauri-api.js` reads the selected install's storage sidecar by the character's actual inventory witness and returns storage offline through backed-up, sidecar-first writes; the regular editor parser remains unchanged. `kiln/Storage.jsx` is the read-only mirror and explicit return confirmation. |
 | `shared/character.mjs` | gameart: when no equipment list of at least 4 pieces fits, the search accepts a shorter one (new characters wear fewer; the inventory header and the mask must still close; checked: byte-identical round trips); 2026-11-20 (player report: empty Backpack): the inventory header's first byte is the bag's page count (1-16, not only 05), entry slots must lie in their container's pages, the first header with entries wins over empty ones (a u32 5 matched an empty header), and `_invUnsure` marks a guessed place; `readCharacter` (strict, then any id accepted) and `modDataIn` (Belt Lantern's record) are Kiln's; `buildCharacter` writes no items into an unsure inventory |
 | `src/i18n/en.json` | gameart: "Unknown item (0x{h})", the read-only note for saves with unknown items; Kiln's UI strings (`kiln/`, `deck/`) at the end, with English words for upstream's three messages about a save it cannot read |
@@ -53,7 +54,10 @@ and filtered per keystroke, and its grid is drawn after the field has answered, 
 item), `parts.jsx` (the slot, with a neutral square for an item that has no icon), `amounts.js` (how many of an item a slot may hold), `editor.css`. They call upstream's data and save code unchanged (`src/platform.js`,
 `src/tauri-api.js`, `src/gamedata.js`, `src/itemstats.js`, `src/treecheck.js`, `src/i18n.js`, `shared/*`) and keep
 its rules (equipment mask order, socket bytes, level includes upgrades, the tree checks before a write). Game art
-appears only as item and skill icons. Two rules differ: an amount may go above the item's stack size, up to the
+appears only as item and skill icons. Character level edits share `kiln/character-level.js`: the selected install's
+last applied registry report (`kiln/state/registry.json`, `balance[game:balance].levelCap`'s result) supplies the
+maximum, including data-pack edits. Without a usable cap the maximum is 50; a pack not started yet has no applied
+report to read. Item editing has two different rules: an amount may go above the item's stack size, up to the
 65535 the save holds, with a note (a mod may have raised stack sizes, which the editor cannot know; upstream stopped
 at the vanilla stack). Level edits use `kiln/levels.js`, the game's own rule (docs/re/items.md "Levels the game
 keeps"; report KR-G6JR): every item the game makes from a save is re-levelled to upgrades + its type's level range,
