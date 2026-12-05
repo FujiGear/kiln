@@ -55,9 +55,26 @@ test("small horizontal movement, jumping and falling keep the Spawn query key on
   ]) {
     expect(pageQuery(qc, pos).key).toEqual(first.key);
   }
-  expect(first.key[3]).toEqual({ near: { x: 160, y: 64, z: -320 }, radius: 80 });
+  expect(first.key[3]).toEqual({ near: { x: 160, y: 64, z: -320 }, radius: 80 + 8 * Math.sqrt(3) });
   expect(first.options.refetchInterval).toBe(15_000);
   expect(pageQuery(qc, { x: 180, y: 64, z: -320 }).key).not.toEqual(first.key);
+});
+
+test("the snapped scan covers the full 80 m sphere around every corner of a 3D cell", () => {
+  for (const dx of [-7.999, 7.999]) for (const dy of [-7.999, 7.999]) for (const dz of [-7.999, 7.999]) {
+    const pos = { x: 160 + dx, y: 64 + dy, z: -320 + dz };
+    const { key } = pageQuery(client(), pos);
+    const { near, radius } = key[3] as { near: AdminPos; radius: number };
+    const error = Math.hypot(pos.x - near.x, pos.y - near.y, pos.z - near.z);
+    // The enemy furthest from the snapped centre is 80 m farther out along the snap error.
+    const enemy = {
+      x: pos.x + 80 * (pos.x - near.x) / error,
+      y: pos.y + 80 * (pos.y - near.y) / error,
+      z: pos.z + 80 * (pos.z - near.z) / error,
+    };
+    expect(Math.hypot(enemy.x - pos.x, enemy.y - pos.y, enemy.z - pos.z)).toBeCloseTo(80);
+    expect(Math.hypot(enemy.x - near.x, enemy.y - near.y, enemy.z - near.z)).toBeLessThanOrEqual(radius);
+  }
 });
 
 test("crossing grid cells keeps the previous seen rows instead of flashing Not scanned yet", async () => {

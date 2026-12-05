@@ -43,7 +43,8 @@ function SpawnPage() {
     y: Math.round(scanPos.y / 16) * 16,
     z: Math.round(scanPos.z / 16) * 16,
   };
-  const seen = useAdminQuery<EnemiesResult>("enemies", near ? { near, radius: 80 } : {}, { refetchInterval: 15_000, placeholderData: keepPreviousData });
+  // Each axis can be 8 m off. A fixed margin covers the player's whole 80 m sphere anywhere in the cell.
+  const seen = useAdminQuery<EnemiesResult>("enemies", near ? { near, radius: 80 + 8 * Math.sqrt(3) } : {}, { refetchInterval: 15_000, placeholderData: keepPreviousData });
   const spawn = useAdminCall<SpawnResult>("spawn");
   const despawn = useAdminCall<{ removed: number }>("despawn_spawned", { onSuccess: (r) => toastOk(t("admin.spawn.removed", { n: r.removed })), onError: (e) => toastError(e) });
   const hasDespawn = useHasOp("despawn_spawned");
