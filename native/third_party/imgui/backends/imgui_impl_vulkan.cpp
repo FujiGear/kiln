@@ -119,6 +119,8 @@
 #include "imgui.h"
 #ifndef IMGUI_DISABLE
 #include "imgui_impl_vulkan.h"
+#include "../../../services/ui/shaders/overlay_spv.h"
+#include <algorithm>
 #include <stdio.h>
 #ifndef IM_MAX
 #define IM_MAX(A, B)    (((A) >= (B)) ? (A) : (B))
@@ -297,6 +299,12 @@ struct ImGui_ImplVulkan_Texture
 };
 
 // Vulkan data
+struct ImGui_ImplVulkan_KilnTextureOutput
+{
+    ImU64 Texture;
+    uint32_t Mode;
+};
+
 struct ImGui_ImplVulkan_Data
 {
     ImGui_ImplVulkan_InitInfo   VulkanInitInfo;
@@ -308,6 +316,8 @@ struct ImGui_ImplVulkan_Data
     VkDescriptorSetLayout       DescriptorSetLayoutSampler;
     VkPipelineLayout            PipelineLayout;
     VkPipeline                  Pipeline;               // pipeline for main render pass (created by app)
+    VkPipeline                  KilnOutputPipeline;     // HDR captures already in the swapchain encoding: original fragment shader
+    ImVector<ImGui_ImplVulkan_KilnTextureOutput> KilnTextureOutputs; // sorted by descriptor ID; private, overlay thread only
     VkShaderModule              ShaderModuleVert;
     VkShaderModule              ShaderModuleFrag;
     VkDescriptorPool            DescriptorPool;
@@ -461,6 +471,26 @@ static uint32_t __glsl_shader_frag_spv[] =
 static ImGui_ImplVulkan_Data* ImGui_ImplVulkan_GetBackendData()
 {
     return ImGui::GetCurrentContext() ? (ImGui_ImplVulkan_Data*)ImGui::GetIO().BackendRendererUserData : nullptr;
+}
+
+static ImGui_ImplVulkan_KilnTextureOutput* ImGui_ImplVulkan_KilnFindTextureOutput(ImU64 texture)
+{
+    auto& outputs = ImGui_ImplVulkan_GetBackendData()->KilnTextureOutputs;
+    if (outputs.empty()) return outputs.end();
+    return std::lower_bound(outputs.begin(), outputs.end(), texture,
+        [](const ImGui_ImplVulkan_KilnTextureOutput& entry, ImU64 id) { return entry.Texture < id; });
+}
+
+void ImGui_ImplVulkan_KilnSetTextureOutputMode(VkDescriptorSet texture, uint32_t mode)
+{
+    auto& outputs = ImGui_ImplVulkan_GetBackendData()->KilnTextureOutputs;
+    auto* entry = ImGui_ImplVulkan_KilnFindTextureOutput((ImU64)texture);
+    if (entry != outputs.end() && entry->Texture == (ImU64)texture)
+    {
+        if (mode) entry->Mode = mode;
+        else outputs.erase(entry);
+    }
+    else if (mode) outputs.insert(entry, {(ImU64)texture, mode});
 }
 
 ImGui_ImplVulkan_RenderState* ImGui_ImplVulkan_GetRenderState()
@@ -727,6 +757,7 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
     // Render command lists
     // (Because we merged all buffers into a single one, we maintain our own offset into them)
     VkDescriptorSet last_image_view = VK_NULL_HANDLE;
+    VkPipeline kiln_bound_pipeline = pipeline;
     int global_vtx_offset = 0;
     int global_idx_offset = 0;
     for (const ImDrawList* draw_list : draw_data->CmdLists)
@@ -740,6 +771,7 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
                 if (pcmd->UserCallback == ImGui_ImplVulkan_DrawCallback_ResetRenderState)
                 {
                     ImGui_ImplVulkan_SetupRenderState(draw_data, pipeline, command_buffer, rb, fb_width, fb_height);
+                    kiln_bound_pipeline = render_state.Pipeline = pipeline;
                     last_image_view = VK_NULL_HANDLE;
                 }
                 else
@@ -770,7 +802,20 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
                 // Bind DescriptorSets for image view (font or user texture) and samplers
                 VkDescriptorSet image_view = (VkDescriptorSet)pcmd->GetTexID();
                 if (image_view != last_image_view)
+                {
+                    // Kiln captures retain native PQ/scRGB texels. Do not decode them as sRGB and encode them again.
+                    if (pipeline == bd->Pipeline && bd->KilnOutputPipeline)
+                    {
+                        auto* entry = ImGui_ImplVulkan_KilnFindTextureOutput((ImU64)image_view);
+                        const bool native = entry != bd->KilnTextureOutputs.end() && entry->Texture == (ImU64)image_view &&
+                            entry->Mode == v->PipelineInfoMain.KilnOutputMode;
+                        VkPipeline wanted = native ? bd->KilnOutputPipeline : pipeline;
+                        if (wanted != kiln_bound_pipeline)
+                            vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, wanted);
+                        kiln_bound_pipeline = render_state.Pipeline = wanted;
+                    }
                     vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, bd->PipelineLayout, 0, 1, &image_view, 0, nullptr);
+                }
                 last_image_view = image_view;
 
                 // Draw
@@ -1097,6 +1142,25 @@ static VkPipeline ImGui_ImplVulkan_CreatePipeline(VkDevice device, const VkAlloc
     stage[1].module = bd->ShaderModuleFrag;
     stage[1].pName = "main";
 
+    // Kiln: keep the original SDR module and pipeline state byte-for-byte; only HDR selects a conversion shader.
+    VkShaderModule hdr = VK_NULL_HANDLE;
+    ImGui_ImplVulkan_ScopeExit hdr_cleanup{[&]() { if (hdr) vkDestroyShaderModule(device, hdr, allocator); }};
+    const VkSpecializationMapEntry output_entry{0, 0, sizeof(uint32_t)};
+    const VkSpecializationInfo output_spec{1, &output_entry, sizeof(uint32_t), &info->KilnOutputMode};
+    if (info->KilnOutputMode != 0)
+    {
+        VkShaderModuleCreateInfo shader_info = {};
+        shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        shader_info.codeSize = sizeof(kui::color::kOverlayFragSpv);
+        shader_info.pCode = kui::color::kOverlayFragSpv;
+        VkResult err = vkCreateShaderModule(device, &shader_info, allocator, &hdr);
+        if (err < 0) hdr = VK_NULL_HANDLE; // failed outputs are not owned handles (same fail-fast contract as SDR)
+        check_vk_result(err);
+        if (err < 0) return VK_NULL_HANDLE;
+        stage[1].module = hdr;
+        stage[1].pSpecializationInfo = &output_spec;
+    }
+
     VkVertexInputBindingDescription binding_desc[1] = {};
     binding_desc[0].stride = sizeof(ImDrawVert);
     binding_desc[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
@@ -1368,6 +1432,11 @@ void ImGui_ImplVulkan_CreateMainPipeline(const ImGui_ImplVulkan_PipelineInfo* pi
 {
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
     ImGui_ImplVulkan_InitInfo* v = &bd->VulkanInitInfo;
+    if (bd->KilnOutputPipeline)
+    {
+        vkDestroyPipeline(v->Device, bd->KilnOutputPipeline, v->Allocator);
+        bd->KilnOutputPipeline = VK_NULL_HANDLE;
+    }
     if (bd->Pipeline)
     {
         vkDestroyPipeline(v->Device, bd->Pipeline, v->Allocator);
@@ -1390,6 +1459,12 @@ void ImGui_ImplVulkan_CreateMainPipeline(const ImGui_ImplVulkan_PipelineInfo* pi
     }
 #endif
     bd->Pipeline = ImGui_ImplVulkan_CreatePipeline(v->Device, v->Allocator, v->PipelineCache, pipeline_info);
+    if (pipeline_info->KilnOutputMode)
+    {
+        ImGui_ImplVulkan_PipelineInfo native_info = *pipeline_info;
+        native_info.KilnOutputMode = 0;
+        bd->KilnOutputPipeline = ImGui_ImplVulkan_CreatePipeline(v->Device, v->Allocator, v->PipelineCache, &native_info);
+    }
 }
 
 void    ImGui_ImplVulkan_DestroyDeviceObjects()
@@ -1413,6 +1488,8 @@ void    ImGui_ImplVulkan_DestroyDeviceObjects()
     if (bd->DescriptorSetLayoutSampler)  { vkDestroyDescriptorSetLayout(v->Device, bd->DescriptorSetLayoutSampler, v->Allocator); bd->DescriptorSetLayoutSampler = VK_NULL_HANDLE; }
     if (bd->PipelineLayout)       { vkDestroyPipelineLayout(v->Device, bd->PipelineLayout, v->Allocator); bd->PipelineLayout = VK_NULL_HANDLE; }
     if (bd->Pipeline)             { vkDestroyPipeline(v->Device, bd->Pipeline, v->Allocator); bd->Pipeline = VK_NULL_HANDLE; }
+    if (bd->KilnOutputPipeline)   { vkDestroyPipeline(v->Device, bd->KilnOutputPipeline, v->Allocator); bd->KilnOutputPipeline = VK_NULL_HANDLE; }
+    bd->KilnTextureOutputs.clear();
     if (bd->DescriptorPool)       { vkDestroyDescriptorPool(v->Device, bd->DescriptorPool, v->Allocator); bd->DescriptorPool = VK_NULL_HANDLE; }
 }
 
@@ -1626,6 +1703,7 @@ VkDescriptorSet ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image
 
 void ImGui_ImplVulkan_RemoveTexture(VkDescriptorSet descriptor_set)
 {
+    ImGui_ImplVulkan_KilnSetTextureOutputMode(descriptor_set, 0);
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
     ImGui_ImplVulkan_InitInfo* v = &bd->VulkanInitInfo;
     VkDescriptorPool pool = bd->DescriptorPool ? bd->DescriptorPool : v->DescriptorPool;

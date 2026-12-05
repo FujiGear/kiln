@@ -39,6 +39,7 @@ struct Frame {
     VkCommandBuffer commands = VK_NULL_HANDLE;  // begun, before the overlay's render pass
     VkRenderPass pass = VK_NULL_HANDLE;         // the overlay's render pass (one colour attachment)
     VkExtent2D extent{};
+    uint32_t output_mode = 0; // overlay_color.h: original SDR / HDR10 PQ / linear scRGB
     uint64_t serial = 0;    // the overlay frame's serial (vk_external.h begin_frame): what use_done answers for
     uint64_t presents = 0;  // kiln.ui's present count (KilnRenderFaceInfo.frame)
 };
