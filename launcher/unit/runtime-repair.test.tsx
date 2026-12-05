@@ -86,6 +86,14 @@ test("without the installed bundle the Changed banner does not offer an unusable
   expect(repairButtons(render({ modified: ["dinput8.dll"] }, { available: false }))).toHaveLength(0);
 });
 
+test("a blocked repair shows the reason without any reinstall shortcut, even with missing files or parts", () => {
+  const reason = "Another file already occupies xinput9_1_0.dll";
+  const html = render({ modified: ["dinput8.dll", "kiln/test.dll"], missingFiles: ["kiln/test.dll"], missingParts: ["emf"], repairBlocked: reason });
+  expect(html).toContain(reason);
+  expect(repairButtons(html)).toHaveLength(0);
+  expect(html).not.toContain(">Reinstall</button>");
+});
+
 test("the refusal's Runtime link focuses Repair on the Changed banner", () => {
   const buttons = repairButtons(render({ modified: ["dinput8.dll"] }, { repair: true }));
   expect(buttons.filter((b) => b.includes("autofocus"))).toHaveLength(1);
@@ -138,6 +146,7 @@ test("UAL-over-proxy refusal keeps its explanation and offers a direct Repair ac
 test("other errors do not get a Repair shortcut based on their text or a malformed detail", () => {
   for (const e of [null, "Repair Kiln", { code: "refused", message: "Repair Kiln" },
     { code: "internal", message: "failure", detail: { ualOverProxy: true } },
+    { code: "refused", message: "slot occupied", detail: { ualOverProxy: true, repairBlocked: true } },
     { code: "refused", message: "failure", detail: { ualOverProxy: "true" } }])
     expect(runtimeChange.notifyRuntimeRepair(e, () => { throw new Error("not a repair refusal"); })).toBe(false);
   expect(useToasts.getState().items).toHaveLength(0);

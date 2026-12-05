@@ -2213,6 +2213,57 @@ fn repair_with_ual_under_both_names_works() {
     assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
 }
 
+#[cfg(unix)]
+#[test]
+fn repair_never_replaces_an_unreadable_player_edit() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tmp("repair-unreadable");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let g = t.0.join("game");
+    put(&g, "enshrouded.exe", b"MZ");
+    let reinstall = || install::install(&dirs, &client(&g), &a, &InstallOptions::default(), &mut NoProgress);
+    reinstall().unwrap();
+    let rel = "kiln/kiln-core.dll";
+    put(&g, rel, b"player edit");
+    let path = g.join(rel);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+    if std::fs::File::open(&path).is_ok() { return; } // a privileged test runner can still back it up
+    let status = serde_json::to_value(install::status(&dirs, &client(&g)).unwrap()).unwrap();
+    let result = reinstall();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"player edit");
+    assert!(result.is_err());
+    assert!(status["repairBlocked"].as_str().unwrap_or("").contains(rel));
+}
+
+#[test]
+fn repair_status_reports_proxy_conflicts_but_allows_an_unknown_dll() {
+    let t = tmp("repair-eligibility");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let g = t.0.join("game");
+    put(&g, "enshrouded.exe", b"MZ");
+    let reinstall = || install::install(&dirs, &client(&g), &a, &InstallOptions::default(), &mut NoProgress);
+    let blocked = || serde_json::to_value(install::status(&dirs, &client(&g)).unwrap()).unwrap()["repairBlocked"].clone();
+    reinstall().unwrap();
+    put(&g, "xinput9_1_0.dll", b"player file");
+    put(&g, "dinput8.dll", &ual("one", None));
+    assert!(blocked().as_str().unwrap_or("").contains("xinput9_1_0.dll"));
+    assert!(install::ual_over_proxy(&g).unwrap().contains("move one of them away first"));
+    put(&g, "dinput8.dll", b"not a DLL");
+    assert!(blocked().as_str().unwrap_or("").contains("not a 64-bit DLL"));
+    let unknown = build_test_dll(&["DirectInput8Create"], b"unknown");
+    put(&g, "dinput8.dll", &unknown);
+    put(&g, "kiln/chain.ini", &vec![b';'; chain::MAX_BYTES - 1]);
+    assert!(blocked().is_string(), "adding a line would exceed the size limit");
+    std::fs::remove_file(g.join("kiln/chain.ini")).unwrap();
+    assert!(blocked().is_null());
+    reinstall().unwrap();
+    assert_eq!(std::fs::read(g.join("kiln/chain/unknown-dinput8.dll")).unwrap(), unknown);
+    assert_eq!(std::fs::read(g.join("xinput9_1_0.dll")).unwrap(), b"player file");
+}
+
 /// Two different builds of UAL: the newer one runs as xinput9_1_0.dll, the other goes to the backup.
 #[test]
 fn ual_under_both_names_with_different_versions_keeps_the_newer_one_chained() {

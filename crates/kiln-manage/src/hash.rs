@@ -47,6 +47,10 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 /// sha256 of a file, streamed. Returns (hex, size).
 pub fn sha256_file(path: &Path) -> Result<(String, u64)> {
+    Ok(sha256_file_io(path)?)
+}
+
+pub(crate) fn sha256_file_io(path: &Path) -> std::io::Result<(String, u64)> {
     let mut f = fs::File::open(path)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];

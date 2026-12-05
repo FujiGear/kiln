@@ -91,7 +91,7 @@ export default function RuntimePage() {
       const older = !!current && isOlder(b.version, current, bundles.data ?? []);
       // Installing the same bundle restores missing or changed files, keeping changed copies in backups.
       const damaged = files.missing.length > 0 || files.changed.length > 0;
-      const repair = b.version === current && (missing.length > 0 || damaged);
+      const repair = !st?.repairBlocked && b.version === current && (missing.length > 0 || damaged);
       const word = repair ? t(damaged ? "runtime.repair" : "runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
       return (
         <Button size="s" disabled={(b.version === current && !repair) || running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(b) : setPick(b))}>{word}</Button>
@@ -124,23 +124,24 @@ export default function RuntimePage() {
         </Banner>
       )}
       {files.missing.length > 0 && change?.state !== "running" && (
-        <Banner tone="err" title={t("runtime.filesMissing")} actions={installedBundle && (
+        <Banner tone="err" title={t("runtime.filesMissing")} actions={!st?.repairBlocked && installedBundle && (
           <Button ref={files.changed.length === 0 ? repairButton : undefined} size="s" autoFocus={wantRepair && files.changed.length === 0} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
         )}>
           <div data-testid="runtime-missing-files">{rich("runtime.filesMissingText", { count: files.missing.length, files: <span className="k-mono">{fewPaths(files.missing, game.platform)}</span> })}</div>
           <div>
             {files.dll && <>{t("runtime.filesMissingAntivirus", { count: files.missing.length })} </>}
-            {installedBundle ? t("runtime.filesMissingRepair", { count: files.missing.length }) : t("runtime.filesMissingNoBundle", { count: files.missing.length, version: current ?? "" })}
+            {st?.repairBlocked ? null : installedBundle ? t("runtime.filesMissingRepair", { count: files.missing.length }) : t("runtime.filesMissingNoBundle", { count: files.missing.length, version: current ?? "" })}
             {files.dll && <> <button type="button" className="k-link" onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button></>}
           </div>
         </Banner>
       )}
-      {files.changed.length > 0 && <Banner tone="warn" title={t("runtime.changed")} actions={installedBundle && (
+      {files.changed.length > 0 && <Banner tone="warn" title={t("runtime.changed")} actions={!st?.repairBlocked && installedBundle && (
         <Button ref={repairButton} size="s" autoFocus={wantRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
-      )}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}</Banner>}
+      )}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}{!installedBundle && bundles.isSuccess && !files.missing.length && <div>{t("runtime.filesMissingNoBundle", { count: files.changed.length, version: current ?? "" })}</div>}</Banner>}
+      {st?.repairBlocked && <Banner tone="warn" title={t("runtime.repair")}>{st.repairBlocked}</Banner>}
       {change && <ChangeOutcome change={change} installed={current} platform={game.platform} onDismiss={() => clear(game.id)} />}
       {missing.length > 0 && change?.state !== "running" && (
-        <Banner tone="warn" title={t("runtime.partsMissing")} actions={installedBundle && (
+        <Banner tone="warn" title={t("runtime.partsMissing")} actions={!st?.repairBlocked && installedBundle && (
           <Button size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick(installedBundle)}>{t("runtime.reinstall")}</Button>
         )}>
           {rich("runtime.partsMissingText", { version: current, parts: <span className="k-mono">{missing.join(", ")}</span> })}
