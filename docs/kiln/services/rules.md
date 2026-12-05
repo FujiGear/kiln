@@ -1013,7 +1013,8 @@ for the client channel) the client world's copy follows the server's. The featur
 `rules/usage.replicated`: the same code on all seven builds), and `rules_sigdb_test` reads both programs from each
 build's `sigdb/programs` record. A build whose rule differs turns `rules.landing` off. `ProtectedTeleport.Available` (row `rules.protected_teleport`) also needs `rules.no_glider`,
 `rules.fall_speed`, `combat.falls` (`NoFallDamage`), `world.teleport` and `kiln.playerstate`; the row's reason names
-whichever is off.
+whichever is off. The row and `ProtectedTeleport.Available` follow the live inputs every 25 service steps (about a
+second), including when a hosted world starts or stops; they are not fixed by the first startup check.
 
 **C.** `KilnRulesApi.landing(entity, KilnRulesLanding*)` (appended after `set_by`; check `header.size`;
 `KILN_RULES_HOOK_LANDING` in the status' hooks says it is on). On the server world's thread it reads a player of the
