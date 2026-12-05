@@ -5409,14 +5409,86 @@
     {
       "version": "0.2.0-dev.32.21",
       "status": "next",
-      "title": "Smoother world hosting",
-      "summary": "Removes a short stutter about once a minute while hosting a world. Mod API 0.2.46, unchanged.",
+      "title": "Hosting, chest history and menu fixes",
+      "summary": "Removes the recurring hosting stutter, fixes chest Undo and Redo, improves HDR menus and handles low graphics memory. Mod API 0.2.46, unchanged.",
       "patch": true,
       "features": [
         {
-          "title": "No recurring hosting stutter",
-          "text": "A short stutter about once a minute while hosting a world (since 0.2.0-dev.32.14) is gone.",
+          "title": "Smoother world hosting",
+          "text": "A short stutter about once a minute while hosting a world is gone.",
           "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Safer chest Undo and Redo",
+          "text": "Undo protects newly filled chests and restores mod item data. Refused Redo preserves loot, locks and timers; Undo warns about custom maximum durability changes.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Low graphics memory and HDR menus",
+          "text": "The overlay turns off when graphics memory runs out. Menus, HUD and world-face drawing use comfortable HDR brightness without changing SDR.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Character editor level cap",
+          "text": "The editor follows enabled data packs, including packs added since the last game start, instead of stopping at level 50.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Late Flame Altar ownership",
+          "text": "Admin-placed altars keep their requested owner and founder when their base appears late, and failed owner writes retry when storage recovers.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Readable server windows and nested settings",
+          "text": "Long field and button labels wrap, checklist details stay aligned, and nested settings identify every tier in the launcher and Kilnwarden.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Steady Spawn list and creature picker",
+          "text": "Seen-near-player rows stay visible while the selected player moves, jumps or falls. The picker finds creatures whose ID was stored in the wrong field and explains missing template IDs, in the launcher and Kilnwarden.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Clearer reports and quieter effects",
+          "text": "Support reports distinguish incomplete logs, startup failures and reports blocked before reaching support. Unsupported effect attachments warn once per reason.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Current protected teleport readiness",
+          "text": "Availability follows hosted-world startup and later changes.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Crafting screens from farther away",
+          "text": "Mods can open a loaded survivor or station crafting screen without its normal interaction prompt being active.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Scale 1 survives restarts",
+          "text": "Props placed at absolute scale 1 retain it when their template has a different default size.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Knowledge shutdown and catch-up errors",
+          "text": "Knowledge changes no longer race world shutdown or remain queued; unavailable catch-ups no longer incorrectly say the player is out of game.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Building material checks and native API docs",
+          "text": "Linked material checks report failed player-link reads. Native session docs explain world tick fault results.",
+          "area": "tools",
           "kind": "fix"
         }
       ]
