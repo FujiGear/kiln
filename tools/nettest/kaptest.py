@@ -279,7 +279,8 @@ class Suite:
         self.check("handshake.hello", h["t"] == "hello" and h["proto"] == "kap/1" and len(h["nonce"]) == 64 and
                    h["auth"] == ["hmac-sha256"] and h["server"]["id"] == self.endpoint["server"]["id"], json.dumps(h)[:300])
         self.check("handshake.ready", r.get("t") == "ready" and r.get("_macok") and "status" in r["ops"] and
-                   {"state", "log", "metrics"}.issubset(r["topics"]) and r["limits"]["maxFrame"] == 16 << 20 and r["limits"]["maxClientFrame"] == 1 << 20
+                   {"state", "log", "metrics", "spawners", "raids", "tally"}.issubset(r["topics"]) and
+                   r["limits"]["maxFrame"] == 16 << 20 and r["limits"]["maxClientFrame"] == 1 << 20
                    and r["limits"]["inflight"] == 64, json.dumps({x: r[x] for x in r if x != "ops"})[:300] + f", {len(r['ops'])} ops")
         res = k.call("ping")
         self.check("handshake.req-ping", res and res["ok"] and res["op"] == "ping" and res["data"]["pong"] is True, json.dumps(res))

@@ -101,6 +101,40 @@ class Offline(unittest.TestCase):
             self.suite.t_handshake()
         self.assert_checks_pass()
 
+    def test_ready_rejects_each_missing_required_topic(self):
+        for topic in Peer().ready["topics"]:
+            with self.subTest(topic=topic):
+                peer = Peer()
+                peer.ready["topics"].remove(topic)
+                with mock.patch.object(kaptest, "Kap", return_value=peer):
+                    self.suite.t_handshake()
+                self.assertFalse(self.results["handshake.ready"][0], topic)
+
+    def test_ready_accepts_additional_topics(self):
+        peer = Peer()
+        peer.ready["topics"].append("future-topic")
+        with mock.patch.object(kaptest, "Kap", return_value=peer):
+            self.suite.t_handshake()
+        self.assert_checks_pass()
+
+    def test_ready_rejects_bad_mac_and_wrong_limits(self):
+        for field, value in (("_macok", False), ("maxFrame", 8 << 20),
+                             ("maxClientFrame", 2 << 20), ("inflight", 65)):
+            with self.subTest(field=field):
+                peer = Peer()
+                target = peer.ready if field == "_macok" else peer.ready["limits"]
+                target[field] = value
+                with mock.patch.object(kaptest, "Kap", return_value=peer):
+                    self.suite.t_handshake()
+                self.assertFalse(self.results["handshake.ready"][0], field)
+
+    def test_handshake_detects_broken_wire_mac(self):
+        peer = kaptest.Kap.__new__(kaptest.Kap)
+        peer.token = b"offline-token"
+        peer.send = mock.Mock()
+        peer.read = mock.Mock(side_effect=[Peer().hello, {"t": "ready", "mac": "0" * 64}])
+        self.assertFalse(peer.handshake()["_macok"])
+
     def test_state_pushes_follow_steps_not_one_second(self):
         peer = Peer()
         self.suite.kap = lambda: peer
