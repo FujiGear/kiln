@@ -122,8 +122,10 @@ void* GetProcAddress(HMODULE, const char*) { return nullptr; }
 uint64_t GetTickCount64() { return 1; }
 uint32_t GetDpiForWindow(HWND) { return 96; }
 uint64_t now_ms() { return 1; }
-uint32_t swap_logs = 0;
+uint32_t swap_logs = 0, recovery_warnings = 0, destroy_warnings = 0;
 void logf(int, const char* fmt, ...) {
+    if (std::strstr(fmt, "couldn't restore the game's present")) ++recovery_warnings;
+    if (std::strstr(fmt, "final wait for swapchain")) ++destroy_warnings;
     if (std::strstr(fmt, "ui: recreating swapchain") || std::strstr(fmt, "ui: swapchain %ux%u")) ++swap_logs;
 }
 const char* vk_name(VkResult) { return "fake result"; }
@@ -167,7 +169,13 @@ size_t live_signals = 0;
 std::vector<VkSemaphore> last_present_waits;
 std::vector<VkDescriptorSet> sampled_descriptors;
 VkSwapchainKHR next_swap = VK_NULL_HANDLE, stalled_swap = VK_NULL_HANDLE;
-VkFence stalled_fence = VK_NULL_HANDLE;
+VkFence stalled_fence = VK_NULL_HANDLE, lost_submit_fence = VK_NULL_HANDLE;
+VkSemaphore promised_signal = VK_NULL_HANDLE; // submitted signal; the GPU hasn't executed it yet
+std::map<VkFence, bool> submitted_fences;
+std::map<VkSemaphore, bool> restore_pending; // queued signal, not necessarily executed when the hook returns
+bool in_destroy = false, pre_only = false, reject_recovery = false;
+VkResult draw_error = VK_SUCCESS;
+unsigned recoveries = 0;
 uintptr_t next_swap_id = 101;
 uint32_t create_calls = 0;
 VkImageUsageFlags extra_usage = 0;
@@ -193,7 +201,7 @@ void graphics_after_present() {}
 void set_error(const char*) {}
 bool imgui_ready() { return ImGui::GetCurrentContext(); }
 bool imgui_create(HWND, float) { return true; }
-bool want_draw() { return true; }
+bool want_draw() { return !pre_only; }
 void refresh_display_scale(const Swap&) {}
 VkImageUsageFlags supported_extra_usage(VkDevice, VkSurfaceKHR) { return extra_usage; }
 void adopt_device(VkDevice) {}
@@ -209,7 +217,11 @@ struct DeviceOps final : vkext::Ops {
     void remove_texture(uint64_t) override {}
 };
 vk_present::QueueUse present_queue(Device&, VkQueue, uint32_t* family) { *family = 0; return vk_present::QueueUse::drawable; }
-bool run_pre_overlay(VkQueue, const VkPresentInfoKHR*, VkSemaphore*) { return false; } // Backdrop=false; no subscriber
+bool run_pre_overlay(VkQueue, const VkPresentInfoKHR* p, VkSemaphore* sem) {
+    if (!g_pre_demand) return false;
+    for (uint32_t i = 0; i < p->waitSemaphoreCount; ++i) signalled[p->pWaitSemaphores[i]] = false;
+    *sem = reinterpret_cast<VkSemaphore>(uintptr_t{9}); signalled[*sem] = true; return true;
+}
 bool build_frame(float width, float height, float) {
     ImGuiIO& io = ImGui::GetIO(); io.DisplaySize = {width, height}; io.DeltaTime = 1.f / 60;
     ImGui_ImplVulkan_NewFrame(); ImGui::NewFrame();
@@ -248,37 +260,56 @@ VkResult VKAPI_CALL hk_create_instance(const VkInstanceCreateInfo*, const VkAllo
 VkResult VKAPI_CALL wait(VkDevice, uint32_t count, const VkFence* fences, VkBool32, uint64_t timeout) {
     ++wait_calls;
     max_timeout = std::max(max_timeout, timeout);
-    check(timeout <= 100000000ull, "overlay fence waits have a 100 ms deadline");
+    check(timeout <= (in_destroy ? 10000000000ull : 100000000ull), "every wait has the deadline for its path");
+    for (uint32_t i = 0; i < count; ++i) check(submitted_fences[fences[i]], "never wait on an unsubmitted or already completed fence");
+    if (lost_submit_fence && std::find(fences, fences + count, lost_submit_fence) != fences + count) {
+        lost_submit_fence = VK_NULL_HANDLE; return VK_ERROR_DEVICE_LOST;
+    }
     if (stalled_fence && std::find(fences, fences + count, stalled_fence) != fences + count) {
         if (timeout <= 100000000ull) return VK_TIMEOUT;
-        stalled_fence = VK_NULL_HANDLE; // allow the base's invalid infinite wait (reported above) to terminate
+        stalled_fence = VK_NULL_HANDLE; // completes on the longer destroy wait (also lets the base's infinite wait terminate)
     }
     if (timeout_wait && wait_calls == timeout_call) return VK_TIMEOUT;
+    for (uint32_t i = 0; i < count; ++i) submitted_fences[fences[i]] = false;
     upload_in_flight = false; return VK_SUCCESS; // eventual completion lets broken base finish instead of hanging the test
 }
 VkResult VKAPI_CALL idle_driver(VkQueue) { ++idle_calls; upload_in_flight = false; return VK_SUCCESS; }
-VkResult VKAPI_CALL submit_driver(VkQueue, uint32_t count, const VkSubmitInfo* infos, VkFence fence) {
+VkResult VKAPI_CALL submit_driver(VkQueue q, uint32_t count, const VkSubmitInfo* infos, VkFence fence) {
     for (uint32_t j = 0; j < count; ++j) {
         const auto& i = infos[j];
+        const bool recovery = !i.commandBufferCount && i.waitSemaphoreCount;
+        if (recovery) {
+            ++recoveries;
+            check(q == info().Queue && i.waitSemaphoreCount == 1 && i.pWaitDstStageMask && !fence, "recovery is one unfenced empty submit on the presenting queue");
+            if (reject_recovery) return VK_ERROR_OUT_OF_HOST_MEMORY;
+        }
+        if (draw_error != VK_SUCCESS && i.commandBufferCount && fence) {
+            if (draw_error == VK_ERROR_DEVICE_LOST) { submitted_fences[fence] = true; lost_submit_fence = fence; }
+            return draw_error;
+        }
+        if (fence) submitted_fences[fence] = true;
         if (i.commandBufferCount && !fence) upload_in_flight = true;
         for (uint32_t n = 0; n < i.waitSemaphoreCount; ++n) {
-            check(signalled[i.pWaitSemaphores[n]], "overlay consumes a signalled game semaphore once");
+            check(signalled[i.pWaitSemaphores[n]] || i.pWaitSemaphores[n] == promised_signal, "a wait references a submitted signal");
+            if (i.pWaitSemaphores[n] == promised_signal) promised_signal = VK_NULL_HANDLE;
             signalled[i.pWaitSemaphores[n]] = false;
         }
         for (uint32_t n = 0; n < i.signalSemaphoreCount; ++n) {
-            check(!signalled[i.pSignalSemaphores[n]], "never re-signal an unconsumed retired present semaphore");
-            if (stalled_swap && i.commandBufferCount && fence) stalled_fence = fence;
+            check(!signalled[i.pSignalSemaphores[n]] && !restore_pending[i.pSignalSemaphores[n]], "never re-signal an unconsumed retired present semaphore");
+            if (stalled_swap && i.commandBufferCount && fence) { stalled_fence = fence; promised_signal = i.pSignalSemaphores[n]; }
+            else if (recovery) restore_pending[i.pSignalSemaphores[n]] = true;
             else signalled[i.pSignalSemaphores[n]] = true;
-            ++overlay_submits;
+            if (!recovery) ++overlay_submits;
         }
     }
     return VK_SUCCESS;
 }
 VkResult VKAPI_CALL present_driver(VkQueue, const VkPresentInfoKHR* p) {
     ++present_calls; last_present_waits.assign(p->pWaitSemaphores, p->pWaitSemaphores + p->waitSemaphoreCount);
-    if (next_present == VK_ERROR_OUT_OF_DEVICE_MEMORY) return next_present; // no wait enqueued; image still acquired
+    if (next_present == VK_ERROR_OUT_OF_DEVICE_MEMORY || next_present == VK_ERROR_OUT_OF_HOST_MEMORY) return next_present; // no wait enqueued; image still acquired
     for (auto sem : last_present_waits) {
-        check(signalled[sem], "present replacement semaphore was actually signalled");
+        check(signalled[sem] || restore_pending[sem], "present wait references an available or already submitted signal");
+        restore_pending[sem] = false;
         // OUT_OF_DATE still enqueues this wait. Defer its execution until orderly device teardown in these cases;
         // an overlay submit fence (earlier than present) can already be signalled in the meantime.
         if (next_present == VK_SUCCESS && (!defer_present_waits || sem == reinterpret_cast<VkSemaphore>(uintptr_t{7}))) signalled[sem] = false;
@@ -328,7 +359,11 @@ PFN_vkVoidFunction VKAPI_CALL gipa(VkInstance, const char* name) {
     if (std::strcmp(name, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<PFN_vkVoidFunction>(gdpa);
     return gdpa(info().Device, name);
 }
+void game_destroy(Device& d, VkSwapchainKHR sc) {
+    in_destroy = true; hk_destroy_swapchain(d.device, sc, nullptr); in_destroy = false;
+}
 void initialize(Device& d) {
+    submitted_fences.clear(); restore_pending.clear(); recoveries = 0; promised_signal = VK_NULL_HANDLE;
     ImGui::CreateContext(); functions(); driver = ImGuiImplVulkanFuncs; reset(0);
     driver.pfn_vkGetBufferMemoryRequirements = +[](VkDevice, VkBuffer, VkMemoryRequirements* r) { *r = {4 * 1024 * 1024, 64, 3}; };
     driver.pfn_vkAllocateDescriptorSets = +[](VkDevice, const VkDescriptorSetAllocateInfo*, VkDescriptorSet* out) {
@@ -430,11 +465,11 @@ void cleanup(Device& d) {
 }
 void additional_scenarios() {
     {
-        Device d; initialize(d); next_present = VK_SUCCESS; timeout_wait = true; timeout_call = 2;
+        Device d; initialize(d); next_present = VK_SUCCESS; timeout_wait = true; timeout_call = 1;
         auto swap = recreate(d, VK_NULL_HANDLE); present(swap);
         check(idle_calls == 0, "font/image upload never invokes an unbounded queue-idle wait");
         check(g_failed && upload_in_flight, "upload timeout reaches failure boundary with staging resources still owned");
-        check(max_timeout <= 100000000ull && wait_calls == 2, "upload gives up on its first 100 ms wait");
+        check(max_timeout <= 100000000ull && wait_calls == 1, "upload gives up on its first 100 ms wait");
         check(last_present_waits == std::vector<VkSemaphore>{reinterpret_cast<VkSemaphore>(uintptr_t{7})}, "timed-out upload fails open before consuming the game's present semaphore");
         const auto retained = live.size(); present(swap);
         check(live.size() == retained && present_calls == 2, "later presents neither poll nor overwrite the timed-out upload");
@@ -475,15 +510,48 @@ void additional_scenarios() {
         check(overlay_submits == 0, "do not assume a shared-present image was reacquired before reusing its semaphore");
         cleanup(d);
     }
-    {
+    for (bool retire_first : {false, true}) {
         Device d; initialize(d); timeout_wait = false; next_present = VK_ERROR_OUT_OF_DEVICE_MEMORY;
         stalled_swap = recreate(d, VK_NULL_HANDLE);
         present(stalled_swap); // game rendering complete; Kiln alone still has GPU work using the image
         check(stalled_fence && present_calls == 1, "driver rejected the present after the overlay submit");
-        check(signalled[reinterpret_cast<VkSemaphore>(uintptr_t{7})], "non-enqueued present OOM must leave the game's wait semaphore intact");
+        check(restore_pending[reinterpret_cast<VkSemaphore>(uintptr_t{7})], "non-enqueued OOM queues a signal for the original game wait without waiting for GPU completion");
         // There is no pending WSI operation to wait for. The game abandons its acquired image.
-        hk_destroy_swapchain(d.device, stalled_swap, nullptr);
+        if (retire_first) {
+            recreate(d, stalled_swap);
+            check(g_failed && stalled_fence && max_timeout <= 100000000ull, "recreate keeps the submitted fence after 100 ms");
+        }
+        game_destroy(d, stalled_swap);
+        check(!stalled_fence && max_timeout >= 1000000000ull, "actual destroy waits for even an already retired image draw");
         stalled_fence = VK_NULL_HANDLE; stalled_swap = VK_NULL_HANDLE;
+        cleanup(d);
+    }
+    for (bool early : {false, true}) for (bool reject : {false, true}) {
+        Device d; initialize(d); auto sc = recreate(d, VK_NULL_HANDLE); uint32_t index = 0;
+        const VkSemaphore waits[] = {reinterpret_cast<VkSemaphore>(uintptr_t{7}), reinterpret_cast<VkSemaphore>(uintptr_t{8})};
+        for (auto sem : waits) signalled[sem] = true;
+        VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR}; p.pSwapchains = &sc; p.swapchainCount = 1; p.pImageIndices = &index;
+        p.pWaitSemaphores = waits; p.waitSemaphoreCount = 2;
+        g_pre_demand = 1; pre_only = early; reject_recovery = reject; next_present = VK_ERROR_OUT_OF_HOST_MEMORY;
+        check(hk_present(info().Queue, &p) == next_present && recoveries == 1, "one recovery attempt preserves the actual present error");
+        g_pre_demand = 0; pre_only = reject_recovery = false;
+        if (!reject) { next_present = VK_SUCCESS; hk_present(info().Queue, &p); } // retry without re-signalling either game semaphore
+        cleanup(d);
+    }
+    check(recovery_warnings == 1, "failed semaphore restoration is logged once and not retried");
+    for (auto result : {VK_ERROR_SURFACE_LOST_KHR, VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT,
+                        VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT, VK_ERROR_DEVICE_LOST}) {
+        Device d; initialize(d); next_present = result; auto sc = recreate(d, VK_NULL_HANDLE); present(sc);
+        check(!recoveries, "never enqueue a second semaphore wait after an enqueued error or device loss"); cleanup(d);
+    }
+    for (auto error : {VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_DEVICE_LOST}) {
+        Device d; initialize(d); next_present = VK_SUCCESS; auto sc = recreate(d, VK_NULL_HANDLE);
+        present(sc); draw_error = error; present(sc); draw_error = VK_SUCCESS;
+        const auto calls = wait_calls; game_destroy(d, sc);
+        if (error == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+            check(g_failed && calls == wait_calls, "destroy skips a previously used fence whose last submit failed after reset");
+        else check(!lost_submit_fence && wait_calls == calls + 1, "device-lost submit counts as pending for object lifetime until waited");
+        lost_submit_fence = VK_NULL_HANDLE;
         cleanup(d);
     }
     for (bool reacquire : {true, false}) {
@@ -501,7 +569,7 @@ void additional_scenarios() {
                 present(swap);
             }
             peak = std::max(peak, live_signals);
-            auto old = swap; swap = recreate(d, old); hk_destroy_swapchain(d.device, old, nullptr);
+            auto old = swap; swap = recreate(d, old); game_destroy(d, old);
         }
         check(peak <= (reacquire ? 4u : 128u), "retired presentation resources are bounded across 180 actual recreates");
         if (reacquire) check(!g_failed && overlay_submits == 360, "ordinary recreation keeps drawing cached mod resources indefinitely");
@@ -512,7 +580,7 @@ void additional_scenarios() {
         Device d; initialize(d); next_present = result; timeout_wait = false;
         auto swap = recreate(d, VK_NULL_HANDLE); present(swap);
         // Do not wait for another acquire/present to consume the old semaphore before destroying the old swapchain.
-        hk_destroy_swapchain(d.device, swap, nullptr);
+        game_destroy(d, swap);
         next_present = VK_SUCCESS; auto fresh = recreate(d, VK_NULL_HANDLE); present(fresh);
         check(!g_failed && mesh::draws == 2, "destroy immediately after present failure retains semaphores and the mod's mesh");
         cleanup(d);
@@ -549,7 +617,12 @@ void scenarios() {
         const auto logs = swap_logs;
         auto replacement = recreate(d, old, !bypass);
         if (!bypass) check(swap_logs == logs + 1, "one swapchain diagnostic per hooked recreate");
-        if (bypass) hk_destroy_swapchain(d.device, old, nullptr);
+        if (bypass) {
+            const auto warnings = destroy_warnings;
+            game_destroy(d, old);
+            if (pending) check(destroy_warnings == warnings + 1 && max_timeout == 5000000000ull && !g_retired_swaps.empty(),
+                               "final timeout is reported once and overlay resources remain quarantined");
+        }
         check(wait_calls <= 1, "recreate/destroy gives up after one bounded fence wait");
         if (pending) check(g_failed, "pending old overlay frame disables drawing instead of freezing recreation");
         timeout_wait = false; present(replacement);

@@ -54,7 +54,14 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
    (`TRANSFER_SRC` for kiln.screen) where the surface supports it.
 4. Swapchain recreation (resize, minimise, V-sync, SDR↔HDR) retires the old overlay target before the create attempt.
    Old resources wait once for their fences (100 ms maximum); a timeout retains them and disables overlay drawing, not
-   presentation. A submit fence alone cannot certify consumption of its own present semaphore. Kiln reclaims older
+   presentation. Only outstanding image submits participate; for object lifetime Vulkan counts a submit returning
+   `DEVICE_LOST` as submitted too. The game's actual `vkDestroySwapchainKHR` waits once for those draws (including
+   a retained generation), up to five seconds. If the
+   deadline expires, Kiln logs and forwards the destroy without proving GPU completion; timeout is not device loss.
+   If a present was not enqueued due to host/device OOM, one empty submit on the same queue waits on the final
+   replacement semaphore and re-signals the original game waits for a retry, without a host wait. Recovery-submit
+   failure is logged once. Device loss is ambiguous and an enqueued presentation error must not get a second wait.
+   A submit fence alone cannot certify consumption of its own present semaphore. Kiln reclaims older
    generations after a fenced draw on a reacquired successor image in the same swapchain chain and on the same queue
    (the [Khronos recreation pattern](https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html)).
    Without that proof it keeps the semaphores until device teardown. Active and retired semaphores are bounded to 128

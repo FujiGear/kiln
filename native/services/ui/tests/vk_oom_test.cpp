@@ -465,6 +465,7 @@ void budget_tests() {
 void swap_teardown() {
     struct Swap {
         bool ready = false, submitted = false;
+        uint32_t pending_fences = 0;
         VkRenderPass pass = VK_NULL_HANDLE;
         std::vector<VkFramebuffer> framebuffers;
         std::vector<VkImageView> views;
@@ -501,7 +502,7 @@ void swap_teardown() {
         void fence_waited(VkFence) { ++completed; }
     } external;
     auto make_swap = [] {
-        Swap s; s.ready = s.submitted = true;
+        Swap s; s.ready = s.submitted = true; s.pending_fences = 1;
         s.pass = handle<VkRenderPass>();
         s.views = {handle<VkImageView>(), VK_NULL_HANDLE};
         s.framebuffers = {handle<VkFramebuffer>(), VK_NULL_HANDLE};

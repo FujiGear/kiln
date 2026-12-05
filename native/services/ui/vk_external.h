@@ -323,10 +323,10 @@ public:
     }
     // A timeout is not completion; a negative result must return to the overlay's failure boundary, not call the
     // device again. Only success/device loss completes these fences. No registry lock is held over a driver wait.
-    VkResult wait_fences(VkDevice device, const std::vector<VkFence>& fences, PFN_vkWaitForFences wait) {
+    VkResult wait_fences(VkDevice device, const std::vector<VkFence>& fences, PFN_vkWaitForFences wait, uint64_t timeout = 100000000ull) {
         VkResult result = VK_SUCCESS;
         if (!fences.empty()) {
-            result = wait(device, static_cast<uint32_t>(fences.size()), fences.data(), VK_TRUE, 100000000ull);
+            result = wait(device, static_cast<uint32_t>(fences.size()), fences.data(), VK_TRUE, timeout);
             if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
                 if (result < 0) stop_polling();
                 return result; // timeout leaves every completion marker and resource owned, not a retry loop
