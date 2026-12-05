@@ -92,6 +92,22 @@ test.describe("AdminHost.creatureBrowse", () => {
     await expect.poll(() => kap.frames.filter((f) => f.t === "req" && f.op === "spawn").map((f) => (f.args as { guid: string }).guid)).toEqual([B.guid]);
   });
 
+  test("Spawn recovers a name in Browse's GUID field and explains an answer with no template id", async ({ page }) => {
+    await host(page, { template: B.template, guid: B.template });
+    const kap = await kapServer(page);
+    await page.goto(HARNESS("spawn"));
+    const box = page.getByRole("combobox", { name: "Creature" });
+    await expect(box).toBeVisible(LOAD);
+    await page.getByRole("button", { name: "Browse", exact: true }).click();
+    await expect(box).toHaveValue("Creature B", LOAD);
+    await page.evaluate(() => { (window as unknown as Win).__browseAnswer = { template: "Enemy_Unknown", guid: "Enemy_Unknown" }; });
+    await page.getByRole("button", { name: "Browse", exact: true }).click();
+    await expect(page.getByText("This creature has no template id. Try another creature or refresh the creature list.", { exact: true })).toBeVisible(LOAD);
+    await expect(box).toHaveValue("Creature B");
+    await page.getByRole("button", { name: "Spawn", exact: true }).click();
+    await expect.poll(() => kap.frames.filter((f) => f.t === "req" && f.op === "spawn").map((f) => (f.args as { guid: string }).guid)).toEqual([B.guid]);
+  });
+
   test("a browser that fails says so in a toast; the picker keeps its creature", async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as Win).__kilnHarnessHost = { kind: "kilnwarden", creatureBrowse: async () => { throw { code: "internal", message: "The browser broke" }; } };

@@ -737,6 +737,7 @@
         "placeholder": "이름으로 생물 검색",
         "browse": "둘러보기",
         "browseTitle": "모든 생물을 둘러보고 하나 선택",
+        "noTemplateId": "이 생물에는 템플릿 ID가 없습니다. 다른 생물을 고르거나 생물 목록을 새로 고치세요.",
         "noCatalog": "이 서버는 생물 목록을 제공하지 않습니다 (오래된 Kiln.Admin이거나 역할에 카탈로그 읽기 권한이 없음). 템플릿 이름이나 변형 ID를 입력하세요.",
         "level": "레벨 {level}",
         "levels": "레벨 {min}–{max}",

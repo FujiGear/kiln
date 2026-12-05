@@ -739,6 +739,7 @@
         "placeholder": "Chercher des créatures par nom",
         "browse": "Parcourir",
         "browseTitle": "Parcourir toutes les créatures et en choisir une",
+        "noTemplateId": "Cette créature n'a pas d'ID de modèle. Essayez une autre créature ou actualisez la liste des créatures.",
         "noCatalog": "Ce serveur ne liste pas ses créatures (un Kiln.Admin plus ancien, ou votre rôle ne peut pas lire le catalogue) : saisissez un nom de modèle ou un ID de variante.",
         "level": "niveau {level}",
         "levels": "niveau {min}–{max}",

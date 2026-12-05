@@ -57,6 +57,52 @@ test("the answer as a picker stores it: by template name, or by GUID on the Spaw
   expect(browseAnswer(answer({}), "guid", ROWS, false).id).toBeNull();
 });
 
+test("Spawn's Browse resolves a template name in the GUID field to the catalog's template GUID", () => {
+  const scorpion: CreatureRow = { guid: "6e2a3b1d-1111-4222-8333-444455556666", name: "Enemy_Test_Flaming_Scorpion", display: "Flaming Scorpion" };
+  for (const a of [
+    answer({ template: scorpion.name, guid: scorpion.name }),
+    answer({ guid: scorpion.name.toUpperCase() }),
+    answer({ template: scorpion.name.toUpperCase(), guid: "not-a-guid" }),
+    answer({ template: scorpion.name, guid: scorpion.guid.replaceAll("-", "") }),
+    answer({ template: scorpion.name }),
+  ]) {
+    expect(browseAnswer(a, "guid", [scorpion], false)).toEqual({ id: scorpion.guid, row: scorpion, strength: null });
+  }
+  // A browser can know a template the picker's catalog has not loaded yet.
+  expect(browseAnswer(answer({ guid: scorpion.guid }), "guid", [], false)).toEqual({ id: scorpion.guid, row: undefined, strength: null });
+});
+
+test("Spawn's Browse never replaces the selection with a name or an unusable catalog GUID", () => {
+  for (const a of [answer({ guid: "Enemy_Unknown" }), answer({ template: ROWS[0].name, guid: "not-a-guid" })]) {
+    const rows = [{ ...ROWS[0], guid: "not-a-guid" }];
+    expect(browseAnswer(a, "guid", rows, false)).toEqual({ id: null, row: undefined, strength: null });
+  }
+});
+
+test("Spawn's Browse takes the template name as written first and never guesses between two creatures of one name", () => {
+  const lower: CreatureRow = { guid: "11111111-1111-4111-8111-111111111111", name: "enemy_twin", display: "Twin" };
+  const upper: CreatureRow = { guid: "22222222-2222-4222-8222-222222222222", name: "Enemy_Twin", display: "Twin" };
+  for (const rows of [[lower, upper], [upper, lower]]) {
+    // written exactly as one row has it: that row, whichever comes first
+    expect(browseAnswer(answer({ template: "Enemy_Twin", guid: "Enemy_Twin" }), "guid", rows, false)).toEqual({ id: upper.guid, row: upper, strength: null });
+    expect(browseAnswer(answer({ guid: "enemy_twin" }), "guid", rows, false).id).toBe(lower.guid);
+    // in neither row's case: two creatures, so no guess
+    expect(browseAnswer(answer({ template: "ENEMY_TWIN", guid: "ENEMY_TWIN" }), "guid", rows, false).id).toBeNull();
+  }
+  // one name, two GUIDs (the server's catalog and a page's own list): no guess, and the GUID field's name does not
+  // decide it either
+  const other: CreatureRow = { guid: "33333333-3333-4333-8333-333333333333", name: "Enemy_Twin" };
+  const solo: CreatureRow = { guid: "44444444-4444-4444-8444-444444444444", name: "Enemy_Solo" };
+  expect(browseAnswer(answer({ template: "Enemy_Twin" }), "guid", [upper, other], false).id).toBeNull();
+  expect(browseAnswer(answer({ template: "Enemy_Twin", guid: "Enemy_Solo" }), "guid", [upper, other, solo], false).id).toBeNull();
+  // the same creature twice (in two lists, its GUID in another case) is one creature
+  expect(browseAnswer(answer({ template: "Enemy_Twin" }), "guid", [upper, { ...upper, guid: upper.guid.toUpperCase() }], false).id).toBe(upper.guid);
+  // a display name is never looked up, shared or not
+  expect(browseAnswer(answer({ template: "Twin", guid: "Twin" }), "guid", [lower, solo], false).id).toBeNull();
+  // a GUID in the answer is taken as it is, whatever the names say
+  expect(browseAnswer(answer({ template: "Enemy_Twin", guid: other.guid }), "guid", [upper, other], false)).toEqual({ id: other.guid, row: other, strength: null });
+});
+
 test("level, health and damage: set, back to the game's value (null), or left as they are (absent); only where the form has them", () => {
   const a = answer({ template: "Enemy_Wildlife_Wolf_T2", guid: "", level: 30, health: 2.5, damage: null });
   expect(browseAnswer(a, "name", ROWS, true).strength).toEqual({ level: 30, health: 2.5, damage: null });
