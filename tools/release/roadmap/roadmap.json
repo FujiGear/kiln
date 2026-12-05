@@ -1,6 +1,117 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.21",
+      "date": "2026-12-05",
+      "title": "Hosting, chest history and menu fixes",
+      "summary": "Fixes hosting stutter, chest Undo and Redo, graphics-setting freezes and profiles starting without mods, with better HDR menus and low-memory handling. Mod API 0.2.46, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Smoother world hosting",
+          "text": "A short stutter about once a minute while hosting a world is gone.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Safer chest Undo and Redo",
+          "text": "Undo protects newly filled chests and restores mod item data. Refused Redo preserves loot, locks and timers; Undo warns about custom maximum durability changes.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Graphics settings, low memory and HDR menus",
+          "text": "Changing V-sync or graphics settings with mods on no longer freezes the picture. The overlay turns off when graphics memory runs out. Menus, HUD and world-face drawing use comfortable HDR brightness without changing SDR.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Repair after a loader conflict",
+          "text": "If Ultimate ASI Loader replaces Kiln's loader, Repair is offered on the Runtime page and from the Play message on desktop and Steam Deck. It restores Kiln while keeping Ultimate ASI Loader working, and explains blocked files instead of overwriting them.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Profiles and Steam Deck startup",
+          "text": "Play checks the chosen profile and explains a load failure instead of quietly starting without mods. The false no-dinput8-override warning under Proton is gone.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Character editor level cap",
+          "text": "The editor follows enabled data packs, including packs added since the last game start, instead of stopping at level 50.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Rented-server mod lists",
+          "text": "A missing optional mod folder no longer prevents reading the server's mods over FTP. A missing game folder or server program gives an explanation of what to check.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Late Flame Altar ownership",
+          "text": "Admin-placed altars keep their requested owner and founder when their base appears late, and failed owner writes retry when storage recovers.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Readable server windows and nested settings",
+          "text": "Long field and button labels wrap, checklist details stay aligned, and nested settings identify every tier in the launcher and Kilnwarden.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Steady Spawn list and creature picker",
+          "text": "Seen-near-player rows stay visible while the selected player moves, jumps or falls. The picker finds creatures whose ID was stored in the wrong field and explains missing template IDs, in the launcher and Kilnwarden.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Clearer reports and quieter effects",
+          "text": "Support reports distinguish incomplete logs, startup failures and reports blocked before reaching support. Unsupported effect attachments warn once per reason.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Current protected teleport readiness",
+          "text": "Availability follows hosted-world startup and later changes.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Crafting screens from farther away",
+          "text": "Mods can open a loaded survivor or station crafting screen without its normal interaction prompt being active.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Scale 1 survives restarts",
+          "text": "Props placed at absolute scale 1 retain it when their template has a different default size.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Knowledge shutdown and catch-up errors",
+          "text": "Knowledge changes no longer race world shutdown or remain queued; unavailable catch-ups no longer incorrectly say the player is out of game.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Larger mod requests",
+          "text": "Removes Kiln's old size limits on blueprints, water checks, entity searches, radial menus, UI data, loot policies, saved creative preferences and admin spawns, spawners, raids, teams and protected objects. The game's own limits still apply, and spawning stays paced.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Building material checks and native API docs",
+          "text": "Linked material checks report failed player-link reads. Native session docs explain world tick fault results. Player-storage docs clarify that Items.Equip moves a stored stack into the backpack before selecting it.",
+          "area": "tools",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.20",
       "date": "2026-12-05",
       "title": "Server windows wrap and resize",
@@ -5407,119 +5518,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.21",
-      "status": "next",
-      "title": "Hosting, chest history and menu fixes",
-      "summary": "Fixes hosting stutter, chest Undo and Redo, graphics-setting freezes and profiles starting without mods, with better HDR menus and low-memory handling. Mod API 0.2.46, unchanged.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Smoother world hosting",
-          "text": "A short stutter about once a minute while hosting a world is gone.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Safer chest Undo and Redo",
-          "text": "Undo protects newly filled chests and restores mod item data. Refused Redo preserves loot, locks and timers; Undo warns about custom maximum durability changes.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Graphics settings, low memory and HDR menus",
-          "text": "Changing V-sync or graphics settings with mods on no longer freezes the picture. The overlay turns off when graphics memory runs out. Menus, HUD and world-face drawing use comfortable HDR brightness without changing SDR.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Repair after a loader conflict",
-          "text": "If Ultimate ASI Loader replaces Kiln's loader, Repair is offered on the Runtime page and from the Play message on desktop and Steam Deck. It restores Kiln while keeping Ultimate ASI Loader working, and explains blocked files instead of overwriting them.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Profiles and Steam Deck startup",
-          "text": "Play checks the chosen profile and explains a load failure instead of quietly starting without mods. The false no-dinput8-override warning under Proton is gone.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Character editor level cap",
-          "text": "The editor follows enabled data packs, including packs added since the last game start, instead of stopping at level 50.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Rented-server mod lists",
-          "text": "A missing optional mod folder no longer prevents reading the server's mods over FTP. A missing game folder or server program gives an explanation of what to check.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Late Flame Altar ownership",
-          "text": "Admin-placed altars keep their requested owner and founder when their base appears late, and failed owner writes retry when storage recovers.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Readable server windows and nested settings",
-          "text": "Long field and button labels wrap, checklist details stay aligned, and nested settings identify every tier in the launcher and Kilnwarden.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Steady Spawn list and creature picker",
-          "text": "Seen-near-player rows stay visible while the selected player moves, jumps or falls. The picker finds creatures whose ID was stored in the wrong field and explains missing template IDs, in the launcher and Kilnwarden.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Clearer reports and quieter effects",
-          "text": "Support reports distinguish incomplete logs, startup failures and reports blocked before reaching support. Unsupported effect attachments warn once per reason.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Current protected teleport readiness",
-          "text": "Availability follows hosted-world startup and later changes.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Crafting screens from farther away",
-          "text": "Mods can open a loaded survivor or station crafting screen without its normal interaction prompt being active.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Scale 1 survives restarts",
-          "text": "Props placed at absolute scale 1 retain it when their template has a different default size.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Knowledge shutdown and catch-up errors",
-          "text": "Knowledge changes no longer race world shutdown or remain queued; unavailable catch-ups no longer incorrectly say the player is out of game.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Larger mod requests",
-          "text": "Removes Kiln's old size limits on blueprints, water checks, entity searches, radial menus, UI data, loot policies, saved creative preferences and admin spawns, spawners, raids, teams and protected objects. The game's own limits still apply, and spawning stays paced.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Building material checks and native API docs",
-          "text": "Linked material checks report failed player-link reads. Native session docs explain world tick fault results. Player-storage docs clarify that Items.Equip moves a stored stack into the backpack before selecting it.",
-          "area": "tools",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
