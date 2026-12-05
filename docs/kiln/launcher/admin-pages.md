@@ -438,9 +438,11 @@ with a DOM bridge: KILN-ASK 5). Both are optional; the launcher gives neither, a
   variant id), `hasStrength` true where the form has Level, Health and Damage (a spawner, Summon now, a group line). The
   answer `{template, guid, level?, health?, damage?}` goes in through the picker's own `onChange` (the template name, or
   the GUID on the Spawn page; where the answer has only the other one, it is looked up in the server's creature
-  catalog) and, where `hasStrength`, the form's level, health and damage: a number sets it, `null` empties it (the
-  game's own value), an absent key leaves it. Kiln puts no ceiling on them (a value that is not a finite number is no
-  value); the form checks them when it is saved, as it checks typed ones. `null` (the browser closed) changes nothing; a
+  catalog). On the Spawn page, a non-GUID `guid` is also looked up as a template name (or by `template`); only a
+  template GUID is stored. If none can be found, the picker keeps its creature and says that the answer has no
+  template id. Where `hasStrength`, the answer sets the form's level, health and damage: a number sets it, `null`
+  empties it (the game's own value), an absent key leaves it. Kiln puts no ceiling on them (a value that is not a finite
+  number is no value); the form checks them when it is saved, as it checks typed ones. `null` (the browser closed) changes nothing; a
   rejection is an error toast. Pure part: `browseAnswer` (`unit/admin-host-seams.test.tsx`).
 - **`mapSpotItems(spot: AdminMapSpot) => AdminMapSpotItem[]`.** The host's entries for the Map page's menu of a spot
   (headed "This spot"), after the map's own entries for it and before its first line across; not in a marker's, a

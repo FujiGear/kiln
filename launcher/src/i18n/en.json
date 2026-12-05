@@ -945,6 +945,7 @@
         "placeholder": "Search creatures by name",
         "browse": "Browse",
         "browseTitle": "Browse all creatures and pick one",
+        "noTemplateId": "This creature has no template id. Try another creature or refresh the creature list.",
         "noCatalog": "This server doesn't list its creatures (an older Kiln.Admin, or your role can't read the catalog): type a template name or a variant id.",
         "level": "level {level}",
         "levels": "level {min}–{max}",

@@ -34,6 +34,7 @@ export interface CreatureRow {
   runtime?: boolean;
 }
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = ["enemy", "wildlife", "animal", "villager"];
 const kindLabel = (k: string | undefined) => tr(`admin.pick.creature.kind.${k && KINDS.includes(k) ? k : "misc"}`);
 
@@ -71,14 +72,17 @@ export interface CreatureStrength {
 /** What a host browser's answer (AdminHost.creatureBrowse) puts into a picker: the id it stores (`by`: the template
  *  name or variant id, or the GUID; where the answer has the other one only, looked up in `rows`; null: neither, and the
  *  creature stays), its row where the list has it, and the strength the answer sets where the form has one
- *  (`hasStrength`; else null). A value that is not a finite number or null is no value (left out): the only check
- *  here, the form checks the rest when it saves, as it checks a typed value. */
+ *  (`hasStrength`; else null). A GUID picker resolves a non-GUID answer through the catalog's template names; it
+ *  never stores a name as a GUID. Strength that is not a finite number or null is left out; the form checks the
+ *  rest when it saves, as it checks a typed value. */
 export function browseAnswer(a: AdminCreatureBrowseResult, by: "name" | "guid", rows: readonly CreatureRow[], hasStrength: boolean): { id: string | null; row?: CreatureRow; strength: CreatureStrength | null } {
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const key = (r: CreatureRow, k: "name" | "guid") => (r[k] ?? "").toLowerCase();
   const find = (k: "name" | "guid", v: string) => (v ? rows.find((r) => key(r, k) === v.toLowerCase()) : undefined);
   const template = text(a.template), guid = text(a.guid);
-  const id = by === "guid" ? guid || find("name", template)?.guid || null : template || find("guid", guid)?.name || null;
+  const id = by === "guid"
+    ? [guid, find("name", template)?.guid, find("name", guid)?.guid].find((g) => g && GUID.test(g)) ?? null
+    : template || find("guid", guid)?.name || null;
   let strength: CreatureStrength | null = null;
   if (hasStrength) {
     strength = {};
@@ -134,6 +138,7 @@ function BrowseButton({ browse, by, value, rows, onChange, onStrength, disabled 
       const p = now.current;
       const r = browseAnswer(a, p.by, p.rows, !!p.onStrength);
       if (r.id !== null) p.onChange(r.id, r.row);
+      else if (p.by === "guid") toastError({ message: t("admin.pick.creature.noTemplateId") });
       if (r.strength && Object.keys(r.strength).length) p.onStrength?.(r.strength);
     } catch (e) {
       toastError(e);
