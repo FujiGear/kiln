@@ -967,7 +967,13 @@ void source_player_impl(void* p) {
 }
 bool source_player(void* bases,uint32_t player,uint32_t* session) {
     SourcePlayerJob job{bases,player,0,false}; unsigned long fault=0;
-    if(!G.registered_ok || !guard(&source_player_impl,&job,&fault) || !job.ok)return false;
+    if(!G.registered_ok)return false;
+    if(!guard(&source_player_impl,&job,&fault)) {
+        if(g_api && g_api->feature(str("crafting.build_sources")))
+            lower("crafting.build_sources",KILN_CAP_REASON_FAULTED,"the linked-source player record could not be read");
+        return false;
+    }
+    if(!job.ok)return false;
     *session=job.session;return true;
 }
 

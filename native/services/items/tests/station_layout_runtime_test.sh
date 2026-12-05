@@ -8,6 +8,6 @@ mkdir -p "$out"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -include "$here/respec_sources_host.h" \
     -I"$here/../../content/tests/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    -ffunction-sections -fdata-sections "$here/station_layout_runtime_test.cpp" "$here/basestock_stub.cpp" "$here/received_tag_stub.cpp" -Wl,--gc-sections \
+    -ffunction-sections -fdata-sections -fno-builtin-memcpy "$here/station_layout_runtime_test.cpp" "$here/basestock_stub.cpp" "$here/received_tag_stub.cpp" -Wl,--gc-sections,--wrap=memcpy \
     -o "$out/station_layout_runtime_test"
 "$out/station_layout_runtime_test"

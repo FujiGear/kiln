@@ -10,15 +10,30 @@
 #include <set>
 #include <string>
 
+// Fault one synthetic native read, not a host SIGSEGV: the existing host guard models SEH with C++ exceptions.
+const void* fault_read = nullptr;
+extern "C" void* __real_memcpy(void*, const void*, size_t);
+extern "C" void* __wrap_memcpy(void* to, const void* from, size_t size) {
+    if (fault_read && from == fault_read) RaiseException(0xe1230001, 0, 0, nullptr);
+    return __real_memcpy(to, from, size);
+}
+
 namespace {
 int checks = 0, failed = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failed; std::printf("FAIL %d %s\n", __LINE__, #x); } } while (0)
 std::set<std::string> reported;
-KilnResult KILN_CALL layout_report(KilnOwner, KilnStr name, uint32_t state, uint32_t, KilnStr) {
-    if (state == KILN_CAP_UNAVAILABLE) reported.emplace(name.ptr, name.len);
+std::map<std::string, uint32_t> reasons;
+bool build_enabled = true;
+KilnResult KILN_CALL layout_report(KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) {
+    if (state == KILN_CAP_UNAVAILABLE) {
+        reported.emplace(name.ptr, name.len);
+        reasons[std::string(name.ptr, name.len)] = reason;
+    }
     return KILN_OK;
 }
-bool KILN_CALL layout_feature(KilnStr) { return true; }
+bool KILN_CALL layout_feature(KilnStr name) {
+    return std::string_view(name.ptr, name.len) != "crafting.build_sources" || build_enabled;
+}
 KilnCapsApi layout_caps = [] { KilnCapsApi c{}; c.header = {sizeof c, KILN_CAPS_VERSION}; c.report = &layout_report; return c; }();
 const void* KILN_CALL layout_service(KilnStr name, uint32_t) {
     return std::string_view(name.ptr, name.len) == KILN_CAPS_SERVICE ? &layout_caps : nullptr;
@@ -166,6 +181,21 @@ int main() {
     SourcePlayerJob player{system, 2, 0, false};
     source_player_impl(&player);
     CHECK(player.ok && player.session == 123 && player_may_access_impl(system, 2));
+    uint32_t session = 0;
+    reported.clear(); reasons.clear();
+    CHECK(source_player(system, 2, &session) && session == 123);
+    CHECK(!source_player(nullptr, 2, &session) && !source_player(system, 1, &session));
+    CHECK(reported.empty());  // no player record is not a native fault
+    fault_read = system + G.player_layout.infos;
+    session = 456;
+    CHECK(!source_player(system, 2, &session) && session == 456);
+    CHECK(reported == std::set<std::string>{"crafting.build_sources"});
+    CHECK(reasons["crafting.build_sources"] == KILN_CAP_REASON_FAULTED);
+    CHECK(G.fill_ok && G.control && G.craft_ok && E.tx_ok);  // unrelated readers remain usable
+    reported.clear(); reasons.clear(); build_enabled = false;
+    CHECK(!source_player(system, 2, &session) && reported.empty());  // no report for an absent build feature
+    fault_read = nullptr; build_enabled = true;
+    CHECK(source_player(system, 2, &session) && session == 123);
     G.player_layout.ok = false;
     CHECK(!player_may_access_impl(reinterpret_cast<void*>(1), 2) && G.fill_ok && G.control && E.tx_ok);
     G.player_layout.ok = true;
