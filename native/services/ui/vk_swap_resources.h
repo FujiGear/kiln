@@ -19,7 +19,8 @@ template<class Swap> void clear_resources(Swap& s) {
 
 // False means the caller must retain ownership until the game's device teardown, without querying or waiting.
 template<class Device, class Swap, class Registry>
-bool destroy_resources(Device& d, Swap& s, Registry& external, bool failed, bool device_teardown = false) {
+bool destroy_resources(Device& d, Swap& s, Registry& external, bool failed, bool device_teardown = false,
+                       void (*failed_wait)(VkResult) = nullptr) {
     // Creating an oldSwapchain replacement does NOT certify the old submissions are finished. After failure we
     // cannot wait, so even a swapchain destroy retains its overlay handles until valid game device teardown.
     if (s.submitted && failed && !device_teardown) return false;
@@ -27,8 +28,13 @@ bool destroy_resources(Device& d, Swap& s, Registry& external, bool failed, bool
     std::vector<VkFence> fences;
     for (auto f : s.fences)
         if (f) fences.push_back(f);
-    if (s.submitted && !failed) external.wait_fences(d.device, fences, d.fn.vkWaitForFences);
-    else for (auto f : fences) external.fence_waited(f);
+    if (s.submitted && !failed && !device_teardown) {
+        const VkResult result = external.wait_fences(d.device, fences, d.fn.vkWaitForFences);
+        if (result < 0) {
+            if (failed_wait) failed_wait(result);
+            return false;
+        }
+    } else for (auto f : fences) external.fence_waited(f);
     for (auto f : s.framebuffers) if (f) d.fn.vkDestroyFramebuffer(d.device, f, nullptr);
     for (auto v : s.views) if (v) d.fn.vkDestroyImageView(d.device, v, nullptr);
     for (auto f : fences) d.fn.vkDestroyFence(d.device, f, nullptr);

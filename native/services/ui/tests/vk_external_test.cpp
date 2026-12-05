@@ -307,6 +307,9 @@ VkResult VKAPI_CALL timeout_then_signal(VkDevice, uint32_t count, const VkFence*
     return VK_SUCCESS;
 }
 VkResult VKAPI_CALL wait_lost(VkDevice, uint32_t, const VkFence*, VkBool32, uint64_t) { return VK_ERROR_DEVICE_LOST; }
+VkResult VKAPI_CALL oom_then_signal(VkDevice, uint32_t, const VkFence*, VkBool32, uint64_t) {
+    return ++wait_calls == 1 ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_SUCCESS;
+}
 VkResult VKAPI_CALL fail_then_idle(VkDevice) { return ++wait_calls == 1 ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_SUCCESS; }
 VkResult VKAPI_CALL idle_lost(VkDevice) { ++wait_calls; return VK_ERROR_DEVICE_LOST; }
 }
@@ -333,11 +336,20 @@ static void swapchain_wait_completion() {
     r.collect(ops);
     CHECK(r.gone(lost) && ops.views.empty() && ops.sets.empty());
     fake::wait_calls = 0;
-    r.wait_device(ops.dev, &fake::fail_then_idle);
-    CHECK(fake::wait_calls == 2);  // a failed idle wait cannot certify the unknown/faulted flights either
+    CHECK(r.wait_device(ops.dev, &fake::fail_then_idle) == VK_ERROR_OUT_OF_HOST_MEMORY);
+    CHECK(fake::wait_calls == 1);  // an allocation error must return to the failure boundary, never retry the device
     fake::wait_calls = 0;
     r.wait_device(ops.dev, &fake::idle_lost);
     CHECK(fake::wait_calls == 1);
+    const auto pending = r.add(desc(0xC));
+    const auto pending_serial = frame(r, ops, {pending}, 0x4FC);
+    fake::wait_calls = 0;
+    CHECK(r.wait_fences(ops.dev, {handle<VkFence>(0x4FC)}, &fake::oom_then_signal) == VK_ERROR_OUT_OF_HOST_MEMORY);
+    r.stop_polling();
+    CHECK(fake::wait_calls == 1 && !r.done(pending_serial)); // failed wait cannot complete or retry a submitted frame
+    r.forget_device(&ops, ops.dev, "game device teardown");
+    r.release(pending);
+    CHECK(r.gone(pending) && ops.views.empty() && ops.sets.empty());
 }
 
 int main() {

@@ -329,8 +329,12 @@ void swap_teardown() {
     } d;
     struct Completion {
         int waits = 0, completed = 0;
-        void wait_fences(VkDevice, const std::vector<VkFence>& fences, PFN_vkWaitForFences) {
-            ++waits; completed += static_cast<int>(fences.size()); upload_in_flight = false;
+        VkResult result = VK_SUCCESS;
+        VkResult wait_fences(VkDevice, const std::vector<VkFence>& fences, PFN_vkWaitForFences) {
+            ++waits;
+            if (result < 0) return result;
+            completed += static_cast<int>(fences.size()); upload_in_flight = false;
+            return result;
         }
         void fence_waited(VkFence) { ++completed; }
     } external;
@@ -360,6 +364,22 @@ void swap_teardown() {
     s = make_swap(); upload_in_flight = true;
     check(kui::vkswap::destroy_resources(d, s, external, false) && live.empty() && external.waits == 1,
           "normal submitted teardown still waits before freeing");
+    s = make_swap(); upload_in_flight = true; failed = false;
+    const size_t submitted_handles = live.size();
+    external.result = VK_ERROR_OUT_OF_HOST_MEMORY;
+    check(!kui::vkswap::destroy_resources(d, s, external, false, false, +[](VkResult r) {
+        check(r == VK_ERROR_OUT_OF_HOST_MEMORY, "teardown forwards the wait error to the overlay"); failed = true;
+    }), "failed teardown wait retains submitted resources");
+    check(failed && live.size() == submitted_handles && external.waits == 2,
+          "failed wait latches drawing off, with no freeing or second device call");
+    std::vector<Swap> retired;
+    retired.push_back(std::move(s)); kui::vkswap::clear_resources(s);
+    check(!s.submitted && !s.pass && s.commands.empty(), "retirement transfers handle ownership out of the live swapchain");
+    kui::vkswap::destroy_resources(d, s, external, true);
+    upload_in_flight = false;
+    kui::vkswap::destroy_resources(d, retired.front(), external, true, true);
+    check(live.empty() && external.waits == 2, "retired resources are freed once at game teardown, without another wait");
+    failed = false;
 }
 void external_failure() {
     struct Ops final : kui::vkext::Ops {

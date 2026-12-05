@@ -426,7 +426,9 @@ PFN_vkVoidFunction imgui_loader(const char* name, void*) {
 }
 
 void destroy_swap_resources(Device& d, Swap& s, bool device_teardown = false) {
-    if (!vkswap::destroy_resources(d, s, g_ext, g_failed.load(std::memory_order_acquire), device_teardown)) {
+    if (!vkswap::destroy_resources(d, s, g_ext, g_failed.load(std::memory_order_acquire), device_teardown, +[](VkResult r) {
+            fail(KILN_LOG_ERROR, "its Vulkan teardown wait failed", "vkWaitForFences of the overlay's swapchain returned %d (%s); submitted resources are retained until device teardown", static_cast<int>(r), vk_name(r));
+        })) {
         g_retired_swaps.push_back(std::move(s));
         vkswap::clear_resources(s); // moved handles have exactly one owner; keep the old swapchain's metadata
     }
@@ -469,9 +471,12 @@ bool ensure_pool(Device& d, uint32_t family) {
     if (d.pool && d.pool_family == family) return true;
     if (d.pool) {
         // a different queue family than before: rebuild everything that uses the pool
-        g_ext.wait_device(d.device, d.fn.vkDeviceWaitIdle);
-        for (auto& [k, s] : g_swaps)
+        if (const VkResult r = g_ext.wait_device(d.device, d.fn.vkDeviceWaitIdle); r < 0)
+            return fail(KILN_LOG_ERROR, "its Vulkan queue-family wait failed", "vkDeviceWaitIdle before changing overlay queue family returned %d (%s)", static_cast<int>(r), vk_name(r));
+        for (auto& [k, s] : g_swaps) {
             if (s.device == d.device) destroy_swap_resources(d, s);
+            if (g_failed.load(std::memory_order_acquire)) return false;
+        }
         d.fn.vkDestroyCommandPool(d.device, d.pool, nullptr);
         d.pool = VK_NULL_HANDLE;
     }
@@ -692,7 +697,8 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     g_drawing.store(true, std::memory_order_relaxed);
     if (g_dev && g_dev != &d && g_dev->imgui_vk) {
         // the game draws with another device now: move ImGui's backend over (the external images made on the old one go)
-        g_ext.wait_device(g_dev->device, g_dev->fn.vkDeviceWaitIdle);
+        if (const VkResult r = g_ext.wait_device(g_dev->device, g_dev->fn.vkDeviceWaitIdle); r < 0)
+            return fail(KILN_LOG_ERROR, "its Vulkan device-change wait failed", "vkDeviceWaitIdle before changing the overlay's device returned %d (%s)", static_cast<int>(r), vk_name(r));
         DeviceOps old(*g_dev);
         g_ext.forget_device(&old, g_dev->device, "the game draws with another Vulkan device now");
         ImGui_ImplVulkan_Shutdown();
@@ -767,7 +773,9 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     // fragment shader by a barrier and the present semaphores' wait at the fragment stage (r167c section 3)
     const bool external = g_ext.sampled();
     VkFence fence = s->fences[index];
-    if (!fence || d.fn.vkWaitForFences(d.device, 1, &fence, VK_TRUE, 1000000000ull) != VK_SUCCESS) {
+    if (!fence) return fail(KILN_LOG_ERROR, "its Vulkan fence is missing", "the overlay has no fence for its next frame");
+    if (const VkResult r = d.fn.vkWaitForFences(d.device, 1, &fence, VK_TRUE, 1000000000ull); r != VK_SUCCESS) {
+        if (r < 0) return fail(KILN_LOG_ERROR, "its Vulkan frame wait failed", "vkWaitForFences before the overlay's next frame returned %d (%s)", static_cast<int>(r), vk_name(r));
         set_error("overlay fence timeout");
         return false;
     }
@@ -1142,7 +1150,10 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
         if (dit != g_devices.end()) {
             Device& d = *dit->second;
             if (device_fns_ok(d)) {
-                if (!g_failed.load(std::memory_order_acquire)) g_ext.wait_device(dev, d.fn.vkDeviceWaitIdle);
+                if (!g_failed.load(std::memory_order_acquire)) {
+                    if (const VkResult r = g_ext.wait_device(dev, d.fn.vkDeviceWaitIdle); r < 0)
+                        fail(KILN_LOG_ERROR, "its Vulkan device teardown wait failed", "vkDeviceWaitIdle at game device teardown returned %d (%s)", static_cast<int>(r), vk_name(r));
+                }
                 {
                     DeviceOps ops(d);  // before ImGui's backend leaves it: the sets go back to its pool
                     g_ext.forget_device(&ops, dev, "the overlay's Vulkan device went away");
