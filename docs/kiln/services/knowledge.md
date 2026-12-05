@@ -158,7 +158,8 @@ foreach (var q in Journal.States(player.Entity)) if (q.Started) Log.Info(q.ToStr
 Changes return `Task<KnowledgeResult>` (`Ok`, `Status`, `Before`, `After`, `Changed`, `Steps`, `Reason`, `Request`):
 applied in the next server-world step inside the game's knowledge update, completed on the tick thread right after
 (~40-80 ms; while the world loads, at its first knowledge update). Game reasons (player left, already set: `Changed` false) come back in the result; unknown ids, missing
-flags, query names and bad arguments throw.
+flags, query names and bad arguments throw. Requests still queued when the world stops complete with an unavailable
+result; new submissions after the stop are refused as unavailable rather than left waiting in the queue.
 
 ### Which NPC runs which workshop
 Already readable (confirmed for the GreeneyeDS ports in 0.2.0-dev.32.12; nothing new was needed). `KnowledgeNpc.Workshop` is
@@ -447,6 +448,10 @@ foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
 | `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. A quest's entry id among them also withholds that quest's reward (below). The ids end when the player leaves, the world stops or this mod unloads. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here (never for an empty list); (`quests.quest_reward_guard`) when an id is a quest's entry id and quest rewards cannot be withheld on this build. `NotSupportedException` (not the capability) when the player is not in game. Not ready yet (quest rewards cannot be withheld here and the journal is not read yet) stays the `quests.quest_reward_guard` exception of 0.2.0-dev.32.13, its message saying "not ready yet": `TryWithholdExperience` tells it apart |
 | `scope.TryWithholdExperience(ids)` | tick, a player scope | since 0.2.0-dev.32.14: `WithholdExperience` with a `KnowledgeGuardResult {Player, Outcome, Reason, Ok}` instead of those exceptions: `Held`, `NotReady` (a wait: try again once `ShareStatus.GuardReady`), `PlayerNotInGame`, `Unavailable` (`quests.experience_guard` off), `QuestRewardsUnavailable`. Nothing changes on a refusal. Against a kiln.knowledge before 0.2.0-dev.32.14 not ready cannot be told apart and comes back as `QuestRewardsUnavailable` with a reason that says so. `InvalidOperationException` for the world scope or off the tick thread |
 | `Knowledge.WhenGuardReady(timeout?)` | any | since 0.2.0-dev.32.14: completes with `ShareStatus` once `GuardReady`, or the guard does not work (`ExperienceGuard` false; null without kiln.knowledge 0.2.0-dev.32.13), or after the timeout (default 10 minutes; `TimeSpan.Zero`: now) with the status of then. Checked each service tick; completes on the tick thread (at once when settled) |
+
+A catch-up start refused as unavailable throws `NotSupportedException`: the player's knowledge may not be loaded, or
+catch-ups may have become unavailable (including their owner-liveness check). The message covers both because the native
+result does not distinguish them; `Knowledge.ShareStatus` gives the current service status.
 
 **How a catch-up runs.** It waits for the world's first knowledge update and for the player's character record (it
 arrives ~3.5 s after a join and is written straight into the map, which would undo grants made before it; up to 600

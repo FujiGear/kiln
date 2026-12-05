@@ -427,7 +427,7 @@ public static unsafe partial class Knowledge
     /// <exception cref="ArgumentException">An empty or too long list, a bad option.</exception>
     /// <exception cref="KilnUnavailableException">Catch-ups (or SuppressExperience) do not work on this build (capability
     /// <c>quests.catch_up</c>, <c>quests.grant_no_xp</c>).</exception>
-    /// <exception cref="NotSupportedException">The player is not in game.</exception>
+    /// <exception cref="NotSupportedException">The player's knowledge is not loaded, or catch-ups became unavailable.</exception>
     /// <exception cref="InvalidOperationException">64 catch-ups are running.</exception>
     [RequiresCapability("quests.catch_up")]
     public static KnowledgeCatchUp CatchUp(EntityId player, IReadOnlyList<KnowledgeValue> values, KnowledgeCatchUpOptions? options = null)
@@ -459,7 +459,7 @@ public static unsafe partial class Knowledge
             rc = s->CatchUpStart(Services.CallerOwner, &req, &id);
         }
         if (rc == KnowledgeNative.BufferTooSmall) throw new InvalidOperationException("Knowledge.CatchUp: 64 catch-ups are running; wait for one to end");
-        if (rc == KnowledgeNative.Unavailable) throw new NotSupportedException($"Knowledge.CatchUp: player {player} is not in game (their knowledge is not loaded)");
+        if (rc == KnowledgeNative.Unavailable) throw new NotSupportedException($"Knowledge.CatchUp: player {player}'s knowledge is not loaded, or catch-ups are unavailable (see Knowledge.ShareStatus)");
         KnowledgeNative.Check(rc, nameof(CatchUp));
         var handle = new KnowledgeCatchUp(id, player, entries.Length);
         lock (CatchUpLock)

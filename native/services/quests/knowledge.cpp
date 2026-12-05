@@ -2137,6 +2137,9 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnKnowledgeRequest* req, 
         (req->flags & ~static_cast<uint32_t>(KILN_KNOW_REQ_UNCHECKED | KILN_KNOW_REQ_NO_EXPERIENCE)) != 0 ||
         ((req->flags & KILN_KNOW_REQ_NO_EXPERIENCE) && req->op != KILN_KNOW_OP_GRANT))
         return KILN_ERR_INVALID_ARGUMENT;
+    // Admission and enqueue share the stop/drain lock: world_reset cannot return (freeing game memory) mid-read,
+    // or drain the queue before this request enters it. Calls after stop see the cleared resource under this lock.
+    std::lock_guard lock(g_mu);
     if (!g_know_ok || !g_res_any) return KILN_ERR_UNAVAILABLE;
     if (req->op != KILN_KNOW_OP_GRANT && !g_changes_ok) return KILN_ERR_UNAVAILABLE;
     // without the in-step apply a grant goes through the game's queue, where its XP cannot be told apart
@@ -2160,11 +2163,8 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnKnowledgeRequest* req, 
     q.r = *req;
     q.submitted = g_step;
     q.type = type;
-    {
-        std::lock_guard lock(g_mu);
-        if (g_pending.size() >= 4096) return KILN_ERR_BUFFER_TOO_SMALL;
-        g_pending.push_back(q);
-    }
+    if (g_pending.size() >= 4096) return KILN_ERR_BUFFER_TOO_SMALL;
+    g_pending.push_back(q);
     c_submitted.fetch_add(1);
     if (out_request) *out_request = q.id;
     return KILN_OK;
