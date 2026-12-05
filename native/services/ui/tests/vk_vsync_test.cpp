@@ -122,7 +122,10 @@ void* GetProcAddress(HMODULE, const char*) { return nullptr; }
 uint64_t GetTickCount64() { return 1; }
 uint32_t GetDpiForWindow(HWND) { return 96; }
 uint64_t now_ms() { return 1; }
-void logf(int, const char*, ...) {}
+uint32_t swap_logs = 0;
+void logf(int, const char* fmt, ...) {
+    if (std::strstr(fmt, "ui: recreating swapchain") || std::strstr(fmt, "ui: swapchain %ux%u")) ++swap_logs;
+}
 const char* vk_name(VkResult) { return "fake result"; }
 struct Real {
 #define REAL(n, t) std::atomic<PFN_##t> n{nullptr};
@@ -522,7 +525,9 @@ void scenarios() {
         check(window_frames == 1 && mesh::draws == 1 && overlay_submits == 1 && cached_id != ImTextureID_Invalid,
               "a real mod window, uploaded cached image and production faces drew before recreation");
         wait_calls = 0; timeout_wait = pending;
+        const auto logs = swap_logs;
         auto replacement = recreate(d, old, !bypass);
+        if (!bypass) check(swap_logs == logs + 1, "one swapchain diagnostic per hooked recreate");
         if (bypass) hk_destroy_swapchain(d.device, old, nullptr);
         check(wait_calls <= 1, "recreate/destroy gives up after one bounded fence wait");
         if (pending) check(g_failed, "pending old overlay frame disables drawing instead of freezing recreation");

@@ -1380,7 +1380,9 @@ VkResult VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInf
         std::lock_guard<std::mutex> lk(g_mu);
         // oldSwapchain is retired by the create attempt, even if creation fails. Never draw into it again.
         if (auto it = g_swaps.find(ci->oldSwapchain); it != g_swaps.end()) it->second.drawable = false;
-        logf(KILN_LOG_INFO, "ui: recreating swapchain %p, present mode %d", reinterpret_cast<void*>(ci->oldSwapchain), static_cast<int>(ci->presentMode));
+        logf(KILN_LOG_INFO, "ui: recreating swapchain %p, %ux%u format %d colour space %d, present mode %d",
+             reinterpret_cast<void*>(ci->oldSwapchain), ci->imageExtent.width, ci->imageExtent.height,
+             static_cast<int>(ci->imageFormat), static_cast<int>(ci->imageColorSpace), static_cast<int>(ci->presentMode));
     }
     VkSwapchainCreateInfoKHR c = *ci;
     // Shared-present images need not be reacquired, and need a different layout and usage capabilities.
@@ -1435,9 +1437,10 @@ VkResult VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInf
     g_colorspace.store(static_cast<uint32_t>(s.color_space));
     // Windows' DPI for the window, at least the height's share of 1440 (Wine often reports 96 dpi on large screens)
     if (s.hwnd) g_dpi.store(dpi::scale_of(GetDpiForWindow(s.hwnd), static_cast<float>(s.extent.height)));
-    logf(KILN_LOG_INFO, "ui: swapchain %ux%u format %d colour space %d, %u+ images, window %p%s", s.extent.width,
-         s.extent.height, static_cast<int>(s.format), static_cast<int>(s.color_space), s.min_images,
-         reinterpret_cast<void*>(s.hwnd), drawable ? "" : " (no colour-attachment usage: overlay off)");
+    if (!ci->oldSwapchain)
+        logf(KILN_LOG_INFO, "ui: swapchain %ux%u format %d colour space %d, %u+ images, window %p%s", s.extent.width,
+             s.extent.height, static_cast<int>(s.format), static_cast<int>(s.color_space), s.min_images,
+             reinterpret_cast<void*>(s.hwnd), drawable ? "" : " (overlay off)");
     return r;
 }
 
