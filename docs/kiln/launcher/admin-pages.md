@@ -34,6 +34,11 @@ default export also works on its own route (`withAdmin` adds a provider from `us
 | `saves` | save status, save now, Kiln backups (name rules), restore staged for the next start (typed `restore`), cancel, restart | save_status, save_now, backup_list, backup_create, backup_restore, backup_cancel_restore |
 | `crashes` | Kiln's crash reports, newest first, the text with a filter; from the folder (`logs_crash_reports`) while the server is stopped | crash_reports |
 
+The Spawn page's **Seen near players** scan uses an 80 m radius and rounds its centre to the nearest 16 m grid
+point, so small live player movements do not create a new query. Its previous rows stay visible while a new scan
+loads, including when the player crosses a grid boundary. This applies to both the launcher and Kilnwarden through
+`@kiln/admin-ui`; spawning itself still uses the exact selected position.
+
 **Kilnwarden-only pages (0.2.0-dev.31.33).** These are in `@kiln/admin-ui` for Kilnwarden's panel and are listed
 nowhere in the Kiln Launcher (the host decides which pages it lists):
 
