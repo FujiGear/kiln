@@ -94,7 +94,7 @@ PY
 }
 
 launch_options() {  # read-only: explicitly selected lab Steam config, never the owner's Steam config
-  local f steam owner resolved
+  local f user steam owner resolved
   if [[ -z ${STEAM_ROOT:-} ]]; then
     echo "skipped (no lab STEAM_ROOT set)"
     return
@@ -105,7 +105,13 @@ launch_options() {  # read-only: explicitly selected lab Steam config, never the
     echo "skipped (STEAM_ROOT points to the owner's Steam config; use a lab root)"
     return
   fi
-  for f in "$steam"/userdata/*/config/localconfig.vdf; do
+  resolved=$(readlink -m "$steam/userdata")
+  if [[ $resolved != "$steam/"* || $resolved == "$owner" || $resolved == "$owner/"* ]]; then
+    echo "skipped (userdata points outside the lab Steam root)"
+    return
+  fi
+  for user in "$steam"/userdata/*; do
+    f=$user/config/localconfig.vdf
     resolved=$(readlink -m "$f")
     if [[ $resolved != "$steam/"* || $resolved == "$owner" || $resolved == "$owner/"* ]]; then
       echo "skipped (config points outside the lab Steam root)"

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Offline client status checks; all Steam paths belong to temporary fixtures."""
+import ctypes
 import os
 from pathlib import Path
 import subprocess
@@ -63,7 +64,18 @@ class Status(unittest.TestCase):
         alias = self.home / "lab/alias"
         alias.mkdir()
         (alias / "userdata").symlink_to(self.owner / "userdata", target_is_directory=True)
+        # Reject this alias before globbing account directories, not just before opening localconfig.vdf.
+        libc = ctypes.CDLL(None, use_errno=True)
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        self.assertGreaterEqual(fd, 0)
+        self.addCleanup(os.close, fd)
+        self.assertGreaterEqual(libc.inotify_add_watch(fd, os.fsencode(self.owner / "userdata"), 0x20), 0)  # IN_OPEN
         self.assertNotIn("OWNER_OPTIONS", self.status(alias))
+        try:
+            opened = os.read(fd, 4096)
+        except BlockingIOError:
+            opened = b""
+        self.assertEqual(opened, b"", "status opened the owner's userdata directory through a lab alias")
 
 
 if __name__ == "__main__":
