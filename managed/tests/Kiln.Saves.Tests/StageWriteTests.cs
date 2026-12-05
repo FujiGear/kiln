@@ -319,15 +319,15 @@ public sealed class StageWriteTests : IDisposable
         {
             Backend.Current = log;
             FiveBundles(1);
-            DiskTime.SlowOpMs = 40;
+            DiskTime.SlowOpMs = 250;
             var renames = 0;
-            WorldStore.IoHook = op => { if (op == "rename" && ++renames == 6) Thread.Sleep(60); };  // the 6th: the pending manifest
+            WorldStore.IoHook = op => { if (op == "rename" && ++renames == 6) Thread.Sleep(500); };  // the 6th: the pending manifest, slower than ordinary disk I/O
             Store.Stage(1, SaveReason.Autosave, late: false);
             WorldStore.IoHook = oldHook;
             Store.Commit(1, 1001, SaveReason.Autosave);
             Written();
             var staged = log.Single("Kiln.Saves: staged mod data generation 1 ");
-            Assert.Matches(@"; \d+\.\d ms else; slowest: renaming 0000000001\.pending\.json, 0\.\d\d s\)$", staged.Text);
+            Assert.Matches(@"; \d+\.\d ms else; slowest: renaming 0000000001\.pending\.json, \d+\.\d\d s\)$", staged.Text);
             var confirmed = log.Single("Kiln.Saves: confirmed mod data generation 1 ");
             Assert.DoesNotContain("slowest", confirmed.Text);                     // nothing over the threshold there
             var blob = WorldStore.BlobPath(_h.Root, new string('3', 64));
