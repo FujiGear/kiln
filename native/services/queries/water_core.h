@@ -22,7 +22,7 @@ inline bool water_coord(double v) { return std::isfinite(v) && std::fabs(v) < 21
 
 inline bool valid_water_request(const KilnQueryWaterRequest* r) {
     return r && r->size >= sizeof(KilnQueryWaterRequest) && r->reserved == 0 && water_coord(r->at.x) && water_coord(r->at.y) &&
-           water_coord(r->at.z) && std::isfinite(r->max_rise) && r->max_rise >= 0 && r->max_rise <= KILN_QUERY_WATER_MAX_RISE;
+           water_coord(r->at.z) && std::isfinite(r->max_rise) && r->max_rise >= 0 && water_coord(r->at.y + r->max_rise);
 }
 
 inline int64_t water_fixed(double metres) { return static_cast<int64_t>(std::llround(metres * 4294967296.0)); }
@@ -38,7 +38,7 @@ template <class Probe>
 WaterLevel water_level(double max_rise, Probe&& probe) {
     WaterLevel r;
     auto ask = [&](double rise) {
-        ++r.probes;
+        if (r.probes != UINT32_MAX) ++r.probes; // diagnostic wire count, not a limit on the search
         const int v = probe(rise);
         if (v < 0) r.fault = true;
         return v > 0;

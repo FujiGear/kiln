@@ -43,7 +43,9 @@ void requests() {
     CHECK(!kq::valid_water_request(&b));
     b = r, b.max_rise = -0.1;
     CHECK(!kq::valid_water_request(&b));
-    b = r, b.max_rise = KILN_QUERY_WATER_MAX_RISE + 0.01;
+    b = r, b.max_rise = 32;
+    CHECK(kq::valid_water_request(&b));
+    b = r, b.max_rise = 3e9;
     CHECK(!kq::valid_water_request(&b));
     b = r, b.max_rise = NAN;
     CHECK(!kq::valid_water_request(&b));

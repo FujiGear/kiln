@@ -1066,7 +1066,8 @@ static void test_water() {
     // the arguments are checked first, then the thread
     water(NAN, 1, KILN_ERR_INVALID_ARGUMENT);
     water(10, -1, KILN_ERR_INVALID_ARGUMENT);
-    water(10, KILN_QUERY_WATER_MAX_RISE + 1, KILN_ERR_INVALID_ARGUMENT);
+    water(10, 3e9, KILN_ERR_INVALID_ARGUMENT);  // the search must stay in the game's coordinate range
+    water(10, 32, KILN_OK);  // no Kiln-side rise limit (the world is not ready yet)
     water(2147483640.0, 16, KILN_ERR_INVALID_ARGUMENT);  // the top of the search is out of range
     service_tick = false;
     water(10, 1, KILN_ERR_WRONG_THREAD);
