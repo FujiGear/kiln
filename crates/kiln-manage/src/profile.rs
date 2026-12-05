@@ -2269,6 +2269,12 @@ mod sfi {
 
 /// The activation flow (contracts.md): refuse while running, path mode, copy, chain.ini [profile], profile.json.
 pub fn activate(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Result<Activation> {
+    let _quick = crate::quick::hold(dirs)?;
+    activate_locked(dirs, profile_id, install)
+}
+
+/// Adds and repairs already hold quick.lock. A refresh runs under its caller's quick or game cook lock.
+pub(crate) fn activate_locked(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Result<Activation> {
     let result = activate_inner(dirs, profile_id, install);
     let outcome = match &result {
         Ok(a) => format!("ok, generation={}", a.generation),
@@ -2427,7 +2433,7 @@ pub fn refresh_active(dirs: &DataDirs, install: &GameInstall) -> Result<Option<A
             placed.retained.extend(game_files.retained);
             // a copy placed only now (an older Kiln's file names the Library entry): the file must name the copy
             if !render_routed(dirs, &profile, install, mode, &sfi.route, false).is_ok_and(|fresh| same_file(&fresh, &file)) {
-                let mut a = activate(dirs, &profile.id, install)?;
+                let mut a = activate_locked(dirs, &profile.id, install)?;
                 // Restored files and other one-time notes belong to this operation, even when the second placement
                 // has nothing left to do. Retained copies remain the final activation's current-state report.
                 a.keep_notes(placed.kept_files, placed.warnings.into_iter().chain(placed.own_notes).collect());
@@ -2454,7 +2460,7 @@ pub fn refresh_active(dirs: &DataDirs, install: &GameInstall) -> Result<Option<A
         }
         return Ok(None);
     }
-    activate(dirs, &profile.id, install).map(Some)
+    activate_locked(dirs, &profile.id, install).map(Some)
 }
 
 /// Undoes what [`render`] does to a profile's list for an enabled EML package that needs ShroudForge's runtime

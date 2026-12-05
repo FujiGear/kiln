@@ -417,7 +417,7 @@ fn create_default(dirs: &DataDirs, install: &GameInstall) -> Result<Target> {
     // what loaded before (the legacy layout loads every drop-in folder) keeps loading
     p.dropins = ModKind::ALL.into_iter().filter(|k| *k != ModKind::Xhl).collect();
     let p = profile::save(dirs, &p).map_err(undo)?;
-    let a = profile::activate(dirs, &p.id, install).map_err(undo)?;
+    let a = profile::activate_locked(dirs, &p.id, install).map_err(undo)?;
     Ok(Target { profile: p, created: true, activation: Some(a), resumed: false })
 }
 
@@ -582,7 +582,7 @@ fn running_error(dest: &Dest) -> Error {
 
 /// Makes the profile active again (the game's profile.json is gone). Failing, the caller falls back to the Library.
 fn resume(dirs: &DataDirs, install: &GameInstall, p: Profile) -> std::result::Result<Target, (Profile, Error)> {
-    match profile::activate(dirs, &p.id, install) {
+    match profile::activate_locked(dirs, &p.id, install) {
         Ok(a) => Ok(Target { profile: p, created: false, activation: Some(a), resumed: true }),
         Err(e) => Err((p, e)),
     }
@@ -632,7 +632,7 @@ pub fn resume_active(dirs: &DataDirs, install: &GameInstall) -> Result<Option<Ac
     kiln_in_game(install)?;
     let _lock = lock(dirs)?;
     match destination(dirs, install)? {
-        Dest::Resume(p) => profile::activate(dirs, &p.id, install).map(Some),
+        Dest::Resume(p) => profile::activate_locked(dirs, &p.id, install).map(Some),
         Dest::Active(_) => profile::refresh_active(dirs, install),
         _ => Ok(None),
     }

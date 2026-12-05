@@ -262,8 +262,6 @@ pub async fn profile_activate(app: AppHandle, profile_id: String, game_id: Strin
         let g = crate::state::game(&id)?;
         crate::state::refuse_running(&g)?;
         let d = dirs()?;
-        // not beside an add that writes the game's profile.json too (the watcher waits for this one: reapply_if_free)
-        let _quick = kiln_manage::quick::hold(&d)?;
         let a = profile::activate(&d, &profile_id, &g)?;
         crate::commands::app::launcher_log("profile", &format!("{} activated in {} (generation {})", a.profile_id, g.path.display(), a.generation));
         log_notes(&a);

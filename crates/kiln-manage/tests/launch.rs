@@ -28,6 +28,11 @@ fn play_waits_for_the_pending_profile_before_asking_steam() {
         exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
     };
     let p = profile::create(&dirs, "My mods", None).unwrap();
+    // Stage a real rendered profile; publish it only when the writer holding quick.lock finishes.
+    profile::activate(&dirs, &p.id, &inst).unwrap();
+    let published = game.join("kiln/profile.json");
+    let staged = root.join("pending.json");
+    std::fs::rename(&published, &staged).unwrap();
     let pending = quick::hold(&dirs).unwrap();
     let (enter, entered) = mpsc::channel();
     let (open, opened) = mpsc::channel();
@@ -44,7 +49,7 @@ fn play_waits_for_the_pending_profile_before_asking_steam() {
     });
     entered.recv().unwrap();
     let early = opened.recv_timeout(Duration::from_millis(200));
-    profile::activate(&dirs, &p.id, &inst).unwrap();
+    std::fs::rename(staged, published).unwrap();
     drop(pending);
     let result = play.join().unwrap();
     std::fs::remove_dir_all(&root).unwrap();
@@ -53,9 +58,9 @@ fn play_waits_for_the_pending_profile_before_asking_steam() {
     assert_eq!(opened.recv().unwrap(), Some(p.id));
 }
 
-/// A second window must not move profile.json to backups while Play is handing it to Steam.
+/// A pack activation or another window removing the profile cannot change it during handoff.
 #[test]
-fn deactivation_waits_for_the_steam_handoff() {
+fn profile_changes_wait_for_the_steam_handoff() {
     use kiln_manage::profile;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -69,25 +74,28 @@ fn deactivation_waits_for_the_steam_handoff() {
     let p = profile::create(&dirs, "My mods", None).unwrap();
     profile::activate(&dirs, &p.id, &inst).unwrap();
     let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: Some(p.id), skip_backup: true, unverified_build: None };
-    let (go, wait) = mpsc::channel();
-    let (began, entered) = mpsc::channel();
-    let (done, finished) = mpsc::channel();
-    std::thread::scope(|scope| {
-        let (dirs, inst) = (&dirs, &inst);
-        scope.spawn(move || {
-            wait.recv().unwrap();
-            began.send(()).unwrap();
-            profile::deactivate_report_as(dirs, inst, "profile_deactivate").unwrap();
-            done.send(()).unwrap();
+    for deactivate in [false, true] {
+        let (go, wait) = mpsc::channel();
+        let (began, entered) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let (dirs, inst) = (&dirs, &inst);
+            scope.spawn(move || {
+                wait.recv().unwrap();
+                began.send(()).unwrap();
+                if deactivate { profile::deactivate_report_as(dirs, inst, "profile_deactivate").unwrap(); }
+                else { profile::activate(dirs, "my-mods", inst).unwrap(); }
+                done.send(()).unwrap();
+            });
+            launch::play_with(dirs, inst, &req, Some(&[]), &|_| {
+                go.send(()).unwrap();
+                entered.recv().unwrap();
+                assert!(matches!(finished.recv_timeout(Duration::from_millis(200)), Err(mpsc::RecvTimeoutError::Timeout)),
+                    "profile change overtook the Steam handoff (deactivate={deactivate})");
+                Ok(())
+            }).unwrap();
         });
-        launch::play_with(dirs, inst, &req, Some(&[]), &|_| {
-            go.send(()).unwrap();
-            entered.recv().unwrap();
-            assert!(matches!(finished.recv_timeout(Duration::from_millis(200)), Err(mpsc::RecvTimeoutError::Timeout)),
-                "deactivation overtook the Steam handoff");
-            Ok(())
-        }).unwrap();
-    });
+    }
     assert!(profile::read_game_profile(&game).unwrap().is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
