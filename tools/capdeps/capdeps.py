@@ -830,7 +830,7 @@ def fix(root, source):
         for cite in sorted({c for e in d["capabilities"].values() for _, c in citations(e)}, key=cite_order):
             p, anc = parse_cite(cite), have.get(cite)
             src = source(p[0]) if p and anc else None
-            if src is None or p[1] < 1 or p[1] > p[2] or p[2] > len(src):
+            if src is None or p[1] < 1 or p[1] > p[2]:
                 continue
             r = place(src, p[1], p[2], *anc)
             if r[0] == "moved":
@@ -1068,7 +1068,7 @@ def anchor(root, source):
                     cite = m.group("cite")
                     p = parse_cite(cite)
                     now = source(p[0]) if p else None
-                    if cite not in have and now is not None and 1 <= p[1] <= p[2] <= len(now):
+                    if cite not in have and now is not None and 1 <= p[1] <= p[2]:
                         todo.append((no, cite) + p)
         blamed = hist.blame(rel) if todo else {}
         written = {(no, cite): hist.origin(no, cite, blamed) for no, cite, _, _, _ in todo}

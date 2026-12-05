@@ -455,6 +455,18 @@ class Anchors(Fixture):
         self.assertEqual(self.run_check(write_files=False), 0, self.out)
         self.assertEqual(self.warns(), [])
 
+    def test_fix_moves_a_citation_past_the_shortened_files_end(self):
+        self.move_items_cpp(19)
+        for entry in self.manifest.values():
+            entry["evidence"] = [f"{ITEMS_CITE}:21"]
+        self.anchors = {f"{ITEMS_CITE}:21": "void g()"}
+        self.write_manifest()
+        write(self.root, ITEMS_CITE, ITEMS_CPP)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(capdeps.fix(self.root, capdeps.source_cache(self.root)), 7)
+        self.assertEqual(self.run_check(write_files=False), 0, self.out)
+        self.assertEqual(self.warns(), [])
+
     def test_an_anchor_in_no_line_or_in_several_is_an_error(self):
         write(self.root, ITEMS_CITE, ITEMS_CPP.replace("void g()", "void h()"))
         self.assertError(f'its anchor "void g()" is in no line of {ITEMS_CITE}: the cited code changed')
@@ -614,6 +626,20 @@ class AnchorFromHistory(Fixture):
         self.assertEqual(anchored, 3)
         got = json.loads(open(os.path.join(self.root, capdeps.ANCHOR_DIR, "items.json"), encoding="utf-8").read())
         self.assertTrue(got["anchors"][f"{ITEMS_CITE}:7"].startswith("void g()"), got)
+        self.assertEqual(self.run_check(write_files=False), 0, self.out)
+        self.assertEqual(self.warns(), [])
+
+    def test_an_unanchored_citation_follows_code_after_the_file_shrinks(self):
+        write(self.root, ITEMS_CITE, "// pad\n" * 19 + ITEMS_CPP)
+        for entry in self.manifest.values():
+            entry["evidence"] = [f"{ITEMS_CITE}:21"]
+        self.write_manifest()
+        self.commit("a: g() on line 21")
+        write(self.root, ITEMS_CITE, ITEMS_CPP)
+        self.commit("b: remove padding before g()")
+        anchored, rewritten, left, spread = self.anchor()
+        self.assertEqual((anchored, rewritten, left, spread), (1, 7, [], []))
+        self.assertEqual(self.manifest_now()["items.read"]["evidence"], [f"{ITEMS_CITE}:2"])
         self.assertEqual(self.run_check(write_files=False), 0, self.out)
         self.assertEqual(self.warns(), [])
 
