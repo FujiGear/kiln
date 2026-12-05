@@ -5432,6 +5432,12 @@
           "kind": "fix"
         },
         {
+          "title": "Repair after a loader conflict",
+          "text": "If Ultimate ASI Loader replaces Kiln's loader, Repair is offered on the Runtime page and from the Play message on desktop and Steam Deck. It restores Kiln while keeping Ultimate ASI Loader working, and explains blocked files instead of overwriting them.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
           "title": "Profiles and Steam Deck startup",
           "text": "Play checks the chosen profile and explains a load failure instead of quietly starting without mods. The false no-dinput8-override warning under Proton is gone.",
           "area": "launcher",
@@ -5505,7 +5511,7 @@
         },
         {
           "title": "Building material checks and native API docs",
-          "text": "Linked material checks report failed player-link reads. Native session docs explain world tick fault results.",
+          "text": "Linked material checks report failed player-link reads. Native session docs explain world tick fault results. Player-storage docs clarify that Items.Equip moves a stored stack into the backpack before selecting it.",
           "area": "tools",
           "kind": "fix"
         }
