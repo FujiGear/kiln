@@ -33,6 +33,7 @@ test("the unverified-build question opens with Continue focused; every other sta
   // owner 2026-12-01 (0.2.0-dev.32.9): Enter continues with mods, as Yes does in the game's own question
   expect(continueIsDefault("unverified-build")).toBe(true);
   expect(continueIsDefault("sfi")).toBe(false);
+  expect(continueIsDefault("no-profile")).toBe(false);
   const focused = (html: string) => {
     const buttons = [...html.matchAll(/<button[^>]*>/g)].map((m) => m[0]);
     expect(buttons).toHaveLength(2);

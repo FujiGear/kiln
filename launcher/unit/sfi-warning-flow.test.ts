@@ -5,7 +5,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { LaunchRequest, LaunchResult, Preflight, StartWarning } from "../src/api/commands";
 import {
-  askStartWarnings, isCanceledStart, launchWithPreflight, mountStartWarningHost, preflightOf, useStartWarnings, type StartIo,
+  askStartWarnings, confirmProfileChoice, isCanceledStart, launchWithPreflight, mountStartWarningHost, preflightOf, useStartWarnings, type StartIo,
 } from "../src/shell/sfiWarnings";
 
 const REQ: LaunchRequest = { mode: "profile", profileId: null };
@@ -247,4 +247,38 @@ test("Continue on an unverified build travels with that start (prepare and confi
   io.gameBuild = async () => unverifiedBuild;
   await launchWithPreflight("a", { mode: "no-mods" }, asker([true]).ask, io, async () => true);
   expect(seen).toEqual(["play undefined", "confirm undefined", "play undefined", "confirm undefined", "play undefined", "confirm undefined"]);
+});
+
+
+test("Play and Confirm explain an unpublished profile in the player's language", async () => {
+  const { registerLocale, setLanguage, languagePref } = await import("../src/i18n");
+  const previous = languagePref();
+  registerLocale("de", (await import("../src/i18n/de.json")).default);
+  setLanguage("de");
+  const refusal = { code: "io", message: "profile.json: read-only", detail: { profileNotReady: true } };
+  try {
+    for (const confirm of [false, true]) {
+      const { io } = backend(confirm ? pf([skipped("missing")]) : null, [() => { throw refusal; }]);
+      if (!confirm) io.play = async () => { throw refusal; };
+      const e = await launchWithPreflight("a", REQ, asker([true]).ask, io).catch((x) => x);
+      expect(e.message).toContain("Das Spiel wurde nicht gestartet");
+      expect(e.message).toContain("profile.json: read-only");
+      expect(e.code).toBe("io");
+    }
+  } finally { setLanguage(previous); }
+});
+
+test("a profile-less Kiln start needs an explicit Continue, not a missing dialog host", async () => {
+  expect(isCanceledStart(await confirmProfileChoice(REQ, true).catch(e => e))).toBe(true);
+  const leave = mountStartWarningHost();
+  try {
+    const choice = confirmProfileChoice(REQ, true);
+    const ask = useStartWarnings.getState().asks[0]!;
+    expect(ask.kind).toBe("no-profile");
+    ask.answer(true);
+    await choice;
+    await confirmProfileChoice({ ...REQ, profileId: "my-mods" }, true);
+    await confirmProfileChoice(REQ, false);
+    expect(useStartWarnings.getState().asks).toEqual([]);
+  } finally { leave(); }
 });

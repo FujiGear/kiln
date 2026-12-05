@@ -104,12 +104,12 @@ export function SfiWarningHost() {
   if (!ask) return null;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
-  const title = t(unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
-  const continueLabel = t(unverified ? "gameStart.continue" : "sfBackend.startWarning.continue");
+  const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
+  const continueLabel = t(ask.kind === "sfi" ? "sfBackend.startWarning.continue" : "gameStart.continue");
   return (
     <Modal key={ask.id} open title={title} onClose={no} width={600}
       footer={<WarningButtons kind={ask.kind} continueLabel={continueLabel} answer={ask.answer} />}>
-      {unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
+      {ask.kind === "no-profile" ? <p>{t("play.say.noProfile")}</p> : unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
     </Modal>
   );
 }
@@ -122,12 +122,12 @@ export function DeckSfiWarningHost() {
   if (!ask) return null;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
-  const title = t(unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
-  const continueLabel = t(unverified ? "gameStart.continue" : "sfBackend.startWarning.continue");
+  const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
+  const continueLabel = t(ask.kind === "sfi" ? "sfBackend.startWarning.continue" : "gameStart.continue");
   return (
     <Dialog key={ask.id} name="sfi-warning" title={title} onClose={no} backLabel={t("common.cancel")} wide
       buttons={<DeckWarningButtons kind={ask.kind} continueLabel={continueLabel} answer={ask.answer} />}>
-      {unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
+      {ask.kind === "no-profile" ? <p>{t("play.say.noProfile")}</p> : unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
     </Dialog>
   );
 }

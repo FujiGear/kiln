@@ -27,7 +27,7 @@ import { blockedLine } from "./RuntimeFailure";
 import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
 import { t } from "../i18n";
 // the warning before Play
-import { isCanceledStart, launchWithPreflight } from "./sfiWarnings";
+import { confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
 
 // A shared monotonic clock: changing the system clock while a start is pending cannot restart its grace period.
 const epoch = Date.now(), tick = performance.now();
@@ -181,13 +181,14 @@ export function usePlayControl(): PlayControl {
     // done is said in a notice, and the game starts all the same.
     // the game travels with the request: TanStack gives a pending mutation the options of the latest render, so a
     // closure's game id may be another game's by the time the request ends (another one selected meanwhile)
-    mutationFn: async ({ gameId, req }: { gameId: string; req: api.LaunchRequest }) => {
+    mutationFn: async ({ gameId, req, installed }: { gameId: string; req: api.LaunchRequest; installed: boolean }) => {
       // the start is timed from here: its own steps (cook, profile, Steam), then what the game's Kiln says
       clearStop(gameId);
       qc.setQueryData(["launch_state", gameId], (old: api.BootState | undefined) => old ? { ...old, stoppedStart: null } : old);
       // (0.2.0-dev.31.13) another start of the game is pending (a page loaded again while Steam was asked): refused
       await api.launchBegin(gameId, req.mode).catch((e) => { if (isAlreadyStarting(e)) throw e; });
       void qc.invalidateQueries({ queryKey: ["launch_progress", gameId] });
+      await confirmProfileChoice(req, installed);
       if (await switchBackFirst(gameId, req)) invalidateGame(qc, gameId);
       await beforeStart(gameId, req);
       // the warning before Play: launch_play as the prepare, its dialog, the confirm of that token
@@ -273,7 +274,8 @@ export function usePlayControl(): PlayControl {
     play: (mode, profileId) => {
       // a dialog opened before an activation began (Vanilla once, the Deck's Play once) waits for it too (29.18)
       if (applying) { toast.info(activationBusy()); return; }
-      launch.mutate({ gameId: id, req: { mode, profileId: profileId ?? null } });
+      const expected = profileId ?? (mode === "profile" ? active.data?.profileId ?? s?.activeProfile ?? s?.otherFolderProfile?.id : null);
+      launch.mutate({ gameId: id, req: { mode, profileId: expected ?? null }, installed: !!s?.runtime.installed });
     },
   };
 }

@@ -4296,6 +4296,7 @@
       "throughSteam": "Через Steam.",
       "kilnInstalled": "Kiln {version} установлен",
       "switchBackDetail": "В этой игре был Kiln {from} из беты; релизный идёт вместе с этим лаунчером.",
+      "profileNotReady": "Игра не запущена. Проверьте профиль в настройках и попробуйте ещё раз. {reason}",
       "switchBackFailed": "Не удалось установить Kiln {to}: игра запустится с Kiln {from} из беты",
       "directly": "Запущено напрямую."
     },

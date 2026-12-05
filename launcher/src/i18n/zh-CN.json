@@ -4506,6 +4506,7 @@
       "throughSteam": "通过 Steam 启动。",
       "kilnInstalled": "已安装 Kiln {version}",
       "switchBackDetail": "游戏此前安装了测试版 Kiln {from}。此启动器配套的是正式版。",
+      "profileNotReady": "游戏未启动。请在设置中检查配置方案，然后重试。{reason}",
       "switchBackFailed": "未能安装 Kiln {to}，游戏将使用原有测试版 Kiln {from} 启动。",
       "directly": "已直接启动游戏。",
       "applyingProfile": "正在应用配置方案…",

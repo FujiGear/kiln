@@ -4059,6 +4059,7 @@
       "throughSteam": "Steam으로 실행.",
       "kilnInstalled": "Kiln {version} 설치됨",
       "switchBackDetail": "이 게임에는 베타의 Kiln {from}이 있었습니다. 이 런처에 맞는 릴리스 버전이 함께 설치됩니다.",
+      "profileNotReady": "게임을 시작하지 않았습니다. 설정에서 프로필을 확인한 후 다시 시도하세요. {reason}",
       "switchBackFailed": "Kiln {to}을(를) 설치할 수 없었습니다. 게임은 베타의 Kiln {from}(으)로 시작합니다",
       "directly": "직접 시작함."
     },

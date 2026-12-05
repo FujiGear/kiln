@@ -33,29 +33,41 @@ fn play_waits_for_the_pending_profile_before_asking_steam() {
     let published = game.join("kiln/profile.json");
     let staged = root.join("pending.json");
     std::fs::rename(&published, &staged).unwrap();
-    let pending = quick::hold(&dirs).unwrap();
-    let (enter, entered) = mpsc::channel();
-    let (open, opened) = mpsc::channel();
-    let (d, g) = (dirs.clone(), inst.clone());
-    let play = std::thread::spawn(move || {
-        enter.send(()).unwrap();
-        let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
-        launch::play_with(&d, &g, &req, Some(&[]), &|_| {
-            open.send(profile::read_game_profile(&g.path)?.map(|f| f.id)).unwrap();
-            // The start keeps the lock until the handoff, not just until refresh_active returns.
-            assert!(quick::try_hold(&d)?.is_none());
-            Ok(())
-        })
-    });
-    entered.recv().unwrap();
-    let early = opened.recv_timeout(Duration::from_millis(200));
-    std::fs::rename(staged, published).unwrap();
-    drop(pending);
-    let result = play.join().unwrap();
-    std::fs::remove_dir_all(&root).unwrap();
-    assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)), "Steam was asked before activation finished: {early:?}");
-    result.unwrap();
-    assert_eq!(opened.recv().unwrap(), Some(p.id));
+    for publish in [false, true] {
+        let pending = quick::hold(&dirs).unwrap();
+        let answer = game.join("kiln/unverified-start.json");
+        std::fs::write(&answer, b"other handoff").unwrap();
+        let (enter, entered) = mpsc::channel();
+        let (open, opened) = mpsc::channel();
+        let (d, g) = (dirs.clone(), inst.clone());
+        let play = std::thread::spawn(move || {
+            enter.send(()).unwrap();
+            let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
+            launch::play_with(&d, &g, &req, Some(&[]), &|_| {
+                open.send(profile::read_game_profile(&g.path)?.map(|f| f.id)).unwrap();
+                // The start keeps the lock until the handoff, not just until refresh_active returns.
+                assert!(quick::try_hold(&d)?.is_none());
+                Ok(())
+            })
+        });
+        entered.recv().unwrap();
+        let early = opened.recv_timeout(Duration::from_millis(200));
+        let answer_while_locked = std::fs::read(answer).ok();
+        if publish { std::fs::rename(&staged, &published).unwrap(); }
+        drop(pending);
+        let result = play.join().unwrap();
+        assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)), "Steam was asked before activation finished: {early:?}");
+        assert_eq!(answer_while_locked.as_deref(), Some(b"other handoff".as_slice()), "queued Play changed another start before taking the lock");
+        if publish {
+            result.unwrap();
+            assert_eq!(opened.recv().unwrap().as_ref(), Some(&p.id));
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(error.detail.unwrap()["profileNotReady"], true);
+            assert!(opened.try_recv().is_err() && launch::last_launch(&dirs, &inst).unwrap().is_none());
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A pack activation or another window removing the profile cannot change it during handoff.
@@ -115,6 +127,21 @@ fn a_profile_write_failure_refuses_play_instead_of_starting_without_mods() {
         exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
     };
     let mut p = profile::create(&dirs, "My mods", None).unwrap();
+    let selected = LaunchRequest { mode: LaunchMode::Profile, profile_id: Some(p.id.clone()), skip_backup: true, unverified_build: None };
+    let refuse = |req: &LaunchRequest| {
+        let e = launch::play_with(&dirs, &inst, req, Some(&[]), &|_| Ok(())).unwrap_err();
+        assert!(e.detail.as_ref().is_some_and(|d| d["profileNotReady"] == true), "{e:?}");
+        assert!(launch::last_launch(&dirs, &inst).unwrap().is_none());
+    };
+    // An unsuccessful first write leaves no profile.json. A different profile is no substitute either.
+    let obstacle = game.join("kiln/profile.json.tmp");
+    std::fs::create_dir(&obstacle).unwrap();
+    assert!(profile::activate(&dirs, &p.id, &inst).is_err());
+    refuse(&selected);
+    std::fs::remove_dir(obstacle).unwrap();
+    let other = profile::create(&dirs, "Other", None).unwrap();
+    profile::activate(&dirs, &other.id, &inst).unwrap();
+    refuse(&selected);
     profile::activate(&dirs, &p.id, &inst).unwrap();
     p.name = "Changed mods".into();
     profile::save(&dirs, &p).unwrap();
@@ -122,6 +149,7 @@ fn a_profile_write_failure_refuses_play_instead_of_starting_without_mods() {
     let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     let e = launch::play_with(&dirs, &inst, &req, Some(&[]), &|_| panic!("Steam must not be asked after a failed write")).unwrap_err();
     assert!(e.message.contains("cannot be applied"), "{e}");
+    assert_eq!(e.detail.unwrap()["profileNotReady"], true);
     assert_eq!(profile::read_game_profile(&game).unwrap().unwrap().name.as_deref(), Some("My mods"));
     assert!(launch::last_launch(&dirs, &inst).unwrap().is_none());
     std::fs::remove_dir_all(&root).unwrap();
