@@ -35,8 +35,21 @@ class Status(unittest.TestCase):
         env.pop("KILN_CLIENT_BACKUPS", None)
         if steam is not None:
             env["STEAM_ROOT"] = str(steam)
-        r = subprocess.run(["bash", str(SCRIPT), "status", "--dir", str(self.client)],
-                           env=env, capture_output=True, text=True)
+        libc = ctypes.CDLL(None, use_errno=True)
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        self.assertGreaterEqual(fd, 0)
+        try:
+            for path in (self.owner, *self.owner.rglob("*")):
+                self.assertGreaterEqual(libc.inotify_add_watch(fd, os.fsencode(path), 0x21), 0)  # IN_ACCESS | IN_OPEN
+            r = subprocess.run(["bash", str(SCRIPT), "status", "--dir", str(self.client)],
+                               env=env, capture_output=True, text=True)
+            try:
+                opened = os.read(fd, 4096)
+            except BlockingIOError:
+                opened = b""
+            self.assertEqual(opened, b"", "status accessed the owner's Steam fixture")
+        finally:
+            os.close(fd)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
@@ -64,18 +77,38 @@ class Status(unittest.TestCase):
         alias = self.home / "lab/alias"
         alias.mkdir()
         (alias / "userdata").symlink_to(self.owner / "userdata", target_is_directory=True)
-        # Reject this alias before globbing account directories, not just before opening localconfig.vdf.
-        libc = ctypes.CDLL(None, use_errno=True)
-        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
-        self.assertGreaterEqual(fd, 0)
-        self.addCleanup(os.close, fd)
-        self.assertGreaterEqual(libc.inotify_add_watch(fd, os.fsencode(self.owner / "userdata"), 0x20), 0)  # IN_OPEN
+        # The status helper also checks that no directory was opened through the alias.
         self.assertNotIn("OWNER_OPTIONS", self.status(alias))
-        try:
-            opened = os.read(fd, 4096)
-        except BlockingIOError:
-            opened = b""
-        self.assertEqual(opened, b"", "status opened the owner's userdata directory through a lab alias")
+
+    def test_empty_steam_root_skips_launch_options(self):
+        text = self.status("")
+        self.assertNotIn("OWNER_OPTIONS", text)
+        self.assertIn("skipped", text)
+
+    def test_relative_owner_root_is_not_read(self):
+        self.assertNotIn("OWNER_OPTIONS", self.status(os.path.relpath(self.owner)))
+
+    def test_relative_lab_root_reads_only_the_lab(self):
+        text = self.status(os.path.relpath(self.lab))
+        self.assertIn("LAB_OPTIONS", text)
+        self.assertNotIn("OWNER_OPTIONS", text)
+
+    def test_account_config_and_file_aliases_to_owner_are_not_read(self):
+        for suffix in ("userdata/123", "userdata/123/config", "userdata/123/config/localconfig.vdf"):
+            with self.subTest(suffix=suffix):
+                alias = self.home / "lab" / ("alias-" + suffix.replace("/", "-"))
+                target = alias / suffix
+                target.parent.mkdir(parents=True)
+                target.symlink_to(self.owner / suffix)
+                self.assertNotIn("OWNER_OPTIONS", self.status(alias))
+
+    def test_owner_descendant_and_alias_are_not_read(self):
+        root = self.owner / "nested"
+        self.config(root, "OWNER_OPTIONS_MUST_NOT_BE_READ")
+        self.assertNotIn("OWNER_OPTIONS", self.status(root))
+        alias = self.home / "nested-alias"
+        alias.symlink_to(root, target_is_directory=True)
+        self.assertNotIn("OWNER_OPTIONS", self.status(alias))
 
 
 if __name__ == "__main__":
