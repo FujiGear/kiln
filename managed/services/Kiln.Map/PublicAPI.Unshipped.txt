@@ -4,3 +4,4 @@ Kiln.MapGameMarkerDetail.DisplayName.get -> string!
 Kiln.MapGameMarkerDetail.Entity.get -> Kiln.EntityId
 Kiln.MapGameMarkerDetail.Marker.get -> Kiln.MapGameMarkerRow!
 static Kiln.MapGameMarkers.Details.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapGameMarkerDetail!>!
+static Kiln.Map.CursorPosition.get -> Kiln.WorldPosition?

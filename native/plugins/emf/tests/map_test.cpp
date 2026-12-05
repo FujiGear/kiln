@@ -122,6 +122,14 @@ static void test_cursor(const EmfApi& t) {
     map_present = true;
 }
 
+static KilnResult KILN_CALL current_cursor(double* x, double* z) { *x = 32; *z = 48; return KILN_OK; }
+static void test_current_cursor(const EmfApi& t) {
+    map_api.cursor = &current_cursor;
+    double x = 0, z = 0;
+    CHECK(t.map_cursor(&x, &z) && x == 32 && z == 48); // not the last frame's (24, 40)
+    map_api.cursor = nullptr;
+}
+
 static int clicks = 0;
 static EmfMapClick last_click{};
 static void click_cb(const EmfMapClick* c, void* user) {
@@ -330,6 +338,7 @@ int main() {
     EmfApi t{};
     fill_map(&t);
     test_cursor(t);
+    test_current_cursor(t);
     test_clicks(t);
     test_fog(t);
     test_fog_lifetime(t);

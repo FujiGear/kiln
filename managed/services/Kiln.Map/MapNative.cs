@@ -49,6 +49,14 @@ internal static unsafe class MapNative
         public delegate* unmanaged[Cdecl]<ulong, float*, uint, int> ZoomSteps;
         // Optional v3 tail, native map/markers bridge only; header size must cover it before it is read.
         public delegate* unmanaged[Cdecl]<uint, int> InvalidateMarkers;
+        public delegate* unmanaged[Cdecl]<double*, double*, int> Cursor;
+    }
+
+    internal static WorldPosition? ReadCursorFrom(Table* table)
+    {
+        if (table == null || table->Header.Size < 88 || table->Cursor == null) return null;
+        double x = 0, z = 0;
+        return table->Cursor(&x, &z) == Ok ? new WorldPosition(x, 0, z) : null;
     }
 
     // ---- v2 ----

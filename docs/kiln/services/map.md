@@ -631,3 +631,15 @@ existing measured entry/stride/type guards. The independent name-tag read uses `
 `map/entry.loca`. This lane reused the recorded static MapEntry evidence; real-executable/fptool qualification and
 client display are reserved for the merged pass. Host coverage: `game_rows_test`, `MapRowDetailsTests`, and EMF's
 `test_game_markers` / `test_types`.
+
+## Current pointer (native optional tail, 0.2.0-dev.32.22)
+
+`KilnMapApi.cursor(double* x, double* z)` (slot offset 80, table size at least 88) projects the current OS pointer in
+foreground game-window client pixels through the latest map rectangle, viewport and UI scale. It reads no game memory
+and installs no additional hooks: capability `map.view` gates the existing frame capture. Any thread. `KILN_OK` writes
+world metres; `NOT_FOUND` leaves outputs untouched for a closed or >120 ms-old frame, a changed session, no foreground
+pointer, or a point outside the world/known clip. Null outputs give `INVALID_ARGUMENT`; a server or unavailable map
+capture gives `UNAVAILABLE`. `view().cursor_*` remains the game's cursor **at the frame**, unchanged.
+
+C#: `Map.CursorPosition` is the thin nullable counterpart (mod API 0.2.47); height is zero, not a ground lookup.
+Host evidence: `ui_map_test.cpp` cursor cases, `MapCursorTests`, and EMF `map_test.cpp::test_current_cursor`.

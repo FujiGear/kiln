@@ -4251,7 +4251,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapReveal, x) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapReveal, z) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapReveal, radius) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapApi>() == 80);
+    assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapApi>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_map::KilnMapApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapApi, view) == 8);
@@ -4263,6 +4263,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapApi, fog_range) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapApi, zoom_steps) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapApi, invalidate_markers) == 72);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapApi, cursor) == 80);
     assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerSpec>() == 104);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkerSpec>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpec, size) == 0);

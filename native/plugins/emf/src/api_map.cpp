@@ -48,6 +48,11 @@ bool on_map(const KilnMapView& v, double x, double z) {
 bool api_map_cursor(double* x, double* z) {
     note_call("map_cursor");
     if (!x || !z) return false;
+    const auto* api = map_services::map();
+    if (api && api->header.size >= offsetof(KilnMapApi, cursor) + sizeof(api->cursor) && api->cursor) {
+        KilnClientState st{};
+        return current_client(&st) && api->cursor(x, z) == KILN_OK;
+    }
     KilnMapView v{};
     if (!map_view(&v) || !(v.flags & KILN_MAP_VIEW_CURSOR) || !on_map(v, v.cursor_x, v.cursor_z)) return false;
     *x = v.cursor_x;

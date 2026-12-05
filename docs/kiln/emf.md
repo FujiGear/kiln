@@ -2,7 +2,7 @@
 
 Kiln loads unmodified mods for **EMF** (Enshrouded Modding Framework, MIT; API versions through EMF 0.6.22 / v49)
 through the plugin `kiln/plugins/kiln-emf.dll`. It supplies an `EmfApi` v49 table built on Kiln's services:
-of 144 C slots, 96 are full, 31 partial, and 17 (functions EMF added between 0.6.3 and 0.6.19)
+of 144 C slots, 97 are full, 30 partial, and 17 (functions EMF added between 0.6.3 and 0.6.19)
 answer "not available on Kiln yet" ([what that means for a mod](#mods-built-for-emf-063-to-0622)). v41, v42, v45 and
 v48/v49 (EMF 0.6.10, 0.6.11, 0.6.14, 0.6.20 and 0.6.22) added no function. API coverage is not a guarantee for every mod
 pairing or player-facing feature. Every function and its evidence: [emf-parity.md](emf-parity.md). You keep your EMF
@@ -182,7 +182,7 @@ For the next release after 32.21, map clicks and cursor queries, fog sampling an
 use Kiln's native services. `marker_types` now lists the types observed in this world, not the entire icon catalog
 (and gives 0 on the dedicated server). Both enumerators use native v3 entity identity to omit entity-less rows,
 matching EMF's filter. Marker pictures, minimap drawing and graphical bars remain unavailable.
-Cursor and fog queries use snapshots; the exact differences and host-test evidence are in
+The cursor now reads the current OS pointer through the native map tail; fog uses a snapshot; the exact differences and host-test evidence are in
 [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068). This is not a client gameplay check.
 
 Not yet: character names, changing hits (`on_hit_before`, hit rules), map actions and ground lookup, canvases,

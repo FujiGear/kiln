@@ -345,6 +345,12 @@ typedef struct KilnMapApi {
      * Any thread. INVALID_ARGUMENT: request > 1. UNAVAILABLE: server, map.view or map.markers.refresh unavailable,
      * its UI hook still pending, or a guarded write faulted (the capability row and kiln.log say why). */
     KilnResult(KILN_CALL* invalidate_markers)(uint32_t request);
+    /* Optional tail (0.2.0-dev.32.22): current OS pointer projected through the last map frame.
+     * Any thread. No game memory is read. Requires map.view and a fresh (<=120 ms), open, session-matching
+     * view with pixel mapping, and the game window in front. Outside the world/known clip, closed/stale view,
+     * or no pointer/window: NOT_FOUND; server/map.view unavailable: UNAVAILABLE. Null outputs: INVALID_ARGUMENT.
+     * Outputs are untouched on failure. Check header.size before use. */
+    KilnResult(KILN_CALL* cursor)(double* x, double* z);
 } KilnMapApi;
 
 #ifdef __cplusplus
@@ -357,7 +363,7 @@ static_assert(offsetof(KilnMapView, map_x) == 40 && offsetof(KilnMapView, world_
               "KilnMapView v1 layout");
 static_assert(offsetof(KilnMapApi, view) == 8, "KilnMapApi v1 layout");
 static_assert(offsetof(KilnMapApi, state) == 16 && offsetof(KilnMapApi, request) == 24, "KilnMapApi v2 layout");
-static_assert(sizeof(KilnMapApi) == 80 && offsetof(KilnMapApi, invalidate_markers) == 72 &&
+static_assert(sizeof(KilnMapApi) == 88 && offsetof(KilnMapApi, cursor) == 80 && offsetof(KilnMapApi, invalidate_markers) == 72 &&
                   offsetof(KilnMapApi, fog) == 32 && offsetof(KilnMapApi, fog_read) == 40 &&
                   offsetof(KilnMapApi, fog_reveal) == 48 && offsetof(KilnMapApi, fog_range) == 56 &&
                   offsetof(KilnMapApi, zoom_steps) == 64,

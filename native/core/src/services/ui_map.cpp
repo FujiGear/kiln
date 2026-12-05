@@ -1241,6 +1241,36 @@ KilnResult KILN_CALL map_view(KilnMapView* out) {
 }
 
 
+KilnResult KILN_CALL map_cursor(double* x, double* z) {
+    if (!x || !z) return KILN_ERR_INVALID_ARGUMENT;
+    KilnMapView v{};
+    v.size = sizeof v;
+    const KilnResult rc = map_view(&v);
+    if (rc != KILN_OK) return rc;
+    ClientNow before{};
+    if (!(v.flags & KILN_MAP_VIEW_OPEN) || !(v.flags & KILN_MAP_VIEW_PIXELS) || !v.capture_ms || v.age_ms > 120 ||
+        !env().client || !env().client(&before) || before.session != v.session || !env().cursor_client)
+        return KILN_ERR_NOT_FOUND;
+    float px = 0, py = 0, cw = 0, ch = 0;
+    if (!env().cursor_client(&px, &py, &cw, &ch) || !std::isfinite(px) || !std::isfinite(py) ||
+        !std::isfinite(cw) || !std::isfinite(ch) || !(cw > 0) || !(ch > 0) || !(v.pixels_per_unit > 0) ||
+        !(v.map_width > 0) || !(v.map_height > 0)) return KILN_ERR_NOT_FOUND;
+    const double vw = v.viewport_width + 2.0 * v.viewport_x, vh = v.viewport_height + 2.0 * v.viewport_y;
+    if (!(vw > 0) || !(vh > 0)) return KILN_ERR_NOT_FOUND;
+    const double ux = (px * vw / cw - v.viewport_x) / v.pixels_per_unit;
+    const double uy = (py * vh / ch - v.viewport_y) / v.pixels_per_unit;
+    const double wx = (ux - v.map_x) / v.map_width * v.world_width;
+    const double wz = (1.0 - (uy - v.map_y) / v.map_height) * v.world_depth;
+    if (!std::isfinite(wx) || !std::isfinite(wz) || wx < 0 || wz < 0 || wx > v.world_width || wz > v.world_depth ||
+        ((v.flags & KILN_MAP_VIEW_CLIP) && (ux < v.clip_x || uy < v.clip_y || ux > v.clip_x + v.clip_width ||
+                                         uy > v.clip_y + v.clip_height))) return KILN_ERR_NOT_FOUND;
+    ClientNow after{};
+    if (!env().client(&after) || after.session != before.session) return KILN_ERR_NOT_FOUND;
+    *x = wx;
+    *z = wz;
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL map_state(KilnMapState* out) {
     if (!out || out->size < sizeof(KilnMapState)) return KILN_ERR_INVALID_ARGUMENT;
     try {
@@ -1336,7 +1366,7 @@ KilnResult KILN_CALL map_request(KilnOwner owner, const KilnMapRequest* req, Kil
 
 const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view, &map_state, &map_request,
                                &map_fog, &map_fog_read, &map_fog_reveal, &map_fog_range, &map_zoom_steps,
-                               &map_invalidate_markers};
+                               &map_invalidate_markers, &map_cursor};
 
 }  // namespace
 
