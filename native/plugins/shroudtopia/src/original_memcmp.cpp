@@ -112,7 +112,7 @@ int __cdecl compare(const void* a, const void* b, size_t size) {
 
 size_t install(HMODULE module, const kiln::compat::OriginalCodeApi* rules) {
     try {
-        if (!module || !rules || rules->header.version < kiln::compat::kOriginalCodeVersion || !rules->read) return 0;
+        if (!module || !rules || rules->header.version < kshroud::kOriginalCodeNeeded || !rules->read) return 0;
         std::lock_guard lock(g_install);
         MODULEINFO info{};
         if (!K32GetModuleInformation(GetCurrentProcess(), module, &info, sizeof info)) return 0;

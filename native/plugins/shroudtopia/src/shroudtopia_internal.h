@@ -19,6 +19,9 @@ constexpr const char* kPluginId = "kiln-shroudtopia";
 constexpr const char* kPluginVersion = "1.0.0";
 // The Shroudtopia version mods see in ModContext::shroudtopia.version (the version every known mod targets).
 constexpr const char* kShroudtopiaVersion = "0.1.1";
+// kiln.internal.original-code (../../compat/original_code_service.h): v2 has everything this plugin uses (rule, used,
+// read); v3 only appended kiln-shroudforge's members, so this plugin asks for v2 and runs on either.
+constexpr uint32_t kOriginalCodeNeeded = 2;
 
 extern kcompat::Host H;
 namespace original { size_t install(HMODULE module, const kiln::compat::OriginalCodeApi* rules); }
