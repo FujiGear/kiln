@@ -246,12 +246,14 @@ public:
     // records `uint32 rva, uint32 size, original[size], installed[size]` (little-endian, rva from image.base), sorted,
     // not overlapping. Written to `out` only when `capacity` holds all of it; returns the bytes it takes. *generation:
     // changes() of this list. The records are copied under lock(), so a change a writer is making is finished first.
-    // Per byte, the records over it are unwound newest first as classify() does: installed is the newest record's
-    // byte, original the oldest's, and every older record's installed byte must be the newer one's original (else
-    // something wrote between them: the byte is left out). A byte under a record that is not a continuation or whose
-    // sizes differ is left out (classify() cannot explain it either), as is one whose net change is none, and one outside
-    // .text (a hook in an opened module). A run ends where the newest record changes, so one record's bytes are judged
-    // together and apart from a neighbour's.
+    // One listed change is one Kiln change, judged whole by ShroudForge (it reads it as the file's bytes only when all
+    // of it holds Kiln's bytes over the file's): records that overlap make one change together, neighbours that only
+    // touch stay apart. Per byte, the records over it are unwound newest first as classify() does: installed is the
+    // newest record's byte, original the oldest's, and every older record's installed byte must be the newer one's
+    // original. A byte Kiln's records leave as it was stays inside its change (original equal to installed), so ShroudForge
+    // never sees part of a Kiln jump next to file bytes. A change is left out whole when one of its bytes cannot be
+    // explained (something wrote between two records, or a record is no continuation or its sizes differ: classify()
+    // cannot explain it either) or lies outside .text (a hook in an opened module).
     size_t code_changes(const Image& image, uint8_t* out, size_t capacity, uint64_t* generation) {
         std::vector<Replacement> records;
         uint64_t seen = 0;
@@ -261,50 +263,54 @@ public:
             seen = changes_.load(std::memory_order_seq_cst);
         }
         if (generation) *generation = seen;
-        struct Byte {
-            uintptr_t at;
-            uint64_t top;  // the newest record's token
-            uint8_t original, installed;
+        // The changes: the records' spans, overlapping ones merged (a merged span has no gap).
+        struct Span {
+            uintptr_t begin, end;
         };
-        std::vector<uintptr_t> places;
+        std::vector<Span> spans;
         for (const Replacement& r : records)
-            for (size_t i = 0; i < r.installed.size(); ++i) places.push_back(r.address + i);
-        std::sort(places.begin(), places.end());
-        places.erase(std::unique(places.begin(), places.end()), places.end());
-        std::vector<Byte> bytes;
-        for (const uintptr_t at : places) {
-            if (!valid_range(image, at, 1) || at - image.base > std::numeric_limits<uint32_t>::max()) continue;
-            bool known = true, first = true;
-            Byte b{at, 0, 0, 0};
-            uint8_t value = 0;
-            for (auto it = records.rbegin(); it != records.rend() && known; ++it) {
-                if (at < it->address || at - it->address >= it->installed.size()) continue;
-                if (!it->continuation || it->original.size() != it->installed.size()) { known = false; break; }
-                const size_t offset = at - it->address;
-                if (first) {
-                    b.top = it->token, b.installed = it->installed[offset], value = b.installed, first = false;
-                } else if (value != it->installed[offset]) {
+            if (!r.installed.empty()) spans.push_back({r.address, r.address + r.installed.size()});
+        std::sort(spans.begin(), spans.end(), [](const Span& a, const Span& b) { return a.begin < b.begin; });
+        std::vector<Span> changes;
+        for (const Span& sp : spans) {
+            if (!changes.empty() && sp.begin < changes.back().end) changes.back().end = (std::max)(changes.back().end, sp.end);
+            else changes.push_back(sp);
+        }
+        std::vector<uint8_t> list, original, installed;
+        for (const Span& c : changes) {
+            original.clear();
+            installed.clear();
+            bool known = true;
+            for (uintptr_t at = c.begin; at < c.end && known; ++at) {
+                if (!valid_range(image, at, 1) || at - image.base > std::numeric_limits<uint32_t>::max()) {
                     known = false;
                     break;
                 }
-                value = it->original[offset];
+                bool first = true;
+                uint8_t top = 0, value = 0;
+                for (auto it = records.rbegin(); it != records.rend(); ++it) {
+                    if (at < it->address || at - it->address >= it->installed.size()) continue;
+                    if (!it->continuation || it->original.size() != it->installed.size()) { known = false; break; }
+                    const size_t offset = at - it->address;
+                    if (first) {
+                        top = value = it->installed[offset], first = false;
+                    } else if (value != it->installed[offset]) {
+                        known = false;
+                        break;
+                    }
+                    value = it->original[offset];
+                }
+                if (first) known = false;  // not reached: a merged span has no gap
+                original.push_back(value);
+                installed.push_back(top);
             }
-            if (!known || first || value == b.installed) continue;
-            b.original = value;
-            bytes.push_back(b);
-        }
-        // Serialized: runs of neighbouring bytes under the same newest record.
-        std::vector<uint8_t> list;
-        for (size_t i = 0; i < bytes.size();) {
-            size_t j = i + 1;
-            while (j < bytes.size() && bytes[j].at == bytes[j - 1].at + 1 && bytes[j].top == bytes[i].top) ++j;
-            const auto rva = static_cast<uint32_t>(bytes[i].at - image.base);
-            const auto size = static_cast<uint32_t>(j - i);
+            if (!known) continue;
+            const auto rva = static_cast<uint32_t>(c.begin - image.base);
+            const auto size = static_cast<uint32_t>(c.end - c.begin);
             for (const uint32_t v : {rva, size})
                 for (int k = 0; k < 4; ++k) list.push_back(static_cast<uint8_t>(v >> (8 * k)));
-            for (size_t k = i; k < j; ++k) list.push_back(bytes[k].original);
-            for (size_t k = i; k < j; ++k) list.push_back(bytes[k].installed);
-            i = j;
+            list.insert(list.end(), original.begin(), original.end());
+            list.insert(list.end(), installed.begin(), installed.end());
         }
         if (out && list.size() <= capacity) std::copy(list.begin(), list.end(), out);
         return list.size();

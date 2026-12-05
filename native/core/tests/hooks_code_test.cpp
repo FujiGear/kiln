@@ -435,42 +435,56 @@ void code_changes_list() {
               std::all_of(small.begin(), small.end(), [](uint8_t v) { return v == 0xAB; }),
           "a buffer one byte short: the size it takes, nothing written");
 
-    // Layers: a patch over the detour's bytes unwinds to the file's byte; one over a byte something else changed in
-    // between, or under a record that is no continuation, is left out.
+    // Layers: a patch over the detour's bytes unwinds to the file's byte, and the two make one change (judged whole); one
+    // over a byte something else changed in between, or a record that is no continuation, leaves its whole change out.
     uint64_t upper;
     { auto guard = r.lock(); upper = r.add_locked(text + 9, {0x01}, {0x77}, true); live[25] = 0x77; }
     l = list_of(r);
-    check(l == std::vector<Listed>{{t0 + 8, 1, {0x90}, {0xE9}}, {t0 + 9, 1, {0x90}, {0x77}}, {t0 + 10, 3, {0x90, 0x90, 0x90}, {2, 3, 4}}},
-          "a patch over a detour's byte: the file's byte under it, as its own change (a run ends where the newest record "
-          "changes)", show(l));
+    check(l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 0x77, 2, 3, 4}}},
+          "a patch over a detour's byte: one change with the detour (the file's bytes under both, the bytes there now)",
+          show(l));
     { auto guard = r.lock(); r.remove_locked(upper); live[25] = 0x01; }
     uint64_t broken;
     { auto guard = r.lock(); broken = r.add_locked(text + 9, {0x55}, {0x66}, true); live[25] = 0x66; }
     l = list_of(r);
-    check(l == std::vector<Listed>{{t0 + 8, 1, {0x90}, {0xE9}}, {t0 + 10, 3, {0x90, 0x90, 0x90}, {2, 3, 4}}},
-          "a patch whose original is not the byte under it (something wrote between): that byte left out", show(l));
+    check(l.empty(), "a patch whose original is not the byte under it (something wrote between): the whole change left "
+          "out, the detour under it too (never part of a Kiln jump)", show(l));
     { auto guard = r.lock(); r.remove_locked(broken); live[25] = 0x01; }
     uint64_t odd;
     { auto guard = r.lock(); odd = r.add_locked(text + 40, {0x90, 0x90}, {0xCC, 0xCC}, false); }
     l = list_of(r);
-    check(l.size() == 1 && l[0].rva == t0 + 8, "a record that is no continuation: its bytes left out", show(l));
+    check(l.size() == 1 && l[0].rva == t0 + 8, "a record that is no continuation: its change left out", show(l));
+    { auto guard = r.lock(); r.remove_locked(odd); odd = r.add_locked(text + 11, {0x90, 0x90}, {0xCC, 0xCC}, false); }
+    l = list_of(r);
+    check(l.empty(), "...also when it overlaps a detour: the detour's change goes with it", show(l));
     { auto guard = r.lock(); r.remove_locked(odd); }
     uint64_t same;
     { auto guard = r.lock(); same = r.add_locked(text + 40, {0x90, 0x91, 0x90}, {0xCC, 0x91, 0xCC}, true); }
     l = list_of(r);
     check(l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}},
-                                   {t0 + 40, 1, {0x90}, {0xCC}}, {t0 + 42, 1, {0x90}, {0xCC}}},
-          "a byte a record leaves as it was: not listed (the record's run splits around it)", show(l));
-    { auto guard = r.lock(); r.remove_locked(same); }
-    // outside .text (a hook in an opened module, or the header before .text): left out, also for the part of a record
-    // that crosses its edge
+                                   {t0 + 40, 3, {0x90, 0x91, 0x90}, {0xCC, 0x91, 0xCC}}},
+          "a byte a record leaves as it was: inside its change, original equal to installed (the change stays whole)",
+          show(l));
+    // Kiln's records that only touch stay two changes; one undone back to the byte under it stays a change of its own
+    uint64_t next, back;
+    { auto guard = r.lock();
+      next = r.add_locked(text + 43, {0x90, 0x90}, {0xDD, 0xDE}, true);
+      back = r.add_locked(text + 43, {0xDD}, {0x90}, true); }
+    l = list_of(r);
+    check(l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}},
+                                   {t0 + 40, 3, {0x90, 0x91, 0x90}, {0xCC, 0x91, 0xCC}},
+                                   {t0 + 43, 2, {0x90, 0x90}, {0x90, 0xDE}}},
+          "neighbours that touch stay apart; a byte a newer record put back to the file's stays in its change", show(l));
+    { auto guard = r.lock(); r.remove_locked(back); r.remove_locked(next); r.remove_locked(same); }
+    // outside .text (a hook in an opened module, or the header before .text): left out, and a record that crosses its
+    // edge is left out whole
     uint64_t outside, edge;
     { auto guard = r.lock();
       outside = r.add_locked(base + 4, {0x90}, {0xCC}, true);
       edge = r.add_locked(text + 94, {0x90, 0x90, 0x90, 0x90}, {0xCC, 0xCD, 0xCE, 0xCF}, true); }
     l = list_of(r);
-    check(l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}}, {t0 + 94, 2, {0x90, 0x90}, {0xCC, 0xCD}}},
-          "bytes outside .text are left out, the part of a record inside it is listed", show(l));
+    check(l == std::vector<Listed>{{t0 + 8, 5, {0x90, 0x90, 0x90, 0x90, 0x90}, {0xE9, 1, 2, 3, 4}}},
+          "bytes outside .text are left out, and so is a record that crosses .text's end (none of it listed)", show(l));
     { auto guard = r.lock(); r.remove_locked(outside); r.remove_locked(edge); }
 
     // A change switched on later, and one taken back: the generation moves each time, and the list follows.

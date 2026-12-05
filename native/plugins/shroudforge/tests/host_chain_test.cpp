@@ -714,6 +714,50 @@ int main() {
         for (const Change& c : list)
             if (c.at == later) held = true;
         check(!held && *reinterpret_cast<const uint8_t*>(later) == 0x70, "...and the list no longer holds it");
+
+        // A Kiln change over another module's short patch: dup_a is `48 89 C8 | 48 05 00 70 00 00 | C3`; the other module
+        // wrote one byte (+3: 48 -> 49), then a kiln.hooks patch wrote C9 49 06 over +2..+4, its middle byte the one
+        // already there. Listed whole, with the other module's byte inside its original: the runtime (which reads a change
+        // as the file's only when all of its original is the file's) judges all of it as before, and never reads Kiln's
+        // two exe-byte neighbours as the file's next to the other module's byte.
+        uint8_t* other = live(reinterpret_cast<void*>(&game_dup_a));
+        const uintptr_t over = reinterpret_cast<uintptr_t>(other) + 2;
+        DWORD old_protect = 0, ignored = 0;
+        VirtualProtect(other, 16, PAGE_EXECUTE_READWRITE, &old_protect);
+        const uint8_t file_byte = other[3];
+        other[3] = 0x49;
+        VirtualProtect(other, 16, old_protect, &ignored);
+        FlushInstructionCache(GetCurrentProcess(), other, 16);
+        const uint8_t kiln_bytes[3] = {0xC9, 0x49, 0x06};
+        KilnHandle over_patch = 0;
+        check(file_byte == 0x48 && other[2] == 0xC8 && other[4] == 0x05 &&
+                  hooks->patch(9, over, kiln_bytes, sizeof kiln_bytes, &over_patch) == KILN_OK,
+              "a kiln.hooks patch over another module's one-byte patch, one of its bytes the one already there");
+        size_t pieces = 0;
+        bool whole = false, part_as_file = false;
+        check(host_changes(list, &generation), "...the list is fetched again");
+        for (const Change& c : list) {
+            if (c.at + c.installed.size() <= over || c.at >= over + 3) continue;
+            ++pieces;
+            if (c.at == over && c.original == std::vector<uint8_t>{0xC8, 0x49, 0x05} &&
+                c.installed == std::vector<uint8_t>{0xC9, 0x49, 0x06})
+                whole = true;
+            // the runtime's rule (fork code-inventory/kiln_host_code.h restore): read as the file's when Kiln's bytes are
+            // all there now and all of its original is the file's
+            if (!std::memcmp(c.installed.data(), reinterpret_cast<const void*>(c.at), c.installed.size()) &&
+                !std::memcmp(c.original.data(), pristine(reinterpret_cast<void*>(c.at)), c.original.size()))
+                part_as_file = true;
+        }
+        check(pieces == 1 && whole, "...listed as one change: the bytes under it (the other module's among them) and Kiln's",
+              std::to_string(pieces) + " change(s) there");
+        check(!part_as_file, "...so none of it reads as the file's: the runtime judges it, the other module's byte "
+              "included, as before");
+        VirtualProtect(other, 16, PAGE_EXECUTE_READWRITE, &old_protect);
+        const bool undone = hooks->unpatch(over_patch) == KILN_OK && other[2] == 0xC8 && other[3] == 0x49 && other[4] == 0x05;
+        other[3] = file_byte;
+        VirtualProtect(other, 16, old_protect, &ignored);
+        FlushInstructionCache(GetCurrentProcess(), other, 16);
+        check(undone && !std::memcmp(other, pristine(other), 10), "...unpatched: the other module's byte comes back, then the file's");
     }
     check(log_has("ShroudForge engine hook entity_manager at rva"), "kiln.log says where each hook went");
     check(log_has("chained over"), "kiln.log says 'chained over' for the foreign hook");
