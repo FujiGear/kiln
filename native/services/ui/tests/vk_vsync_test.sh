@@ -7,7 +7,33 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/ui-vk-vsync-test
 mkdir -p "$out"
 imgui=$here/../../../third_party/imgui
-python3 -I - "$here/.." "$out" <<'PY'
+src=$here/..
+test=$here/vk_vsync_test.cpp
+# Optional red run against a revision, without resetting or modifying this worktree. The backend is unchanged by this fix.
+if [[ -n ${KILN_VSYNC_BASE:-} ]]; then
+    python3 -I - "$here" "$out" "$KILN_VSYNC_BASE" <<'PY'
+import pathlib, shutil, subprocess, sys
+here, out = map(pathlib.Path, sys.argv[1:3])
+repo = here.parents[3]
+ui = out / 'baseline/native/services/ui'
+(ui / 'tests').mkdir(parents=True, exist_ok=True)
+for path in (here.parent).glob('*.h'):
+    shutil.copy2(path, ui / path.name)
+for name in ['faces.cpp', 'render_texture.cpp']:
+    shutil.copy2(here.parent / name, ui / name)
+for name in ['vk_vsync_test.cpp', 'vk_oom_test.cpp']:
+    shutil.copy2(here / name, ui / 'tests' / name)
+for name in ['vk.cpp', 'vk_external.h', 'vk_swap_resources.h']:
+    data = subprocess.check_output(['git', '-C', str(repo), 'show', sys.argv[3] + ':native/services/ui/' + name])
+    (ui / name).write_bytes(data)
+third_party = ui.parents[1] / 'third_party'
+if not third_party.exists():
+    third_party.symlink_to(repo / 'native/third_party', target_is_directory=True)
+PY
+    src=$out/baseline/native/services/ui
+    test=$src/tests/vk_vsync_test.cpp
+fi
+python3 -I - "$src" "$out" <<'PY'
 import pathlib, sys
 src, out = map(pathlib.Path, sys.argv[1:])
 vk = (src / 'vk.cpp').read_text()
@@ -37,6 +63,6 @@ for f in imgui imgui_draw imgui_tables imgui_widgets; do
     g++ -std=c++20 -O1 -g "${san[@]}" -DNDEBUG -w -I"$imgui" -c "$imgui/$f.cpp" -o "$out/$f.o"
 done
 g++ -std=c++20 -O1 -g "${san[@]}" -DNDEBUG -DIMGUI_IMPL_VULKAN_NO_PROTOTYPES -DVK_NO_PROTOTYPES -pthread -Wall -Wextra -Wno-missing-field-initializers \
-    -I"$out" -I"$here/../../../core/abi" -I"$imgui" -I"$imgui/vulkan-headers/include" "$here/vk_vsync_test.cpp" \
+    -I"$out" -I"$here/../../../core/abi" -I"$imgui" -I"$imgui/vulkan-headers/include" "$test" \
     "$out/imgui.o" "$out/imgui_draw.o" "$out/imgui_tables.o" "$out/imgui_widgets.o" -o "$out/vk_vsync_test"
 "$out/vk_vsync_test"

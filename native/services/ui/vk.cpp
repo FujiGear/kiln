@@ -1485,8 +1485,8 @@ void guarded_collect_external() {
     g_mu.unlock();
 }
 
-// An unsuccessful present may not consume its wait semaphore. Do not signal it again, even if the game presents
-// the same image before recreating. A fresh swapchain gets fresh per-image semaphores and resumes drawing.
+// Present waits may still be pending when it returns (OUT_OF_DATE still enqueues them). Leave changed targets
+// alone until recreation; a fresh swapchain gets fresh per-image semaphores and resumes drawing.
 void present_result(const VkPresentInfoKHR* info, VkResult result) {
     if (!info || (result == VK_SUCCESS && !info->pResults)) return;
     std::lock_guard<std::mutex> lk(g_mu);
