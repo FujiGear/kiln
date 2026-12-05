@@ -1490,7 +1490,7 @@ internal sealed partial class InstanceStore
         finally
         {
             _stagingHolders = null;
-            EndPass();  // what staging found out (an item gone) is told now, with the save's bytes already made
+            EndPass();  // what staging found out (an item gone) is told now, with the save's values already captured
         }
     }
 

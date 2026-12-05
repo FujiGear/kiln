@@ -5407,8 +5407,23 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.21",
       "status": "next",
+      "title": "Smoother world hosting",
+      "summary": "Removes a short stutter about once a minute while hosting a world. Mod API 0.2.46, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "No recurring hosting stutter",
+          "text": "A short stutter about once a minute while hosting a world (since 0.2.0-dev.32.14) is gone.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [

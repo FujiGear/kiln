@@ -86,13 +86,17 @@ data (objects are serialized when the mod unloads and read into the new instance
   gives the old or the new generation, matching the world file, never a mix: every file is written to a temp name,
   made durable (the pending manifest forced to disk, the other files written through; "One write per save", below) and
   renamed, and bundles are content-addressed (`blobs/ab/<sha256>.json`, checked on load).
-- **Off the tick thread (since 0.2.0-dev.29.3, issue #39).** The tick thread only serializes the mod data, in memory, at
-  both stagings; every file operation of a save (new blobs, the pending manifest, the confirmation and the pending
+- **Off the tick thread (since 0.2.0-dev.29.3, issue #39).** The tick thread reads game state and freezes the mods' live
+  objects as JSON at both stagings; arbitrary mod objects and their converters are never read by a worker. Since
+  0.2.0-dev.32.21, instance-data staging captures positioned holders once per template, rather than searching the whole
+  world for each chest, and copies its records, keys and inventory witnesses. The writer builds those instance JSON
+  bundles from its private snapshot, so later item moves or edits cannot change the generation being written. Every
+  file operation of a save (new blobs, the pending manifest, the confirmation and the pending
   manifest's delete, pruning's reads and deletes) runs on Kiln.Saves' writer, in order: stagings first, then
   confirmations. Since 0.2.0-dev.30 the writer is a task on Kiln's own pool ([tasks.md](tasks.md)), not a thread of its
   own: one LongRunning task, owner `kiln.saves`, named `SaveWriter` (so the pool's watchdog, `tick-stats.jsonl` and
   crash reports name it like any task), started with a save's first job, one at a time, and gone again as soon as
-  nothing is queued (its pool time is its file work). The order on disk is the one the tick thread kept: kiln.saves holds the game's world write (on the
+  nothing is queued (its pool time is snapshot encoding and file work). The order on disk is the one the tick thread kept: kiln.saves holds the game's world write (on the
   game's Save2Thread, not the server's step) until the writer has that generation's pending manifest on disk
   (`stage_progress`, below), so the world file of revision *R* normally never reaches the disk before generation *R*'s
   manifest. A staging whose write fails is tried 3 times (0.25 s and 0.5 s between the tries) while the world write
