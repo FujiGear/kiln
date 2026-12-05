@@ -72,17 +72,31 @@ export interface CreatureStrength {
 /** What a host browser's answer (AdminHost.creatureBrowse) puts into a picker: the id it stores (`by`: the template
  *  name or variant id, or the GUID; where the answer has the other one only, looked up in `rows`; null: neither, and the
  *  creature stays), its row where the list has it, and the strength the answer sets where the form has one
- *  (`hasStrength`; else null). A GUID picker resolves a non-GUID answer through the catalog's template names; it
- *  never stores a name as a GUID. Strength that is not a finite number or null is left out; the form checks the
- *  rest when it saves, as it checks a typed value. */
+ *  (`hasStrength`; else null). A GUID picker takes a GUID answer as it is; else it looks the answer's template (or,
+ *  where no row has that, the name in its GUID field) up in the rows' template names: written exactly so first,
+ *  then in any case, and only where that name is one creature's (two GUIDs: no guess). It never stores a name as a
+ *  GUID. Strength that is not a finite number or null is left out; the form checks the rest when it saves, as it
+ *  checks a typed value. */
 export function browseAnswer(a: AdminCreatureBrowseResult, by: "name" | "guid", rows: readonly CreatureRow[], hasStrength: boolean): { id: string | null; row?: CreatureRow; strength: CreatureStrength | null } {
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const key = (r: CreatureRow, k: "name" | "guid") => (r[k] ?? "").toLowerCase();
   const find = (k: "name" | "guid", v: string) => (v ? rows.find((r) => key(r, k) === v.toLowerCase()) : undefined);
+  // the template GUID of the one creature named `n`; null: two creatures have that name; undefined: none has it
+  const guidOf = (n: string): string | null | undefined => {
+    if (!n) return undefined;
+    for (const same of [(r: CreatureRow) => r.name === n, (r: CreatureRow) => key(r, "name") === n.toLowerCase()]) {
+      const hits = rows.filter((r) => same(r) && GUID.test(r.guid ?? ""));
+      if (new Set(hits.map((r) => r.guid.toLowerCase())).size > 1) return null;
+      if (hits.length) return hits[0].guid;
+    }
+    return undefined;
+  };
   const template = text(a.template), guid = text(a.guid);
-  const id = by === "guid"
-    ? [guid, find("name", template)?.guid, find("name", guid)?.guid].find((g) => g && GUID.test(g)) ?? null
-    : template || find("guid", guid)?.name || null;
+  let id: string | null;
+  if (by === "guid") {
+    const named = guidOf(template);
+    id = GUID.test(guid) ? guid : named !== undefined ? named : guidOf(guid) ?? null;
+  } else id = template || find("guid", guid)?.name || null;
   let strength: CreatureStrength | null = null;
   if (hasStrength) {
     strength = {};
