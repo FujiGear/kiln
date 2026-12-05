@@ -1326,7 +1326,8 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    receipt is there but `dinput8.dll` is Ultimate ASI Loader again (another mod manager re-deployed it over Kiln's
    proxy; `install::ual_over_proxy`). The sentence says so and points to Repair on the Runtime page.
 2. Hold the data folder's `quick.lock` (adds, activations and deactivations) through the Steam or direct handoff,
-   not until the game starts or exits. Mode `profile`: check the profile selected at Play (`profileId`, if known) and
+   not until the game starts or exits. Runtime repair and a modded start also exclude each other through the game cook lock.
+   Mode `profile`: check the profile selected at Play (`profileId`, if known) and
    refresh `kiln/profile.json`. A mismatch, a missing profile after waiting for a writer, or a failed refresh refuses
    the start. With Kiln installed and no profile selected, the launcher asks before using the game folder's drop-ins. Modes `vanilla`/`no-mods`: write play-once.ini. Mode `once`: render the profile into
    `kiln/profile.once.json` (+ `kiln/chain/once.ini`: its dllmain natives and its chain plan, so the single start follows

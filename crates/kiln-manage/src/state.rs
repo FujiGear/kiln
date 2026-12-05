@@ -753,7 +753,7 @@ pub fn lock_game(game_dir: &Path, wait: std::time::Duration, canceled: &dyn Fn()
     }
     let file = kiln.join("state").join("cook.lock");
     crate::engine_mods::refuse_symlink_path(game_dir, &file)?;
-    lock_file(&file, wait, canceled, "Kiln is cooking this game's mods, or starting the game: wait until that is done (the task list shows it), then try again.").map(Some)
+    lock_file(&file, wait, canceled, "Kiln is cooking this game's mods, changing its runtime, or starting the game: wait until that is done (the task list shows it), then try again.").map(Some)
 }
 
 /// Where a cook of a mod folder holds its lock: a file per folder (by its real path) in the system's temp folder, so

@@ -244,7 +244,13 @@ fn a_start_with_mods_never_overlaps_a_cook_of_the_game() {
     launch::play_with(&dirs, &inst, &req(LaunchMode::Vanilla), Some(&[]), &opener).unwrap();
     assert_eq!(opened.borrow().len(), 1);
     drop(cooking);
-    launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&[]), &opener).unwrap();
+    launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&[]), &|uri| {
+        // Repair uses install_report too. It must refuse before even verifying the bundle during this handoff.
+        let e = kiln_manage::install::install_report(&dirs, &inst, &root.join("missing-bundle"),
+            &Default::default(), &mut kiln_manage::task::NoProgress).unwrap_err();
+        assert_eq!(e.code, kiln_manage::ErrorCode::Busy, "repair bypassed the Play lock: {e}");
+        opener(uri)
+    }).unwrap();
     assert_eq!(opened.borrow().len(), 2);
     // a start was just made: "Cook again" is refused for a while (kiln_manage::cook::AFTER_START)
     assert!(launch::started_within(&dirs, &inst, std::time::Duration::from_secs(120)));

@@ -804,7 +804,11 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
     }
     refuse_busy(install)?;
     refuse_symlinks(game_dir, "kiln/.install.lock")?;
+    // A repair/upgrade of an existing client must not replace the runtime under a modded start. Keep the
+    // installer lock's existing conflict semantics; a fresh install need not create a cook lock in an empty game.
+    let existing_client = side == RunSide::Client && game_dir.join(crate::paths::game::KILN).is_dir();
     let _lock = InstallLock::take(game_dir)?;
+    let _start = if existing_client { crate::state::lock_game(game_dir, std::time::Duration::ZERO, &|| false)? } else { None };
     progress.report(Some(0.0), "verifying the bundle");
     let manifest = crate::bundle::verify(bundle, progress)?;
     // the zip's sha256 for the receipt; none for an unpacked bundle folder (bundle::zip_sha256)
