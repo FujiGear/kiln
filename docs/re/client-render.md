@@ -62,7 +62,8 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
    overlay preflights each memory allocation's actual size on its selected heap (host staging/draw buffers are not
    charged to unrelated VRAM; missing/zero budget data fails open). Any failed backend call unwinds to the draw boundary:
    free partial resources, stop drawing for the session, no further GPU work or idle wait. In-flight resources remain
-   until the game's own teardown. GPU name/local-memory size and the explicitly requested layers seen in create infos
+   until the game's device teardown, including across swapchain replacement/destruction. GPU name/local-memory size
+   and the explicitly requested layers seen in create infos
    are logged once; implicit layers the overlay cannot see are not guessed.
 
 ## Input

@@ -2167,7 +2167,7 @@ start does. The failures are: the overlay's submit fails, its resources or ImGui
 ImGui's backend fails (including out of graphics memory), the overlay faults, and a present that comes from a
 queue Kiln cannot draw on. An allocation failure stops the backend immediately: partial, unsubmitted resources are
 freed, with no further recording, submit or queue/device idle wait. Resources already in flight stay until the game's
-own swapchain/device teardown. kiln.log says it once:
+own device teardown, even if a swapchain is replaced or destroyed first. kiln.log says it once:
 
 > ui: Kiln's overlay drawing is off for the rest of this game session: its Vulkan submit failed; vkQueueSubmit of the overlay's frame returned -13 (VK_ERROR_UNKNOWN) on queue family 0. The game's frames go on as the game made them (Kiln hands each present on untouched); key bindings and the Mods menu still work, Kiln's windows and HUDs do not show. The next start tries the overlay again
 

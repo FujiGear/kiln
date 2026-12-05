@@ -57,6 +57,7 @@
 #include "vk_hooks.h"
 #include "vk_present.h"
 #include "vk_memory_budget.h"
+#include "vk_swap_resources.h"
 #include "imgui_vulkan_memory.h"
 
 namespace kui {
@@ -276,6 +277,7 @@ std::map<VkDevice, Device*> g_devices;  // every live device the game created
 Device* g_dev = nullptr;  // the device ImGui's backend is set up for (the drawable swapchain's)
 std::atomic<VkDevice> g_swap_device{VK_NULL_HANDLE};  // the device of the game's last swapchain (the upscaler swap's check)
 std::map<VkSwapchainKHR, Swap> g_swaps;
+std::vector<Swap> g_retired_swaps; // failed overlay's submitted resources, retained through swapchain handle reuse
 std::map<VkSurfaceKHR, HWND> g_surfaces;
 std::atomic<HMODULE> g_vulkan{nullptr};
 
@@ -423,31 +425,11 @@ PFN_vkVoidFunction imgui_loader(const char* name, void*) {
     return f;
 }
 
-void destroy_swap_resources(Device& d, Swap& s) {
-    // An incomplete first allocation has no GPU work to wait for, but its earlier handles still need freeing.
-    if (!s.ready && !s.pass && s.views.empty() && s.commands.empty()) return;
-    std::vector<VkFence> fences;  // the reset, unsubmitted fence of a failed submit is null (draw)
-    for (auto f : s.fences)
-        if (f) fences.push_back(f);
-    if (s.submitted && !g_failed.load(std::memory_order_acquire)) g_ext.wait_fences(d.device, fences, d.fn.vkWaitForFences);
-    else for (auto f : fences) g_ext.fence_waited(f); // CPU bookkeeping: no completion reader may retain a destroyed fence
-    // After failure, already submitted resources are kept until the game's own swapchain/device teardown (its waits).
-    for (auto f : s.framebuffers) if (f) d.fn.vkDestroyFramebuffer(d.device, f, nullptr);
-    for (auto v : s.views) if (v) d.fn.vkDestroyImageView(d.device, v, nullptr);
-    for (auto f : fences) d.fn.vkDestroyFence(d.device, f, nullptr);
-    for (auto x : s.done) if (x) d.fn.vkDestroySemaphore(d.device, x, nullptr);
-    if (!s.commands.empty() && d.pool) d.fn.vkFreeCommandBuffers(d.device, d.pool, static_cast<uint32_t>(s.commands.size()), s.commands.data());
-    // the render pass may be ImGui's pipeline pass: keep it while the ImGui backend uses it
-    if (s.pass && s.pass != d.imgui_pass) d.fn.vkDestroyRenderPass(d.device, s.pass, nullptr);
-    s.framebuffers.clear();
-    s.views.clear();
-    s.fences.clear();
-    s.done.clear();
-    s.commands.clear();
-    s.images.clear();
-    s.pass = VK_NULL_HANDLE;
-    s.ready = false;
-    s.submitted = false;
+void destroy_swap_resources(Device& d, Swap& s, bool device_teardown = false) {
+    if (!vkswap::destroy_resources(d, s, g_ext, g_failed.load(std::memory_order_acquire), device_teardown)) {
+        g_retired_swaps.push_back(std::move(s));
+        vkswap::clear_resources(s); // moved handles have exactly one owner; keep the old swapchain's metadata
+    }
 }
 
 VkRenderPass make_pass(Device& d, VkFormat format) {
@@ -1170,11 +1152,17 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
                 notify_gone(dev, nullptr);
                 for (auto it = g_swaps.begin(); it != g_swaps.end();) {
                     if (it->second.device == dev) {
-                        destroy_swap_resources(d, it->second);
+                        destroy_swap_resources(d, it->second, true);
                         it = g_swaps.erase(it);
                     } else {
                         ++it;
                     }
+                }
+                for (auto it = g_retired_swaps.begin(); it != g_retired_swaps.end();) {
+                    if (it->device == dev) {
+                        destroy_swap_resources(d, *it, true);
+                        it = g_retired_swaps.erase(it);
+                    } else ++it;
                 }
                 if (d.imgui_vk) {
                     ImGui_ImplVulkan_Shutdown();

@@ -10,6 +10,7 @@
 #include "../imgui_vulkan_memory.h"
 #include "../vk_memory_budget.h"
 #include "../vk_external.h"
+#include "../vk_swap_resources.h"
 #include "../../../third_party/imgui/backends/imgui_impl_vulkan.cpp"
 
 namespace {
@@ -299,6 +300,67 @@ void budget_tests() {
     tex.DestroyPixels(); finish();
     check(allow(UINT64_MAX, 0), "missing budget extension leaves normal allocation checks in control");
 }
+void swap_teardown() {
+    struct Swap {
+        bool ready = false, submitted = false;
+        VkRenderPass pass = VK_NULL_HANDLE;
+        std::vector<VkFramebuffer> framebuffers;
+        std::vector<VkImageView> views;
+        std::vector<VkFence> fences;
+        std::vector<VkSemaphore> done;
+        std::vector<VkCommandBuffer> commands;
+        std::vector<VkImage> images;
+    };
+    struct Device {
+        VkDevice device = reinterpret_cast<VkDevice>(uintptr_t{3});
+        VkCommandPool pool = reinterpret_cast<VkCommandPool>(uintptr_t{4});
+        VkRenderPass imgui_pass = VK_NULL_HANDLE;
+        struct {
+            PFN_vkWaitForFences vkWaitForFences = nullptr;
+            PFN_vkDestroyFramebuffer vkDestroyFramebuffer = &destroy<VkFramebuffer>;
+            PFN_vkDestroyImageView vkDestroyImageView = &destroy<VkImageView>;
+            PFN_vkDestroyFence vkDestroyFence = &destroy<VkFence>;
+            PFN_vkDestroySemaphore vkDestroySemaphore = &destroy<VkSemaphore>;
+            PFN_vkDestroyRenderPass vkDestroyRenderPass = &destroy<VkRenderPass>;
+            PFN_vkFreeCommandBuffers vkFreeCommandBuffers = +[](VkDevice, VkCommandPool, uint32_t n, const VkCommandBuffer* buffers) {
+                for (uint32_t i = 0; i < n; ++i) destroy<VkCommandBuffer>(VK_NULL_HANDLE, buffers[i], nullptr);
+            };
+        } fn;
+    } d;
+    struct Completion {
+        int waits = 0, completed = 0;
+        void wait_fences(VkDevice, const std::vector<VkFence>& fences, PFN_vkWaitForFences) {
+            ++waits; completed += static_cast<int>(fences.size()); upload_in_flight = false;
+        }
+        void fence_waited(VkFence) { ++completed; }
+    } external;
+    auto make_swap = [] {
+        Swap s; s.ready = s.submitted = true;
+        s.pass = handle<VkRenderPass>();
+        s.views = {handle<VkImageView>(), VK_NULL_HANDLE};
+        s.framebuffers = {handle<VkFramebuffer>(), VK_NULL_HANDLE};
+        s.fences = {handle<VkFence>(), VK_NULL_HANDLE};
+        s.done = {handle<VkSemaphore>(), VK_NULL_HANDLE};
+        s.commands = {handle<VkCommandBuffer>()};
+        return s;
+    };
+    auto s = make_swap();
+    const size_t before = live.size();
+    upload_in_flight = true;
+    check(!kui::vkswap::destroy_resources(d, s, external, true), "failed-overlay swapchain recreation defers submitted resources");
+    check(live.size() == before && s.submitted && external.completed == 0 && external.waits == 0,
+          "retired swapchain retains all handles and completion markers, without waits");
+    upload_in_flight = false; // the game's valid vkDestroyDevice requires all submitted work complete
+    check(kui::vkswap::destroy_resources(d, s, external, true, true), "game device teardown frees retained resources");
+    check(live.empty() && external.waits == 0, "device teardown frees exactly once without querying/waiting after failure");
+    kui::vkswap::destroy_resources(d, s, external, true, true);
+    check(live.empty(), "repeat cleanup does not double destroy");
+    s = make_swap(); s.ready = s.submitted = false; // partial, unsubmitted allocation chain
+    check(kui::vkswap::destroy_resources(d, s, external, true) && live.empty(), "partial swap resources free immediately after failure");
+    s = make_swap(); upload_in_flight = true;
+    check(kui::vkswap::destroy_resources(d, s, external, false) && live.empty() && external.waits == 1,
+          "normal submitted teardown still waits before freeing");
+}
 void external_failure() {
     struct Ops final : kui::vkext::Ops {
         bool live_view = false;
@@ -331,7 +393,7 @@ void external_failure() {
 }
 } // namespace
 int main() {
-    successful_upload(); budget_allocation_requests(); budget_tests(); external_failure(); draw_buffer_failure();
+    successful_upload(); budget_allocation_requests(); budget_tests(); external_failure(); draw_buffer_failure(); swap_teardown();
     for (VkResult r : {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_VALIDATION_FAILED_EXT, VK_ERROR_DEVICE_LOST, VK_ERROR_UNKNOWN}) {
         injected_result = r; texture_failure(2);
     }
