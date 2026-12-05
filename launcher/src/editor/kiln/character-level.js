@@ -1,8 +1,8 @@
-// The applied registry result includes data packs and mod edits. Missing reports (before the first Kiln start),
-// unreadable reports and a balance with no level-cap edit keep the vanilla cap. The backend bounds the report read.
+// Enabled packs can supply a literal cap before the first game start. More complex edits use the last composed
+// registry result (including mod code); missing/unreadable results keep the vanilla cap. Native reads are bounded.
 import { useQuery } from '@tanstack/react-query';
 import { useGame, usePoll } from '../../api/hooks';
-import { readRegistryReport } from '../../registry/api';
+import { readRegistryPackLevelCap, readRegistryReport } from '../../registry/api';
 
 export function characterLevelCap(text) {
   try {
@@ -23,5 +23,11 @@ export function useCharacterLevelCap() {
     queryFn: () => readRegistryReport(game.id), select: characterLevelCap,
     refetchInterval: usePoll(10_000),
   });
-  return query.data ?? 50;
+  const pack = useQuery({
+    queryKey: ['editor-pack-level-cap', game?.id], enabled: !!game, retry: false,
+    queryFn: () => readRegistryPackLevelCap(game.id),
+    select: (cap) => Number.isSafeInteger(cap) && cap >= 1 && cap <= 1000 ? cap : null,
+    refetchInterval: usePoll(10_000),
+  });
+  return pack.data ?? query.data ?? 50;
 }

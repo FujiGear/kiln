@@ -9,6 +9,13 @@ export async function readRegistryReport(gameId: GameId): Promise<string | null>
   } catch (e) { throw toKilnError(e); }
 }
 
+/** Read-only preview from enabled data packs; null when their cap needs the real registry composer. */
+export async function readRegistryPackLevelCap(gameId: GameId): Promise<number | null> {
+  try {
+    return isTauri() ? await invoke<number | null>("registry_pack_level_cap", { gameId }) : null;
+  } catch (e) { throw toKilnError(e); }
+}
+
 /** One value a rollback changes back (kiln_manage::registry_plan::Change): null = no registry edit of it. */
 export interface RegistryPlanChange { field: string; from: unknown; to: unknown }
 /** registry_rollback's answer (launcher/src-tauri/src/commands/registry.rs): the plans registry.json names, the request

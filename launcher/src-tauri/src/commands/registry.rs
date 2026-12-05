@@ -9,6 +9,37 @@ use std::collections::BTreeMap;
 use std::path::Path;
 #[path = "registry_report_file.rs"]
 mod file;
+#[path = "registry_pack_cap.rs"]
+mod pack_cap;
+
+/// A literal cap from enabled data packs, even when the game has not started since they were added.
+/// Ambiguous edits return None so the editor can use the composed registry report instead.
+#[tauri::command]
+pub async fn registry_pack_level_cap(game_id: String) -> Result<Option<u32>, Error> {
+    blocking(move || {
+        let game = crate::state::game(&game_id)?;
+        let profile = kiln_manage::profile::read_game_profile(&game.path)?;
+        let mut dirs = Vec::new();
+        if let Some(profile) = &profile {
+            for m in profile.mods.kiln.iter().filter(|m| m.enabled) {
+                dirs.push(kiln_manage::winpath::to_host(&m.path, &game)?);
+            }
+        }
+        let dropins = profile.as_ref().is_none_or(|p| p.dropins.names(kiln_manage::manifest::ModKind::Kiln));
+        if dropins {
+            match std::fs::read_dir(game.path.join("kiln/mods")) {
+                Ok(entries) => for (i, entry) in entries.enumerate() {
+                    if i >= 1024 { return Ok(None); }
+                    let entry = entry?;
+                    if entry.path().is_dir() { dirs.push(entry.path()); }
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(pack_cap::read_pack_cap(&dirs))
+    }).await
+}
 
 #[tauri::command]
 pub async fn registry_report_read(game_id: String) -> Result<Option<String>, Error> {

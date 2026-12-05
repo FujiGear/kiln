@@ -54,10 +54,11 @@ and filtered per keystroke, and its grid is drawn after the field has answered, 
 item), `parts.jsx` (the slot, with a neutral square for an item that has no icon), `amounts.js` (how many of an item a slot may hold), `editor.css`. They call upstream's data and save code unchanged (`src/platform.js`,
 `src/tauri-api.js`, `src/gamedata.js`, `src/itemstats.js`, `src/treecheck.js`, `src/i18n.js`, `shared/*`) and keep
 its rules (equipment mask order, socket bytes, level includes upgrades, the tree checks before a write). Game art
-appears only as item and skill icons. Character level edits share `kiln/character-level.js`: the selected install's
-last applied registry report (`kiln/state/registry.json`, `balance[game:balance].levelCap`'s result) supplies the
-maximum, including data-pack edits. Without a usable cap the maximum is 50; a pack not started yet has no applied
-report to read. Item editing has two different rules: an amount may go above the item's stack size, up to the
+appears only as item and skill icons. Character level edits share `kiln/character-level.js`: a literal
+`balance[game:balance].levelCap` from the selected install's enabled data packs supplies the maximum, even before
+the first game start. Relative, conditional or conflicting pack edits need the registry composer: the editor
+falls back to the last applied registry report (`kiln/state/registry.json`), then to 50 when neither supplies a usable
+cap. Item editing has two different rules: an amount may go above the item's stack size, up to the
 65535 the save holds, with a note (a mod may have raised stack sizes, which the editor cannot know; upstream stopped
 at the vanilla stack). Level edits use `kiln/levels.js`, the game's own rule (docs/re/items.md "Levels the game
 keeps"; report KR-G6JR): every item the game makes from a save is re-levelled to upgrades + its type's level range,
