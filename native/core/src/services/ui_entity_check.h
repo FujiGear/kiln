@@ -54,6 +54,7 @@ void reset_for_tests();
 // the hook handlers (the tests call them as the game's code would)
 void KILN_CALL on_query(KilnRegisters* r, void*);
 void KILN_CALL on_geometry(KilnRegisters* r, void*);
+void KILN_CALL on_offered(KilnRegisters* r, void*);
 void on_server_tick(void*);
 
 }  // namespace kiln::entitycheck

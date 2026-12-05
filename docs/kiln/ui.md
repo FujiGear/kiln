@@ -2801,9 +2801,14 @@ Jace (EMBER) asked for these after #14d. Three changes:
   0.2.0-dev.32.17 cannot check a page: `ServerMissing`.
 - **The server checks an NPC's and a station's crafting screen too.** On a server with Kiln 0.2.0-dev.32.17 or newer
   (and on a host, in process), `NpcCrafting` and `StationCrafting` are asked to the server first, with the same checks
-  as a chest's (the game's target selection: offered now, the knowledge lock, an NPC's dialogue condition, the building
-  spark, the permission rules; and the lock), but without the screen test: an NPC's press opens its dialog first, and
-  the client already sees the crafting menu drawn itself. A refusal ends the request with the server's reason, and a yes
+  as a chest's (the game's target selection: the knowledge lock, an NPC's dialogue condition, the building
+  spark, the permission rules; and the lock), but without requiring the interaction prompt to be offered now or testing
+  the screen the interaction opens. The prompt's `isOffered` state is not a crafting-menu requirement: a loaded survivor
+  or station can open from outside normal interaction range, without being targeted, through `OpenEntityScreen`,
+  `OpenEntityScreenSession` or `SwitchTo`. The server still requires the entity's interaction component and runs every
+  other candidate rule, lock and protection check; the client still requires its workshop and a drawn crafting menu.
+  An NPC's press opens its dialog first, and the client already sees the crafting menu drawn itself.
+  A refusal ends the request with the server's reason, and a yes
   opens within 2 seconds of the question, as for a chest. Where no server can check them (a vanilla server, a Kiln
   server older than 0.2.0-dev.32.17 without the checking channel), they open on the client's own checks as
   before. `EntityScreenOpenResult.ServerConfirmed` says which: true when the server checked and said yes (always for an

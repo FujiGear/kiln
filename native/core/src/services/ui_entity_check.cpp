@@ -19,6 +19,9 @@
 //      flag), records "every rule passed" and resumes at the test's refusal exit (ui/EntityCheckRefusal): the range,
 //      view and occlusion tests never run for Kiln (no distance limit, as v1). Out 0x1e without that flag is the building
 //      spark; 6 without it a rule's refusal.
+//      For crafting only (kiln#181), a third hook at ui/EntityCheckOffered's conditional jump clears ZF during Kiln's
+//      candidate call: the prompt's isOffered byte is not required. The preceding null-offer check and every other
+//      candidate rule still run. Neither hook changes the game's own candidate calls or any component bytes.
 //   2. the press's lock rules, on the server tick after that step, copied from ui/EntityCheckLock and calling its own
 //      helpers with its own arguments: no InteractionLock template, no DynamicInteractionLock or a destroyed one: no lock
 //      rule; a required item never used refuses (the game pays it on acceptance; an open pays nothing); the buff lock
@@ -54,6 +57,7 @@ namespace {
 constexpr const char* kFeature = "ui.entity_check";
 constexpr const char* kQueryLabel = "ui.entity_check/QueryHook";
 constexpr const char* kGeometryLabel = "ui.entity_check/Geometry";
+constexpr const char* kOfferedLabel = "ui.entity_check/Offered";
 // ui_entity_check_sigdb_test.py checks every value below against the exe bytes. The track and event layout, the
 // spark code and the helpers' enable flags are the build's sigdb values since 0.2.0-dev.32.16 (Layout below).
 constexpr uint32_t kOpenHudType = 0x30f29e01, kOpenHudScreen = 0x60;  // the OpenHudScreen event; its screen byte
@@ -89,8 +93,8 @@ constexpr size_t kFieldCount = std::size(kFieldNames);
 // against the exes).
 
 struct Layout {
-    uintptr_t hook = 0, candidate = 0, geometry = 0, refusal = 0, buff = 0, toggle = 0, daytime = 0, perms = 0, guid = 0,
-              sequence = 0;
+    uintptr_t hook = 0, candidate = 0, geometry = 0, offered_hook = 0, refusal = 0, buff = 0, toggle = 0, daytime = 0,
+              perms = 0, guid = 0, sequence = 0;
     int64_t f[kFieldCount] = {};
     int64_t player() const { return f[0]; }
     int64_t perm() const { return f[1]; }
@@ -167,9 +171,9 @@ State* g = new State;  // never destroyed: the game's step may run while the pro
 
 std::mutex g_install_mu;
 bool g_tick = false, g_install_requested = false;
-std::atomic<bool> g_on{false};      // both hooks are in
+std::atomic<bool> g_on{false};      // all three hooks are in
 std::atomic<bool> g_waiting{false};  // a check waits for its player's query (the query hook's early out)
-thread_local bool t_kiln = false, t_passed = false;  // Kiln's own call of the candidate test runs on this thread
+thread_local bool t_kiln = false, t_passed = false, t_crafting = false;  // Kiln's own candidate call on this thread
 
 void logf(int level, const char* fmt, ...) {
     if (!env().log) return;
@@ -248,6 +252,14 @@ void KILN_CALL on_geometry(KilnRegisters* r, void*) {
     r->rip = g_l.refusal;  // resume at the rules' refusal exit: the test returns through its own epilogue
 }
 
+// kiln#181: isOffered is the interaction prompt's state (its writer is scheduled only with PlayerInRange, and a
+// pause/disabled prompt can clear it too), not a crafting-menu prerequisite. This hook is the candidate's JE just
+// after its isOffered compare, after the separate null-offer check. Only a crafting request skips that one branch:
+// clear the CPU's ZF, leaving the game's component, every other flag and all remaining candidate rules untouched.
+void KILN_CALL on_offered(KilnRegisters* r, void*) {
+    if (t_kiln && t_crafting) r->rflags &= ~uintptr_t{0x40};
+}
+
 void KILN_CALL on_query(KilnRegisters* r, void*) {
     if (!g_on.load(std::memory_order_acquire) || !g_waiting.load(std::memory_order_acquire) || t_kiln) return;
     uint32_t player = 0;
@@ -255,34 +267,35 @@ void KILN_CALL on_query(KilnRegisters* r, void*) {
     if (!rd(r->rbp + static_cast<uintptr_t>(g_l.player()), &player) ||
         !rd(r->rbp + static_cast<uintptr_t>(g_l.perm()), &perm) || !player)
         return;
-    std::vector<std::pair<uint64_t, uint32_t>> todo;  // (id, target) of this player's checks
+    std::vector<Check> todo;  // this player's checks, including the kind for the offer-branch hook
     {
         std::lock_guard lk(g->mu);
         for (const Check& c : g->pending)
-            if (!c.queried && c.player == player) todo.emplace_back(c.id, c.target);
+            if (!c.queried && c.player == player) todo.push_back(c);
     }
-    for (const auto& [id, target] : todo) {
+    for (const Check& pending : todo) {
         // the game writes +0..+0x14 of it (ui/EntityCheckRefusal's and ui/EntityCheckSpark's patterns pin each store)
         // kiln-game-value: not a game value: Kiln's buffer, larger than the candidate test's out record
         uint8_t out[0x20] = {};
         t_kiln = true;
         t_passed = false;
+        t_crafting = crafting(pending.kind);
         bool ok = false;
         try {
             ok = env().call_candidate &&
-                 env().call_candidate(g_l.candidate, out, r->rbp + static_cast<uintptr_t>(g_l.block()), target, perm);
+                 env().call_candidate(g_l.candidate, out, r->rbp + static_cast<uintptr_t>(g_l.block()), pending.target, perm);
         } catch (...) {
             ok = false;
         }
         const bool passed = t_passed;
-        t_kiln = t_passed = false;
+        t_kiln = t_passed = t_crafting = false;
         if (!ok) {
             off("the game's interaction test faulted inside Kiln's call");
             return;
         }
         std::lock_guard lk(g->mu);
         for (Check& c : g->pending)
-            if (c.id == id) {
+            if (c.id == pending.id) {
                 c.queried = true;
                 c.passed = passed;
                 // kRefusedOut (6), or any other code: a rule's refusal
@@ -364,10 +377,11 @@ Verdict decide(const Check& c, uintptr_t world) {
         uint8_t v = 0;
         return rd(at, &v) ? v : uint8_t{0};
     };
-    // the press runs only for an offered target
+    // The press needs an active offer; crafting opens its menu directly, without playing the interaction.
+    // Keep the component/liveness check for every kind, but not the prompt's proximity/state byte for crafting.
     const uintptr_t offer = comp(kOffer, c.target);
     if (!offer) return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, "the entity offers no interaction (not in the server's world, or none)");
-    if (!u8at(offer + static_cast<uintptr_t>(g_l.offered())))
+    if (!crafting(c.kind) && !u8at(offer + static_cast<uintptr_t>(g_l.offered())))
         return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, "the entity offers no interaction now");
     // the press's lock rules
     const uintptr_t lock = e.template_component ? e.template_component(world, kLock, c.target) : 0;
@@ -534,6 +548,7 @@ bool ensure(std::string* why) {
     const std::pair<const char*, uintptr_t*> syms[] = {
         {"ui/EntityCheckQueryHook", &l.hook},     {"ui/EntityCheckCandidate", &l.candidate},
         {"ui/EntityCheckGeometry", &l.geometry},  {"ui/EntityCheckRefusal", &l.refusal},
+        {"ui/EntityCheckOffered", &l.offered_hook},
         {"ui/EntityCheckBuffLock", &l.buff},      {"ui/EntityCheckToggleLock", &l.toggle},
         {"ui/EntityCheckDaytimeLock", &l.daytime}, {"ui/EntityCheckPermissions", &l.perms},
         {"ui/EntityCheckGuidToSeq", &l.guid},     {"ui/EntityCheckSequence", &l.sequence}};
@@ -545,7 +560,7 @@ bool ensure(std::string* why) {
         {"ui/EntityCheckBuffLockCall", l.buff},       {"ui/EntityCheckToggleLockCall", l.toggle},
         {"ui/EntityCheckDaytimeLockCall", l.daytime}, {"ui/EntityCheckPermissionsCall", l.perms},
         {"ui/EntityCheckGuidToSeqCall", l.guid},      {"ui/EntityCheckCandidateCallee", l.candidate},
-        {"ui/EntityCheckGeometryExit", l.refusal}};
+        {"ui/EntityCheckGeometryExit", l.refusal},    {"ui/EntityCheckOfferRefusal", l.refusal}};
     for (const auto& [name, want] : twins) {
         uintptr_t got = 0;
         if (!env().symbol || !env().symbol(name, &got) || got != want)
@@ -576,8 +591,10 @@ void install_on_tick() {
         std::lock_guard lk(g->mu);
         if (g->ready < 0) return;
     }
-    // The geometry hook first: once the query hook asks, Kiln's call must already stop before the geometry.
+    // Both candidate hooks first: once the query hook asks, Kiln's call must skip only crafting's offer byte and
+    // stop before the geometry. Without a Kiln call both hooks leave the game's own query alone.
     if (!env().hook_mid || env().hook_mid(g_l.geometry, kGeometryLabel, &on_geometry) != KILN_OK ||
+        env().hook_mid(g_l.offered_hook, kOfferedLabel, &on_offered) != KILN_OK ||
         env().hook_mid(g_l.hook, kQueryLabel, &on_query) != KILN_OK) {
         off("kiln.hooks refused a hook in the game's interaction query (kiln.log says why)");
         return;
@@ -676,7 +693,7 @@ void reset_for_tests() {
     g_on.store(false);
     g_waiting.store(false);
     g_l = Layout{};
-    t_kiln = t_passed = false;
+    t_kiln = t_passed = t_crafting = false;
 }
 
 }  // namespace kiln::entitycheck

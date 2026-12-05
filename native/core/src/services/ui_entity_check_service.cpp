@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder gameplay (kiln.ui.entitycheck's game side: the server world's components and singletons read on the tick
-// thread, the game's interaction test and the press's helpers called under structured-exception guards, the two hooks
+// thread, the game's interaction test and the press's helpers called under structured-exception guards, the three hooks
 // in the game's interaction query; nothing is written; DESIGN 8.1 G15)
 // kiln.ui.entitycheck v1 (abi/services/kiln_ui_entity_check.h, since 0.2.0-dev.32.3): the production environment of
 // ui_entity_check.cpp. Published on a dedicated server and on a game client (which hosts single player and co-op worlds
