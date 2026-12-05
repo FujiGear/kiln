@@ -2381,6 +2381,19 @@ managed	Kiln.Api	Kiln.ItemInstanceRef.ItemInstanceRef() -> void	<=0.2.0-dev.26	<
 managed	Kiln.Api	Kiln.ItemInstanceRef.ItemInstanceRef(Kiln.EntityRef Entity, Kiln.ItemId Item) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.KilnEvent	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.KilnEvent.KilnEvent() -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.KilnHopBudget	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.<Clone>$() -> Kiln.KilnHopBudget!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.ClientMilliseconds.get -> double	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.ClientMilliseconds.init -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.DisplayName.get -> string!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.Equals(Kiln.KilnHopBudget? other) -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.HopsPerStep.get -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.HopsPerStep.init -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.KilnHopBudget() -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.MenuMilliseconds.get -> double	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.MenuMilliseconds.init -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.ServerMilliseconds.get -> double	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnHopBudget.ServerMilliseconds.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Api	Kiln.KilnLanguage	0.2.0-dev.29.19	0.2.11
 managed	Kiln.Api	Kiln.KilnLog	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.KilnTask	0.2.0-dev.29.18	0.2.10
@@ -2458,6 +2471,8 @@ managed	Kiln.Api	Kiln.KilnTaskState.None = 0 -> Kiln.KilnTaskState	0.2.0-dev.29.
 managed	Kiln.Api	Kiln.KilnTaskState.Queued = 1 -> Kiln.KilnTaskState	0.2.0-dev.29.18	0.2.10
 managed	Kiln.Api	Kiln.KilnTaskState.Running = 2 -> Kiln.KilnTaskState	0.2.0-dev.29.18	0.2.10
 managed	Kiln.Api	Kiln.KilnTasks	0.2.0-dev.29.18	0.2.10
+managed	Kiln.Api	Kiln.KilnTasks.HopBudget.get -> Kiln.KilnHopBudget?	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	Kiln.KilnTasks.HopBudget.set -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Api	Kiln.KilnTasks.Run(string! name, System.Action<Kiln.KilnTaskContext!>! work, Kiln.KilnTaskOptions? options = null) -> Kiln.KilnTask!	0.2.0-dev.29.18	0.2.10
 managed	Kiln.Api	Kiln.KilnTasks.Run(string! name, System.Func<Kiln.KilnTaskContext!, System.Threading.Tasks.Task!>! work, Kiln.KilnTaskOptions? options = null) -> Kiln.KilnTask!	0.2.0-dev.29.18	0.2.10
 managed	Kiln.Api	Kiln.KilnTasks.Run<T>(string! name, System.Func<Kiln.KilnTaskContext!, System.Threading.Tasks.Task<T>!>! work, Kiln.KilnTaskOptions? options = null) -> Kiln.KilnTask<T>!	0.2.0-dev.29.18	0.2.10
@@ -3211,6 +3226,9 @@ managed	Kiln.Api	override Kiln.ItemId.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.
 managed	Kiln.Api	override Kiln.ItemId.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	override Kiln.ItemInstanceRef.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	override Kiln.ItemInstanceRef.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	override Kiln.KilnHopBudget.Equals(object? obj) -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	override Kiln.KilnHopBudget.GetHashCode() -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	override Kiln.KilnHopBudget.ToString() -> string!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Api	override Kiln.KilnTaskOptions.GetHashCode() -> int	0.2.0-dev.29.18	0.2.10
 managed	Kiln.Api	override Kiln.LoopWait.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	override Kiln.ModDependency.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -3373,6 +3391,8 @@ managed	Kiln.Api	static Kiln.ItemId.operator !=(Kiln.ItemId left, Kiln.ItemId ri
 managed	Kiln.Api	static Kiln.ItemId.operator ==(Kiln.ItemId left, Kiln.ItemId right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.ItemInstanceRef.operator !=(Kiln.ItemInstanceRef left, Kiln.ItemInstanceRef right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.ItemInstanceRef.operator ==(Kiln.ItemInstanceRef left, Kiln.ItemInstanceRef right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	static Kiln.KilnHopBudget.operator !=(Kiln.KilnHopBudget? left, Kiln.KilnHopBudget? right) -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Api	static Kiln.KilnHopBudget.operator ==(Kiln.KilnHopBudget? left, Kiln.KilnHopBudget? right) -> bool	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Api	static Kiln.KilnLanguage.Changed -> System.Action?	0.2.0-dev.29.19	0.2.11
 managed	Kiln.Api	static Kiln.KilnLanguage.Current.get -> string!	0.2.0-dev.29.19	0.2.11
 managed	Kiln.Api	static Kiln.KilnLanguage.OverlayInEnglish.get -> bool	0.2.0-dev.29.19	0.2.11
@@ -13029,6 +13049,7 @@ managed	Kiln.Build	Kiln.BuildJob	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	Kiln.BuildJob.Cancel() -> void	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	Kiln.BuildJob.Completed.get -> System.Threading.Tasks.Task<Kiln.BuildJobResult!>!	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	Kiln.BuildJob.DisplayName.get -> string!	0.2.0-dev.32.16	0.2.44
+managed	Kiln.Build	Kiln.BuildJob.Hold() -> System.IDisposable!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.BuildJob.Options.get -> Kiln.BuildOptions!	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	Kiln.BuildJob.Progress.get -> Kiln.BuildJobProgress!	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	Kiln.BuildJobProgress	0.2.0-dev.32.16	0.2.44
@@ -13092,18 +13113,46 @@ managed	Kiln.Build	Kiln.BuildOptions	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.Actor.get -> Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.Actor.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.BuildOptions() -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.BuildOptions.CellsPerTick.get -> int?	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildOptions.CellsPerTick.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.BuildOptions.Flags.get -> Kiln.BuildFlags	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.Flags.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.Journal.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.Journal.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.BuildOptions.KeepFilledContainers.get -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildOptions.KeepFilledContainers.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.BuildOptions.Label.get -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.Label.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.LoadTimeout.get -> System.TimeSpan	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildOptions.LoadTimeout.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.BuildOptions.MillisecondsPerTick.get -> double?	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildOptions.MillisecondsPerTick.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.BuildOptions.Scale.get -> float?	0.2.0-dev.32.17	0.2.45
 managed	Kiln.Build	Kiln.BuildOptions.Scale.init -> void	0.2.0-dev.32.17	0.2.45
 managed	Kiln.Build	Kiln.BuildOptions.Transaction.get -> Kiln.BuildTransaction?	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	Kiln.BuildOptions.Transaction.init -> void	0.2.0-dev.32.16	0.2.44
+managed	Kiln.Build	Kiln.BuildPatchProgress	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.BlocksApplied.get -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.BlocksLeft.get -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.CellsChanged.get -> long	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.CellsKept.get -> long	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.DisplayName.get -> string!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.Done.get -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.Reason.get -> string!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.Refusal.get -> Kiln.BuildRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.Refused.get -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.Verified.get -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchProgress.Waiting.get -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.Add(Kiln.CellBox box, System.ReadOnlySpan<Kiln.Voxel> after, System.ReadOnlySpan<Kiln.Voxel> expected = default(System.ReadOnlySpan<Kiln.Voxel>), System.ReadOnlySpan<bool> mask = default(System.ReadOnlySpan<bool>)) -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.Add(Kiln.CellPos cell, Kiln.Voxel after, Kiln.Voxel? expected = null) -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.BlockEdge.get -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.Blocks.get -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.Bounds.get -> Kiln.CellBox	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.BuildPatchSet(Kiln.VoxelGrid! grid) -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.Cells.get -> long	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.DisplayName.get -> string!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildPatchSet.Progress.get -> Kiln.BuildPatchProgress!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.BuildRefusal	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildRefusal.Base = 2 -> Kiln.BuildRefusal	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildRefusal.Canceled = 5 -> Kiln.BuildRefusal	<=0.2.0-dev.26	<=0.2.1
@@ -13148,6 +13197,14 @@ managed	Kiln.Build	Kiln.BuildShape.Half.get -> System.Numerics.Vector3	<=0.2.0-d
 managed	Kiln.Build	Kiln.BuildShape.Half.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildShape.Kind.get -> Kiln.ShapeKind	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildShape.Kind.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.BuildSnapshot	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildSnapshot.At(Kiln.CellPos cell) -> Kiln.Voxel	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildSnapshot.Box.get -> Kiln.CellBox	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildSnapshot.Cells.get -> System.ReadOnlySpan<Kiln.Voxel>	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildSnapshot.CopyTo(System.Span<Kiln.Voxel> destination) -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildSnapshot.DisplayName.get -> string!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildSnapshot.Expected(Kiln.CellBox box) -> Kiln.Voxel[]!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.BuildSnapshot.Grid.get -> Kiln.VoxelGrid!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.BuildStatus	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildStatus.<Clone>$() -> Kiln.BuildStatus!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.BuildStatus.BlocksWritten.get -> ulong	<=0.2.0-dev.26	<=0.2.1
@@ -13341,6 +13398,8 @@ managed	Kiln.Build	Kiln.PasteOptions.Flags.get -> Kiln.BuildFlags	<=0.2.0-dev.26
 managed	Kiln.Build	Kiln.PasteOptions.Flags.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PasteOptions.Journal.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PasteOptions.Journal.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.PasteOptions.KeepFilledContainers.get -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PasteOptions.KeepFilledContainers.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.PasteOptions.Label.get -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PasteOptions.Label.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PasteOptions.LoadTimeout.get -> System.TimeSpan	<=0.2.0-dev.26	<=0.2.1
@@ -13374,6 +13433,8 @@ managed	Kiln.Build	Kiln.PasteResult.PropsCleared.get -> int	<=0.2.0-dev.26	<=0.2
 managed	Kiln.Build	Kiln.PasteResult.PropsCleared.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PasteResult.PropsFailed.get -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PasteResult.PropsFailed.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.PasteResult.PropsKept.get -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PasteResult.PropsKept.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.PasteResult.PropsPlaced.get -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PasteResult.PropsPlaced.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PasteResult.Reason.get -> string?	0.2.0-dev.27	0.2.2
@@ -13509,6 +13570,28 @@ managed	Kiln.Build	Kiln.PropFlags.Altar = 2 -> Kiln.PropFlags	<=0.2.0-dev.26	<=0
 managed	Kiln.Build	Kiln.PropFlags.None = 0 -> Kiln.PropFlags	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PropFlags.Placed = 1 -> Kiln.PropFlags	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.PropFlags.Saved = 4 -> Kiln.PropFlags	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveRefusal.Canceled = 2 -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveRefusal.HoldsItems = 3 -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveRefusal.ItemsUnreadable = 4 -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveRefusal.None = 0 -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveRefusal.NotFound = 1 -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.<Clone>$() -> Kiln.PropRemoveResult!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Deconstruct(out Kiln.EntityId Entity, out Kiln.PropRemoveRefusal Refusal, out Kiln.PlacedProp? Prop, out int FilledSlots) -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.DisplayName.get -> string!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Entity.get -> Kiln.EntityId	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Entity.init -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Equals(Kiln.PropRemoveResult? other) -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.FilledSlots.get -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.FilledSlots.init -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Ok.get -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Prop.get -> Kiln.PlacedProp?	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Prop.init -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.PropRemoveResult(Kiln.EntityId Entity, Kiln.PropRemoveRefusal Refusal, Kiln.PlacedProp? Prop, int FilledSlots) -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Reason.get -> string?	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Refusal.get -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Refusal.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.Schematic	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.Schematic.Anchor.get -> Kiln.CellPos	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.Schematic.Author.get -> string!	<=0.2.0-dev.26	<=0.2.1
@@ -13627,6 +13710,8 @@ managed	Kiln.Build	Kiln.Voxel.Voxel() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.Voxel.Voxel(ushort Raw) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.VoxelGrid	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.VoxelGrid.<Clone>$() -> Kiln.VoxelGrid!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.VoxelGrid.BlockEdge.get -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.VoxelGrid.BlockEdge.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.VoxelGrid.CellSize.get -> double	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.VoxelGrid.CellSize.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.VoxelGrid.CellsX.get -> int	<=0.2.0-dev.26	<=0.2.1
@@ -13773,6 +13858,9 @@ managed	Kiln.Build	override Kiln.PlacementCheck.ToString() -> string!	0.2.0-dev.
 managed	Kiln.Build	override Kiln.PlayerBase.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	override Kiln.PlayerBase.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	override Kiln.PlayerBase.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	override Kiln.PropRemoveResult.Equals(object? obj) -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	override Kiln.PropRemoveResult.GetHashCode() -> int	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	override Kiln.PropRemoveResult.ToString() -> string!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	override Kiln.SchematicProp.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	override Kiln.SchematicProp.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	override Kiln.SchematicProp.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
@@ -13808,6 +13896,7 @@ managed	Kiln.Build	static Kiln.BlockInfo.operator ==(Kiln.BlockInfo? left, Kiln.
 managed	Kiln.Build	static Kiln.BlockQueryResult.operator !=(Kiln.BlockQueryResult? left, Kiln.BlockQueryResult? right) -> bool	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Build	static Kiln.BlockQueryResult.operator ==(Kiln.BlockQueryResult? left, Kiln.BlockQueryResult? right) -> bool	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Build	static Kiln.Build.Add(Kiln.BuildShape shape, byte material, Kiln.BuildOptions? options = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.Build.ApplyPatches(Kiln.BuildPatchSet! set, int maxBlocks, Kiln.BuildOptions? options = null) -> Kiln.BuildPatchProgress!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	static Kiln.Build.Available.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.BaseLimits.get -> Kiln.BaseLimits?	0.2.0-dev.31	0.2.17
 managed	Kiln.Build	static Kiln.Build.Bases.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerBase!>!	<=0.2.0-dev.26	<=0.2.1
@@ -13839,6 +13928,7 @@ managed	Kiln.Build	static Kiln.Build.Keep(Kiln.CellBox box) -> void	<=0.2.0-dev.
 managed	Kiln.Build	static Kiln.Build.Load(Kiln.CellBox box, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.MaterialOf(uint itemId) -> byte	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.Paint(Kiln.BuildShape shape, byte material, Kiln.BuildOptions? options = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.Build.PatchesAvailable.get -> bool	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	static Kiln.Build.PlaceOnce(string! key, Kiln.Schematic! schematic, Kiln.WorldPosition at, Kiln.PasteOptions? options = null) -> System.Threading.Tasks.Task<Kiln.PlaceOnceResult!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.PlaceOnce(string! key, System.Func<System.Threading.Tasks.Task<bool>!>! edit) -> System.Threading.Tasks.Task<Kiln.PlaceOnceResult!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.PlaceProp(System.Guid template, Kiln.WorldPosition position, System.Numerics.Quaternion? rotation = null, uint itemId = 0, Kiln.BuildOptions? options = null) -> Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
@@ -13854,6 +13944,7 @@ managed	Kiln.Build	static Kiln.Build.RaiseStructureEvent(string! name, Kiln.Plac
 managed	Kiln.Build	static Kiln.Build.Read(Kiln.CellBox box) -> Kiln.Voxel[]!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.ReadAsync(Kiln.CellBox box, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.Voxel[]!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.ReadCell(Kiln.CellPos c) -> Kiln.Voxel	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.Build.ReadInto(Kiln.CellBox box, System.Span<Kiln.Voxel> cells) -> bool	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	static Kiln.Build.Redo(string? owner = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	static Kiln.Build.RedoHistory(string? owner = null) -> System.Collections.Generic.IReadOnlyList<Kiln.JournalInfo!>!	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	static Kiln.Build.Release(Kiln.CellBox box) -> long	<=0.2.0-dev.26	<=0.2.1
@@ -13861,7 +13952,9 @@ managed	Kiln.Build	static Kiln.Build.RemoveProp(Kiln.EntityId entity, Kiln.Build
 managed	Kiln.Build	static Kiln.Build.Replace(Kiln.BuildShape shape, byte from, byte to, Kiln.BuildOptions? options = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.ShapeBox(Kiln.ShapeOp op, Kiln.BuildShape shape, double levelY = NaN) -> Kiln.CellBox	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.Smooth(Kiln.BuildShape shape, float strength = 0.5, int passes = 2, Kiln.BuildOptions? options = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.Build.Snapshot(Kiln.CellBox box) -> Kiln.BuildSnapshot!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	static Kiln.Build.StartJob(Kiln.CellBox box, System.Func<Kiln.CellPos, Kiln.Voxel, Kiln.Voxel>! edit, Kiln.BuildOptions? options = null) -> Kiln.BuildJob!	0.2.0-dev.32.16	0.2.44
+managed	Kiln.Build	static Kiln.Build.StartPatchJob(Kiln.BuildPatchSet! set, Kiln.BuildOptions? options = null) -> Kiln.BuildJob!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	static Kiln.Build.Status.get -> Kiln.BuildStatus?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.Structures.get -> System.Collections.Generic.IReadOnlyList<Kiln.PackStructure!>!	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	static Kiln.Build.StructuresAvailable.get -> bool	0.2.0-dev.32.16	0.2.44
@@ -13871,6 +13964,7 @@ managed	Kiln.Build	static Kiln.Build.SurfaceAvailable.get -> bool	0.2.0-dev.32.1
 managed	Kiln.Build	static Kiln.Build.TemplateOf(uint itemId) -> System.Guid?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.TransactionsAvailable.get -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	static Kiln.Build.TryRead(Kiln.CellBox box, out Kiln.Voxel[]! cells) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.Build.TryRemoveProp(Kiln.EntityId entity, Kiln.BuildOptions? options = null) -> Kiln.PropRemoveResult!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	static Kiln.Build.Undo(string? owner = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.UndoEntry(long id, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.WasPlaced(string! key) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -13898,6 +13992,7 @@ managed	Kiln.Build	static Kiln.BuildShape.operator !=(Kiln.BuildShape left, Kiln
 managed	Kiln.Build	static Kiln.BuildShape.operator ==(Kiln.BuildShape left, Kiln.BuildShape right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.BuildStatus.operator !=(Kiln.BuildStatus? left, Kiln.BuildStatus? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.BuildStatus.operator ==(Kiln.BuildStatus? left, Kiln.BuildStatus? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.BuildSurface.FromCells(Kiln.CellBox box, System.ReadOnlySpan<Kiln.Voxel> cellsWithShell, Kiln.BuildSurfaceMask! mask, int faceBudget = 50000) -> Kiln.BuildSurface!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	static Kiln.BuildSurfaceFace.operator !=(Kiln.BuildSurfaceFace left, Kiln.BuildSurfaceFace right) -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	static Kiln.BuildSurfaceFace.operator ==(Kiln.BuildSurfaceFace left, Kiln.BuildSurfaceFace right) -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	static Kiln.BuildSurfacePage.Decode(System.ReadOnlySpan<byte> bytes) -> Kiln.BuildSurfacePage!	0.2.0-dev.32.16	0.2.44
@@ -13920,6 +14015,8 @@ managed	Kiln.Build	static Kiln.PlacementCheck.operator !=(Kiln.PlacementCheck? l
 managed	Kiln.Build	static Kiln.PlacementCheck.operator ==(Kiln.PlacementCheck? left, Kiln.PlacementCheck? right) -> bool	0.2.0-dev.32.17	0.2.45
 managed	Kiln.Build	static Kiln.PlayerBase.operator !=(Kiln.PlayerBase? left, Kiln.PlayerBase? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.PlayerBase.operator ==(Kiln.PlayerBase? left, Kiln.PlayerBase? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.PropRemoveResult.operator !=(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	static Kiln.PropRemoveResult.operator ==(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	static Kiln.Schematic.Capture(Kiln.CellBox box, Kiln.CaptureOptions? options = null) -> Kiln.Schematic!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Schematic.CaptureAsync(Kiln.CellBox box, Kiln.CaptureOptions? options = null) -> System.Threading.Tasks.Task<Kiln.Schematic!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Schematic.FromBytes(byte[]! data) -> Kiln.Schematic!	<=0.2.0-dev.26	<=0.2.1
@@ -34938,6 +35035,8 @@ managed	Kiln.Spawn	Kiln.TemplateInfo.DisplayNameSource.get -> Kiln.DisplayNameSo
 managed	Kiln.Spawn	Kiln.TemplateInfo.Equals(Kiln.TemplateInfo? other) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Spawn	Kiln.TemplateInfo.Expires.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Spawn	Kiln.TemplateInfo.Expires.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Spawn	Kiln.TemplateInfo.Family.get -> string!	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Spawn	Kiln.TemplateInfo.Family.init -> void	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Spawn	Kiln.TemplateInfo.Id.get -> System.Guid	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Spawn	Kiln.TemplateInfo.Id.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Spawn	Kiln.TemplateInfo.Kind.get -> Kiln.TemplateKind	<=0.2.0-dev.26	<=0.2.1
@@ -43341,6 +43440,7 @@ native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:status	<=0.2.0-d
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:terrain_budget_charge	0.2.0-dev.29	0.2.4
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:terrain_budget_reserve	0.2.0-dev.29	0.2.4
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write_blocks	0.2.0-dev.32.18	0.2.46
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write_by	0.2.0-dev.32	0.2.33
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:zone_query	0.2.0-dev.32.17	0.2.45
 native	services/kiln_camera.h	services/kiln_camera.h:KilnCameraApi:apply	0.2.0-dev.31	0.2.17
@@ -43655,6 +43755,8 @@ native	services/kiln_gameplay_hammer.h	services/kiln_gameplay_hammer.h:KilnGamep
 native	services/kiln_gameplay_hammer.h	services/kiln_gameplay_hammer.h:KilnGameplayHammerApi:set	0.2.0-dev.32.16	0.2.44
 native	services/kiln_gameplay_hammer.h	services/kiln_gameplay_hammer.h:KilnGameplayHammerApi:status	0.2.0-dev.32.16	0.2.44
 native	services/kiln_gameplay_protect.h	services/kiln_gameplay_protect.h:KilnGameplayProtectApi:denies_any	0.2.0-dev.32.17	0.2.45
+native	services/kiln_gameplay_protect.h	services/kiln_gameplay_protect.h:KilnGameplayProtectApi:held_decide	0.2.0-dev.32.18	0.2.46
+native	services/kiln_gameplay_protect.h	services/kiln_gameplay_protect.h:KilnGameplayProtectApi:held_input	0.2.0-dev.32.18	0.2.46
 native	services/kiln_gameplay_protect.h	services/kiln_gameplay_protect.h:KilnGameplayProtectApi:host_denies	0.2.0-dev.32.17	0.2.45
 native	services/kiln_gameplay_protect.h	services/kiln_gameplay_protect.h:KilnGameplayProtectApi:kind_of	0.2.0-dev.31.33	0.2.30
 native	services/kiln_gameplay_protect.h	services/kiln_gameplay_protect.h:KilnGameplayProtectApi:object_active	0.2.0-dev.31.33	0.2.30

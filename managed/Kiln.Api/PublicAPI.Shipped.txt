@@ -836,6 +836,19 @@ Kiln.ItemInstanceRef.ItemInstanceRef() -> void
 Kiln.ItemInstanceRef.ItemInstanceRef(Kiln.EntityRef Entity, Kiln.ItemId Item) -> void
 Kiln.KilnEvent
 Kiln.KilnEvent.KilnEvent() -> void
+Kiln.KilnHopBudget
+Kiln.KilnHopBudget.<Clone>$() -> Kiln.KilnHopBudget!
+Kiln.KilnHopBudget.ClientMilliseconds.get -> double
+Kiln.KilnHopBudget.ClientMilliseconds.init -> void
+Kiln.KilnHopBudget.DisplayName.get -> string!
+Kiln.KilnHopBudget.Equals(Kiln.KilnHopBudget? other) -> bool
+Kiln.KilnHopBudget.HopsPerStep.get -> int
+Kiln.KilnHopBudget.HopsPerStep.init -> void
+Kiln.KilnHopBudget.KilnHopBudget() -> void
+Kiln.KilnHopBudget.MenuMilliseconds.get -> double
+Kiln.KilnHopBudget.MenuMilliseconds.init -> void
+Kiln.KilnHopBudget.ServerMilliseconds.get -> double
+Kiln.KilnHopBudget.ServerMilliseconds.init -> void
 Kiln.KilnLanguage
 Kiln.KilnLog
 Kiln.KilnTask
@@ -913,6 +926,8 @@ Kiln.KilnTaskState.None = 0 -> Kiln.KilnTaskState
 Kiln.KilnTaskState.Queued = 1 -> Kiln.KilnTaskState
 Kiln.KilnTaskState.Running = 2 -> Kiln.KilnTaskState
 Kiln.KilnTasks
+Kiln.KilnTasks.HopBudget.get -> Kiln.KilnHopBudget?
+Kiln.KilnTasks.HopBudget.set -> void
 Kiln.KilnTasks.Run(string! name, System.Action<Kiln.KilnTaskContext!>! work, Kiln.KilnTaskOptions? options = null) -> Kiln.KilnTask!
 Kiln.KilnTasks.Run(string! name, System.Func<Kiln.KilnTaskContext!, System.Threading.Tasks.Task!>! work, Kiln.KilnTaskOptions? options = null) -> Kiln.KilnTask!
 Kiln.KilnTasks.Run<T>(string! name, System.Func<Kiln.KilnTaskContext!, System.Threading.Tasks.Task<T>!>! work, Kiln.KilnTaskOptions? options = null) -> Kiln.KilnTask<T>!
@@ -1513,6 +1528,9 @@ override Kiln.ItemId.GetHashCode() -> int
 override Kiln.ItemId.ToString() -> string!
 override Kiln.ItemInstanceRef.GetHashCode() -> int
 override Kiln.ItemInstanceRef.ToString() -> string!
+override Kiln.KilnHopBudget.Equals(object? obj) -> bool
+override Kiln.KilnHopBudget.GetHashCode() -> int
+override Kiln.KilnHopBudget.ToString() -> string!
 override Kiln.KilnTaskOptions.GetHashCode() -> int
 override Kiln.LoopWait.GetHashCode() -> int
 override Kiln.ModDependency.Equals(object? obj) -> bool
@@ -1675,6 +1693,8 @@ static Kiln.ItemId.operator !=(Kiln.ItemId left, Kiln.ItemId right) -> bool
 static Kiln.ItemId.operator ==(Kiln.ItemId left, Kiln.ItemId right) -> bool
 static Kiln.ItemInstanceRef.operator !=(Kiln.ItemInstanceRef left, Kiln.ItemInstanceRef right) -> bool
 static Kiln.ItemInstanceRef.operator ==(Kiln.ItemInstanceRef left, Kiln.ItemInstanceRef right) -> bool
+static Kiln.KilnHopBudget.operator !=(Kiln.KilnHopBudget? left, Kiln.KilnHopBudget? right) -> bool
+static Kiln.KilnHopBudget.operator ==(Kiln.KilnHopBudget? left, Kiln.KilnHopBudget? right) -> bool
 static Kiln.KilnLanguage.Changed -> System.Action?
 static Kiln.KilnLanguage.Current.get -> string!
 static Kiln.KilnLanguage.OverlayInEnglish.get -> bool
