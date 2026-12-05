@@ -121,9 +121,12 @@ public sealed class StrictScaleReplayTests : IDisposable
     }
 
     [Theory]
-    [InlineData(2f, 1f, false)]
-    [InlineData(1f, 1.4f, true)]
-    public unsafe void Restart_without_SpawnTime_replays_the_kept_scale_through_the_tracked_write(float scale, float templateScale, bool unknownBase)
+    // Literal legacy records: do not let the current serializer hide a format change.
+    [InlineData("""{"mod":"m","scale":{"x":2,"y":2,"z":2},"base":{"x":1,"y":1,"z":1}}""", 1f)]
+    [InlineData("""{"mod":"m","scale":{"x":2.8,"y":0.7,"z":4.2},"base":{"x":1.4,"y":1.4,"z":1.4}}""", 1.4f)]
+    [InlineData("""{"mod":"m","scale":{"x":1,"y":1,"z":1},"base":null}""", 1.4f)]
+    [InlineData("""{"mod":"m","scale":{"x":2,"y":2,"z":2},"base":null}""", 1.4f)]
+    public unsafe void Restart_without_SpawnTime_replays_the_kept_scale_through_the_tracked_write(string keptJson, float templateScale)
     {
         var priorMods = ModsBackend.Current;
         var layoutField = typeof(TransformScale).GetField("_layout", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -145,9 +148,10 @@ public sealed class StrictScaleReplayTests : IDisposable
             WorldCapabilities.Refresh();
             writes = 0; replayed = default; loadedScale = Scale3.Uniform(templateScale);
             Place(2001); // loaded entities have no SpawnTime
-            var kept = new TransformScaleKeeper.Saved("m", Scale3.Uniform(scale), unknownBase ? null : loadedScale);
+            var kept = TransformScaleKeeper.Parse(keptJson);
+            Assert.NotNull(kept);
             table.Absorb("kiln:world", JsonNode.Parse("""{"entities":[{"template":"CHEST","pos":[42,0,0],"keys":{"transform-scale":KEPT}}]}"""
-                .Replace("CHEST", Chest.ToString()).Replace("KEPT", TransformScaleKeeper.Json(kept)))!.AsObject());
+                .Replace("CHEST", Chest.ToString()).Replace("KEPT", keptJson))!.AsObject());
             table.StartMatching(); table.Tick(); table.HandOverServiceValues();
             Assert.True(writes == 1, string.Join("\n", capture.Lines));
             Assert.Equal(kept.Scale, replayed);

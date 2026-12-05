@@ -68,6 +68,24 @@ public sealed class TransformScaleKeeperTests : IDisposable
     }
 
     [Fact]
+    public void A_legacy_record_keeps_its_known_base_through_later_relative_changes_and_a_reset()
+    {
+        var e = new EntityId(1313);
+        const string json = """{"mod":"scale-mod","scale":{"x":2.8,"y":0.7,"z":4.2},"base":{"x":1.4,"y":1.4,"z":1.4}}""";
+        var saved = TransformScaleKeeper.Parse(json);
+        Assert.NotNull(saved);
+        Assert.Equal(Scale3.Uniform(1.4f), saved.Base);
+        Assert.Equal(json, TransformScaleKeeper.Json(saved));
+        Assert.True(_store.Set(e, TransformScaleKeeper.Scope, TransformScaleKeeper.Key, json));
+        // The caller doubles the scale it read; the first observed game scale must remain the reset target.
+        var doubled = new Scale3(saved.Scale.X * 2, saved.Scale.Y * 2, saved.Scale.Z * 2);
+        Assert.True(TransformScaleKeeper.Record(e, saved.Scale, doubled, "other-mod"));
+        Assert.Equal(new TransformScaleKeeper.Saved("other-mod", doubled, Scale3.Uniform(1.4f)), Kept(1313));
+        Assert.True(TransformScaleKeeper.Record(e, doubled, Scale3.Uniform(1.4f), "scale-mod"));
+        Assert.Null(Kept(1313));
+    }
+
+    [Fact]
     public void An_unobserved_game_scale_does_not_make_an_explicit_scale_of_one_a_reset()
     {
         var e = new EntityId(1312);
