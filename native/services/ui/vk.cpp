@@ -1352,11 +1352,14 @@ VkResult VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInf
         logf(KILN_LOG_INFO, "ui: recreating swapchain %p, present mode %d", reinterpret_cast<void*>(ci->oldSwapchain), static_cast<int>(ci->presentMode));
     }
     VkSwapchainCreateInfoKHR c = *ci;
-    c.imageUsage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | supported_extra_usage(dev, ci->surface);
+    // Shared-present images need not be reacquired, and need a different layout and usage capabilities.
+    const bool shared = ci->presentMode == VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR ||
+                        ci->presentMode == VK_PRESENT_MODE_SHARED_CONTINUOUS_REFRESH_KHR;
+    if (!shared) c.imageUsage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | supported_extra_usage(dev, ci->surface);
     VkResult r = R.create_swapchain.load()(dev, &c, a, out);
-    bool drawable = r == VK_SUCCESS;
+    bool drawable = !shared && r == VK_SUCCESS;
     VkImageUsageFlags usage = c.imageUsage;
-    if (r != VK_SUCCESS && c.imageUsage != ci->imageUsage) {
+    if (r != VK_SUCCESS && !ci->oldSwapchain && c.imageUsage != ci->imageUsage) {
         r = R.create_swapchain.load()(dev, ci, a, out);
         drawable = (ci->imageUsage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) != 0;
         usage = ci->imageUsage;
@@ -1488,10 +1491,12 @@ void guarded_collect_external() {
 // Present waits may still be pending when it returns (OUT_OF_DATE still enqueues them). Leave changed targets
 // alone until recreation; a fresh swapchain gets fresh per-image semaphores and resumes drawing.
 void present_result(const VkPresentInfoKHR* info, VkResult result) {
-    if (!info || (result == VK_SUCCESS && !info->pResults)) return;
+    if (!info || result == VK_SUCCESS) return; // aggregate success means every swapchain succeeded
+    const bool per_swap = info->pResults && (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR ||
+        result == VK_ERROR_SURFACE_LOST_KHR || result == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT);
     std::lock_guard<std::mutex> lk(g_mu);
     for (uint32_t i = 0; i < info->swapchainCount; ++i) {
-        const VkResult r = result == VK_SUCCESS ? info->pResults[i] : result;
+        const VkResult r = per_swap ? info->pResults[i] : result;
         if (r == VK_SUCCESS) continue;
         auto it = g_swaps.find(info->pSwapchains[i]);
         if (it == g_swaps.end() || !it->second.drawable) continue;

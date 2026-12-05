@@ -163,6 +163,9 @@ std::map<VkSemaphore, bool> signalled;
 std::vector<VkSemaphore> last_present_waits;
 std::vector<VkDescriptorSet> sampled_descriptors;
 VkSwapchainKHR next_swap = VK_NULL_HANDLE;
+uintptr_t next_swap_id = 101;
+uint32_t create_calls = 0;
+VkImageUsageFlags extra_usage = 0;
 ImTextureData cached_image;
 ImTextureID cached_id = ImTextureID_Invalid;
 uint32_t window_frames = 0;
@@ -187,7 +190,7 @@ bool imgui_ready() { return ImGui::GetCurrentContext(); }
 bool imgui_create(HWND, float) { return true; }
 bool want_draw() { return true; }
 void refresh_display_scale(const Swap&) {}
-VkImageUsageFlags supported_extra_usage(VkDevice, VkSurfaceKHR) { return 0; }
+VkImageUsageFlags supported_extra_usage(VkDevice, VkSurfaceKHR) { return extra_usage; }
 void adopt_device(VkDevice) {}
 void notify_gone(VkDevice, VkSwapchainKHR) {}
 namespace dpi { float scale_of(uint32_t, float) { return 1; } }
@@ -268,8 +271,11 @@ VkResult VKAPI_CALL present_driver(VkQueue, const VkPresentInfoKHR* p) {
         // an overlay submit fence (earlier than present) can already be signalled in the meantime.
         if (next_present == VK_SUCCESS && !defer_present_waits) signalled[sem] = false;
     }
-    if (p->pResults) p->pResults[0] = next_present;
-    return result_only ? VK_SUCCESS : next_present;
+    if (p->pResults) {
+        p->pResults[0] = next_present;
+        if (p->swapchainCount == 2) p->pResults[1] = VK_SUCCESS;
+    }
+    return next_present; // aggregate agrees with the worst per-swapchain result
 }
 VkResult VKAPI_CALL images(VkDevice, VkSwapchainKHR sc, uint32_t* n, VkImage* out) {
     *n = 3;
@@ -288,6 +294,7 @@ void VKAPI_CALL destroy_semaphore(VkDevice d, VkSemaphore sem, const VkAllocatio
     destroy(d, sem, a);
 }
 VkResult VKAPI_CALL create_swap(VkDevice, const VkSwapchainCreateInfoKHR*, const VkAllocationCallbacks*, VkSwapchainKHR* out) {
+    ++create_calls;
     if (create_result == VK_SUCCESS) *out = next_swap;
     return create_result;
 }
@@ -350,12 +357,13 @@ void initialize(Device& d) {
     timeout_call = 1; max_timeout = 0; window_visible = true; result_only = false; defer_present_waits = false; create_result = VK_SUCCESS;
     mesh::initialize();
 }
-VkSwapchainKHR recreate(Device& d, VkSwapchainKHR old, bool hooked = true) {
+VkSwapchainKHR recreate(Device& d, VkSwapchainKHR old, bool hooked = true, bool shared = false) {
     VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     ci.oldSwapchain = old; ci.presentMode = old ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
+    if (shared) ci.presentMode = VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR;
     ci.imageFormat = VK_FORMAT_R8G8B8A8_UNORM; ci.imageExtent = {1920, 1080}; ci.minImageCount = 3;
     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    next_swap = reinterpret_cast<VkSwapchainKHR>(uintptr_t{old ? 102u : 101u});
+    next_swap = reinterpret_cast<VkSwapchainKHR>(next_swap_id++);
     VkSwapchainKHR out{};
     if (hooked) {
         auto create = reinterpret_cast<PFN_vkCreateSwapchainKHR>(hk_gdpa(d.device, "vkCreateSwapchainKHR"));
@@ -427,6 +435,24 @@ void additional_scenarios() {
         check(overlay_submits == submitted + 1, "a later completed frame resumes the overlay after a bounded frame wait");
         cleanup(d);
     }
+    {
+        Device d; initialize(d); next_present = VK_ERROR_OUT_OF_DATE_KHR; timeout_wait = false;
+        VkSwapchainKHR swaps[] = {recreate(d, VK_NULL_HANDLE), recreate(d, VK_NULL_HANDLE)};
+        const uint32_t indices[] = {0, 0}; VkResult results[2]{};
+        VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+        p.swapchainCount = 2; p.pSwapchains = swaps; p.pImageIndices = indices; p.pResults = results;
+        hk_present(info().Queue, &p);
+        check(!g_swaps.at(swaps[0]).drawable && g_swaps.at(swaps[1]).drawable,
+              "one OUT_OF_DATE surface does not disable a successful sibling in the same present");
+        cleanup(d);
+    }
+    {
+        Device d; initialize(d); next_present = VK_SUCCESS; timeout_wait = false;
+        auto swap = recreate(d, VK_NULL_HANDLE, true, true);
+        present(swap); present(swap); // shared-present images need not be reacquired
+        check(overlay_submits == 0, "do not assume a shared-present image was reacquired before reusing its semaphore");
+        cleanup(d);
+    }
     for (VkResult result : {VK_ERROR_OUT_OF_DATE_KHR, VK_SUBOPTIMAL_KHR}) {
         Device d; initialize(d); next_present = result; timeout_wait = false;
         auto swap = recreate(d, VK_NULL_HANDLE); present(swap);
@@ -439,9 +465,12 @@ void additional_scenarios() {
     {
         Device d; initialize(d); next_present = VK_SUCCESS; timeout_wait = false;
         auto swap = recreate(d, VK_NULL_HANDLE); present(swap); const auto submitted = overlay_submits;
+        extra_usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT; create_calls = 0;
         create_result = VK_ERROR_INITIALIZATION_FAILED;
         check(!recreate(d, swap), "driver can reject an oldSwapchain replacement");
-        present(swap);
+        check(create_calls == 1, "never retry a failed create with an already retired oldSwapchain");
+        extra_usage = 0;
+        present(swap, 1); // another image acquired before retirement
         check(overlay_submits == submitted && !g_swaps.at(swap).drawable,
               "oldSwapchain is retired even when creation of its replacement fails");
         cleanup(d);
