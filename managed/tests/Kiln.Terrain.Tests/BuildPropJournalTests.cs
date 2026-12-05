@@ -354,12 +354,22 @@ public sealed class BuildPropJournalTests
     private sealed record JournalAffix(int Power);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Undo_gives_each_recreated_item_its_instance_data_without_leaving_old_records(bool noticeGone)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Undo_gives_each_recreated_item_its_instance_data_without_leaving_old_records(bool noticeGone, bool rollback)
     {
         using var kiln = Start();
         var (items, template) = Containers();
+        items.AnswerAsync = true;
+        items.RealTicks = true;
+        async Task<UndoResult?> ReverseItems(bool redo)
+        {
+            var task = kiln.Run(() => redo ? Build.Redo("player:95059") : Build.Undo("player:95059"));
+            kiln.StepUntil(() => task.IsCompleted, 40);
+            return await task;
+        }
         var store = SavesRuntime.Store.Instances;
         var previous = store.World;
         var world = new FakeInstanceWorld();
@@ -368,6 +378,7 @@ public sealed class BuildPropJournalTests
         {
             items.RefOf = (holder, entity, item, slot) =>
             {
+                Assert.True(Game.IsTickThread);
                 if (world.Items.TryGetValue(entity.Value, out var existing)) return existing.Ref;
                 world.Holders[holder.Value] = new FakeInstanceWorld.FakeHolder
                     { Entity = holder, Identity = HolderIdentity.OfWorld(template, At, false) };
@@ -386,13 +397,25 @@ public sealed class BuildPropJournalTests
                     ["session"] = new InstanceSlot { Json = $"{{\"Power\":{i + 21}}}", Session = true },
                 };
             }
-            Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95059))));
+            var job = rollback ? kiln.Run(() => Build.StartJob(new CellBox(64, 104, 64, 1, 1, 1), (_, _) => Voxel.Of(3), Options(95059))) : null;
+            Assert.True(kiln.Run(() => Build.RemoveProp(x, job?.Options ?? Options(95059))));
             foreach (var item in refs) store.LiveOf(item)!.Values.ByMod["journal-test"]["affix"].Value = new JournalAffix(99);
             if (noticeGone) world.Unload(x);                          // already parked, or tracker has not noticed yet
             else foreach (var item in refs) world.Destroy(item, seen: false);
 
-            var undo = await kiln.Run(() => Build.Undo("player:95059"));
-            Assert.True(undo!.Complete, undo.Reason);
+            if (job is not null)
+            {
+                kiln.Run(job.Cancel);
+                kiln.StepUntil(() => job.Completed.IsCompleted, 40);
+                var result = await job.Completed;
+                Assert.True(result.Canceled);
+                Assert.True(result.RollbackComplete, result.Reason);
+            }
+            else
+            {
+                var undo = await ReverseItems(redo: false);
+                Assert.True(undo!.Complete, undo.Reason);
+            }
             var y = FakeBuildTable.LastPlaced;
             var restored = kiln.Run(() => items.Read(y)!.Slots.Where(s => !s.IsEmpty).Select(s => s.Ref).ToArray());
             for (var i = 0; i < restored.Length; i++)
@@ -404,10 +427,12 @@ public sealed class BuildPropJournalTests
             }
             Assert.Equal(2, store.LiveCount);
             Assert.All(store.Holders, h => Assert.Empty(h.Records));  // no stale copy for the matcher to attach later
+            Assert.Equal(0, items.OffTick);
+            if (rollback) return;
             var recordIds = restored.Select(r => store.LiveOf(r)!.RecordId).ToArray();
-            Assert.True((await kiln.Run(() => Build.Redo("player:95059")))!.Complete);
+            Assert.True((await ReverseItems(redo: true))!.Complete);
             world.Unload(y);
-            Assert.True((await kiln.Run(() => Build.Undo("player:95059")))!.Complete);
+            Assert.True((await ReverseItems(redo: false))!.Complete);
             var again = kiln.Run(() => items.Read(FakeBuildTable.LastPlaced)!.Slots.Where(s => !s.IsEmpty).Select(s => s.Ref).ToArray());
             Assert.Equal(recordIds, again.Select(r => store.LiveOf(r)!.RecordId));
             Assert.Equal(2, store.LiveCount);

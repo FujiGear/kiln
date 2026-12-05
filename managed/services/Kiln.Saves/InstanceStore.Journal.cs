@@ -12,7 +12,13 @@ internal sealed partial class InstanceStore
     // JSON only: history must not keep a mod's live objects or its load context alive after unload.
     internal JournalInstanceData? CaptureJournal(ItemInstanceRef item)
     {
-        if (item.IsNone || LiveOf(item) is not { } live || live.Values.IsEmpty) return null;
+        if (item.IsNone) return null;
+        var live = LiveOf(item);
+        // A removal may precede the matcher's first tick after a load or a holder streaming back in. Resolve its
+        // waiting records by the usual strict rules, without requiring game reads for tracked data or an empty store.
+        if (live is null && _world is not null && _holders.Any(h => h.Records.Count > 0))
+            live = Lookup(item, null, create: false);
+        if (live is null || live.Values.IsEmpty) return null;
         var values = new List<(string Mod, string Key, string? Json, bool Session)>();
         var why = new List<string>();
         foreach (var (mod, keys) in live.Values.ByMod)
