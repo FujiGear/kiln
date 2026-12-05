@@ -257,6 +257,7 @@ export function HoldButton({ children, onConfirm, disabled, id }: { children: Re
  *  closes it, so a pad alone can read and dismiss it. One dialog stays open while notices follow each other, so focus
  *  goes back where it was when the first came.
  *  A notice counts as seen (its `onClosed`) only when the player closes it: A on OK, or B.
+ *  An error with an action opens as a dialog immediately so a pad can reach the button.
  *  An error whose text does not fit the bar (three lines of title, four of detail) is such a dialog too: in the bar it
  *  ran off the screen's lower edge, with nothing to scroll it and six seconds to read it. As a dialog it stays until
  *  closed.
@@ -283,17 +284,17 @@ export function DeckToaster() {
   }, [items]);
   useEffect(() => {
     // six seconds for the errors the bar has drawn and that fit it; no others (see above)
-    const errs = items.filter((t) => t.kind === "err" && !t.folded && measured.get(t.id) === "fits");
+    const errs = items.filter((t) => t.kind === "err" && !t.actions?.length && !t.folded && measured.get(t.id) === "fits");
     if (!errs.length) return;
     const timer = setTimeout(() => errs.forEach((e) => dismiss(e.id)), 6000);
     return () => clearTimeout(timer);
   }, [items, dismiss, measured]);
-  const lasting = (x: (typeof items)[number]) => !!x.folded || (!!x.persistent && x.kind !== "err") || long(x.id);
+  const lasting = (x: (typeof items)[number]) => !!x.folded || (!!x.persistent && (x.kind !== "err" || !!x.actions?.length)) || long(x.id);
   const notice = items.find(lasting);
   const bar = items.filter((x) => !lasting(x));
   const times = notice && (notice.count ?? 1) > 1 ? notice.count! : 0;
   // a long error whose title is the long text: the dialog's heading stays short, and the text is in the body, which scrolls
-  const titled = notice && measured.get(notice.id) === "title";
+  const titled = notice && (measured.get(notice.id) === "title" || (notice.kind === "err" && !!notice.actions?.length));
   return (
     <>
       {bar.length > 0 && (
@@ -308,7 +309,10 @@ export function DeckToaster() {
             : typeof notice.title === "string" ? t("deck.ui.titleTimes", { title: notice.title, count: times })
             : rich("deck.ui.titleTimes", { title: <>{notice.title}</>, count: times })}
           onClose={() => close(notice.id)} backLabel={t("common.close")}
-          buttons={<DeckButton primary onClick={() => close(notice.id)}>{t("common.ok")}</DeckButton>}>
+          buttons={<>
+            {notice.actions?.map((a, i) => <DeckButton key={a.label} primary={i === 0} onClick={() => { close(notice.id); a.onClick(); }}>{a.label}</DeckButton>)}
+            <DeckButton primary={!notice.actions?.length} onClick={() => close(notice.id)}>{t("common.ok")}</DeckButton>
+          </>}>
           {(titled || notice.detail) && (
             <div className="deck-scroll" data-deck-notice="" data-kind={notice.kind} style={{ overflowWrap: "anywhere" }}>
               {titled && <div>{notice.title}</div>}

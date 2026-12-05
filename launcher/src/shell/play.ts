@@ -4,7 +4,7 @@
 // `started`), whoever started it; only without one from what this launcher saw.
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { stopForProcess, stopKey } from "./stoppedStart";
@@ -119,6 +119,7 @@ export interface PlayControl {
 export function usePlayControl(): PlayControl {
   const qc = useQueryClient();
   const nav = useNavigate();
+  const { pathname } = useLocation();
   const { game } = useGame();
   const status = useGameStatus(game?.id);
   const launchState = useLaunchState(game?.id);
@@ -215,7 +216,9 @@ export function usePlayControl(): PlayControl {
       notifyActivationOf(e);
       if (!notifyLibraryChanged(qc, e, () => launch.mutate(vars)) && !notifyRuntimeRepair(e, () => {
         useGameSel.getState().setGameId(vars.gameId);
-        nav("/runtime?repair=1");
+        void qc.invalidateQueries({ queryKey: qk.runtimeStatus(vars.gameId) });
+        const page = pathname === "/deck" || pathname.startsWith("/deck/") ? "/deck/kiln" : "/runtime";
+        nav(`${page}?${new URLSearchParams({ repair: "1", game: vars.gameId })}`);
       })) toast.error(e);
     },
   });

@@ -5,6 +5,10 @@ import * as routing from "react-router-dom";
 import * as api from "../src/api/commands";
 import { usePlayControl } from "../src/shell/play";
 import * as virtual from "@tanstack/react-virtual";
+import * as dom from "react-dom";
+import { Children, isValidElement, type ReactNode } from "react";
+import { DeckToaster } from "../src/deck/ui";
+import DeckKiln from "../src/deck/screens/Kiln";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { readdirSync, readFileSync } from "node:fs";
@@ -29,19 +33,19 @@ afterEach(() => {
   useToasts.setState({ items: [] });
 });
 
-function render(over: Partial<InstallState> = {}, options: { running?: boolean; steamUpdating?: boolean; available?: boolean; repair?: boolean } = {}, content = <RuntimePage />) {
+function render(over: Partial<InstallState> = {}, options: { running?: boolean; steamUpdating?: boolean; available?: boolean; repair?: boolean; path?: string; games?: GameInstall[] } = {}, content = <RuntimePage />) {
   // The table is virtualized against a browser viewport; expose its one bundle row during server rendering.
   table = spyOn(virtual, "useVirtualizer").mockReturnValue({ getTotalSize: () => 50, getVirtualItems: () => [{ index: 0, start: 0 }] } as never);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
   clients.push(qc);
   const runtime: InstallState = { installed: true, receipt, proxy: null, modified: [], missingFiles: [], upgradeAvailable: null, ...over };
-  qc.setQueryData(qk.games, [game]);
+  qc.setQueryData(qk.games, options.games ?? [game]);
   qc.setQueryData(qk.settings, { defaultGameId: game.id });
-  qc.setQueryData(qk.gameStatus(game.id), { running: false, steamUpdating: false, ...options, runtime });
+  for (const g of (options.games ?? [game])) qc.setQueryData(qk.gameStatus(g.id), { running: false, steamUpdating: false, ...options, runtime });
   qc.setQueryData(qk.launchState(game.id), { boot: null, stale: true });
-  qc.setQueryData(qk.runtimeStatus(game.id), runtime);
+  for (const g of (options.games ?? [game])) qc.setQueryData(qk.runtimeStatus(g.id), runtime);
   qc.setQueryData(qk.runtimeList, options.available === false ? [] : [bundle]);
-  return renderToStaticMarkup(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[options.repair ? "/runtime?repair=1" : "/runtime"]}>{content}</MemoryRouter></QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[options.path ?? (options.repair ? "/runtime?repair=1" : "/runtime")]}>{content}</MemoryRouter></QueryClientProvider>);
 }
 
 const repairButtons = (html: string) => [...html.matchAll(/<button\b([^>]*)>Repair<\/button>/g)].map((m) => m[1]);
@@ -105,7 +109,7 @@ test("a mixed missing/changed report focuses only one Repair action", () => {
   expect(buttons.filter((b) => b.includes("autofocus"))).toHaveLength(1);
 });
 
-test("Play's refusal shortcut opens Repair for the game whose start was refused, without retrying Play", () => {
+for (const path of ["/", "/deck"]) test(`Play at ${path} opens Repair for the refused game without retrying`, () => {
   let fail!: (e: unknown, vars: { gameId: string; req: { mode: "profile" } }) => void;
   const mutation = spyOn(queries, "useMutation").mockImplementation((options) => {
     fail = (options as unknown as { onError: typeof fail }).onError;
@@ -117,7 +121,7 @@ test("Play's refusal shortcut opens Repair for the game whose start was refused,
   const end = spyOn(api, "launchEnd").mockResolvedValue(null);
   function Control() { usePlayControl(); return null; }
   try {
-    render({}, {}, <Control />);
+    render({}, { path }, <Control />);
     fail({ code: "refused", message: "UAL replaced Kiln", detail: { ualOverProxy: true } }, { gameId: "original-game", req: { mode: "profile" } });
     expect(end).toHaveBeenCalledWith("original-game");
     const notices = useToasts.getState().items;
@@ -125,7 +129,7 @@ test("Play's refusal shortcut opens Repair for the game whose start was refused,
     expect(notices[0].actions?.[0].label).toBe(t("runtime.repair"));
     notices[0].actions![0].onClick();
     expect(select).toHaveBeenCalledWith("original-game");
-    expect(visits).toEqual(["/runtime?repair=1"]);
+    expect(visits).toEqual([`${path === "/deck" ? "/deck/kiln" : "/runtime"}?repair=1&game=original-game`]);
   } finally { mutation.mockRestore(); nav.mockRestore(); select.mockRestore(); end.mockRestore(); }
 });
 
@@ -163,3 +167,60 @@ test("the reused Repair and Reinstall labels exist in every locale", () => {
     expect(words.runtime.reinstall, f).toBeString();
   }
 });
+
+// Render Deck portals inline; no browser, controller or launcher process is needed.
+function withDeckPortal(fn: (clickRepair: () => void) => void) {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "document");
+  let press: (() => void) | undefined;
+  const controls = (node: ReactNode) => Children.forEach(node, (child) => {
+    if (!isValidElement<{ children?: ReactNode; onClick?: () => void }>(child)) return;
+    if (child.props.children === t("runtime.repair") && child.props.onClick) press = child.props.onClick;
+    controls(child.props.children);
+  });
+  const portal = spyOn(dom, "createPortal").mockImplementation((node) => { controls(node); return node as never; });
+  Object.defineProperty(globalThis, "document", { value: { querySelector: () => null }, configurable: true });
+  try { fn(() => { if (!press) throw new Error("No Repair control"); press(); }); } finally {
+    portal.mockRestore();
+    if (before) Object.defineProperty(globalThis, "document", before); else Reflect.deleteProperty(globalThis, "document");
+  }
+}
+
+test("Deck's refusal dialog renders the actionable error as a controller button", () => withDeckPortal((clickRepair) => {
+  let opened = 0;
+  runtimeChange.notifyRuntimeRepair({ code: "refused", message: "UAL", detail: { ualOverProxy: true } }, () => { opened++; });
+  const initial = useToasts.getInitialState(), old = initial.items;
+  initial.items = useToasts.getState().items;
+  try {
+    const html = renderToStaticMarkup(<DeckToaster />);
+    expect(html).toContain('role="dialog"');
+    expect(html).toMatch(/<button[^>]*class="deck-btn primary"[^>]*>Repair<\/button>/);
+    clickRepair();
+    expect(opened).toBe(1);
+    expect(useToasts.getState().items).toHaveLength(0);
+  } finally { initial.items = old; }
+}));
+
+for (const deck of [false, true]) test(`${deck ? "Deck" : "desktop"} repair waits for the refused game rather than using a fallback client`, () => withDeckPortal((clickRepair) => {
+  const page = deck ? <DeckKiln /> : <RuntimePage />;
+  const path = `${deck ? "/deck/kiln" : "/runtime"}?repair=1&game=${game.id}`;
+  for (const games of [[], [{ ...game, id: "other" }]]) {
+    const html = render({ modified: ["dinput8.dll"] }, { path, games }, page);
+    expect(html).not.toContain(">Repair</button>");
+    expect(html).not.toContain(">Uninstall</button>");
+    table?.mockRestore();
+  }
+  const html = render({ modified: ["dinput8.dll"] }, { path }, page);
+  expect(html).toMatch(deck ? /<button[^>]*class="deck-btn primary"[^>]*>Repair<\/button>/ : /<button[^>]*autofocus[^>]*>Repair<\/button>/);
+  if (deck) {
+    const install = spyOn(runtimeChange, "installBundle").mockResolvedValue(true);
+    try { clickRepair(); expect(install).toHaveBeenCalledWith(clients.at(-1)!, game, bundle, [bundle], bundle.version); }
+    finally { install.mockRestore(); }
+  }
+}));
+
+test("Deck sends a missing repair bundle to the desktop Runtime importer, not another install", () => withDeckPortal(() => {
+  const path = `/deck/kiln?repair=1&game=${game.id}`;
+  const html = render({ modified: ["dinput8.dll"] }, { path, available: false }, <DeckKiln />);
+  expect(html).not.toContain(">Repair</button>");
+  expect(html).toContain(t("deck.shared.desktopUi"));
+}));

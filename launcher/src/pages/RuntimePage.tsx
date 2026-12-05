@@ -20,7 +20,11 @@ import {
 
 export default function RuntimePage() {
   const t = useT();
-  const { game } = useGame();
+  const [params, setParams] = useSearchParams();
+  const wantRepair = params.get("repair") === "1";
+  const { game: selected } = useGame();
+  // useGame may return a default client until the refused one is in the list. Never repair that fallback.
+  const game = wantRepair && params.has("game") && selected?.id !== params.get("game") ? null : selected;
   const qc = useQueryClient();
   const status = useGameStatus(game?.id);
   const boot = useLaunchState(game?.id);
@@ -41,17 +45,16 @@ export default function RuntimePage() {
   });
 
   // Play's "Install Kiln" lands here: straight to the install dialog with the newest bundle (the one the launcher ships)
-  const [params, setParams] = useSearchParams();
   const wantInstall = params.get("install") === "1";
-  const wantRepair = params.get("repair") === "1";
   const repairButton = useRef<HTMLButtonElement>(null);
   const rt = fresh.data ?? status.data?.runtime;
+  const focusRepair = wantRepair && !!status.data && !!fresh.data && !fresh.isFetching;
   // Play can also be pressed while Runtime is already open: focus the existing button, not just on mount.
   useEffect(() => {
-    if (!wantRepair || !repairButton.current || repairButton.current.disabled) return;
+    if (!focusRepair || !game || !repairButton.current || repairButton.current.disabled) return;
     repairButton.current.focus();
     setParams({}, { replace: true });
-  }, [wantRepair, rt, bundles.data, busy, status.data?.running, status.data?.steamUpdating, setParams]);
+  }, [focusRepair, game, rt, bundles.data, busy, status.data?.running, status.data?.steamUpdating, setParams]);
   useEffect(() => {
     if (!wantInstall || !rt || !bundles.data) return;
     setParams({}, { replace: true });
@@ -125,7 +128,7 @@ export default function RuntimePage() {
       )}
       {files.missing.length > 0 && change?.state !== "running" && (
         <Banner tone="err" title={t("runtime.filesMissing")} actions={!st?.repairBlocked && installedBundle && (
-          <Button ref={files.changed.length === 0 ? repairButton : undefined} size="s" autoFocus={wantRepair && files.changed.length === 0} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
+          <Button ref={files.changed.length === 0 ? repairButton : undefined} size="s" autoFocus={focusRepair && files.changed.length === 0} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
         )}>
           <div data-testid="runtime-missing-files">{rich("runtime.filesMissingText", { count: files.missing.length, files: <span className="k-mono">{fewPaths(files.missing, game.platform)}</span> })}</div>
           <div>
@@ -136,7 +139,7 @@ export default function RuntimePage() {
         </Banner>
       )}
       {files.changed.length > 0 && <Banner tone="warn" title={t("runtime.changed")} actions={!st?.repairBlocked && installedBundle && (
-        <Button ref={repairButton} size="s" autoFocus={wantRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
+        <Button ref={repairButton} size="s" autoFocus={focusRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
       )}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}{!installedBundle && bundles.isSuccess && !files.missing.length && <div>{t("runtime.filesMissingNoBundle", { count: files.changed.length, version: current ?? "" })}</div>}</Banner>}
       {st?.repairBlocked && <Banner tone="warn" title={t("runtime.repair")}>{st.repairBlocked}</Banner>}
       {change && <ChangeOutcome change={change} installed={current} platform={game.platform} onDismiss={() => clear(game.id)} />}

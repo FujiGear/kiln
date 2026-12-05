@@ -561,7 +561,8 @@ textures load).
   listed file must have its bytes, else the task fails. Parts the game's side cannot take are refused before the
   bundle's verify. The page keeps the last change and its outcome until dismissed; Play shows a failed one. When the
   install replaced Kiln files changed by hand (`changedBackedUp` in its result), its toast adds "N changed files kept
-  in backups". Missing or changed files both offer **Repair**, on their Runtime banner and the installed bundle row.
+  in backups". Missing or changed files offer **Repair** on their Runtime banner and the installed bundle row when
+  the same bundle is available. If a file cannot be preserved or chained safely, Runtime gives the reason instead.
   If Play refuses because another mod manager put Ultimate ASI Loader over Kiln's `dinput8.dll`, its message also has
   **Repair**: it opens Runtime with Repair focused. Reinstalling that same bundle restores Kiln's loader, keeps UAL
   running as `xinput9_1_0.dll`, and backs up displaced files. After Repair, press Play again.
