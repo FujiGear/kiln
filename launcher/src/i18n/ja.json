@@ -71,6 +71,10 @@
     "gameNoGame": "ゲームが選択されていません。"
   },
   "admin": {
+    "spawners": {
+      "sub": "スポナー：{n} · 生存中のクリーチャー：{alive}",
+      "footHint": "スポナーと襲撃を合わせて、1秒に最大16体のクリーチャーが出現します。これらのクリーチャーはセーブされず、Kiln.Admin の終了時に消えます。"
+    },
     "players": {
       "title": "プレイヤー",
       "sub": "サーバーから毎秒ライブで取得。操作はすぐに実行されます。",
@@ -951,7 +955,7 @@
     },
     "spawn": {
       "removed": "{n} 体を削除しました",
-      "countRange": "一度に 1～20 体スポーンできます。",
+      "countRange": "一度に 1～{max} 体スポーンできます。",
       "notGuid": "それはクリーチャーのテンプレート GUID ではありません。",
       "spawned": "{label} を {spawned} 体スポーンしました",
       "spawnedFailed": "{label} を {spawned} 体スポーンしました、{failed} 体失敗",

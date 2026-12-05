@@ -270,7 +270,7 @@ public sealed class EntitySelector
             IReadOnlyList<SelectedEntity> found;
             try
             {
-                found = Arg.FindEntities(hint, MaxDistance is not null ? origin : null, MaxDistance ?? 0, Arg.MaxSelectorScan);
+                found = Arg.FindEntities(hint, MaxDistance is not null ? origin : null, MaxDistance ?? 0, int.MaxValue);
             }
             catch (Exception e) when (e is NotSupportedException or InvalidOperationException or FileNotFoundException)
             {

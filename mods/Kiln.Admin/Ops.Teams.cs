@@ -31,6 +31,7 @@ internal sealed class Team
 /// Every change raises <see cref="Changed"/> (PvP groups, base and object owners follow).</summary>
 internal sealed partial class TeamStore(string file)
 {
+    // Player-created teams remain bounded; trusted admin writes and saved teams have no quota.
     public const int Max = 32;
     public const int MembersMax = 64;
     private static readonly string[] Palette = ["#e5484d", "#3e63dd", "#30a46c", "#f5d90a", "#8e4ec6", "#f76b15", "#12a594", "#d6409f"];
@@ -80,11 +81,6 @@ internal sealed partial class TeamStore(string file)
         {
             try
             {
-                if (_teams.Count >= Max)
-                {
-                    log.Warn($"{file}: more than {Max} teams; the rest skipped");
-                    break;
-                }
                 var t = Parse(o, null, loading: true);
                 if (ByName(t.Name) is not null || Get(t.Id) is not null) throw new AdminError($"team '{t.Name}' is there twice");
                 foreach (var m in t.Members.ToList())
@@ -113,7 +109,6 @@ internal sealed partial class TeamStore(string file)
     {
         var id = CreatureDataFile.OptString(req, "id");
         var old = id is null ? null : Get(id) ?? throw new AdminError($"no team '{id}'");
-        if (old is null && _teams.Count >= Max) throw new AdminError($"at most {Max} teams");
         var t = Parse(req, old, loading: false);
         if (ByName(t.Name) is { } same && same != old) throw new AdminError($"there is a team named '{same.Name}' already");
         foreach (var m in t.Members)

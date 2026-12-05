@@ -11,7 +11,7 @@ import { OfflineNote } from "../ConnectionBar";
 import { Stepper } from "../pick/controls";
 import { CreaturePicker, useCreatureLabel, type CreatureStrength } from "../pick/CreaturePicker";
 import { Name } from "../pick/names";
-import { Badge, Button, Card, EmptyState, Field, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useNow } from "../ui";
+import { Badge, Button, Card, EmptyState, Field, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useNow } from "../ui";
 import {
   LIMITS, nameProblem, spawnerProblem, useAdminTopic, withLive,
   type CreatureSpawnResult, type Place, type Problem, type Spawner, type SpawnerInput, type SpawnersTopic,
@@ -143,7 +143,7 @@ function SpawnersPage() {
   const canPlace = useHostOp("places_set");
   return (
     <Page>
-      <PageHeader title={t("admin.spawners.title")} sub={list.data ? t("admin.spawners.sub", { n: rows.length, max: LIMITS.spawners, alive, cap: LIMITS.aliveInAll }) : t("admin.spawners.subNone")} />
+      <PageHeader title={t("admin.spawners.title")} sub={list.data ? t("admin.spawners.sub", { n: rows.length, alive }) : t("admin.spawners.subNone")} />
       <OfflineNote />
       <NeedsOp ops={["spawners_list", "places_list"]} what={t("admin.spawners.what_")}>
         {!canSet && !canPlace ? <p className="k-hint">{t("kwDeck.readOnly")}</p> : null}
@@ -243,7 +243,7 @@ function SpawnerForm({ spawner, players, places, onDone }: { spawner: Spawner | 
           <Field label={t("admin.spawners.respawn")}><Stepper label={t("admin.spawners.respawn")} value={f.respawnSeconds} integer min={LIMITS.respawnSeconds.min} max={LIMITS.respawnSeconds.max} step={30} unit={t("admin.pick.unit.seconds")} onCommit={(v) => up({ respawnSeconds: v ?? LIMITS.respawnSeconds.default })} /></Field>
           <Field label={t("admin.spawners.spread")}><Stepper label={t("admin.spawners.spread")} value={f.spread ?? LIMITS.spread.default} min={LIMITS.spread.min} max={LIMITS.spread.max} unit={t("admin.pick.unit.metres")} onCommit={(v) => up({ spread: v ?? LIMITS.spread.default })} /></Field>
         </div>
-        <Field label={t("admin.spawners.radiusM")}><Slider aria-label={t("admin.spawners.radius")} value={f.radius} integer min={LIMITS.radius.min} max={LIMITS.radius.max} step={8} onCommit={(radius) => up({ radius })} /></Field>
+        <Field label={t("admin.spawners.radiusM")}><Stepper label={t("admin.spawners.radius")} value={f.radius} min={LIMITS.radius.min} step={8} unit={t("admin.pick.unit.metres")} onCommit={(radius) => up({ radius: radius ?? 0 })} /></Field>
         <FactorInputs level={f.level ?? null} health={f.health ?? null} damage={f.damage ?? null} onChange={up} />
         <Toggle label={t("admin.spawners.enabled")} checked={f.enabled} onChange={(enabled) => up({ enabled })} />
         <p className="k-hint">{t("admin.spawners.rulesHint", { respawn: dur(f.respawnSeconds), radius: f.radius, keep: Math.round(f.radius * 1.25) })}</p>

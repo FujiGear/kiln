@@ -72,6 +72,10 @@
     "gameNoGame": "Nessun gioco selezionato."
   },
   "admin": {
+    "spawners": {
+      "sub": "Generatori: {n} · creature vive: {alive}",
+      "footHint": "Generatori e incursioni creano insieme al massimo 16 creature al secondo. Queste creature non vengono salvate e scompaiono quando Kiln.Admin viene scaricato."
+    },
     "players": {
       "title": "Giocatori",
       "sub": "In diretta dal server, ogni secondo. Le azioni valgono subito.",
@@ -955,7 +959,7 @@
     },
     "spawn": {
       "removed": "Rimossi {n}",
-      "countRange": "Da 1 a 20 alla volta.",
+      "countRange": "Da 1 a {max} alla volta.",
       "notGuid": "Non è un GUID di template di creatura.",
       "spawned": "Generati {spawned} × {label}",
       "spawnedFailed": "Generati {spawned} × {label}, {failed} falliti",

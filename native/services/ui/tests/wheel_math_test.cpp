@@ -30,7 +30,7 @@ static int sector_at(float deg, float r, int n, float dead = 40) {
 
 static void test_pages() {
     CHECK(page_count(0) == 0 && page_count(-3) == 0 && page_count(1) == 1 && page_count(8) == 1 && page_count(9) == 2 &&
-          page_count(64) == 8);
+          page_count(64) == 8 && page_count(65) == 9 && page_count(INT32_MAX) == 268435456);
     CHECK(page_size(20, 0) == 8 && page_size(20, 1) == 8 && page_size(20, 2) == 4 && page_size(20, 3) == 0 && page_size(20, -1) == 0);
     CHECK(page_size(1, 0) == 1 && page_size(0, 0) == 0 && page_size(64, 7) == 8);
     CHECK(turn_page(0, 3, 1) == 1 && turn_page(2, 3, 1) == 0 && turn_page(0, 3, -1) == 2 && turn_page(1, 1, 1) == 0 &&

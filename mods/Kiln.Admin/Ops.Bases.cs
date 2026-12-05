@@ -64,8 +64,8 @@ internal sealed record BaseRecord(string Altar, string? Team, ulong[] Players, B
 /// founder, seen from the placement: the game keeps no owner, docs/re/admin-protect.md 4).</summary>
 internal sealed class BaseStore(string file)
 {
-    /// <summary>Founders seen from placements (no record) kept at most: the oldest such guesses go first. A record's founder
-    /// is never dropped.</summary>
+    /// <summary>The former limit on remembered founders, no longer enforced.</summary>
+    [Obsolete("Kiln no longer evicts founders after a fixed count.")]
     public const int FoundersMax = 1024;
     private readonly Dictionary<string, BaseRecord> _records = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (ulong SteamId, long At)> _founders = new(StringComparer.OrdinalIgnoreCase);
@@ -100,9 +100,6 @@ internal sealed class BaseStore(string file)
     public void SetFounder(string altar, ulong steamId, long unixMs)
     {
         _founders[altar] = (steamId, unixMs);
-        if (_founders.Count > FoundersMax)
-            foreach (var old in _founders.OrderBy(f => f.Value.At).Take(_founders.Count - FoundersMax).Select(f => f.Key).ToList())
-                if (!_records.ContainsKey(old)) _founders.Remove(old);
         Save();
     }
 

@@ -23,6 +23,54 @@ public sealed class SpawnFakeTests
     }
 
     [Fact]
+    public void A_high_search_maximum_does_not_allocate_space_for_absent_entities()
+    {
+        var (kiln, _) = Start();
+        using var dispose = kiln;
+        kiln.Run(() =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Empty(Spawn.FindByName("absent", max: 1_000_000));
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 256_000);
+        });
+    }
+
+    [Fact]
+    public void A_refused_group_does_not_reserve_an_entity_array_in_advance()
+    {
+        var (kiln, _) = Start();
+        using var dispose = kiln;
+        var options = new SpawnOptions { Components = new SpawnComponent[65] };
+        kiln.Run(() =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Throws<KilnUnavailableException>(() => { Spawn.Group("Enemy_Vukah_Melee", default, 100_000, options: options).GetAwaiter().GetResult(); });
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 256_000);
+        });
+    }
+
+    [Fact]
+    public void Groups_accept_more_than_fifty_entities_and_spread_over_fifty_metres()
+    {
+        var (kiln, _) = Start();
+        using var dispose = kiln;
+        var task = kiln.Run(() => Spawn.Group("Enemy_Vukah_Melee", default, 51, 500));
+        Assert.True(task.IsCompletedSuccessfully);
+        Assert.Equal(51, task.Result.Count);
+        Assert.Equal(500, kiln.Spawned.All[0].Position!.Value.X);
+    }
+
+    [Fact]
+    public void Find_can_return_more_than_one_million_entities()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        const int count = (1 << 20) + 1;
+        for (var i = 0; i < count; i++) kiln.Entities.Create();
+        Assert.Equal(count, kiln.Run(() => Spawn.Find(Guid.Empty, max: count)).Count);
+    }
+
+    [Fact]
     public void ASpawnedEntityStandsInTheFakeWorldWithItsTemplateTagAndEvents()
     {
         var (kiln, ada) = Start();

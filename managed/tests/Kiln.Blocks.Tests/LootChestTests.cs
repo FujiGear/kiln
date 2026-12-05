@@ -207,6 +207,39 @@ public sealed class LootChestTests
 
     // ---- the policy and what is kept ----
 
+    [Theory]
+    [InlineData(ItemsStatus.UnknownItem)]
+    [InlineData(ItemsStatus.NoRoom)]
+    public void A_resumed_large_fill_reports_losses_without_wrapping_the_event(ItemsStatus status)
+    {
+        var record = new LootChestRecord { Owner = "m", Policy = LootChestRecord.FromPolicy(Loot()),
+            Fill = new() { Lost = int.MaxValue - 1, Stacks = [new() { Item = Scrap.Value, Name = "Scrap", Count = 3 }] } };
+        core.Loaded(ChestA, record.ToJson());
+        world.GiveFails = status;
+        core.Tick(check: false);
+        Assert.Equal(int.MaxValue, Assert.Single(world.Posted.OfType<LootChestFilledEvent>()).Lost);
+        Assert.Contains(world.Lines, s => s.Contains("2147483649 did not fit"));
+    }
+
+    [Fact]
+    public void Large_loot_policies_are_accepted_and_rolled()
+    {
+        var policy = new LootChestPolicy
+        {
+            Entries = Enumerable.Range(0, 257).Select(_ => new LootChestEntry { Item = Scrap }).ToArray(),
+            Rolls = 65, Slots = 121, RefillSeconds = 30 * 24 * 3600 + 1,
+            Lock = Pick(hint: new string('x', 201)),
+        };
+        Assert.True(core.Set(ChestA, policy, "m").Ok);
+        var saved = core.Get(ChestA)!.Policy;
+        Assert.Equal(257, saved.Entries!.Count);
+        Assert.Equal(121, saved.Slots);
+        Assert.Equal(201, saved.Lock!.Hint!.Length);
+        Assert.Equal(policy.RefillSeconds, saved.RefillSeconds);
+        var rolled = LootChestRolls.EntriesPlan(LootChestRecord.FromPolicy(saved)).Roll(new Random(1));
+        Assert.Equal(257 * 65, rolled.Sum(s => s.Count));
+    }
+
     public static TheoryData<string, LootChestPolicy> BadPolicies => new()
     {
         { "Entries[0].CountMin", new LootChestPolicy { Entries = [new LootChestEntry { Item = Scrap, CountMin = 0 }] } },
@@ -218,16 +251,13 @@ public sealed class LootChestTests
         { "Table", new LootChestPolicy { Entries = [new LootChestEntry { Item = Scrap }], Table = "m:t" } },
         { "Table", new LootChestPolicy { Table = "no-colon" } },
         { "Rolls", new LootChestPolicy { Rolls = 0 } },
-        { "Rolls", new LootChestPolicy { Rolls = 65 } },
-        { "Slots", new LootChestPolicy { Slots = 121 } },
+        { "Slots", new LootChestPolicy { Slots = -1 } },
         { "GearLevel", new LootChestPolicy { GearLevel = 256 } },
         { "MaxRarity", new LootChestPolicy { MaxRarity = (ItemRarity)9 } },
         { "RefillSeconds", new LootChestPolicy { RefillSeconds = -1 } },
-        { "RefillSeconds", new LootChestPolicy { RefillSeconds = 30 * 24 * 3600 + 1 } },
         { "Lock.Amount", new LootChestPolicy { Lock = new LootChestLock { Item = Lockpick, Amount = 0 } } },
         { "Lock.Item", new LootChestPolicy { Lock = new LootChestLock { Item = Gone } } },
         { "Lock.Mode", new LootChestPolicy { Lock = new LootChestLock { Item = Lockpick, Mode = (LootChestLockMode)7 } } },
-        { "Lock.Hint", new LootChestPolicy { Lock = new LootChestLock { Item = Lockpick, Hint = new string('x', 201) } } },
         { "Entries", new LootChestPolicy { Entries = [new LootChestEntry { Item = Scrap, Weight = 0 }], Pick = LootPick.One } },
     };
 

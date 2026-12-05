@@ -1175,7 +1175,7 @@
     },
     "spawn": {
       "removed": "Removed {n}",
-      "countRange": "Spawn 1 to 20 at a time.",
+      "countRange": "Spawn 1 to {max} at a time.",
       "notGuid": "That isn't a creature template GUID.",
       "spawned": "Spawned {spawned} × {label}",
       "spawnedFailed": "Spawned {spawned} × {label}, {failed} failed",
@@ -1321,7 +1321,7 @@
     },
     "spawners": {
       "title": "Spawners",
-      "sub": "{n} of {max} spawners · {alive} creatures up (at most {cap} with raids)",
+      "sub": "{n} spawners · {alive} creatures alive",
       "subNone": "Spots that keep creatures alive while players are near",
       "what_": "Spawners and places",
       "listTitle": "Spawners",
@@ -1388,7 +1388,7 @@
       "summonSub": "Creatures right away, with their own level, health and damage",
       "summonHint": "Summoned creatures stay until they die (they are saved like any creature the game keeps). Level, health and damage go back to the game's if Kiln.Admin unloads.",
       "summon": "Summon",
-      "footHint": "Spawners and raids share one limit of 256 creatures and bring at most 16 new ones a second. Their creatures are never written to the save and go when Kiln.Admin unloads."
+      "footHint": "Spawners and raids together bring at most 16 new creatures a second. Their creatures are not saved and disappear when Kiln.Admin unloads."
     },
     "raids": {
       "title": "Raids",

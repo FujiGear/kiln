@@ -3,7 +3,6 @@
 // (native/services/ui/wheel.cpp; its rules are wheel_math.h). Usage: docs/kiln/ui.md (Radial wheel).
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Kiln;
 
@@ -22,7 +21,7 @@ public sealed record UiWheelOptions
 }
 
 /// <summary>
-/// A radial wheel in the middle of the screen: 1 to 64 entries, 8 per page (the mouse wheel turns the page). While it is
+/// A radial wheel in the middle of the screen: one or more entries, 8 per page (the mouse wheel turns the page). While it is
 /// open Kiln has the mouse and keyboard: the pointer picks the highlighted entry, a left click on it chooses it, Esc or a
 /// right click cancels (so does letting go of the hold key in the middle). "Name (details)" shows the details on a second
 /// line. One wheel at a time. This is what EMF's <c>wheel_open</c> gives its mods.
@@ -36,7 +35,7 @@ public sealed unsafe class UiWheel : IDisposable
     /// <summary>The result of a wheel that was cancelled or closed.</summary>
     public const int Cancelled = -1;
 
-    /// <summary>The most entries a wheel takes.</summary>
+    /// <summary>The former entry-count limit, no longer enforced.</summary>
     public const int MaxEntries = 64;
     /// <summary>How many entries a page of the wheel shows.</summary>
     public const int PageEntries = 8;
@@ -92,7 +91,7 @@ public sealed unsafe class UiWheel : IDisposable
     public static bool Available => UiNative.T2 != null;
 
     /// <summary>How many pages <paramref name="entries"/> entries make (8 per page).</summary>
-    public static int PageCount(int entries) => entries <= 0 ? 0 : (entries + PageEntries - 1) / PageEntries;
+    public static int PageCount(int entries) => entries <= 0 ? 0 : 1 + (entries - 1) / PageEntries;
 
     /// <summary>A hold key is 0 or a keyboard key's generic virtual-key code (no mouse buttons, no VK_LSHIFT-style codes).</summary>
     public static bool IsValidHoldKey(uint vk) => vk <= 0xFF && !(vk >= 0x01 && vk <= 0x06) && !(vk >= 0xA0 && vk <= 0xA5);
@@ -100,7 +99,7 @@ public sealed unsafe class UiWheel : IDisposable
     /// <summary>Why a definition is refused, or null when it is fine.</summary>
     internal static string? Check(IReadOnlyList<string>? entries, UiWheelOptions? options)
     {
-        if (entries is null || entries.Count < 1 || entries.Count > MaxEntries) return $"a wheel has 1 to {MaxEntries} entries";
+        if (entries is null || entries.Count < 1) return "a wheel needs at least one entry";
         for (var i = 0; i < entries.Count; i++)
             if (entries[i] is null) return $"entry {i} is null";
         if (options is { } o && !IsValidHoldKey(o.HoldKey))
@@ -111,7 +110,7 @@ public sealed unsafe class UiWheel : IDisposable
     /// <summary>Opens the wheel. <paramref name="onResult"/> runs once when it ends (render thread, as the calling mod):
     /// the index of the chosen entry, or <see cref="Cancelled"/>. Returns null when no wheel can open: another wheel is
     /// open, the Kiln menu is open, there is no overlay (a dedicated server, no game window yet).</summary>
-    /// <exception cref="ArgumentException">No entries, more than 64, a null entry, or a bad hold key.</exception>
+    /// <exception cref="ArgumentException">No entries, a null entry, or a bad hold key.</exception>
     internal static UiWheel? OpenCore(IReadOnlyList<string> entries, Action<int>? onResult, UiWheelOptions? options)
     {
         if (Check(entries, options) is { } bad) throw new ArgumentException(bad, nameof(entries));
@@ -121,36 +120,34 @@ public sealed unsafe class UiWheel : IDisposable
         UiModCalls.Watch(owner);
         var w = new UiWheel(entries.ToArray(), options?.Title, options?.HoldKey ?? 0, onResult, owner);
 
-        // every label and the title in one pinned buffer, the pointers in a pinned array: kiln.ui copies them during the call
-        var enc = Encoding.UTF8;
-        var title = enc.GetBytes(w.Title ?? "");
-        var labels = new byte[w.Entries.Count][];
-        var total = title.Length;
-        for (var i = 0; i < labels.Length; i++)
+        // kiln.ui copies at most 256 UTF-8 bytes per label and 64 for the title. Keep only complete code points,
+        // in pinned slabs: the combined size of the labels need not fit an Int32 or one managed byte array.
+        var slabs = new List<byte[]>();
+        byte[] slab = [];
+        int at = 0;
+        NativeStr Copy(string text, int maxBytes)
         {
-            labels[i] = enc.GetBytes(w.Entries[i]);
-            total += labels[i].Length;
+            if (slab.Length - at < maxBytes)
+            {
+                slab = GC.AllocateArray<byte>(Math.Min(w.Entries.Count, 256) * 256, pinned: true);
+                slabs.Add(slab);
+                at = 0;
+            }
+            System.Text.Unicode.Utf8.FromUtf16(text, slab.AsSpan(at, maxBytes), out _, out var n);
+            var result = new NativeStr { Ptr = (byte*)Unsafe.AsPointer(ref slab[at]), Len = (nuint)n };
+            at += n;
+            return result;
         }
-        var bytes = GC.AllocateArray<byte>(Math.Max(total, 1), pinned: true);
-        var strs = GC.AllocateArray<NativeStr>(labels.Length, pinned: true);
-        var at = 0;
-        var basePtr = (byte*)Unsafe.AsPointer(ref bytes[0]);
-        title.CopyTo(bytes, at);
-        var titleStr = new NativeStr { Ptr = basePtr + at, Len = (nuint)title.Length };
-        at += title.Length;
-        for (var i = 0; i < labels.Length; i++)
-        {
-            labels[i].CopyTo(bytes, at);
-            strs[i] = new NativeStr { Ptr = basePtr + at, Len = (nuint)labels[i].Length };
-            at += labels[i].Length;
-        }
+        var titleStr = Copy(w.Title ?? "", 64);
+        var strs = GC.AllocateArray<NativeStr>(w.Entries.Count, pinned: true);
+        for (var i = 0; i < strs.Length; i++) strs[i] = Copy(w.Entries[i], 256);
         var def = new UiNative.WheelDef
         {
             Size = (uint)sizeof(UiNative.WheelDef),
             Flags = 0,
             Title = titleStr,
             Items = (NativeStr*)Unsafe.AsPointer(ref strs[0]),
-            Count = (uint)labels.Length,
+            Count = (uint)strs.Length,
             HoldKey = w.HoldKey,
         };
         lock (Lock)
@@ -170,7 +167,7 @@ public sealed unsafe class UiWheel : IDisposable
             }
             w._handle = h;
         }
-        GC.KeepAlive(bytes);
+        GC.KeepAlive(slabs);
         GC.KeepAlive(strs);
         return w;
     }
@@ -247,7 +244,7 @@ public static partial class Ui
     /// var wheel = Ui.OpenWheel(["Wolf", "Bear (level 3)", "Fox"], pick => Log.Info($"picked {pick}"),
     ///     new UiWheelOptions { Title = "Pets", HoldKey = UiWheel.HoldShift });
     /// </code></example>
-    /// <exception cref="ArgumentException">No entries, more than 64, a null entry, or a bad hold key.</exception>
+    /// <exception cref="ArgumentException">No entries, a null entry, or a bad hold key.</exception>
     public static UiWheel? OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) =>
         UiWheel.OpenCore(entries, onResult, options);
 }

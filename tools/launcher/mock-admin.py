@@ -104,7 +104,8 @@ class World:
         self.save = dict(r.get("save_status") or {})
         self.content = copy.deepcopy(fixture.get("content", {}))
         self.changes: dict[tuple, str] = {}
-        self.spawned: list[int] = []
+        self.spawned: list[range] = []  # consecutive ids, one range per request
+        self.killed_spawned: set[int] = set()
         self.next_entity = 90000
         self.combat_deaths: list[dict] = copy.deepcopy(seed.get("combatDeaths") or [])
         self.log: list[str] = []
@@ -126,12 +127,20 @@ class World:
         self.time["clock"] = f"{int(h):02d}:{int((h % 1) * 60):02d}"
         self.time["day"] = 6 <= h < 20
 
+    def spawned_count(self):
+        return sum(len(batch) for batch in self.spawned) - len(self.killed_spawned)
+
+    def is_spawned(self, entity):
+        if isinstance(entity, float) and entity.is_integer():
+            entity = int(entity)  # range membership of a float would scan the range
+        return isinstance(entity, int) and entity not in self.killed_spawned and any(entity in batch for batch in self.spawned)
+
     def player_list(self):
         return [{k: v for k, v in p.items() if k != "home"} for p in self.players]
 
     def state(self):
         st = {"clock": round(self.step / 24.5, 2), "kiln": self.kiln, "ready": True, "players": self.player_list(),
-              "deaths": [], "spawned": len(self.spawned)}
+              "deaths": [], "spawned": self.spawned_count()}
         if self.combat_deaths:
             st["combatDeaths"] = self.combat_deaths[-50:]
         loaded = sum(1 for m in self.mods if m.get("state") == "Loaded")
@@ -241,19 +250,22 @@ class World:
         g = req.get("guid")
         if not isinstance(g, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", g):
             raise AdminError("guid must be a template GUID")
-        count = int(self.num(req, "count")) if "count" in req else 1
-        if not 1 <= count <= 20:
-            raise AdminError("count must be 1 to 20")
+        count = req.get("count")
+        if count is None:
+            count = 1
+        if isinstance(count, bool) or not isinstance(count, (float, int)) or not 1 <= count <= 2**31 - 1 or int(count) != count:
+            raise AdminError("count must be a whole number 1 to 2147483647")
+        count = int(count)
         for k in "xyz":
             self.num(req, k)
-        for _ in range(count):
-            self.next_entity += 1
-            self.spawned.append(self.next_entity)
+        self.spawned.append(range(self.next_entity + 1, self.next_entity + count + 1))
+        self.next_entity += count
         return {"spawned": count, "failed": 0, "reason": None}
 
     def op_despawn_spawned(self, _):
-        n = len(self.spawned)
+        n = self.spawned_count()
         self.spawned.clear()
+        self.killed_spawned.clear()
         return {"removed": n, "failed": 0, "missing": 0}
 
     def op_spawn_item(self, req):
@@ -397,7 +409,7 @@ class World:
         p = next((p for p in self.players if p["entity"] == e), None)
         if p:
             return {"entity": e, "health": p["health"], "healthMax": p["healthMax"], "dead": p["health"] <= 0, "god": p["god"]}
-        if e in self.spawned:
+        if self.is_spawned(e):
             return {"entity": e, "health": 300, "healthMax": 300, "dead": False, "god": False}
         raise AdminError("That entity has no health.")
 
@@ -424,8 +436,8 @@ class World:
                                        "victimName": p["name"], "killerKind": "none"})
             asyncio.get_event_loop().call_later(5, lambda: p.__setitem__("health", p["healthMax"]))
             return {"entity": e, "killed": True, "state": "Killed"}
-        if e in self.spawned:
-            self.spawned.remove(e)
+        if self.is_spawned(e):
+            self.killed_spawned.add(int(e))
             return {"entity": e, "killed": True, "state": "Killed"}
         raise AdminError("That entity has no health.")
 

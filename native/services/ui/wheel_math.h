@@ -21,14 +21,13 @@
 namespace kwheel {
 
 constexpr int kPageItems = 8;
-constexpr int kMaxItems = 64;
 constexpr uint64_t kTapMs = 300;  // a hold-key release this soon with nothing highlighted is a tap
 constexpr float kPi = 3.14159265358979323846f;
 constexpr size_t kMaxLabelBytes = 256;
 constexpr size_t kMaxTitleBytes = 64;
 
 // ---------------------------------------------------------------------------------------------- pages ------------
-inline int page_count(int count) { return count <= 0 ? 0 : (count + kPageItems - 1) / kPageItems; }
+inline int page_count(int count) { return count <= 0 ? 0 : 1 + (count - 1) / kPageItems; }
 
 // Entries on `page` (0 for a page that does not exist).
 inline int page_size(int count, int page) {

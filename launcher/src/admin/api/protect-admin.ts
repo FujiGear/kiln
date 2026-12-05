@@ -47,9 +47,9 @@ export function useProtectFeatures(serverId?: ServerId): boolean {
 
 export const LIMITS = {
   nameMax: 48,
-  teams: 32,
+  teams: 2 ** 31 - 1, // managed collection count, not an admin quota
   members: 64,
-  objects: 256,
+  objects: 2 ** 31 - 1, // managed collection count, not an admin quota
   labelMax: 64,
   /** chest_label: the game's Rename field (Items.ContainerNameMaxChars) */
   chestLabelMax: 64,

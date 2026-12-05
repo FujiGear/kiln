@@ -146,7 +146,7 @@ internal sealed class LootChestRecord
         /// <summary>The next stack to give; those before it are in.</summary>
         [JsonPropertyName("next")] public int Next { get; set; }
         /// <summary>Items that did not fit.</summary>
-        [JsonPropertyName("lost")] public int Lost { get; set; }
+        [JsonPropertyName("lost")] public long Lost { get; set; }
     }
 
     internal sealed class StackData
@@ -234,8 +234,7 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
     /// <summary>The record's key in that scope.</summary>
     internal const string Key = "chest";
 
-    internal const int MaxEntries = 256, MaxSlots = 120, MaxRolls = 64, MaxCount = 65535, MaxLevel = 255, MaxHint = 200;
-    internal const int MaxRefillSeconds = 30 * 24 * 3600;
+    internal const int MaxCount = 65535, MaxLevel = 255;
 
     private sealed class Live(EntityId chest, LootChestRecord rec)
     {
@@ -650,7 +649,7 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
         var stacks = fill.Stacks.Select(s => new LootStack(s.Name, s.Count)).ToList();
         world.Log(LogLevel.Info, $"loot chests: {Describe(live)}: fill {rec.Fills}: {(stacks.Count == 0 ? "nothing came up" : string.Join(", ", stacks.Select(s => $"{s.Item} x{s.Count}")))}" +
                                  $"{(fill.Lost > 0 ? $" ({fill.Lost} did not fit)" : "")}{(Locked(rec) && rec.Unlocks > 0 ? "; locked again" : "")}");
-        var filled = new LootChestFilledEvent(live.Chest, stacks, fill.Lost, rec.Fills);
+        var filled = new LootChestFilledEvent(live.Chest, stacks, (int)Math.Min(fill.Lost, int.MaxValue), rec.Fills);
         Later(() => world.Post(filled));
     }
 
@@ -763,7 +762,6 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
         if (hasEntries && !string.IsNullOrWhiteSpace(policy.Table)) throw Bad("Table", "a policy takes Entries or a Table, not both");
         if (policy.Entries is { } entries)
         {
-            if (entries.Count > MaxEntries) throw Bad("Entries", $"{entries.Count} entries, at most {MaxEntries}");
             for (var i = 0; i < entries.Count; i++)
             {
                 var e = entries[i] ?? throw Bad($"Entries[{i}]", "an entry that is null");
@@ -783,19 +781,18 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
             var parts = table.Trim().Split(':');
             if (parts.Length != 2 || parts[0].Length == 0 || parts[1].Length == 0) throw Bad("Table", $"\"{table}\" is not \"mod:name\"");
         }
-        if (policy.Rolls is < 1 or > MaxRolls) throw Bad("Rolls", $"{policy.Rolls} is outside 1..{MaxRolls}");
+        if (policy.Rolls < 1) throw Bad("Rolls", "must be at least 1");
         if (!Enum.IsDefined(policy.Pick)) throw Bad("Pick", $"{(int)policy.Pick} is not Each or One");
-        if (policy.Slots is < 0 or > MaxSlots) throw Bad("Slots", $"{policy.Slots} is outside 0..{MaxSlots}");
+        if (policy.Slots < 0) throw Bad("Slots", "must be nonnegative");
         if (policy.MaxRarity is { } rarity && !Enum.IsDefined(rarity)) throw Bad("MaxRarity", $"{(int)rarity} is no rarity");
         if (policy.GearLevel is < 0 or > MaxLevel) throw Bad("GearLevel", $"{policy.GearLevel} is outside 0..{MaxLevel}");
-        if (policy.RefillSeconds is < 0 or > MaxRefillSeconds) throw Bad("RefillSeconds", $"{policy.RefillSeconds} is outside 0..{MaxRefillSeconds}");
+        if (policy.RefillSeconds < 0) throw Bad("RefillSeconds", "must be nonnegative");
         if (policy.Lock is { } lk)
         {
             if (lk.Item.IsNone) throw Bad("Lock.Item", "no item");
             if (!world.ItemKnown(lk.Item)) throw Bad("Lock.Item", $"the game has no item {lk.Item}");
             if (lk.Amount is < 1 or > MaxCount) throw Bad("Lock.Amount", $"{lk.Amount} is outside 1..{MaxCount}");
             if (!Enum.IsDefined(lk.Mode)) throw Bad("Lock.Mode", $"{(int)lk.Mode} is not OneShot or Repeating");
-            if (lk.Hint is { Length: > MaxHint }) throw Bad("Lock.Hint", $"{lk.Hint.Length} characters, at most {MaxHint}");
         }
         return LootChestRecord.FromPolicy(policy);
     }

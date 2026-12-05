@@ -51,10 +51,15 @@ public sealed class TeamTests : AdminTest
     }
 
     [Fact]
-    public void At_most_32_teams_of_64_members()
+    public void Admin_teams_have_no_count_quota_but_player_creation_and_membership_keep_their_guards()
     {
         for (var i = 0; i < TeamStore.Max; i++) _teams.Set(J.O($$"""{"name":"T{{i}}"}"""));
-        Assert.Contains("at most 32", Assert.Throws<AdminError>(() => _teams.Set(J.O("""{"name":"One more"}"""))).Message);
+        _teams.Set(J.O("""{"name":"One more"}"""));
+        Assert.Equal(33, _teams.Count);
+        var loaded = new TeamStore(_teams.File);
+        loaded.Load(Log);
+        Assert.Equal(33, loaded.Count);
+        Assert.Throws<AdminError>(() => _teams.Create("Player team", Ann));
         var many = new JsonArray([.. Enumerable.Range(0, 65).Select(i => (JsonNode)(76561198000001000UL + (ulong)i).ToString())]);
         Assert.Contains("64", Assert.Throws<AdminError>(() => _teams.Set(new JsonObject { ["id"] = _teams.All[0].Id, ["name"] = "T0", ["members"] = many })).Message);
     }

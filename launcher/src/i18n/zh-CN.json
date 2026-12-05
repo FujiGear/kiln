@@ -71,6 +71,10 @@
     "gameNoGame": "尚未选择游戏。"
   },
   "admin": {
+    "spawners": {
+      "sub": "生成器：{n} · 存活生物：{alive}",
+      "footHint": "生成器和袭击合计每秒最多生成 16 个生物。这些生物不会存入存档，卸载 Kiln.Admin 时会消失。"
+    },
     "players": {
       "title": "玩家",
       "sub": "玩家列表每秒刷新一次，管理操作立即生效。",
@@ -951,7 +955,7 @@
     },
     "spawn": {
       "removed": "已移除 {n} 个",
-      "countRange": "每次可生成 1～20 个。",
+      "countRange": "每次可生成 1～{max} 个。",
       "notGuid": "无效的生物模板 GUID。",
       "spawned": "已生成 {spawned} × {label}",
       "spawnedFailed": "已生成 {spawned} × {label}，失败 {failed} 个",

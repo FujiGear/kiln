@@ -10,7 +10,7 @@ import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice, Stepper } from "../pick/controls";
 import { X } from "lucide-react";
-import { Badge, Button, Card, EmptyState, Field, IconButton, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, toast, toastError, toastOk, useNow } from "../ui";
+import { Badge, Button, Card, EmptyState, Field, IconButton, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, dur, toast, toastError, toastOk, useNow } from "../ui";
 import { LIMITS, groupProblem, raidProblem, useAdminTopic, type Group, type GroupLine, type Raid, type RaidInput, type RaidRun, type RaidsList, type RaidsTopic } from "../api/creatures-admin";
 import { useCreatureLabel } from "../pick/CreaturePicker";
 import { Name } from "../pick/names";
@@ -185,7 +185,7 @@ function RaidForm({ raid, groups, onDone }: { raid: Raid | null; groups: Group[]
             <Toggle label={t("admin.raids.onlyOccupied")} hint={t("admin.raids.onlyOccupiedHint")} checked={f.onlyWhenOccupied} onChange={(onlyWhenOccupied) => up({ onlyWhenOccupied })} />
           </div>
         ) : null}
-        <Field label={t("admin.raids.warnS")} hint={t("admin.raids.warnHint")}><Slider aria-label={t("admin.raids.warn")} value={f.warnSeconds} integer min={LIMITS.warnSeconds.min} max={LIMITS.warnSeconds.max} step={5} onCommit={(warnSeconds) => up({ warnSeconds })} /></Field>
+        <Field label={t("admin.raids.warnS")} hint={t("admin.raids.warnHint")}><Stepper label={t("admin.raids.warn")} value={f.warnSeconds} integer min={LIMITS.warnSeconds.min} max={LIMITS.warnSeconds.max} step={5} unit={t("admin.pick.unit.seconds")} onCommit={(warnSeconds) => up({ warnSeconds: warnSeconds ?? 0 })} /></Field>
         <Toggle label={t("admin.spawners.enabled")} checked={f.enabled} onChange={(enabled) => up({ enabled })} />
         <div className="ka-inline">
           <Button loading={save.isPending} onClick={submit}>{t("common.save")}</Button>

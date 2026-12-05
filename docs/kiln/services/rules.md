@@ -475,8 +475,7 @@ the category, the d-pad reaches everything and the inspector follows the focus.
   reveal for players without access. These are client reports, not proof of what fog a client has uncovered: just as
   before this change, the FogDiscover hook is client-local and a modified client can bypass the local checks.
   Preferences are loaded and atomically replaced on a serialized worker, not on a game tick or UI frame; a profile
-  switch invalidates the old cache, including pending warning clicks. A malformed file, a file over 1 MiB or more than
-  1,024 kept choices is ignored (logged); unknown choices/invalid identity keys are skipped. Identity strings are JSON
+  switch invalidates the old cache, including pending warning clicks. A malformed file is ignored (logged); there is no Kiln-side file-size or kept-choice quota, and unknown choices/invalid identity keys are skipped. Identity strings are JSON
   keys, never paths. A missing world/character identity is retried once a second for up to one minute; disconnect and
   world leave clear the retries. Until the identity is available, the choice is session-only. Write failures are logged
   and the in-memory choice still lasts for this session.

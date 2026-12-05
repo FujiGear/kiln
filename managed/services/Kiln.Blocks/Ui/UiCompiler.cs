@@ -529,7 +529,7 @@ internal static class UiCompile
     }
 
     internal const int MaxDepth = 8, MaxColumns = 16, MaxTabs = 16, MaxNodeRows = 8, MaxDynamic = 512;
-    internal const int MaxStateKeys = 64, MaxInputBytes = 4096;
+    internal const int MaxInputBytes = 4096;
 
     /// <summary>What a window's rows share while they compile: ids, the authored count, whether it takes the keyboard.</summary>
     private sealed class WindowCompile(bool keyboard)
@@ -543,8 +543,6 @@ internal static class UiCompile
     {
         var b = System.Collections.Immutable.ImmutableDictionary.CreateBuilder<string, UiStateDefinition>(StringComparer.Ordinal);
         if (state == null) return b.ToImmutable();
-        if (state.Count > MaxStateKeys) throw Fail(ctx, "state", $"{state.Count} state entries is more than {MaxStateKeys}");
-        long bytes = 0;
         foreach (var (key, def) in state)
         {
             var path = $"state.{key}";
@@ -568,10 +566,8 @@ internal static class UiCompile
             if (UiWindowState.Problem(def, initial) is { } problem) throw Fail(ctx, $"{path}.initial", problem);
             if (def is UiStringSetState set && set.Initial.Count != set.Initial.Distinct(StringComparer.Ordinal).Count())
                 throw Fail(ctx, $"{path}.initial", "a stringSet's initial items are unique");
-            bytes += key.Length + System.Text.Encoding.UTF8.GetByteCount(System.Text.Json.JsonSerializer.Serialize(initial, initial.GetType()));
             b[key] = def;
         }
-        if (bytes > UiWindowState.MaxWindowBytes) throw Fail(ctx, "state", $"the initial state is {bytes} bytes, more than {UiWindowState.MaxWindowBytes}");
         return b.ToImmutable();
     }
 
@@ -788,18 +784,23 @@ internal static class UiCompile
             {
                 UiDataRegistry.CheckFields(UiDataShape.Tree, fields);
                 var flat = new List<(string, string?, UiText, IReadOnlyDictionary<string, UiScalar>?)>();
-                void Flatten(IReadOnlyList<UiTreeNodeDefinition>? nodes, string? parent)
+                var pending = new Stack<(UiTreeNodeDefinition Node, string? Parent)>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                void Push(IReadOnlyList<UiTreeNodeDefinition>? nodes, string? parent)
                 {
-                    foreach (var n in nodes ?? [])
-                    {
-                        if (n == null) throw new ArgumentException("a null node");
-                        flat.Add((n.Key, parent, n.Label, Coerce(fields, n.Values)));
-                        Flatten(n.Children, n.Key);
-                    }
+                    if (nodes == null) return;
+                    for (var i = nodes.Count - 1; i >= 0; i--) pending.Push((nodes[i], parent));
                 }
-                Flatten(t.Roots, null);
+                Push(t.Roots, null);
+                while (pending.TryPop(out var next))
+                {
+                    var n = next.Node ?? throw new ArgumentException("a null node");
+                    if (!seen.Add(n.Key)) throw new ArgumentException($"node key \"{n.Key}\" twice in the tree");
+                    flat.Add((n.Key, next.Parent, n.Label, Coerce(fields, n.Values)));
+                    Push(n.Children, n.Key);
+                }
                 if (flat.Count == 0) throw new ArgumentException("a tree with no nodes shows nothing");
-                plan.StaticTree = UiDataRegistry.Tree(fields, flat).Item1;
+                plan.StaticTree = UiDataRegistry.Tree(fields, flat);
             }
             catch (Exception e) when (e is ArgumentException or UiDataRegistry.UiDataRefusal) { throw Fail(ctx, $"{path}.roots", e.Message); }
         }

@@ -5,16 +5,12 @@
 // posts UiBindingValueChangedEvent. A renderer only ever reads the last committed immutable value: no publisher callback
 // runs from a frame. Own-mod only: mod.<id> names the binding mod's sources.
 using System.Collections.Immutable;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Kiln;
 
 internal static partial class UiDataRegistry
 {
-    internal const int MaxSourcesPerMod = 64, MaxFields = 16, MaxEntries = 512, MaxDepth = 8;
-    internal const int MaxPublicationBytes = 64 * 1024, MaxModBytes = 256 * 1024;
-
     private static readonly HashSet<string> RowBuiltIns = new(StringComparer.Ordinal) { "key" };
     private static readonly HashSet<string> NodeBuiltIns = new(StringComparer.Ordinal) { "key", "parent", "label", "depth" };
 
@@ -26,9 +22,8 @@ internal static partial class UiDataRegistry
         public readonly string Mod = mod, Id = id;
         public readonly UiDataSchema Schema = schema;
         public object? Latest;
-        public int LatestBytes;
         public ulong Version;
-        public (object Value, int Bytes, TaskCompletionSource<UiDataPublishResult> Done)? Pending;
+        public (object Value, TaskCompletionSource<UiDataPublishResult> Done)? Pending;
         public bool Removed;
     }
 
@@ -60,8 +55,6 @@ internal static partial class UiDataRegistry
         lock (Gate)
         {
             if (Sources.ContainsKey((mod, id))) return new UiDataRegistration(false, $"AlreadyDefined: mod {mod} already defined data source \"{id}\"", id, null);
-            if (Sources.Keys.Count(k => k.Mod == mod) >= MaxSourcesPerMod)
-                return new UiDataRegistration(false, $"{UiStateReasons.Budget}: at most {MaxSourcesPerMod} data sources per mod", id, null);
             var source = new Source(mod, id, schema);
             Sources[(mod, id)] = source;
             return new UiDataRegistration(true, null, id, () => Remove(source));
@@ -94,10 +87,9 @@ internal static partial class UiDataRegistry
         CheckFields(schema.Shape, schema.Fields ?? []);
     }
 
-    /// <summary>Fields of rows or tree nodes: at most 16, ids unique, none of the built-in names.</summary>
+    /// <summary>Fields of rows or tree nodes: ids unique, none of the built-in names.</summary>
     internal static void CheckFields(UiDataShape shape, IReadOnlyList<UiField> fields)
     {
-        if (fields.Count > MaxFields) throw new ArgumentException($"at most {MaxFields} fields", nameof(fields));
         var reserved = shape == UiDataShape.Rows ? RowBuiltIns : NodeBuiltIns;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var f in fields)
@@ -117,20 +109,15 @@ internal static partial class UiDataRegistry
         lock (Gate) Sources.TryGetValue((mod, id), out s);
         if (s == null) return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.UnknownKey}: mod {mod} has no data source \"{id}\"", 0));
         object value;
-        int bytes;
-        try { (value, bytes) = Build(s.Schema, snapshot); }
+        try { value = Build(s.Schema, snapshot); }
         catch (UiDataRefusal r) { return Task.FromResult(new UiDataPublishResult(false, r.Message, s.Version)); }
-        if (bytes > MaxPublicationBytes) return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.Budget}: {bytes} bytes is more than {MaxPublicationBytes} per publication", s.Version));
         var done = new TaskCompletionSource<UiDataPublishResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<UiDataPublishResult>? replaced;
         lock (Gate)
         {
             if (s.Removed) return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.Unloaded}: the data source was removed", 0));
-            var others = Sources.Values.Where(x => x.Mod == mod && !ReferenceEquals(x, s)).Sum(x => x.LatestBytes);
-            if (others + bytes > MaxModBytes)
-                return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.Budget}: the mod's data would be {others + bytes} bytes, more than {MaxModBytes}", s.Version));
             replaced = s.Pending?.Done;
-            s.Pending = (value, bytes, done);
+            s.Pending = (value, done);
         }
         replaced?.TrySetResult(new UiDataPublishResult(false, $"{UiStateReasons.Superseded}: a newer publication replaced it before it was committed", 0));
         UiRuntime.WakeForData();
@@ -154,7 +141,6 @@ internal static partial class UiDataRegistry
                         UiTreeValue t => t with { Version = s.Version },
                         var x => x,
                     };
-                    s.LatestBytes = p.Bytes;
                     (committed ??= new()).Add((s, old, s.Version, p.Done));
                 }
         if (committed == null) return;
@@ -183,14 +169,14 @@ internal static partial class UiDataRegistry
 
     internal sealed class UiDataRefusal(string message) : Exception(message);
 
-    private static (object Value, int Bytes) Build(UiDataSchema schema, UiDataSnapshot snapshot)
+    private static object Build(UiDataSchema schema, UiDataSnapshot snapshot)
     {
         switch (schema.Shape, snapshot)
         {
             case (UiDataShape.Scalar, UiDataSnapshot.Scalar s):
                 if (s.Value == null || s.Value.Type != schema.ScalarType) throw new ArgumentException($"the source holds a {schema.ScalarType}, not a {s.Value?.Type}");
                 Check(s.Value, "the value");
-                return (UiTypedNames.Box(s.Value), Size(s.Value));
+                return UiTypedNames.Box(s.Value);
             case (UiDataShape.Rows, UiDataSnapshot.Rows r):
                 return Rows(schema.Fields ?? [], r.Values ?? throw new ArgumentException("rows: Values is null"));
             case (UiDataShape.Tree, UiDataSnapshot.Tree t):
@@ -201,29 +187,25 @@ internal static partial class UiDataRegistry
         }
     }
 
-    private static (object, int) Rows(IReadOnlyList<UiField> fields, IReadOnlyList<UiDataRow> rows)
+    private static UiRowsValue Rows(IReadOnlyList<UiField> fields, IReadOnlyList<UiDataRow> rows)
     {
-        if (rows.Count > MaxEntries) throw new UiDataRefusal($"{UiStateReasons.Budget}: {rows.Count} rows is more than {MaxEntries}");
         var keys = new HashSet<string>(StringComparer.Ordinal);
         var b = ImmutableArray.CreateBuilder<UiRowEntry>(rows.Count);
-        var bytes = 0;
         foreach (var row in rows)
         {
             if (row == null) throw new ArgumentException("a null row");
             if (row.Key == null || !KeyPattern().IsMatch(row.Key)) throw new UiDataRefusal($"InvalidData: row key \"{row.Key}\" is not [A-Za-z0-9._:-]{{1,128}}");
             if (!keys.Add(row.Key)) throw new UiDataRefusal($"InvalidData: row key \"{row.Key}\" twice");
-            var (values, n) = Values(fields, row.Values, $"row {row.Key}");
-            bytes += n + row.Key.Length;
+            var values = Values(fields, row.Values, $"row {row.Key}");
             b.Add(new UiRowEntry(row.Key, values.Add("key", row.Key)));
         }
-        return (new UiRowsValue(b.MoveToImmutable(), 0), bytes);
+        return new UiRowsValue(b.MoveToImmutable(), 0);
     }
 
     /// <summary>Checks and orders a tree (each node before its children, children in the given order); refuses it whole when a
-    /// key repeats, a parent is missing, the parents loop, it is deeper than 8 or has more than 512 nodes.</summary>
-    internal static (UiTreeValue, int) Tree(IReadOnlyList<UiField> fields, IReadOnlyList<(string Key, string? Parent, UiText Label, IReadOnlyDictionary<string, UiScalar>? Values)> nodes)
+    /// key repeats, a parent is missing or the parents loop.</summary>
+    internal static UiTreeValue Tree(IReadOnlyList<UiField> fields, IReadOnlyList<(string Key, string? Parent, UiText Label, IReadOnlyDictionary<string, UiScalar>? Values)> nodes)
     {
-        if (nodes.Count > MaxEntries) throw new UiDataRefusal($"{UiStateReasons.Budget}: {nodes.Count} nodes is more than {MaxEntries}");
         var byKey = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < nodes.Count; i++)
         {
@@ -243,43 +225,41 @@ internal static partial class UiDataRegistry
             list.Add(i);
         }
         var order = ImmutableArray.CreateBuilder<UiTreeEntry>(nodes.Count);
-        var bytes = 0;
-        void Visit(int i, int depth)
+        var pending = new Stack<(int Index, int Depth)>();
+        for (var i = roots.Count - 1; i >= 0; i--) pending.Push((roots[i], 0));
+        while (pending.TryPop(out var next))
         {
-            if (depth >= MaxDepth) throw new UiDataRefusal($"InvalidData: the tree is deeper than {MaxDepth} levels at \"{nodes[i].Key}\"");
+            var (i, depth) = next;
             var n = nodes[i];
-            var (values, size) = Values(fields, n.Values, $"node {n.Key}");
-            bytes += size + n.Key.Length + n.Label.Languages.Sum(l => Encoding.UTF8.GetByteCount(n.Label.For(l)));
+            var values = Values(fields, n.Values, $"node {n.Key}");
             var kids = children.TryGetValue(n.Key, out var c) ? c : null;
             order.Add(new UiTreeEntry(n.Key, n.Parent, n.Label, depth, kids is { Count: > 0 }, values));
-            if (kids != null) foreach (var k in kids) Visit(k, depth + 1);
+            if (kids != null)
+                for (var k = kids.Count - 1; k >= 0; k--) pending.Push((kids[k], depth + 1));
         }
-        foreach (var r in roots) Visit(r, 0);
         // a node not reached from a root sits on a loop of parents
         if (order.Count != nodes.Count)
         {
             var reached = order.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
             throw new UiDataRefusal($"InvalidData: the parents of \"{nodes.First(n => !reached.Contains(n.Key)).Key}\" make a loop");
         }
-        return (new UiTreeValue(order.MoveToImmutable(), 0), bytes);
+        return new UiTreeValue(order.MoveToImmutable(), 0);
     }
 
-    private static (ImmutableDictionary<string, object>, int) Values(IReadOnlyList<UiField> fields, IReadOnlyDictionary<string, UiScalar>? given, string where)
+    private static ImmutableDictionary<string, object> Values(IReadOnlyList<UiField> fields, IReadOnlyDictionary<string, UiScalar>? given, string where)
     {
         given ??= ImmutableDictionary<string, UiScalar>.Empty;
         var b = ImmutableDictionary.CreateBuilder<string, object>(StringComparer.Ordinal);
-        var bytes = 0;
         foreach (var f in fields)
         {
             if (!given.TryGetValue(f.Id, out var v) || v == null) throw new ArgumentException($"{where}: field \"{f.Id}\" is missing");
             if (v.Type != f.Type) throw new ArgumentException($"{where}: field \"{f.Id}\" is a {f.Type}, not a {v.Type}");
             Check(v, $"{where}: field {f.Id}");
             b[f.Id] = UiTypedNames.Box(v);
-            bytes += Size(v) + f.Id.Length;
         }
         foreach (var k in given.Keys)
-            if (!fields.Any(f => f.Id == k)) throw new ArgumentException($"{where}: \"{k}\" is not a field of the source");
-        return (b.ToImmutable(), bytes);
+            if (!b.ContainsKey(k)) throw new ArgumentException($"{where}: \"{k}\" is not a field of the source");
+        return b.ToImmutable();
     }
 
     private static void Check(UiScalar v, string where)
@@ -288,5 +268,4 @@ internal static partial class UiDataRegistry
         if (v is UiScalar.String { Value: null }) throw new ArgumentException($"{where}: a null text");
     }
 
-    private static int Size(UiScalar v) => v is UiScalar.String s ? Encoding.UTF8.GetByteCount(s.Value) : 8;
 }

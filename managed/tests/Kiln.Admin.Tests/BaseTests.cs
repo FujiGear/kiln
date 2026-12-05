@@ -31,6 +31,18 @@ public sealed class BaseTests : AdminTest
     private BaseRecord Set(string json) => _store.Set(J.O(json), J.O(json)["altar"]!.GetValue<string>(), id => _teams.Get(id) is not null);
 
     [Fact]
+    public void More_than_1024_founders_are_remembered()
+    {
+        var altars = Enumerable.Range(0, 1025).Select(_ => Guid.NewGuid().ToString()).ToArray();
+        for (var i = 0; i < altars.Length; i++) _store.SetFounder(altars[i], Ann, i);
+        Assert.Equal(Ann, _store.FounderOf(altars[0]));
+        Assert.Equal(Ann, _store.FounderOf(altars[^1]));
+        var loaded = new BaseStore(Path.Combine(Dir, "bases.json"));
+        loaded.Load(Log);
+        Assert.Equal(Ann, loaded.FounderOf(altars[0]));
+    }
+
+    [Fact]
     public void Protection_is_off_until_an_admin_turns_it_on_then_the_defaults_make_the_usual_kinds_private()
     {
         Assert.True(_guard.Sync());

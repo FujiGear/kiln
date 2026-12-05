@@ -1317,7 +1317,7 @@ of it has rendered in a running game yet. To be seen:
   capability says unavailable; HDR swapchains are untested.
 
 ## Radial wheel
-A wheel in the middle of the screen: 1 to 64 entries, 8 per page. It is what EMF's `wheel_open` draws. From any thread:
+A wheel in the middle of the screen: one or more entries, 8 per page. It is what EMF's `wheel_open` draws. From any thread:
 ```csharp
 var wheel = Ui.OpenWheel(["Wolf", "Bear (level 3)", "Fox"],
     pick => Log.Info(pick < 0 ? "cancelled" : $"picked {pick}"),          // render thread, as your mod

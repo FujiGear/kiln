@@ -201,7 +201,7 @@ internal sealed class RowView
 
 internal sealed record TabView(string Id, string Label, bool Visible, IReadOnlyList<RowView> Rows);
 
-internal sealed record TreeNodeView(string Key, string Label, int Depth, bool Branch, IReadOnlyList<RowView> Rows, IReadOnlyList<int> Children);
+internal sealed record TreeNodeView(string Key, string Label, int Depth, bool Branch, IReadOnlyList<RowView> Rows);
 
 /// <summary>A window block on a client: its Kiln.Ui surface, its menu entries, its state and the views its rows draw from.</summary>
 internal sealed class WindowRuntime : IDisposable
@@ -623,47 +623,46 @@ internal sealed class WindowRuntime : IDisposable
 
     private void DrawTree(IUiCanvas c, RowView v, string scope)
     {
-        var roots = new List<int>();
-        for (var i = 0; i < v.Nodes.Count; i++) if (v.Nodes[i].Depth == 0) roots.Add(i);
-        foreach (var r in roots) DrawNode(c, v, r, scope);
-    }
-
-    private void DrawNode(IUiCanvas c, RowView v, int index, string scope)
-    {
+        // Nodes are in preorder. Keep the open ImGui scopes, not managed call frames, for the ancestors.
         var p = v.Plan;
-        var n = v.Nodes[index];
-        c.PushId(n.Key);
+        var opened = 0;
+        void PopBranch() { opened--; c.TreePop(); c.PopId(); }
         try
         {
-            var selectable = p.Selected != null;
-            var label = selectable && n.Key == v.SelectedKey ? "> " + n.Label : n.Label;
-            if (n.Branch)
+            foreach (var n in v.Nodes)
             {
-                var open = v.Expanded.Contains(n.Key);
-                var nowOpen = c.TreeNode(label + "###n", open, out var clicked);
-                if (clicked && selectable) Select(v, n.Key);
-                if (nowOpen != open)
-                {
-                    v.Expanded = nowOpen ? v.Expanded.Add(n.Key) : v.Expanded.Remove(n.Key);
-                    WriteExpanded(v);
-                }
-                if (!nowOpen) return;
+                if (n.Depth > opened) continue; // descendant of a closed branch
+                while (opened > n.Depth) PopBranch();
+                c.PushId(n.Key);
+                var branchOpen = false;
                 try
                 {
+                    var selectable = p.Selected != null;
+                    var label = selectable && n.Key == v.SelectedKey ? "> " + n.Label : n.Label;
+                    if (n.Branch)
+                    {
+                        var open = v.Expanded.Contains(n.Key);
+                        branchOpen = c.TreeNode(label + "###n", open, out var clicked);
+                        if (branchOpen) opened++;
+                        if (clicked && selectable) Select(v, n.Key);
+                        if (branchOpen != open)
+                        {
+                            v.Expanded = branchOpen ? v.Expanded.Add(n.Key) : v.Expanded.Remove(n.Key);
+                            WriteExpanded(v);
+                        }
+                        if (!branchOpen) continue;
+                    }
+                    else if (selectable)
+                    {
+                        if (c.Selectable(label + "###n", n.Key == v.SelectedKey)) Select(v, n.Key);
+                    }
+                    else c.Text(n.Label, null, false);
                     DrawRows(c, n.Rows, scope + "/" + n.Key);
-                    foreach (var child in n.Children) DrawNode(c, v, child, scope);
                 }
-                finally { c.TreePop(); }
-                return;
+                finally { if (!branchOpen) c.PopId(); }
             }
-            if (selectable)
-            {
-                if (c.Selectable(label + "###n", n.Key == v.SelectedKey)) Select(v, n.Key);
-            }
-            else c.Text(n.Label, null, false);
-            DrawRows(c, n.Rows, scope + "/" + n.Key);
         }
-        finally { c.PopId(); }
+        finally { while (opened > 0) PopBranch(); }
     }
 
     private void Select(RowView v, string key)
@@ -860,20 +859,12 @@ internal sealed class WindowRuntime : IDisposable
             }
             if (p.Expanded != null) Domains[p.Expanded.Key!] = branches;
             if (v.Expanded.Count != expanded.Length) w.Prune(p, tree.Version, v.Expanded);
-            var index = new Dictionary<string, int>(StringComparer.Ordinal);
-            var children = new List<int>[tree.Nodes.Length];
-            for (var i = 0; i < tree.Nodes.Length; i++)
-            {
-                index[tree.Nodes[i].Key] = i;
-                children[i] = new List<int>();
-                if (tree.Nodes[i].Parent is { } parent && index.TryGetValue(parent, out var pi)) children[pi].Add(i);
-            }
             var nodes = new TreeNodeView[tree.Nodes.Length];
             for (var i = 0; i < tree.Nodes.Length; i++)
             {
                 var n = tree.Nodes[i];
                 var nc = ctx.ForNode(n);
-                nodes[i] = new TreeNodeView(n.Key, Count(n.Label.For(language)), n.Depth, n.HasChildren, p.NodeRows.Count > 0 ? Rows(p.NodeRows, nc) : [], children[i]);
+                nodes[i] = new TreeNodeView(n.Key, Count(n.Label.For(language)), n.Depth, n.HasChildren, p.NodeRows.Count > 0 ? Rows(p.NodeRows, nc) : []);
             }
             v.Nodes = nodes;
         }

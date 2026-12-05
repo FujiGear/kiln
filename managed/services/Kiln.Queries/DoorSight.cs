@@ -23,9 +23,8 @@ internal static class DoorSight
     /// <summary>The largest water box side, in cells, taken as a door's shape (Kiln's sanity bound, not the game's).</summary>
     internal const int MaxCells = 256;
     private const double GridMetres = 16;
-    // Kiln work budgets, not engine limits. A partial index must never answer clear.
-    internal const int MaxEntities = 100_000, MaxDoors = 4096, MaxReferences = 65_536;
-    private const double BuildMilliseconds = 10;
+    // Spatial-index expansion is still bounded; a partial index must never answer clear.
+    internal const int MaxReferences = 65_536;
     private static readonly List<Entry> Entries = [];
     private static readonly List<Entry> Unplaced = [];
 
@@ -121,26 +120,19 @@ internal static class DoorSight
         if (!_built || generation != _builtIn || !ReferenceEquals(_backend, backend) || session != _session ||
             step < _builtAt || step - _builtAt >= RefreshSteps)
         {
-            // Mark an attempted rebuild too: a world over budget is not scanned again for every target.
+            // Mark the rebuild so all queries in this snapshot share its discovery.
             (_built, _builtAt, _builtIn, _backend, _session, _entities) = (true, step, generation, backend, session, entities);
             _complete = false;
             Entries.Clear();
             Count = 0;
-            if (entities < 0 || entities > MaxEntities) return false;
-            var watch = System.Diagnostics.Stopwatch.StartNew();
+            if (entities < 0) return false;
             var seen = new HashSet<uint>();
             foreach (var component in Parts)
             {
-                // World.Find cannot be interrupted. The count preflight bounds admitted worlds; check the elapsed
-                // budget BETWEEN scans, and never continue a partial discovery as if it were complete.
                 var found = World.Find(component);
-                if (watch.Elapsed.TotalMilliseconds > BuildMilliseconds) return false;
-                var examined = 0;
                 foreach (var id in found)
                 {
-                    if ((examined++ & 63) == 0 && watch.Elapsed.TotalMilliseconds > BuildMilliseconds) return false;
                     if (!seen.Add(id.Value) || !DoorReads.IsDoor(id, layout)) continue;
-                    if (Entries.Count == MaxDoors) return false;
                     Entries.Add(new Entry { Id = id });
                 }
             }

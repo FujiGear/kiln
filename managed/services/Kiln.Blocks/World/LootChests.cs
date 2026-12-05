@@ -186,7 +186,7 @@ public static class LootChests
 /// tier of its own.</remarks>
 public sealed record LootChestPolicy
 {
-    /// <summary>The loot, written here: up to 256 entries, rolled as a loot table's are (<see cref="Rolls"/>, <see cref="Pick"/>).</summary>
+    /// <summary>The loot, written here: entries, rolled as a loot table's are (<see cref="Rolls"/>, <see cref="Pick"/>).</summary>
     public IReadOnlyList<LootChestEntry>? Entries { get; init; }
 
     /// <summary>The loot, as a loot table block of a mod: <c>"mod:name"</c> (a <see cref="LootTableHandle"/>'s
@@ -194,13 +194,13 @@ public sealed record LootChestPolicy
     /// it, the fill waits.</summary>
     public string? Table { get; init; }
 
-    /// <summary>With <see cref="Entries"/>: how many times they roll, 1..64.</summary>
+    /// <summary>With <see cref="Entries"/>: how many times they roll, at least 1.</summary>
     public int Rolls { get; init; } = 1;
 
     /// <summary>With <see cref="Entries"/>: what one roll does (every entry its own chance, or one by weight).</summary>
     public LootPick Pick { get; init; } = LootPick.Each;
 
-    /// <summary>At most this many stacks go in per fill, picked at random from what rolled (0: all of them, 0..120). What does not
+    /// <summary>At most this many stacks go in per fill, picked at random from what rolled (0: all of them). What does not
     /// fit in the chest is lost.</summary>
     public int Slots { get; init; }
 
@@ -212,7 +212,7 @@ public sealed record LootChestPolicy
     /// <summary>The level gear is given at, 1..255; 0: the item's own lowest.</summary>
     public int GearLevel { get; init; }
 
-    /// <summary>Seconds from the moment the chest is seen empty to its next fill, up to 30 days (2592000); 0: it is filled once
+    /// <summary>Seconds from the moment the chest is seen empty to its next fill, nonnegative; 0: it is filled once
     /// and never again. The time counts while the server is off too.</summary>
     public int RefillSeconds { get; init; }
 
@@ -252,7 +252,7 @@ public sealed record LootChestLock
     /// <summary>Once open, open for good; or locked again whenever the chest is refilled.</summary>
     public LootChestLockMode Mode { get; init; } = LootChestLockMode.OneShot;
 
-    /// <summary>What a player whose press it refuses is told (up to 200 characters). Null: Kiln's line, "Locked: needs 1 x
+    /// <summary>What a player whose press it refuses is told (without a Kiln-side length limit). Null: Kiln's line, "Locked: needs 1 x
     /// Lockpick (you have 0)". Empty: nothing (the mod tells them itself, <see cref="LootChestRefusedEvent"/>).</summary>
     public string? Hint { get; init; }
 }
@@ -436,7 +436,7 @@ public sealed class LootChestFilledEvent : KilnEvent
     public EntityId Chest { get; }
     /// <summary>The stacks the fill gave (by the game's item names), as rolled.</summary>
     public IReadOnlyList<LootStack> Stacks { get; }
-    /// <summary>How many items did not fit.</summary>
+    /// <summary>How many items did not fit, saturated at Int32.MaxValue.</summary>
     public int Lost { get; }
     /// <summary>The chest's fills so far, this one included.</summary>
     public int Fills { get; }

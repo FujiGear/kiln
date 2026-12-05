@@ -56,6 +56,7 @@ internal sealed class ObjectRecord
 /// is not locked for the old owners.</summary>
 internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore teams, Func<long> unixMs, Logger log)
 {
+    [Obsolete("Former Kiln-side count limit, no longer enforced.")]
     public const int Max = 256;
     public const double RebindMetres = 0.5;
     /// <summary>objects_protect by template and position: the nearest such entity this close.</summary>
@@ -84,7 +85,6 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
         {
             try
             {
-                if (_records.Count >= Max) break;
                 var id = CreatureDataFile.OptString(o, "id") ?? NewId();
                 var tmpl = CreatureDataFile.OptString(o, "template") is { } t && Guid.TryParse(t, out var g) ? g : throw new AdminError("template: a GUID");
                 _records.Add(Make(o, id, tmpl, CreatureDataFile.OptString(o, "templateName"), CreatureDataFile.Position(o)));
@@ -122,7 +122,6 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
         }
         var old = Get(CreatureDataFile.OptString(req, "id")) ?? BoundTo(entity);
         if (CreatureDataFile.OptString(req, "id") is { } wanted && old is null) throw new AdminError($"no protected object '{wanted}'");
-        if (old is null && _records.Count >= Max) throw new AdminError($"at most {Max} protected objects");
         if (BoundTo(entity) is { } other && other != old) throw new AdminError($"entity {entity.Value} is protected already ({other.Id})");
         var rec = Make(req, old?.Id ?? NewId(), tmpl, tname, pos);
         Bind(rec, entity);

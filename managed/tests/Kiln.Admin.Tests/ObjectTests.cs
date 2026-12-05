@@ -27,6 +27,21 @@ public sealed class ObjectTests : AdminTest
     }
 
     [Fact]
+    public void More_than_256_objects_can_be_protected_and_reloaded()
+    {
+        for (uint i = 0; i < 257; i++)
+        {
+            var entity = new EntityId(10_000 + i);
+            _world.Entities[entity] = (Chest, "Prop_Chest", new WorldPosition(i, 0, 0));
+            _locks.Protect(J.O($$"""{"entity":{{entity.Value}}}"""));
+        }
+        Assert.Equal(257, _locks.All.Count);
+        var loaded = new ObjectLocks(File, _world, _teams, () => _now, Log);
+        loaded.Load();
+        Assert.Equal(257, loaded.All.Count);
+    }
+
+    [Fact]
     public void A_lock_by_entity_refuses_by_default_interact_loot_transfer_and_break_for_strangers()
     {
         var r = _locks.Protect(J.O($$"""{"entity":5000,"players":["{{Ann}}"],"label":"Ann's chest"}"""));

@@ -2,7 +2,7 @@
 // _near, _inspect, _set, _ai, _reset, _spawn, _variants, _command with the shapes Kiln.Admin's Ops.Creatures.cs answers.
 // Synthetic content only (the fixture's "Creature A..." templates); creatures appear when spawned.
 import type { MockWorld } from "./world";
-import { OpError } from "./world";
+import { OpError, spawnCount } from "./world";
 
 type Obj = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -37,10 +37,20 @@ export function installCreatures(w: MockWorld) {
     guid: c.guid, name: c.template, display: c.name, displayName: c.name || c.template, kind: i % 5 === 4 ? "wildlife" : "enemy", faction: FACTIONS[i % FACTIONS.length],
     level: 1 + (i % 4) * 5, levelMax: 30, boss: i % 7 === 6, arsenal: null, runtime: false, loaded: true,
   }));
+  // Spawn replies contain IDs, but their detailed state is identical apart from ID and position until edited.
+  type Batch = { first: number; end: number; info: Any };
+  const batches: Batch[] = [];
   const mobs = new Map<number, Mob>();
+  const baseInfo = (b: Batch, id: number) => ({ ...b.info, entity: id, home: { ...b.info.home, x: b.info.home.x + (id - b.first) * 2 } });
   const get = (req: Obj): Mob => {
-    const m = mobs.get(n(req, "entity"));
-    if (!m) throw new OpError("not a creature");
+    const id = n(req, "entity");
+    const cached = mobs.get(id);
+    if (cached) return cached;
+    const b = Number.isInteger(id) && batches.find((b) => b.first <= id && id < b.end);
+    if (!b) throw new OpError("not a creature");
+    const base = baseInfo(b, id);
+    const m = { base, info: JSON.parse(JSON.stringify(base)), layers: 0 };
+    mobs.set(id, m);
     return m;
   };
   const view = (m: Mob) => JSON.parse(JSON.stringify(m.info));
@@ -115,7 +125,7 @@ export function installCreatures(w: MockWorld) {
   Object.assign(W, {
     op_creature_status: () => ({
       slots: true, aiHooks: true, readyBit: true, arsenals: true, reflection: true, commands: true, marks: true, labReady: false,
-      catalog: catalog.length, catalogLoaded: catalog.length, engineCreaturesMissing: 0, arsenalCount: 12, entities: mobs.size,
+      catalog: catalog.length, catalogLoaded: catalog.length, engineCreaturesMissing: 0, arsenalCount: 12, entities: batches.reduce((n, b) => n + (b.end - b.first), 0),
       layers: [...mobs.values()].reduce((a, m) => a + m.layers, 0), privateCopies: 0, pendingFree: 0, stateChanges: 0,
       eventsDelivered: 0, eventsDropped: 0, commandsSent: 0, marksWritten: 0, copyReads: 0,
     }),
@@ -127,9 +137,19 @@ export function installCreatures(w: MockWorld) {
     op_creature_near: (req: Obj) => {
       const at = { x: n(req, "x"), y: n(req, "y"), z: n(req, "z") };
       const r = n(req, "radius");
-      return [...mobs.values()]
-        .map((m) => ({ m, d: Math.hypot(m.info.home.x - at.x, m.info.home.y - at.y, m.info.home.z - at.z) }))
-        .filter((x) => x.d <= r).sort((a, b) => a.d - b.d).map((x) => view(x.m));
+      const near: { info: Any; d: number }[] = [];
+      const consider = (info: Any) => {
+        const d = Math.hypot(info.home.x - at.x, info.home.y - at.y, info.home.z - at.z);
+        if (d <= r) near.push({ info, d });
+      };
+      // Edited homes may lie outside their original batch's bounds.
+      for (const m of mobs.values()) consider(m.info);
+      for (const b of batches) {
+        const from = Math.max(0, Math.ceil((at.x - r - b.info.home.x) / 2));
+        const to = Math.min(b.end - b.first - 1, Math.floor((at.x + r - b.info.home.x) / 2));
+        for (let i = from; i <= to; i++) if (!mobs.has(b.first + i)) consider(baseInfo(b, b.first + i));
+      }
+      return near.sort((a, b) => a.d - b.d || a.info.entity - b.info.entity).map((v) => JSON.parse(JSON.stringify(v.info)));
     },
     op_creature_inspect: (req: Obj) => view(get(req)),
     op_creature_set: (req: Obj) => {
@@ -172,22 +192,29 @@ export function installCreatures(w: MockWorld) {
       const what = String(req.what ?? "");
       const t = catalog.find((c) => c.name === what || c.guid === what);
       if (!t) throw new OpError(`no creature template or variant '${what}'`);
-      const count = req.count === undefined ? 1 : n(req, "count");
+      const count = spawnCount(req);
       // {place} instead of a spot: the mock keeps places elsewhere (./stats.ts), so any spot stands for it
       const at = typeof req.place === "string" ? { x: 0, y: 0, z: 0 } : { x: n(req, "x"), y: n(req, "y"), z: n(req, "z") };
-      const ids: number[] = [];
-      for (let i = 0; i < count; i++) {
-        const e = W.nextEntity++;
-        const info = {
-          entity: e, template: t.guid, templateName: t.name, displayName: t.displayName, kind: t.kind, hasAi: true, state: "Idle", awarenessState: 0, awareness: 0,
-          faction: t.faction, level: t.level, levelMax: t.levelMax, health: 500, healthMax: 500, scale: 1, xp: 1, speed: 1, damage: 1,
-          features: { template: "Move, Rotate, Patrol, Combat", enabled: "None", disabled: "None" }, target: null, guard: null,
-          home: { x: at.x + i * 2, y: at.y, z: at.z }, loot: { labels: null, min: 1, max: 3, disabled: false },
-          dead: false, ready: true, forcedReady: false, layers: 0, privateCopies: 0,
-        };
-        mobs.set(e, { info, base: JSON.parse(JSON.stringify(info)), layers: 0 });
-        ids.push(e);
+      const first = W.nextEntity, end = first + count;
+      // Count the JSON array bytes by digit width before allocating IDs. A response larger than the KAP
+      // server frame cannot reach the picker, regardless of how much memory the mock has.
+      let bytes = new TextEncoder().encode(JSON.stringify({ what, entities: [] })).length + count - 1;
+      for (let id = first; id < end;) {
+        const digits = String(id).length, next = Math.min(end, 10 ** digits);
+        bytes += (next - id) * digits;
+        id = next;
       }
+      if (bytes > (w.fx.limits?.maxFrame ?? (16 << 20))) throw new OpError("creature ID reply exceeds the KAP frame limit");
+      const info = {
+        template: t.guid, templateName: t.name, displayName: t.displayName, kind: t.kind, hasAi: true, state: "Idle", awarenessState: 0, awareness: 0,
+        faction: t.faction, level: t.level, levelMax: t.levelMax, health: 500, healthMax: 500, scale: 1, xp: 1, speed: 1, damage: 1,
+        features: { template: "Move, Rotate, Patrol, Combat", enabled: "None", disabled: "None" }, target: null, guard: null,
+        home: at, loot: { labels: null, min: 1, max: 3, disabled: false },
+        dead: false, ready: true, forcedReady: false, layers: 0, privateCopies: 0,
+      };
+      const ids = Array.from({ length: count }, (_, i) => first + i);
+      batches.push({ first, end, info });
+      W.nextEntity = end;
       return { what, entities: ids };
     },
     op_creature_variants: () => ({ variants: [], spawnRules: [] }),

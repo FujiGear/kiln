@@ -74,6 +74,10 @@
     "gameNoGame": "Nie wybrano gry."
   },
   "admin": {
+    "spawners": {
+      "sub": "Generatory: {n} · żywe stworzenia: {alive}",
+      "footHint": "Generatory i najazdy tworzą łącznie najwyżej 16 stworzeń na sekundę. Te stworzenia nie trafiają do zapisu gry i znikają po wyłączeniu Kiln.Admin."
+    },
     "players": {
       "title": "Gracze",
       "sub": "Na żywo z serwera, co sekundę. Akcje działają od razu.",
@@ -963,7 +967,7 @@
     },
     "spawn": {
       "removed": "Usunięto: {n}",
-      "countRange": "Przywołuj od 1 do 20 naraz.",
+      "countRange": "Przywołuj od 1 do {max} naraz.",
       "notGuid": "To nie jest GUID szablonu stwora.",
       "spawned": "Przywołano {spawned} × {label}",
       "spawnedFailed": "Przywołano {spawned} × {label}, nieudane: {failed}",

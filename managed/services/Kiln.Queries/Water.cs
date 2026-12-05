@@ -31,9 +31,9 @@ public sealed record WaterAreaReading(bool Ok, string? Reason, IReadOnlyList<Wat
 
 public static unsafe partial class Queries
 {
-    /// <summary>The most a water question looks up from its point, in metres.</summary>
+    /// <summary>The former water rise limit, no longer enforced.</summary>
     public const double MaxWaterRise = 16;
-    /// <summary>The most points <see cref="WaterArea"/> reads.</summary>
+    /// <summary>The former water grid point limit, no longer enforced.</summary>
     public const int MaxWaterPoints = 1024;
 
     /// <summary>True when the water questions work here: kiln.queries has them and <c>queries.water</c> is on.</summary>
@@ -49,10 +49,10 @@ public static unsafe partial class Queries
     public static WaterReading WaterAt(WorldPosition at) => Water(at, 0, "Queries.WaterAt");
 
     /// <summary>Whether <paramref name="at"/> is under the server's water and how far the water reaches above it, looked
-    /// up to <paramref name="maxRise"/> metres (0.25 m steps, the last halved four times: about 2 cm). Up to 69 in-water
-    /// tests; Kiln counts none against a step budget (since 0.2.0-dev.32.17).</summary>
+    /// up to <paramref name="maxRise"/> metres (0.25 m steps, the last halved four times: about 2 cm). Kiln counts no in-water
+    /// tests against a step budget (since 0.2.0-dev.32.17).</summary>
     /// <exception cref="ArgumentException">A coordinate is not finite or is out of range, or <paramref name="maxRise"/> is
-    /// not 0 to <see cref="MaxWaterRise"/>.</exception>
+    /// negative, non-finite or takes the search outside the game coordinate range.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.water</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or inside a world program's update, a wrap stage
     /// or a game system hook.</exception>
@@ -61,10 +61,10 @@ public static unsafe partial class Queries
 
     /// <summary>The server's water over the square of half side <paramref name="halfExtent"/> round
     /// <paramref name="center"/>, every <paramref name="spacing"/> metres along X and Z at the centre's height (each point as
-    /// <see cref="WaterDepth"/> with <paramref name="maxRise"/>). At most <see cref="MaxWaterPoints"/> points; it stops at
+    /// <see cref="WaterDepth"/> with <paramref name="maxRise"/>). The grid must fit one .NET array; it stops at
     /// the first refusal (such as the mod's strict frame-read budget: ask for the rest next step).</summary>
     /// <exception cref="ArgumentException">A number is not finite or out of range, <paramref name="spacing"/> is not above
-    /// 0, or the grid has more than <see cref="MaxWaterPoints"/> points.</exception>
+    /// 0, or the grid cannot fit one .NET array.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.water</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or inside a world program's update, a wrap stage
     /// or a game system hook.</exception>
@@ -77,9 +77,9 @@ public static unsafe partial class Queries
         if (!double.IsFinite(spacing) || !(spacing > 0)) throw new ArgumentException($"{api}: spacing {spacing} is not above 0", nameof(spacing));
         // counted in doubles first: a long side of 2^32 squares to 0, and a side past a long's range does not convert
         var sides = Math.Floor(2 * halfExtent / spacing) + 1;
-        if (!(sides * sides <= MaxWaterPoints)) throw new ArgumentException($"{api}: {sides} x {sides} points are more than {MaxWaterPoints}", nameof(spacing));
+        if (!(sides * sides <= Array.MaxLength)) throw new ArgumentException($"{api}: {sides} x {sides} points are more than one .NET array can hold", nameof(spacing));
         var side = (long)sides;
-        var samples = new List<WaterReading>((int)(side * side));
+        var samples = new List<WaterReading>();
         for (var j = 0; j < side; j++)
             for (var i = 0; i < side; i++)
             {
@@ -95,8 +95,8 @@ public static unsafe partial class Queries
     {
         Services.RequireTickThread(api);
         if (!WaterCoord(at.X) || !WaterCoord(at.Y) || !WaterCoord(at.Z)) throw new ArgumentException($"{api}: {at} is not finite or is out of the world's range", nameof(at));
-        if (!double.IsFinite(maxRise) || maxRise < 0 || maxRise > MaxWaterRise || !WaterCoord(at.Y + maxRise))
-            throw new ArgumentException($"{api}: maxRise {maxRise} is not 0 to {MaxWaterRise} metres", nameof(maxRise));
+        if (!double.IsFinite(maxRise) || maxRise < 0 || !WaterCoord(at.Y + maxRise))
+            throw new ArgumentException($"{api}: maxRise {maxRise} is negative, non-finite or outside the game coordinate range", nameof(maxRise));
         QueriesCaps.Require(QueriesCaps.Water);
         var t = QueriesNative.Watered;
         if (t == null) throw QueriesCaps.Off(QueriesCaps.Water);

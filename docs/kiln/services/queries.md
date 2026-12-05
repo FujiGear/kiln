@@ -123,10 +123,9 @@ not an identity rotation. An open door never counts, whatever its shape. If eith
 box, the line must cross the box's middle plane, normal to its thinnest local axis: standing within the water box's
 thickness on one side of a closed door does not hide everything on that same side. This also applies to rotated hatches.
 
-**Cost and snapshots.** Kiln discovers membership at first use and at most every 16 server steps. It admits worlds
-of at most 100,000 entities, stops after 4,096 doors, and checks a 10 ms elapsed budget between the three component
-scans and every 64 classification candidates. A native `World.Find` cannot be interrupted, so the time budget can overrun by one scan. These are Kiln work
-budgets, not game limits. Exhausting one refuses the whole index (`DoorIndexUnavailable`), never a partial clear answer.
+**Cost and snapshots.** Kiln discovers membership at first use and at most every 16 server steps. Discovery does not
+refuse large worlds, stop after a fixed number of doors, or abandon the index after a fixed elapsed time. A native
+`World.Find` cannot be interrupted; all callers share the completed discovery snapshot.
 An entity-count change between discoveries also refuses clear sight until the next discovery. A new door replacing
 another entity without changing the count can still take up to 16 steps to enter the membership snapshot.
 
@@ -236,12 +235,12 @@ The server's water simulation, read only: is this point under water, and how dee
 | Member | Answers |
 |---|---|
 | `Queries.WaterAt(at)` | whether `at` is under the water's surface (one in-water test) |
-| `Queries.WaterDepth(at, maxRise = 4)` | whether `at` is under water and how far the water reaches above it, looked up to `maxRise` metres (0 to `Queries.MaxWaterRise`, 16) |
-| `Queries.WaterArea(center, halfExtent, spacing, maxRise = 0)` | the same over a square grid round `center` at the centre's height, row by row along X then Z, at most `Queries.MaxWaterPoints` (1024) points; it stops at the first refusal and keeps the points read before it |
+| `Queries.WaterDepth(at, maxRise = 4)` | whether `at` is under water and how far the water reaches above it, looked up to `maxRise` metres (nonnegative and within the game coordinate range) |
+| `Queries.WaterArea(center, halfExtent, spacing, maxRise = 0)` | the same over a square grid round `center` at the centre's height, row by row along X then Z, as many points as one .NET array can hold; it stops at the first refusal and keeps the points read before it |
 
 The answer is a `WaterReading`: `Wet`, `SurfaceFound` and `Depth` (metres from the point up to the surface, about 2 cm
 steps: 0.25 m steps, the last one halved four times). `SurfaceFound` false with `Wet` and a rise means the water goes
-on above the rise (`Depth` is the rise). `Depth` is 0 when dry or with no rise. There is **no flow**: nothing in the code
+on above the rise (`Depth` is the rise). `Depth` is 0 when dry or with no rise. The old `MaxWaterRise` and `MaxWaterPoints` constants are obsolete and no longer enforced. There is **no flow**: nothing in the code
 Kiln follows reads the water's direction or speed, so Kiln reports none.
 
 `Ok = false` says why nothing is known, and nothing was asked of the game:
@@ -253,7 +252,7 @@ Kiln follows reads the water's direction or speed, so Kiln reports none.
 | `BudgetExceeded` | no longer answered since 0.2.0-dev.32.17: Kiln counts no in-water tests a step (before, every mod shared 4,096 a server step). Kept here for mods that also run on an older Kiln: ask next step |
 | `FrameBudget` | the mod's strict frame-read budget (the Gate, [gate.md](gate.md)) is spent |
 
-Bad numbers (not finite, past 2^31 m, a rise out of range, a spacing of 0 or a grid over 1024 points) throw
+Bad numbers (not finite, past 2^31 m, a rise out of range, a spacing of 0 or a grid that cannot fit one .NET array) throw
 `ArgumentException`; off the tick thread, or inside a world program, a wrap stage or a game system hook (as for the
 rays), `InvalidOperationException`; with `queries.water` off, `KilnUnavailableException("queries.water")`. Guard with
 `Queries.WaterAvailable`. Server only, as the rest of kiln.queries.

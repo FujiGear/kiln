@@ -448,13 +448,26 @@ public sealed class DoorTests : IDisposable
     }
 
     [Fact]
-    public void A_large_world_refuses_door_discovery_instead_of_scanning_it_three_times()
+    public void A_large_world_does_not_refuse_door_discovery()
     {
         using var kiln = Started();
         var (a, b) = Pair(kiln);
         for (var i = 0; i < 100_001; i++) kiln.Entities.Create();
         var sight = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
-        Assert.Equal((false, "DoorIndexUnavailable", false), (sight.Ok, sight.Reason, sight.Visible));
+        Assert.True(sight.Ok);
+        Assert.True(sight.Visible);
+    }
+
+    [Fact]
+    public void More_than_4096_doors_are_indexed_without_a_discovery_deadline()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        for (var i = 0; i < 4097; i++) Door(kiln, OnTheLine, Open);
+        var sight = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
+        Assert.True(sight.Ok);
+        Assert.True(sight.Visible);
+        Assert.Equal(4097, DoorSight.Count);
     }
 
     [Fact]

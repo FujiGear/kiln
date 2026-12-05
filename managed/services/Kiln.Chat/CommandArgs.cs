@@ -172,9 +172,6 @@ public static class Arg
     /// centre or null, radius (0 = anywhere), max) → entities with template and position. Kiln.Spawn by default.</summary>
     internal static Func<string?, WorldPosition?, double, int, IReadOnlyList<SelectedEntity>> FindEntities = SpawnEntities;
 
-    /// <summary>At most this many entities are looked at for one @e selector.</summary>
-    internal static int MaxSelectorScan = 8192;
-
     internal static Func<double> Random = () => System.Random.Shared.NextDouble();
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

@@ -13,10 +13,7 @@ namespace Kiln;
 
 internal sealed class UiWindowState
 {
-    internal const int MaxEntries = 64, MaxWindowBytes = 256 * 1024, MaxModBytes = 2 * 1024 * 1024;
-
     private static long _sessions;
-    private static readonly ConcurrentDictionary<string, long> ModBytes = new(StringComparer.Ordinal);
 
     internal enum WriteKind { Value, Control }
 
@@ -28,7 +25,6 @@ internal sealed class UiWindowState
     private readonly ConcurrentDictionary<string, UiStateValue> _pending = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, UiControlState> _pendingControls = new(StringComparer.Ordinal);
     private volatile UiStateSnapshot _snapshot;
-    private long _bytes;
     private bool _gone;
     private readonly HashSet<string> _refusedLogged = new(StringComparer.Ordinal);  // Pump only
 
@@ -38,8 +34,6 @@ internal sealed class UiWindowState
         Window = new WindowRef($"{mod}:{window}");
         Definitions = definitions ?? ImmutableDictionary<string, UiStateDefinition>.Empty;
         _snapshot = Initial(NewSession());
-        _bytes = Size(_snapshot);
-        ModBytes.AddOrUpdate(mod, _bytes, (_, b) => b + _bytes);
     }
 
     public string Mod { get; }
@@ -122,22 +116,6 @@ internal sealed class UiWindowState
 
     internal static UiStateValue Normalize(UiStateValue v) => v is UiStateValue.StringSet s ? new UiStateValue.StringSet(Canonical(s.Value)) : v;
 
-    private static long Size(UiStateSnapshot s)
-    {
-        long n = 0;
-        foreach (var (k, v) in s.Values) n += k.Length + Size(v);
-        foreach (var (k, c) in s.Controls) n += k.Length + Encoding.UTF8.GetByteCount(c.Selected ?? "") + c.Expanded.Sum(e => Encoding.UTF8.GetByteCount(e) + 1);
-        return n;
-    }
-
-    private static long Size(UiStateValue v) => v switch
-    {
-        UiStateValue.String s => Encoding.UTF8.GetByteCount(s.Value) + 2,
-        UiStateValue.StringSet ss => ss.Value.Sum(i => Encoding.UTF8.GetByteCount(i) + 3) + 2,
-        UiStateValue.Bool => 5,
-        _ => 21,
-    };
-
     // ---- writes ------------------------------------------------------------------------------------------------------
 
     /// <summary>Queues a write (any thread). Its result comes when Pump commits it.</summary>
@@ -202,7 +180,6 @@ internal sealed class UiWindowState
             if (Definitions.TryGetValue(w.Key, out var def) && Problem(def, value) is { } bad)
                 return new UiStateResult(false, $"{UiStateReasons.Budget}: state.{w.Key}: {bad}", cur);
             next = cur with { Values = ((ImmutableDictionary<string, UiStateValue>)cur.Values).SetItem(w.Key, value), Version = cur.Version with { Revision = cur.Version.Revision + 1 } };
-            if (Budget(next) is { } over) return new UiStateResult(false, over, cur);
             (events ??= new()).Add(new UiWindowStateChangedEvent(Window, w.Key, before, value, next.Version, w.Cause));
         }
         else
@@ -212,22 +189,10 @@ internal sealed class UiWindowState
             if (before != null && before.Selected == after.Selected && before.Expanded.SequenceEqual(after.Expanded, StringComparer.Ordinal))
                 return new UiStateResult(true, null, cur);
             next = cur with { Controls = ((ImmutableDictionary<string, UiControlState>)cur.Controls).SetItem(w.Key, after), Version = cur.Version with { Revision = cur.Version.Revision + 1 } };
-            if (Budget(next) is { } over) return new UiStateResult(false, over, cur);
             (events ??= new()).Add(new UiControlStateChangedEvent(Window, w.Key, before, after, next.Version, w.Cause));
         }
         _snapshot = next;
         return new UiStateResult(true, null, next);
-    }
-
-    private string? Budget(UiStateSnapshot next)
-    {
-        var size = Size(next);
-        if (size > MaxWindowBytes) return $"{UiStateReasons.Budget}: the window's state would be {size} bytes, more than {MaxWindowBytes}";
-        var mod = ModBytes.GetValueOrDefault(Mod) - _bytes + size;
-        if (mod > MaxModBytes) return $"{UiStateReasons.Budget}: the mod's window state would be {mod} bytes, more than {MaxModBytes}";
-        ModBytes.AddOrUpdate(Mod, size, (_, b) => b - _bytes + size);
-        _bytes = size;
-        return null;
     }
 
     /// <summary>A new world: the initial values under a new session token. Queued writes of the old session are refused.</summary>
@@ -242,9 +207,6 @@ internal sealed class UiWindowState
             _snapshot = now;
             _pending.Clear();
             _pendingControls.Clear();
-            var size = Size(now);
-            ModBytes.AddOrUpdate(Mod, size, (_, b) => b - _bytes + size);
-            _bytes = size;
         }
         Commit();  // the old session's writes answer StaleSession
         UiRuntime.PostEvent(new UiWindowStateResetEvent(Window, old.Version, now.Version));
@@ -257,14 +219,12 @@ internal sealed class UiWindowState
         {
             if (_gone) return;
             _gone = true;
-            ModBytes.AddOrUpdate(Mod, 0, (_, b) => Math.Max(0, b - _bytes));
         }
         while (_queue.TryDequeue(out var w)) w.Done?.TrySetResult(new UiStateResult(false, $"{UiStateReasons.Unloaded}: the window is gone", null));
         _pending.Clear();
         _pendingControls.Clear();
     }
 
-    internal static void ResetForTests() => ModBytes.Clear();
 
     // ---- reading a set action's literal ------------------------------------------------------------------------
 
