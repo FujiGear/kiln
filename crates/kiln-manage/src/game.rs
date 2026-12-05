@@ -871,9 +871,10 @@ pub fn launch_options_info(install: &GameInstall, roots: &[SteamRoot]) -> Option
         .map(|o| o.value)
         .next();
     let overrides = value.as_deref().and_then(overrides_in_launch_options);
+    let environment = std::env::var("WINEDLLOVERRIDES").ok();
     let registry = install.prefix.as_deref().and_then(|p| std::fs::read(p.join("user.reg")).ok());
     let native = |name| {
-        overrides.as_deref().is_some_and(|o| overrides_native(o, name))
+        overrides.as_deref().or(environment.as_deref()).is_some_and(|o| overrides_native(o, name))
             || registry.as_deref().is_some_and(|b| user_reg_native(&String::from_utf8_lossy(b), name))
     };
     // chained by Kiln's installer ([chain]), or by activation for the profile's .asi packages ([profile], game_files)

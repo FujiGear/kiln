@@ -286,6 +286,34 @@ fn records_status_and_launch_options_info() {
     let _ = fs::remove_dir_all(&f.home);
 }
 
+/// Environment overrides count too; use child test processes rather than changing this parallel harness's env.
+#[test]
+fn native_dinput8_advice_counts_environment_overrides() {
+    const CHILD: &str = "KILN_TEST_EXPECT_DINPUT8_OVERRIDE";
+    if let Ok(expected) = std::env::var(CHILD) {
+        let f = fake_steam("env-dinput8-advice");
+        let roots = [root_of(&f)];
+        let install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+        fs::remove_file(f.root.join("userdata/111/config/localconfig.vdf")).unwrap();
+        fs::remove_file(f.root.join("userdata/222/config/localconfig.vdf")).unwrap();
+        fs::remove_file(f.root.join("config/config.vdf")).unwrap();
+        let info = game::launch_options_info(&install, &roots).unwrap();
+        write(&f.root.join("userdata/111/config/localconfig.vdf"), fixture("localconfig-override.vdf").replace("dinput8=n,b", "dinput8=b,n"));
+        let replaced = game::launch_options_info(&install, &roots).unwrap();
+        fs::remove_dir_all(&f.home).unwrap();
+        assert_eq!(info.has_dll_override, expected == "yes", "{info:?}");
+        assert_eq!(info.advice.is_none(), expected == "yes", "{info:?}");
+        assert!(!replaced.has_dll_override && replaced.advice.is_some(), "Steam's launch options replace the environment: {replaced:?}");
+        return;
+    }
+    for (value, expected) in [("dinput8=n,b", "yes"), ("*=n,b", "yes"), ("dinput8=b,n", "no"), ("*=n,b;dinput8=b", "no"), ("mshtml=", "no")] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "native_dinput8_advice_counts_environment_overrides", "--nocapture"])
+            .env(CHILD, expected).env("WINEDLLOVERRIDES", value).output().unwrap();
+        assert!(output.status.success(), "{value}: {}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    }
+}
+
 /// The per-app Steam compatibility tool determines routine advice, not what is installed.
 /// An actual "No Kiln" failure retains the explicit override as a fallback.
 #[cfg(unix)]
