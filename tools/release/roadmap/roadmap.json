@@ -1,6 +1,93 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.18",
+      "date": "2026-12-04",
+      "title": "Building undo, item data, protection and FTP fixes",
+      "summary": "Undo in building mods brings removed props back with their size, items and loot settings, and big edits and undos no longer freeze the server. Mods' item changes such as Reward Overhaul's affixes are kept after a single-player quit, base protection on servers also covers item, container and Flame Altar actions, and the launcher installs Kiln over FTP on rented servers such as G-Portal. Mod API 0.2.46.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Undo brings removed props back as they were",
+          "text": "Undoing a removal in a building mod such as Shaper puts props back at the size they had, chests and stations with their items, and loot chests with their settings.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "No freeze on big build edits and undos",
+          "text": "Big build edits and undos are spread over several server steps instead of freezing the server for a moment, and large pastes finish much faster.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mods' item changes kept after a single-player quit",
+          "text": "Item changes made by mods, such as Reward Overhaul's affixes, are kept when you quit a single-player world from the pause menu and come back, and changes already lost this way come back when Kiln can be sure which item each belongs to.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Base protection for item moves, discards, containers and Flame Altars",
+          "text": "On servers that use Kiln's base protection, or a mod that checks these actions, protection now also applies to item moves, discards, container actions (sort, area deposit, upgrade) and Flame Altar actions. Such an action may go through one game step (about 17 ms) later than before; servers with neither see no change.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Player events without the protection service",
+          "text": "Mods keep getting player state, action, jump, glide and equipment events when Kiln's protection service is missing, for example on a game version Kiln does not know yet.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "View distances on a dedicated server",
+          "text": "The launcher's Servers overview no longer lists player view distances (the compass, nameplate and near-player distances a mod can set) as a feature that is off on a dedicated server: your own game draws them, so they are listed under client features. The distances a server sets still reach players who run Kiln.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "FTP installs on hosts like G-Portal",
+          "text": "The launcher installs Kiln on rented servers over FTP also on hosts that refuse temporary file names or limit connections, such as G-Portal. A file the host refuses is named in the error, with the hint that the server pack can be uploaded by hand instead.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Advanced Terrain Edit's logs in support reports",
+          "text": "A support report now includes Advanced Terrain Edit's own log files (never its settings or your saved blueprints). As with other mods' files, you can leave them out.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Ground search waits for its timeout",
+          "text": "The ground search for mods and Kiln Admin's ground height (used by web panels such as Kilnwarden) keep looking on ground nobody has visited until their timeout runs out, instead of giving up after about two seconds.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Bulk block writes and chest-safe removals",
+          "text": "The framework for building mods that write large edits in bulk, block by block, as one undo step, and that never destroy a chest's items when they clear props.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Tool features after a server stops",
+          "text": "The launcher and support reports no longer list terrain tools that cost materials, terrain removal and material lookup as off after a server stops; they worked the whole time.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Flame Altar removal for web panels",
+          "text": "Kiln Admin removes Flame Altars also when the game's placement checks are off, and web panels such as Kilnwarden get a clear refusal when nothing was changed.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.17",
       "date": "2026-12-04",
       "title": "Safe teleports, glider boost strength and more EMF support",
@@ -5578,95 +5665,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.18",
-      "status": "next",
-      "title": "Building undo, item data, protection and FTP fixes",
-      "summary": "Undo in building mods brings removed props back with their size, items and loot settings, and big edits and undos no longer freeze the server. Mods' item changes such as Reward Overhaul's affixes are kept after a single-player quit, base protection on servers also covers item, container and Flame Altar actions, and the launcher installs Kiln over FTP on rented servers such as G-Portal. Mod API 0.2.46.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Undo brings removed props back as they were",
-          "text": "Undoing a removal in a building mod such as Shaper puts props back at the size they had, chests and stations with their items, and loot chests with their settings.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "No freeze on big build edits and undos",
-          "text": "Big build edits and undos are spread over several server steps instead of freezing the server for a moment, and large pastes finish much faster.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Mods' item changes kept after a single-player quit",
-          "text": "Item changes made by mods, such as Reward Overhaul's affixes, are kept when you quit a single-player world from the pause menu and come back, and changes already lost this way come back when Kiln can be sure which item each belongs to.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Base protection for item moves, discards, containers and Flame Altars",
-          "text": "On servers that use Kiln's base protection, or a mod that checks these actions, protection now also applies to item moves, discards, container actions (sort, area deposit, upgrade) and Flame Altar actions. Such an action may go through one game step (about 17 ms) later than before; servers with neither see no change.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Player events without the protection service",
-          "text": "Mods keep getting player state, action, jump, glide and equipment events when Kiln's protection service is missing, for example on a game version Kiln does not know yet.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "View distances on a dedicated server",
-          "text": "The launcher's Servers overview no longer lists player view distances (the compass, nameplate and near-player distances a mod can set) as a feature that is off on a dedicated server: your own game draws them, so they are listed under client features. The distances a server sets still reach players who run Kiln.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "FTP installs on hosts like G-Portal",
-          "text": "The launcher installs Kiln on rented servers over FTP also on hosts that refuse temporary file names or limit connections, such as G-Portal. A file the host refuses is named in the error, with the hint that the server pack can be uploaded by hand instead.",
-          "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Advanced Terrain Edit's logs in support reports",
-          "text": "A support report now includes Advanced Terrain Edit's own log files (never its settings or your saved blueprints). As with other mods' files, you can leave them out.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Ground search waits for its timeout",
-          "text": "The ground search for mods and Kiln Admin's ground height (used by web panels such as Kilnwarden) keep looking on ground nobody has visited until their timeout runs out, instead of giving up after about two seconds.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Bulk block writes and chest-safe removals",
-          "text": "The framework for building mods that write large edits in bulk, block by block, as one undo step, and that never destroy a chest's items when they clear props.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Tool features after a server stops",
-          "text": "The launcher and support reports no longer list terrain tools that cost materials, terrain removal and material lookup as off after a server stops; they worked the whole time.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Flame Altar removal for web panels",
-          "text": "Kiln Admin removes Flame Altars also when the game's placement checks are off, and web panels such as Kilnwarden get a clear refusal when nothing was changed.",
-          "area": "servers",
-          "kind": "fix",
-          "gamePending": true
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
