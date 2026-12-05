@@ -67,7 +67,7 @@
           "constants": [
             "players/attr.level"
           ],
-          "at": "native/services/players/progression.cpp:1023-1047"
+          "at": "native/services/players/progression.cpp:1051-1075"
         }
       ],
       "evidence": [
@@ -125,8 +125,8 @@
         "Players"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_players.h:34",
-        "native/services/players/players.cpp:875-902"
+        "native/core/abi/services/kiln_players.h:35",
+        "native/services/players/players.cpp:902-929"
       ],
       "confidence": "guess",
       "note": "the table reads records, positions and the admin bit; kick and ban go through Kiln.Network (players.bans), not this table, as far as players.cpp shows"
@@ -156,7 +156,7 @@
             "abilities/TriggerSequence",
             "gameplay/DeliverEvents"
           ],
-          "at": "native/services/players/playerstate.cpp:1089-1113"
+          "at": "native/services/players/playerstate.cpp:1109-1133"
         }
       ],
       "api": [
@@ -165,8 +165,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_playerstate.h:19",
-        "native/services/players/playerstate.cpp:1426-1440",
-        "native/services/players/playerstate.cpp:1113"
+        "native/services/players/playerstate.cpp:1446-1460",
+        "native/services/players/playerstate.cpp:1133"
       ],
       "confidence": "checked"
     },
@@ -194,7 +194,7 @@
             "players/attr.level",
             "players/attr.xp"
           ],
-          "at": "native/services/players/progression.cpp:1023-1047"
+          "at": "native/services/players/progression.cpp:1051-1075"
         }
       ],
       "api": [
@@ -202,7 +202,7 @@
       ],
       "evidence": [
         "native/services/players/kiln_progression.h:41",
-        "native/services/players/progression.cpp:1829-1873"
+        "native/services/players/progression.cpp:1879-1923"
       ],
       "confidence": "checked"
     },
@@ -220,16 +220,16 @@
           "via": [
             "players/ActionReset"
           ],
-          "at": "native/services/players/playerstate.cpp:1089"
+          "at": "native/services/players/playerstate.cpp:1109"
         }
       ],
       "api": [
         "PlayerStates.CancelAction"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1429",
-        "native/services/players/playerstate.cpp:499",
-        "native/services/players/playerstate.cpp:1089"
+        "native/services/players/playerstate.cpp:1449",
+        "native/services/players/playerstate.cpp:507",
+        "native/services/players/playerstate.cpp:1109"
       ],
       "confidence": "checked"
     },
@@ -251,8 +251,8 @@
         "Player.IsAdmin"
       ],
       "evidence": [
-        "native/services/players/players.cpp:891-894",
-        "native/services/players/players.cpp:347"
+        "native/services/players/players.cpp:918-921",
+        "native/services/players/players.cpp:348"
       ],
       "confidence": "checked",
       "note": "the admin bit read from BasicPlayerInfos (info.stride must be 0xA0, a compiled-in check); players/IsAdmin is only the pattern its constants are captured from (never called or hooked). Split 12-01 (owner: read vs write): this row only reads and reports the bit (Player.IsAdmin, Kiln.Admin's player list). A write the bit chooses waits for a write row that lists players.admin: players.admin_rights (class 3) for EMF's admin commands and mod messages and Kiln.Skills' /talents grant, which check it in code; kiln.gameplay and kiln.gameplay.protect for zones and protected objects that let admins in. Kick and ban are players.kick and players.bans (class 3) and do not read the bit."
@@ -283,8 +283,8 @@
             "players/info.max_index"
           ],
           "literals": [
-            "native/services/players/players.cpp:342 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
-            "native/services/players/players.cpp:346 the entry names its entity at +0 (not info.handle)"
+            "native/services/players/players.cpp:343 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
+            "native/services/players/players.cpp:347 the entry names its entity at +0 (not info.handle)"
           ],
           "at": "native/plugins/emf/src/commands.cpp:241"
         },
@@ -297,8 +297,8 @@
             "players/info.max_index"
           ],
           "literals": [
-            "native/services/players/players.cpp:342 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
-            "native/services/players/players.cpp:346 the entry names its entity at +0 (not info.handle)"
+            "native/services/players/players.cpp:343 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
+            "native/services/players/players.cpp:347 the entry names its entity at +0 (not info.handle)"
           ],
           "at": "managed/services/Kiln.Skills/TreeNet.cs:269"
         }
@@ -310,8 +310,8 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:948",
-        "native/services/players/players.cpp:1011",
+        "native/services/players/players.cpp:975",
+        "native/services/players/players.cpp:1038",
         "native/plugins/emf/src/commands.cpp:234",
         "native/plugins/emf/src/commands.cpp:413",
         "native/plugins/emf/src/commands.cpp:554",
@@ -457,7 +457,7 @@
         "JumpSelection"
       ],
       "evidence": [
-        "managed/services/Kiln.Players/PlayersCapabilities.cs:23-24",
+        "managed/services/Kiln.Players/PlayersCapabilities.cs:27-28",
         "managed/services/Kiln.Players/JumpTypes.cs:6"
       ],
       "confidence": "checked",
@@ -560,7 +560,7 @@
             "players/attr.pending",
             "players/attr.need"
           ],
-          "at": "native/services/players/progression.cpp:1023-1047"
+          "at": "native/services/players/progression.cpp:1051-1075"
         }
       ],
       "api": [
@@ -568,9 +568,9 @@
         "Progression.SetLevel"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:1829-1833",
-        "native/services/players/progression.cpp:1023-1047",
-        "native/services/players/progression.cpp:737-782"
+        "native/services/players/progression.cpp:1879-1883",
+        "native/services/players/progression.cpp:1051-1075",
+        "native/services/players/progression.cpp:765-810"
       ],
       "confidence": "checked"
     },
@@ -599,15 +599,15 @@
             "players/event.xp_gained",
             "players/event.xp_gained_size"
           ],
-          "at": "native/services/players/progression.cpp:316"
+          "at": "native/services/players/progression.cpp:318"
         }
       ],
       "api": [
         "Progression"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:1852-1855",
-        "native/services/players/progression.cpp:316"
+        "native/services/players/progression.cpp:1902-1905",
+        "native/services/players/progression.cpp:318"
       ],
       "confidence": "checked"
     },
@@ -632,8 +632,8 @@
         "Players.Get"
       ],
       "evidence": [
-        "native/services/players/players.cpp:875-890",
-        "native/services/players/players.cpp:216-220"
+        "native/services/players/players.cpp:902-917",
+        "native/services/players/players.cpp:217-221"
       ],
       "confidence": "checked",
       "note": "reads the server's player records (copied, every read offset checked inside the copy and the stride); players/RegisterSingleton is detoured only to note the singleton (calls on, result unchanged: see players.singleton_map)"
@@ -650,7 +650,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1409-1424"
+        "native/services/players/playerstate.cpp:1429-1444"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name player-state fields"
@@ -667,8 +667,8 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1430",
-        "native/services/players/playerstate.cpp:1005"
+        "native/services/players/playerstate.cpp:1450",
+        "native/services/players/playerstate.cpp:1025"
       ],
       "confidence": "checked",
       "note": "SubSequence called to name an action sequence (a read)"
@@ -685,16 +685,16 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1004"
+          "at": "native/services/players/players.cpp:1031"
         }
       ],
       "api": [
         "Players"
       ],
       "evidence": [
-        "native/services/players/players.cpp:216-220",
-        "native/services/players/players.cpp:895-899",
-        "native/services/players/players.cpp:1002-1006"
+        "native/services/players/players.cpp:217-221",
+        "native/services/players/players.cpp:922-926",
+        "native/services/players/players.cpp:1029-1033"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"
@@ -729,15 +729,15 @@
             "players/know.skill_points",
             "players/know.block_stride"
           ],
-          "at": "native/services/players/progression.cpp:307"
+          "at": "native/services/players/progression.cpp:309"
         }
       ],
       "api": [
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:1839-1851",
-        "native/services/players/progression.cpp:307"
+        "native/services/players/progression.cpp:1889-1901",
+        "native/services/players/progression.cpp:309"
       ],
       "confidence": "checked"
     },
@@ -763,15 +763,15 @@
             "players/SkillNodeById",
             "players/SkillReachable"
           ],
-          "at": "native/services/players/progression.cpp:250"
+          "at": "native/services/players/progression.cpp:252"
         }
       ],
       "api": [
         "Progression.Skills"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:1834-1838",
-        "native/services/players/progression.cpp:250"
+        "native/services/players/progression.cpp:1884-1888",
+        "native/services/players/progression.cpp:252"
       ],
       "confidence": "checked"
     },
@@ -798,14 +798,14 @@
         {
           "symbol": "players/KnowledgePoints",
           "mode": "steer",
-          "at": "native/services/players/progression.cpp:365"
+          "at": "native/services/players/progression.cpp:367"
         }
       ],
       "api": [
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:358-400",
+        "native/services/players/progression.cpp:360-427",
         "sigdb/symbols/server.d/progression.json:119"
       ],
       "confidence": "checked",
@@ -835,8 +835,8 @@
       "evidence": [
         "sigdb/symbols/server.d/dev32-knowledge-share.json:50-56",
         "sigdb/symbols/server.d/dev32-knowledge-share.json:111-119",
-        "native/services/players/progression.cpp:1325-1359",
-        "native/services/players/progression.cpp:2050-2053"
+        "native/services/players/progression.cpp:1353-1409",
+        "native/services/players/progression.cpp:2100-2103"
       ],
       "confidence": "checked",
       "note": "XPGainedEvent read by the host-only program kiln_players_xp_gained (kiln.world program_events); observe only"

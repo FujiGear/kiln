@@ -26,7 +26,7 @@
         "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:721-731",
         "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:766-781",
         "managed/services/Kiln.Blocks/Affixes/Affixes.cs:57",
-        "docs/kiln/services/caps.md:161"
+        "docs/kiln/services/caps.md:246"
       ],
       "confidence": "checked",
       "note": "follows saves.instance_data: rolls are Kiln's per-item instance data (Kiln.Saves), no game write of their own; the stat changes are blocks.affixes.effects."
@@ -63,7 +63,7 @@
       "evidence": [
         "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:733-760",
         "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:282-320",
-        "docs/kiln/services/caps.md:162"
+        "docs/kiln/services/caps.md:247"
       ],
       "confidence": "checked",
       "note": "managed only: the game writes are Impact programs that kiln.abilities registers and runs (abilities.programs / abilities.natives carry the layouts); pending until the world's program registry has taken them."
@@ -248,7 +248,7 @@
       "evidence": [
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:21-49",
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:63-82",
-        "docs/kiln/services/caps.md:361"
+        "docs/kiln/services/caps.md:480"
       ],
       "confidence": "checked",
       "note": "a move that names a player state also needs anim.player_states (caps.md:355); that is checked per move, not by this row. The client gate can hold the row (RequireFollowUps)."
@@ -389,7 +389,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60",
-        "managed/services/Kiln.Saves/InstanceStore.cs:182"
+        "managed/services/Kiln.Saves/InstanceStore.cs:184"
       ],
       "confidence": "checked",
       "note": "Kiln's per-item data in Kiln's saves; it reads the item source (items.instances, or kiln.spawn) to follow holders and writes nothing of the game. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."
@@ -676,7 +676,7 @@
       },
       "evidence": [
         "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11",
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:178-199"
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:179-201"
       ],
       "confidence": "checked",
       "note": "the Kiln menu's Server section draws server windows: needs the overlay and kiln.ui.blocks' masked text fields; drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -740,7 +740,7 @@
       "writes": [
         {
           "what": "a loot chest's fill: each planned stack given into the chest with kiln.items (Items.Give, gear level and rarity from the policy), its committed result read with Items.TryGetResult and recorded with the chest's entity data in the same save staging",
-          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:352"
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:360"
         }
       ],
       "api": [
@@ -756,10 +756,10 @@
       "evidence": [
         "managed/services/Kiln.Blocks/World/LootChests.cs:46",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:39-50",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:352",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:357",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:551",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:358"
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:360",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:365",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:596",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:403"
       ],
       "confidence": "checked",
       "note": "server side (a joined game reports wrong-side, no server world pending); the record is kiln.saves' entity data (scope kiln:lootchests, strict identity) and the chest is known by kiln.spawn's template and place. No game value of its own: every write is another service's API."
@@ -782,11 +782,11 @@
       "writes": [
         {
           "what": "a locked loot chest held shut: a kiln.gameplay object protection denying Interact, Loot and Transfer (and Break where gameplay.build_hooks is on) to every player, admins included, while the lock is shut",
-          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:376"
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:384"
         },
         {
           "what": "a refused press pays the lock: the player's count of the lock's item (Items.Read) chooses one all-or-nothing Items.Take of the amount, applied once when its result is committed",
-          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:345"
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:353"
         }
       ],
       "api": [
@@ -799,12 +799,12 @@
       "evidence": [
         "managed/services/Kiln.Blocks/World/LootChests.cs:50",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:52",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:376",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:341",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:345",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:446",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:401-419",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:612"
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:384",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:349",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:353",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:491",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:446-464",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:657"
       ],
       "confidence": "checked",
       "note": "the press comes back as kiln.gameplay's InteractEvent or LootEvent, canceled with DeniedByObject naming the lock's protection (gameplay.intercept); the hint goes through Notices (ui.notices, game chat without Kiln), an optional path that is not an input."
@@ -885,9 +885,9 @@
         "BaseMembers.Remove"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:400-422",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:404-426",
         "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:148",
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:441"
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:445"
       ],
       "confidence": "checked",
       "note": "Kiln's own record of a base's owner and members (no game value; the game keeps no base owner): on where the bases are read (stations.read) and Kiln's file kiln/data/kiln-bases/members.json was read; faulted while that file cannot be read. Reads and writes also need a server world's bases here (Bases.Available; a joined client has none). Reported by Kiln.Blocks (BaseMembersCore)."
@@ -912,9 +912,9 @@
         "Bases.MayBuild"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:400-422",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:404-426",
         "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:298",
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:463"
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:469"
       ],
       "confidence": "checked",
       "note": "answers from bases.members and the player's user group rights (players.records, PlayerPermissions.EditBase); the base at a point is Bases.At (stations.read). Decides nothing in the game by itself. Reported by Kiln.Blocks (BaseMembersCore)."

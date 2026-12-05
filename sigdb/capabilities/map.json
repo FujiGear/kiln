@@ -17,11 +17,11 @@
       "writes": [
         {
           "what": "actions run from the map menu (teleport and others)",
-          "at": "managed/services/Kiln.Map/MapCapabilities.cs:15"
+          "at": "managed/services/Kiln.Map/MapCapabilities.cs:17"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Map/MapCapabilities.cs:15"
+        "managed/services/Kiln.Map/MapCapabilities.cs:17"
       ],
       "confidence": "guess",
       "note": "actions run from the map menu (teleport and others)"
@@ -39,7 +39,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Map/MapCapabilities.cs:13"
+        "managed/services/Kiln.Map/MapCapabilities.cs:15"
       ],
       "confidence": "guess",
       "note": "clicks on the game's map read"
@@ -59,11 +59,11 @@
       "writes": [
         {
           "what": "the map's right-click menu (a generic API)",
-          "at": "managed/services/Kiln.Map/MapCapabilities.cs:14"
+          "at": "managed/services/Kiln.Map/MapCapabilities.cs:16"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Map/MapCapabilities.cs:14"
+        "managed/services/Kiln.Map/MapCapabilities.cs:16"
       ],
       "confidence": "guess",
       "note": "the map's right-click menu (a generic API)"

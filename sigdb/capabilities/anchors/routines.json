@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "area": "routines",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/routines.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "native/services/routines/engine.h:41": "enum : uint8_t { Start",
+    "native/services/routines/engine.h:43": "enum : uint8_t { WantsRoam",
+    "native/services/routines/hooks.cpp:58": "uint8_t home[12] = {};",
+    "native/services/routines/hooks.cpp:197-235": "void Engine::snapshot_home",
+    "native/services/routines/hooks.cpp:233": "std::memcpy(rec, t_auth",
+    "native/services/routines/hooks.cpp:277-345": "void Engine::on_decide",
+    "native/services/routines/hooks.cpp:331": "game.set_decision(ctx, native::WantsIdle",
+    "native/services/routines/hooks.cpp:499": "game.mark_written(t,",
+    "native/services/routines/hooks.cpp:506-537": "void Engine::keep_awake",
+    "native/services/routines/hooks.cpp:535": "if (common) common[l",
+    "native/services/routines/routines.cpp:134-156": "// Tick thread. The links",
+    "native/services/routines/routines.cpp:148": "if (!g_link[i].install",
+    "native/services/routines/routines.cpp:183": "constexpr uint32_t kActiveSize",
+    "native/services/routines/routines.cpp:187-249": "bool check_layout(std",
+    "native/services/routines/routines.cpp:205": "if (l.ctx_dynamic_tracker",
+    "native/services/routines/routines.cpp:256": "constexpr uint32_t kSavedSize",
+    "native/services/routines/routines.cpp:267-295": "bool decide_keep_home",
+    "native/services/routines/routines.cpp:280": "if (tracker != saved",
+    "native/services/routines/routines.cpp:297-306": "void ensure_keep_link() {",
+    "native/services/routines/routines.cpp:299": "if (g_adoption_link.",
+    "native/services/routines/routines.cpp:622-642": "bool decide(std::string",
+    "native/services/routines/routines.cpp:644-701": "void KILN_CALL on_ready"
+  }
+}

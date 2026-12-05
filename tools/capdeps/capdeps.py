@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """capdeps: check the capability dependency manifest (sigdb/capabilities/*.json, sigdb/capabilities/README.md).
 
-    python3 -I tools/capdeps/capdeps.py [--root <repo>] [--caps-json <capabilities.json> ...] [--quiet]
+    python3 -I tools/capdeps/capdeps.py [--root <repo>] [--caps-json <capabilities.json> ...] [--quiet] [--fix] [--anchor]
+
+  --fix     rewrite every citation whose anchor moved (one place it is now, the code moved as a block) in the manifest
+            and its anchors file, then check.
+  --anchor  give every citation with no anchor one: the citation first follows its code from the commit that wrote it
+            into its manifest line (git blame, past commits that only edited the rest of the line) to the working tree,
+            so it is safe after a merge that moved the code; a citation not committed yet is taken as written against
+            the working tree. Then the anchors of citations no manifest has any more go, and the check runs.
 
 Errors (exit 1), each one line "capdeps: ERROR <file>: <entry>: <what>":
   - a manifest file or entry that breaks the format (schema/capability-deps.schema.json);
@@ -16,8 +23,13 @@ Errors (exit 1), each one line "capdeps: ERROR <file>: <entry>: <what>":
     feature "requires" edges included);
   - an entry whose name is no capability row: not a sigdb feature, not a service, not a core row, and not a string
     literal anywhere in Kiln's native or managed sources;
-  - an evidence "<file>:<line>" whose file is missing or shorter than the line.
+  - an evidence "<file>:<line>" whose file is missing or shorter than the line;
+  - a citation (evidence, hooks[].at, writes[].at, the <file>:<line> of a literal) whose anchor
+    (sigdb/capabilities/anchors/<area>.json) is not at its place in the cited lines any more: the code moved (the error
+    names the lines it is on now; --fix rewrites them), changed (the anchor is in no line), or is ambiguous; an anchors
+    file that breaks its format (schema/capability-anchors.schema.json).
 Warnings (exit 0), "capdeps: WARN ...":
+  - a citation with no anchor (--anchor gives it one), an anchor of a citation the manifest does not have;
   - a capability row found in the code with no manifest entry: every sigdb feature, every service (#define
     KILN_*_SERVICE), every core row of caps.cpp, every gate name (native/core/gates), and every row-shaped string literal
     in a source that reports capabilities, unless sigdb/capabilities/not-rows.json lists it;
@@ -26,11 +38,14 @@ Warnings (exit 0), "capdeps: WARN ...":
 The last line is "capdeps: OK: ..." or "capdeps: FAILED: ...". Exit 0 ok (warnings allowed), 1 errors, 2 usage.
 """
 import argparse
+import bisect
+import difflib
 import fnmatch
 import glob
 import json
 import os
 import re
+import subprocess
 import sys
 
 KINDS = ("sigdb-feature", "core", "service", "service-row", "managed-row", "boot-row", "family")
@@ -484,23 +499,655 @@ def find_cycle(graph):
     return None
 
 
-def run(root, caps_json=(), quiet=False):
-    rep = Report(quiet)
-    linecache = {}
+# ---- citations and their anchors ----
+# A citation "<file>:<line>[-<line>]" names lines; its anchor (sigdb/capabilities/anchors/<area>.json) says what is on
+# them: a snippet of one cited line that no other line of the file has, and that line's offset from the first cited line
+# (0, the usual case, is written as the bare snippet). A citation holds while its anchor is on line <first> + <offset>.
+# When a merge moves the code, the anchor is on another line, and that line names where the citation went. Cited lines
+# none of which is unique (a brace, a blank line, a statement the file repeats) get a snippet of several whole lines
+# from the first cited one on, as many as make it unique.
+ANCHOR_DIR = "sigdb/capabilities/anchors"
+ANCHOR_KEYS = ("format", "area", "comment", "anchors")   # an anchors file's keys (schema/capability-anchors.schema.json)
+ANCHOR_MIN = 20                            # an anchor is a line's shortest prefix of whole tokens this long that is unique
+ANCHOR_SPAN = 6                            # at most this many whole lines in a snippet of several
+TRIVIAL = re.compile(r"^[\W_]*$")          # no letter or digit (blank, a brace, "});"): no snippet of its own
+TOKEN = re.compile(r"\w+|[^\w\s]+|\s+")
+RAW_CITE = re.compile(r'"(?P<cite>[^"\s:\\]+:\d+(?:-\d+)?)(?=["\s])')   # a citation as the manifest's JSON text has it
+NO_COMMIT = "0" * 40                       # git blame's name for a line nobody committed yet
 
-    def linecount(p):
-        if p not in linecache:
+
+def collapse(s):
+    return " ".join(s.split())
+
+
+def text_lines(text):
+    """The lines of a text as reading the file line by line counts them (no empty line after the last newline)."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+class Source:
+    """A cited file's lines with their whitespace collapsed (an anchor survives re-indenting). A snippet of one line
+    is found anywhere in a line; a snippet of several lines only from the start of its first line."""
+
+    def __init__(self, text):
+        self.flat = [collapse(x) for x in text_lines(text)]
+        self.text = "\n".join(self.flat)
+        self.starts, at = [], 0
+        for x in self.flat:
+            self.starts.append(at)
+            at += len(x) + 1
+
+    def __len__(self):
+        return len(self.flat)
+
+    def index(self):
+        """collapsed line -> the lines (1-based) that are it."""
+        if not hasattr(self, "_index"):
+            self._index = {}
+            for i, x in enumerate(self.flat, 1):
+                self._index.setdefault(x, []).append(i)
+        return self._index
+
+    def holds(self, line, snippet):
+        if not 1 <= line <= len(self.flat):
+            return False
+        if "\n" in snippet:
+            return self.text.startswith(snippet, self.starts[line - 1])
+        return snippet in self.flat[line - 1]
+
+    def lines_with(self, snippet):
+        """The lines (1-based) that hold the snippet."""
+        out, i, several = [], self.text.find(snippet), "\n" in snippet
+        while i >= 0:
+            ln = bisect.bisect_right(self.starts, i)
+            if (not several or self.starts[ln - 1] == i) and (not out or out[-1] != ln):
+                out.append(ln)
+            i = self.text.find(snippet, i + 1)
+        return out
+
+    def snippet(self, line):
+        """The shortest prefix of whole tokens of a line, at least ANCHOR_MIN characters (or the whole line), that no
+        other line of the file holds; None for a line with no letter or digit or one whose text is elsewhere too."""
+        s = self.flat[line - 1]
+        if TRIVIAL.match(s):
+            return None
+        pre = ""
+        for tok in TOKEN.findall(s):
+            pre += tok
+            if tok.isspace() or (len(pre) < ANCHOR_MIN and pre != s):
+                continue
+            if self.text.count(pre) == 1:
+                return pre
+        return None
+
+    def anchor(self, a, b):
+        """(snippet, offset) for lines a-b: the first cited line a unique snippet can name; else whole lines from line
+        a on, as many as make them unique (at most ANCHOR_SPAN: past that, those lines though the file has them twice:
+        the citation is still checked at its place, but a move of it cannot be told from its twin)."""
+        for line in range(a, min(b, len(self.flat)) + 1):
+            s = self.snippet(line)
+            if s:
+                return s, line - a
+        several = self.flat[a - 1]
+        for n in range(2, ANCHOR_SPAN + 1):
+            if a - 1 + n > len(self.flat):
+                break
+            several = "\n".join(self.flat[a - 1:a - 1 + n])
+            if self.text.count(several) == 1 and not TRIVIAL.match(several):
+                break
+        return (several, 0) if several.strip() else None
+
+
+def place(src, a, b, text, offset):
+    """Where an anchor is: ("ok",) at its place; ("moved", a2, b2, line) when exactly one line holds it and the cited
+    lines fit the file with it at its place; ("gone",) in no line; ("ambiguous", lines) in several, none at its place."""
+    at = a + offset
+    if src.holds(at, text):
+        return ("ok",)
+    hits = src.lines_with(text)
+    if len(hits) == 1:
+        d = hits[0] - at
+        if a + d >= 1 and b + d <= len(src):
+            return ("moved", a + d, b + d, hits[0])
+        return ("ambiguous", hits)
+    return ("gone",) if not hits else ("ambiguous", hits)
+
+
+def parse_cite(s):
+    m = EVIDENCE.match(s) if isinstance(s, str) else None
+    if not m:
+        return None
+    return m.group("file"), int(m.group("line")), int(m.group("end") or m.group("line"))
+
+
+def format_cite(path, a, b):
+    return f"{path}:{a}" if a == b else f"{path}:{a}-{b}"
+
+
+def cite_order(s):
+    p = parse_cite(s)
+    return (p[0], p[1], p[2]) if p else (s, 0, 0)
+
+
+def citations(e):
+    """(what, citation) for every citation of an entry: evidence, hooks[].at, writes[].at and the <file>:<line> a
+    literal starts with (inputs.literals, writes[].literals). Malformed parts are check_entry's to report."""
+    if not isinstance(e, dict):
+        return
+
+    def items(v):
+        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+    for ev in items(e.get("evidence")):
+        yield "evidence", ev
+    for h in e.get("hooks") if isinstance(e.get("hooks"), list) else []:
+        if isinstance(h, dict) and isinstance(h.get("at"), str):
+            yield "hook", h["at"]
+    inp = e.get("inputs") if isinstance(e.get("inputs"), dict) else {}
+    for lit in items(inp.get("literals")):
+        yield "literal", lit.split(" ", 1)[0]
+    for x in e.get("writes") if isinstance(e.get("writes"), list) else []:
+        if isinstance(x, dict):
+            if isinstance(x.get("at"), str):
+                yield "write", x["at"]
+            for lit in items(x.get("literals")):
+                yield "literal", lit.split(" ", 1)[0]
+
+
+def anchor_path(root, area):
+    return os.path.join(root, ANCHOR_DIR, f"{area}.json")
+
+
+def load_anchors(root, rep, areas):
+    """area -> {citation: (snippet, offset)} from sigdb/capabilities/anchors/<area>.json."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(root, ANCHOR_DIR, "*.json"))):
+        rel = os.path.relpath(f, root)
+        area = os.path.basename(f)[:-5]
+        try:
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError) as e:
+            rep.error(rel, f"not JSON: {e}")
+            continue
+        if not isinstance(d, dict) or d.get("format") != 1 or not isinstance(d.get("anchors"), dict):
+            rep.error(rel, 'needs {"format": 1, "area": ..., "anchors": {"<file>:<line>[-<line>]": <anchor>, ...}}')
+            continue
+        extra = set(d) - set(ANCHOR_KEYS)
+        if extra:
+            rep.error(rel, f"unknown top-level keys {sorted(extra)}")
+        if d.get("area") != area:
+            rep.error(rel, f'"area" must be the file stem "{area}"')
+        if area not in areas:
+            rep.error(rel, f"no manifest sigdb/capabilities/{area}.json")
+        got = out.setdefault(area, {})
+        for cite, v in d["anchors"].items():
+            text, offset = (v, 0) if isinstance(v, str) else \
+                (v.get("text"), v.get("offset")) if isinstance(v, dict) and set(v) == {"text", "offset"} else (None, None)
+            if (not parse_cite(cite) or not isinstance(text, str) or not text.strip() or
+                    any(x != collapse(x) for x in text.split("\n")) or
+                    not isinstance(offset, int) or isinstance(offset, bool) or offset < 0):
+                rep.error(rel, f'{cite}: an anchor is "<snippet>" or {{"text": "<snippet>", "offset": <line - first, 0 or '
+                               f'more>}}, the snippet with its whitespace collapsed, for a "<file>:<line>[-<line>]"')
+                continue
+            if offset > parse_cite(cite)[2] - parse_cite(cite)[1]:
+                rep.error(rel, f"{cite}: offset {offset} is past the cited lines")
+                continue
+            got[cite] = (text, offset)
+    return out
+
+
+def area_of(where):
+    return os.path.basename(where)[:-5]
+
+
+def check_anchors(entries, anchors, source, rep):
+    """Every citation's anchor is at its place: once per (manifest, citation), naming the entries that cite it."""
+    users = {}
+    for name, (where, e) in sorted(entries.items()):
+        for what, cite in citations(e):
+            users.setdefault((where, cite), (what, []))[1].append(name)
+    cited = {}
+    for (where, cite), (what, names) in sorted(users.items()):
+        area = area_of(where)
+        cited.setdefault(area, set()).add(cite)
+        p = parse_cite(cite)
+        src = source(p[0]) if p else None
+        if not p or src is None or p[1] < 1 or p[1] > p[2] or p[2] > len(src):
+            continue  # check_evidence reports a malformed citation, a missing file and lines past its end
+        w = f"{where}: {names[0]}" + (f" (and {len(names) - 1} more)" if len(names) > 1 else "")
+        anc = anchors.get(area, {}).get(cite)
+        if anc is None:
+            rep.warn(w, f"{what} {cite} has no anchor: capdeps.py --anchor gives it one")
+            continue
+        text, offset = anc
+        r = place(src, p[1], p[2], text, offset)
+        q = json.dumps(text, ensure_ascii=False)
+        if r[0] == "moved":
+            rep.error(w, f"{what} {cite} no longer holds the code it cites: its anchor {q} is on line {r[3]} now, so the "
+                         f"citation is {format_cite(p[0], r[1], r[2])} (capdeps.py --fix rewrites it)")
+        elif r[0] == "gone":
+            rep.error(w, f"{what} {cite}: its anchor {q} is in no line of {p[0]}: the cited code changed; check the "
+                         f"citation, drop its anchor ({ANCHOR_DIR}/{area}.json) and run capdeps.py --anchor")
+        elif r[0] == "ambiguous":
+            rep.error(w, f"{what} {cite}: its anchor {q} is not on line {p[1] + offset} but on lines "
+                         f"{', '.join(map(str, r[1][:8]))}: check the citation, drop its anchor and run capdeps.py --anchor")
+    for area, have in sorted(anchors.items()):
+        for cite in sorted(set(have) - cited.get(area, set()), key=cite_order):
+            rep.warn(f"{ANCHOR_DIR}/{area}.json", f"{cite}: an anchor of a citation the manifest does not have "
+                                                  f"(capdeps.py --anchor drops it)")
+
+
+def dump_anchors(area, anchors):
+    lines = ["{", '  "format": 1,', f'  "area": {json.dumps(area)},',
+             '  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/' + area +
+             '.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). '
+             'sigdb/capabilities/README.md, Anchors.",',
+             '  "anchors": {']
+    keys = sorted(anchors, key=cite_order)
+    for i, k in enumerate(keys):
+        text, offset = anchors[k]
+        v = {"text": text, "offset": offset} if offset else text
+        lines.append(f"    {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" + ("," if i + 1 < len(keys) else ""))
+    return "\n".join(lines + ["  }", "}", ""])
+
+
+def write_anchors(root, area, anchors):
+    p = anchor_path(root, area)
+    if not anchors:
+        if os.path.isfile(p):
+            os.remove(p)
+        return
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8") as fh:
+        fh.write(dump_anchors(area, anchors))
+
+
+def strip_cites(node):
+    """The manifest with every citation's <file>:<line> blanked: what a rewrite must leave as it was."""
+    if isinstance(node, dict):
+        return {k: strip_cites(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [strip_cites(v) for v in node]
+    if isinstance(node, str) and EVIDENCE.match(node.split(" ", 1)[0]):
+        return "<cite>" + node[len(node.split(" ", 1)[0]):]
+    return node
+
+
+def rewrite_manifest(path, change):
+    """Rewrite citations in a manifest's text in place, nothing else: change(line number, citation) -> the new citation
+    or None. Returns the number of citations rewritten."""
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    out, n = [], 0
+    for no, ln in enumerate(text.split("\n"), 1):
+        def sub(m):
+            nonlocal n
+            new = change(no, m.group("cite"))
+            if new is None or new == m.group("cite"):
+                return m.group(0)
+            n += 1
+            return f'"{new}'
+        out.append(RAW_CITE.sub(sub, ln))
+    new_text = "\n".join(out)
+    if n:
+        if strip_cites(json.loads(new_text)) != strip_cites(json.loads(text)):
+            raise SystemExit(f"capdeps: {path}: a rewrite would change more than citations; nothing written")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(new_text)
+    return n
+
+
+def manifests(root):
+    """(area, path, parsed) of every manifest that parses (the check reports the rest)."""
+    for f in sorted(glob.glob(os.path.join(root, "sigdb/capabilities/*.json"))):
+        if os.path.basename(f) == "not-rows.json":
+            continue
+        try:
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict) and isinstance(d.get("capabilities"), dict):
+            yield os.path.basename(f)[:-5], f, d
+
+
+def read_anchors_quiet(root, areas):
+    return load_anchors(root, Report(), areas)
+
+
+def fix(root, source):
+    """--fix: every citation whose anchor is on exactly one other line moves with it. Returns the number rewritten."""
+    found = list(manifests(root))
+    anchors = read_anchors_quiet(root, {a for a, _, _ in found})
+    total = 0
+    for area, path, d in found:
+        have = anchors.get(area, {})
+        moves = {}
+        for cite in sorted({c for e in d["capabilities"].values() for _, c in citations(e)}, key=cite_order):
+            p, anc = parse_cite(cite), have.get(cite)
+            src = source(p[0]) if p and anc else None
+            if src is None or p[1] < 1 or p[1] > p[2]:
+                continue
+            r = place(src, p[1], p[2], *anc)
+            if r[0] == "moved":
+                moves[cite] = format_cite(p[0], r[1], r[2])
+                print(f"capdeps: FIX {os.path.relpath(path, root)}: {cite} -> {moves[cite]} "
+                      f"(its anchor {json.dumps(anc[0], ensure_ascii=False)} is on line {r[3]})")
+        if not moves:
+            continue
+        total += rewrite_manifest(path, lambda no, c: moves.get(c))
+        rekeyed = {}
+        for cite, anc in have.items():
+            new = moves.get(cite, cite)
+            if new not in rekeyed or new == cite:
+                rekeyed[new] = anc
+        write_anchors(root, area, rekeyed)
+    return total
+
+
+class History:
+    """The source a citation was written against: the cited file as of the commit that last wrote the citation's
+    manifest line (git blame -w), or the working tree's for a line nobody committed or with no git.
+
+    A lane sometimes commits its manifest before the code it cites is final (the citations fit the lane's later tree,
+    not the commit's). So when the commit's file cannot be what its citations name (no such file, shorter than a
+    citation, or a cited range of nothing but blank lines and braces), the lane's later commits of the file (up to the
+    merge that ended the lane) are tried too, and the first that fits them best is taken."""
+
+    def __init__(self, root):
+        self.root, self.texts, self.maps, self.tips, self.first_parent = root, {}, {}, {}, None
+
+    def git(self, *args):
+        try:
+            r = subprocess.run(["git", "-C", self.root, *args], capture_output=True)
+        except OSError:
+            return None
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+
+    def blame(self, rel, rev=None, line=None):
+        """line number of the manifest (at rev, else the working tree's) -> (the commit that last wrote it, the line's
+        number and the file's path in that commit, (commit, path) of the line's earlier version or None);
+        NO_COMMIT for a line nobody committed."""
+        args = ["blame", "-w", "--porcelain"] + (["-L", f"{line},{line}"] if line else []) + ([rev] if rev else [])
+        out = self.git(*args, "--", rel)
+        lines, prev, name, cur = {}, {}, {}, None
+        for ln in (out or "").split("\n"):
+            m = re.match(r"^([0-9a-f]{40}) (\d+) (\d+)", ln)
+            if m:
+                cur = m.group(1)
+                lines[int(m.group(3))] = (cur, int(m.group(2)))
+            elif ln.startswith("previous ") and cur:
+                sha, _, path = ln[9:].partition(" ")
+                prev[cur] = (sha, path)
+            elif ln.startswith("filename ") and cur:
+                name[cur] = ln[9:]
+        return {no: (c, o, name.get(c, rel), prev.get(c)) for no, (c, o) in lines.items()}
+
+    def lines_at(self, commit, path):
+        key = ("lines", commit, path)
+        if key not in self.texts:
+            text = self.git("show", f"{commit}:{path}")
+            self.texts[key] = None if text is None else text.split("\n")
+        return self.texts[key]
+
+    def worktree_lines(self, path):
+        key = ("worktree", path)
+        if key not in self.texts:
+            try:
+                with open(os.path.join(self.root, path), encoding="utf-8") as fh:
+                    self.texts[key] = fh.read().split("\n")
+            except OSError:
+                self.texts[key] = None
+        return self.texts[key]
+
+    def parents(self, commit):
+        key = ("parents", commit)
+        if key not in self.texts:
+            self.texts[key] = (self.git("rev-list", "--parents", "-n1", commit) or "").split()[1:]
+        return self.texts[key]
+
+    def origin(self, no, cite, blamed):
+        """The commit that wrote this citation into the manifest line: git blame names the last commit that changed
+        the line, which may only have edited the rest of it (a comma when an item was added after it, a literal's
+        words) or, a merge, taken it from one of its parents; while a parent's version of the line holds the same
+        citation, blame goes on from there. A line edited but not committed has HEAD for its parent."""
+        commit, orig, path, prev = blamed.get(no, (None, None, None, None))
+        token = re.compile(r'"' + re.escape(cite) + r'(?=["\s])')
+        for _ in range(64):  # each step is an older commit; the bound only guards against a loop
+            if commit == NO_COMMIT:
+                new, parents = self.worktree_lines(path), ["HEAD"]
+            else:
+                new, parents = (self.lines_at(commit, path), self.parents(commit)) if commit else (None, [])
+            if not new:
+                break
+            step = None
+            for parent in parents:
+                ppath = prev[1] if prev else path
+                old = self.lines_at(parent, ppath)
+                if not old or not token.search("\n".join(old)):
+                    continue
+                key = ("pair", parent, ppath, commit, path)
+                if key not in self.maps:
+                    self.maps[key] = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
+                for tag, i1, i2, j1, j2 in self.maps[key]:
+                    if j1 < orig <= j2:
+                        hits = [i1 + (orig - j1)] if tag == "equal" or (tag == "replace" and i2 - i1 == j2 - j1) else \
+                            [i for i in range(i1 + 1, i2 + 1) if token.search(old[i - 1])] if tag == "replace" else []
+                        if len(hits) == 1 and token.search(old[hits[0] - 1]):
+                            step = (parent, ppath, hits[0])
+                        break
+                if step:
+                    break
+            again = self.blame(step[1], step[0], step[2]).get(step[2]) if step else None
+            if not again:
+                break
+            commit, orig, path, prev = again
+        return commit
+
+    def at(self, commit, path):
+        key = (commit, path)
+        if key not in self.texts:
+            text = self.git("show", f"{commit}:{path}")
+            self.texts[key] = None if text is None else Source(text)
+        return self.texts[key]
+
+    def lane_tip(self, commit):
+        """The last commit of the lane the commit was made on (the second parent of the merge that ended it), or None
+        for a commit made on HEAD's first-parent line."""
+        if commit not in self.tips:
+            if self.first_parent is None:
+                self.first_parent = set((self.git("rev-list", "--first-parent", "HEAD") or "").split())
+            tip = None
+            if commit not in self.first_parent:
+                for m in (self.git("rev-list", "--ancestry-path", "--merges", "--reverse", f"{commit}..HEAD") or "").split():
+                    parents = (self.git("rev-list", "--parents", "-n1", m) or "").split()
+                    if len(parents) >= 3 and self.git("merge-base", "--is-ancestor", commit, parents[1]) is None:
+                        tip = parents[2]
+                        break
+            self.tips[commit] = tip
+        return self.tips[commit]
+
+    @staticmethod
+    def misfit(src, cites):
+        """How badly a version of the file fits citations: no file at all, each one past its end (10), each range of
+        nothing but blank lines and braces (1)."""
+        if src is None:
+            return float("inf")
+        return sum(10 if b > len(src) else 1 if all(TRIVIAL.match(x) for x in src.flat[a - 1:b]) else 0
+                   for a, b in cites)
+
+    def reference(self, commit, path, cites):
+        """(label, key, Source) of the file the citations (a, b) blamed to the commit were written against; None for
+        the working tree's."""
+        if commit in (None, NO_COMMIT):
+            return None
+        best = (self.misfit(self.at(commit, path), cites), commit)
+        if best[0]:
+            tip = self.lane_tip(commit)
+            later = (self.git("rev-list", "--reverse", "--ancestry-path", f"{commit}..{tip}", "--", path) or ""
+                     ).split() if tip else []
+            if self.at(commit, path) is None and not later:  # code committed after the manifest, off any lane
+                later = (self.git("rev-list", "--reverse", "--ancestry-path", f"{commit}..HEAD", "--", path) or ""
+                         ).split()[:1]
+            for c in later:
+                score = self.misfit(self.at(c, path), cites)
+                if score < best[0]:
+                    best = (score, c)
+        if self.at(best[1], path) is None:
+            return None
+        label = best[1][:8] if best[1] == commit else f"{best[1][:8]} (its lane, after {commit[:8]})"
+        return label, best[1], self.at(best[1], path)
+
+    def mapping(self, key, path, old, now):
+        """old line -> line of now, for the lines difflib keeps and those of a block edited in place (replaced by as many
+        lines)."""
+        if (key, path) not in self.maps:
+            m = {}
+            for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old.flat, now.flat, autojunk=False).get_opcodes():
+                if tag == "equal" or (tag == "replace" and i2 - i1 == j2 - j1):
+                    m.update((i1 + k + 1, j1 + k + 1) for k in range(i2 - i1))
+            self.maps[(key, path)] = m
+        return self.maps[(key, path)]
+
+    def follow(self, ref, path, a, b, now):
+        """Where lines a-b of the cited file as written (ref, from reference()) are in the working tree's (now):
+        (a2, b2, from, note), or None when none of the cited lines is there any more.
+        1. The cited lines unchanged: where now has them, the one place, or of several the one nearest where difflib
+           puts the first of them.
+        2. Changed: from the first to the last cited line difflib keeps (lines with a letter or digit when there are
+           any: a brace or a blank line matches anywhere), the lines around them kept. Should that more than double
+           the citation (and by more than 10 lines), the cited lines went apart: it keeps its length from its first
+           kept line and the note says so."""
+        if ref is None:
+            return a, b, None, None
+        label, key, old = ref
+        if old.flat == now.flat:
+            return a, b, label, None
+        if b > len(old):
+            return None
+        m = self.mapping(key, path, old, now)
+        kept = [k for k in range(a, b + 1) if k in m]
+        block, n = old.flat[a - 1:b], b - a + 1
+        hits = [i for i in now.index().get(block[0], ()) if now.flat[i - 1:i - 1 + n] == block]
+        if hits:
+            near = m[kept[0]] - (kept[0] - a) if kept else None
+            if len(hits) == 1 or near is not None:
+                at = hits[0] if len(hits) == 1 else min(hits, key=lambda i: (abs(i - near), i))
+                return at, at + n - 1, label, None
+        if not kept:
+            return None
+        some = [k for k in kept if not TRIVIAL.match(old.flat[k - 1])] or kept
+        lo, hi = some[0], some[-1]
+        a2, b2, note = m[lo] - (lo - a), m[hi] + (b - hi), None
+        if (b2 - a2) - (b - a) > max(10, n):
+            b2, note = a2 + (b - a), f"its lines went apart (to {m[hi] + (b - hi)}): it keeps its length; check its end"
+        a2, b2 = max(1, a2), min(len(now), b2)
+        return (a2, b2, label, note) if a2 <= b2 else None
+
+
+def anchor(root, source):
+    """--anchor: every citation with no anchor follows its code from the commit that wrote it, then gets an anchor; the
+    anchors of citations no manifest has go. Returns (anchored, rewritten, left, spread): left, the citations it could not
+    follow (not anchored); spread, those whose cited lines went apart (anchored where their first kept line is)."""
+    found = list(manifests(root))
+    anchors = read_anchors_quiet(root, {a for a, _, _ in found})
+    hist = History(root)
+    anchored = rewritten = 0
+    left, spread = [], []
+    for area, path, d in found:
+        rel = os.path.relpath(path, root)
+        have = dict(anchors.get(area, {}))
+        todo = []          # (manifest line, citation, file, first, last) of every occurrence with no anchor
+        with open(path, encoding="utf-8") as fh:
+            for no, ln in enumerate(fh.read().split("\n"), 1):
+                for m in RAW_CITE.finditer(ln):
+                    cite = m.group("cite")
+                    p = parse_cite(cite)
+                    now = source(p[0]) if p else None
+                    if cite not in have and now is not None and 1 <= p[1] <= p[2]:
+                        todo.append((no, cite) + p)
+        blamed = hist.blame(rel) if todo else {}
+        written = {(no, cite): hist.origin(no, cite, blamed) for no, cite, _, _, _ in todo}
+        groups = {}        # (commit, file) -> the cited ranges written in that commit: they choose its reference
+        for no, cite, f, a, b in todo:
+            groups.setdefault((written[(no, cite)], f), []).append((a, b))
+        refs = {k: hist.reference(k[0], k[1], v) for k, v in groups.items()}
+        moves = {}         # (manifest line, citation) -> the citation where its code is now
+        unfollowed = set()  # citations an occurrence of which could not be followed: anchoring would bless them unseen
+        for no, cite, f, a, b in todo:
+            ref = refs[(written[(no, cite)], f)]
+            r = hist.follow(ref, f, a, b, source(f))
+            last = blamed.get(no, (None,))[0]
+            if r is None and last != written[(no, cite)]:  # the line as its last commit left it, if that one follows
+                r = hist.follow(hist.reference(last, f, [(a, b)]), f, a, b, source(f))
+            if r is None:
+                unfollowed.add(cite)
+                left.append(f"{rel}:{no}: {cite}: none of its lines as of {ref[0]} is in {f} now")
+                continue
+            new = format_cite(f, r[0], r[1])
+            if new != cite:
+                moves[(no, cite)] = new
+                print(f"capdeps: FOLLOW {rel}:{no}: {cite} -> {new} (as written in {r[2]})")
+            if r[3]:
+                spread.append(f"{rel}:{no}: {cite} -> {new}: {r[3]}")
+        rewritten += rewrite_manifest(path, lambda no, c: moves.get((no, c)))
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        cites = {c for e in d["capabilities"].values() for _, c in citations(e)}
+        for cite in sorted(cites - set(have) - unfollowed, key=cite_order):
+            p = parse_cite(cite)
+            now = source(p[0]) if p else None
+            if now is None or p[1] < 1 or p[1] > p[2] or p[2] > len(now):
+                continue
+            got = now.anchor(p[1], p[2])
+            if got is None:
+                left.append(f"{rel}: {cite}: no cited line has text no other line of {p[0]} has")
+                continue
+            have[cite] = got
+            anchored += 1
+        for cite in set(have) - cites:
+            del have[cite]
+        if have != anchors.get(area, {}) or (have and not os.path.isfile(anchor_path(root, area))):
+            write_anchors(root, area, have)
+    return anchored, rewritten, left, spread
+
+
+def source_cache(root):
+    """path -> Source of the repository file (None when there is none), each read once."""
+    cache = {}
+
+    def source(p):
+        if p not in cache:
             fp = os.path.join(root, p)
             if not os.path.isfile(fp):
-                linecache[p] = None
+                cache[p] = None
             else:
                 with open(fp, encoding="utf-8", errors="replace") as fh:
-                    linecache[p] = sum(1 for _ in fh)
-        return linecache[p]
+                    cache[p] = Source(fh.read())
+        return cache[p]
+    return source
+
+
+def manifest_areas(root):
+    return {os.path.basename(f)[:-5] for f in glob.glob(os.path.join(root, "sigdb/capabilities/*.json"))} - {"not-rows"}
+
+
+def run(root, caps_json=(), quiet=False):
+    rep = Report(quiet)
+    source = source_cache(root)
+
+    def linecount(p):
+        s = source(p)
+        return None if s is None else len(s)
 
     ctx = {"sigdb": load_sigdb(root), "regmap": load_regmap(root), "engine": load_engine_sections(root),
            "types": load_types(root), "linecount": linecount}
     entries, not_rows = load_manifest(root, rep)
+    anchors = load_anchors(root, rep, manifest_areas(root))
     literals, reported = scan_code(root)
     declared = code_rows(root)
     features = set(ctx["sigdb"]["server"]["features"]) | set(ctx["sigdb"]["client"]["features"])
@@ -551,6 +1198,7 @@ def run(root, caps_json=(), quiet=False):
     for n in sorted(not_rows):
         if n in entries:
             rep.error("sigdb/capabilities/not-rows.json", f"{n}: has a manifest entry too")
+    check_anchors(entries, anchors, source, rep)
 
     classes = {}
     for _, e in entries.values():
@@ -559,8 +1207,11 @@ def run(root, caps_json=(), quiet=False):
     out = rep.errors + ([] if quiet else rep.warns)
     for ln in out:
         print(ln)
+    cites = {(area_of(w), c) for w, e in entries.values() for _, c in citations(e)}
+    held = sum(1 for area, c in cites if c in anchors.get(area, {}))
     summary = (f"{len(entries)} entries (class 1: {classes.get(1, 0)}, 2: {classes.get(2, 0)}, 3: {classes.get(3, 0)}, "
-               f"4: {classes.get(4, 0)}), {len(rep.errors)} errors, {len(rep.warns)} warnings")
+               f"4: {classes.get(4, 0)}), {len(cites)} citations ({held} anchored), {len(rep.errors)} errors, "
+               f"{len(rep.warns)} warnings")
     print(f"capdeps: {'FAILED' if rep.errors else 'OK'}: {summary}")
     return 1 if rep.errors else 0
 
@@ -570,10 +1221,24 @@ def main(argv=None):
     ap.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     ap.add_argument("--caps-json", action="append", default=[], help="a capabilities.json a real run wrote")
     ap.add_argument("--quiet", action="store_true", help="errors and the summary only")
+    ap.add_argument("--fix", action="store_true", help="move every citation whose anchor moved with it, then check")
+    ap.add_argument("--anchor", action="store_true",
+                    help="anchor every citation with no anchor (following its code from the commit that wrote it), "
+                         "drop anchors no citation has, then check")
     a = ap.parse_args(argv)
     if not os.path.isdir(os.path.join(a.root, "sigdb")):
         print(f"capdeps: {a.root} is not a Kiln repository", file=sys.stderr)
         return 2
+    if a.fix:
+        print(f"capdeps: --fix: {fix(a.root, source_cache(a.root))} citations rewritten")
+    if a.anchor:
+        anchored, rewritten, left, spread = anchor(a.root, source_cache(a.root))
+        for x in spread:
+            print(f"capdeps: CHECK {x}")
+        for x in left:
+            print(f"capdeps: LEFT {x}")
+        print(f"capdeps: --anchor: {anchored} citations anchored, {rewritten} followed their code ({len(spread)} to "
+              f"check), {len(left)} left for a hand")
     return run(a.root, a.caps_json, a.quiet)
 
 

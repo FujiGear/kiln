@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "area": "labbot",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/labbot.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "native/services/labbot/bot.cpp:90-105": "L.toggle_present + 1",
+    "native/services/labbot/bot.cpp:185": "m[L.m_remote] = 1;",
+    "native/services/labbot/bot.cpp:300-332": "bool resolve_input(Fields",
+    "native/services/labbot/bot.cpp:472": "if (!g.machine_login",
+    "native/services/labbot/bot.h:54": "constexpr uint8_t kSystemsReady",
+    "native/services/labbot/labbot.cpp:1-17": "// SPDX-License-Identifier",
+    "native/services/labbot/labbot.cpp:121-163": {"text": "using AddPlayerFn = void", "offset": 3},
+    "native/services/labbot/labbot.cpp:121-246": {"text": "using AddPlayerFn = void", "offset": 3},
+    "native/services/labbot/labbot.cpp:124-133": "using AddPlayerFn = void",
+    "native/services/labbot/labbot.cpp:138-161": "struct View {",
+    "native/services/labbot/labbot.cpp:196-246": "uintptr_t session_of",
+    "native/services/labbot/labbot.cpp:218-246": "std::atomic<uint64_t> g_publish_calls",
+    "native/services/labbot/labbot.cpp:298": "if (Ly.save_upload >=",
+    "native/services/labbot/labbot.cpp:499-523": "uint64_t __fastcall hk_receive",
+    "native/services/labbot/labbot.cpp:696": "KilnResult KILN_CALL t_input",
+    "native/services/labbot/labbot.cpp:731": "const KilnLabBotApi kTable",
+    "native/services/labbot/labbot.cpp:787-816": "const auto* net = static_cast",
+    "native/services/labbot/labbot.cpp:801": "if (!g_publish_hook.",
+    "native/services/labbot/labbot.cpp:803": "} else if (!g_receive_hook",
+    "native/services/labbot/labbot.cpp:822-892": "auto cst = [](const char",
+    "native/services/labbot/labbot.cpp:886": "if (!g_snap.valid() ||"
+  }
+}

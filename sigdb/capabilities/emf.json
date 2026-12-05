@@ -17,11 +17,11 @@
             "combat/AttrAdd",
             "combat/AttrFind"
           ],
-          "at": "native/services/abilities/abilities.cpp:3402-3406"
+          "at": "native/services/abilities/abilities.cpp:3419-3423"
         }
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:3402-3406"
+        "native/services/abilities/abilities.cpp:3419-3423"
       ],
       "confidence": "checked",
       "note": "attributes read and added through the game's AttrFind/AttrAdd"
@@ -57,7 +57,7 @@
         {
           "symbol": "emf/ClientOutboxFlush",
           "mode": "steer",
-          "at": "native/plugins/emf/src/api_net_client.cpp:205"
+          "at": "native/plugins/emf/src/api_net_client.cpp:213"
         }
       ],
       "writes": [
@@ -71,12 +71,12 @@
           "constants": [
             "emf/gc.chat"
           ],
-          "at": "native/plugins/emf/src/api_net_client.cpp:185-205"
+          "at": "native/plugins/emf/src/api_net_client.cpp:192-213"
         }
       ],
       "evidence": [
-        "native/plugins/emf/src/api_net_client.cpp:180-210",
-        "sigdb/symbols/client.d/emf-net.json:40"
+        "native/plugins/emf/src/api_net_client.cpp:185-218",
+        "sigdb/symbols/client.d/emf-net.json:56"
       ],
       "confidence": "guess",
       "note": "needs the feature's measured-build qualification (qualified/emf.net_client, sigdb data): an unlisted build keeps it off whatever its proof level; the links' bodies were not read"
@@ -113,11 +113,11 @@
       "writes": [
         {
           "what": "an event record emitted into the per-job buffer",
-          "at": "native/services/gameplay/gameplay.cpp:501"
+          "at": "native/services/gameplay/gameplay.cpp:510"
         }
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:498-504"
+        "native/services/gameplay/gameplay.cpp:507-513"
       ],
       "confidence": "guess",
       "note": "ECS events emitted into the job's event buffer"
@@ -140,9 +140,9 @@
         }
       ],
       "evidence": [
-        "native/core/src/boot.cpp:749-753",
+        "native/core/src/boot.cpp:1036-1040",
         "native/core/src/log.cpp:220-225",
-        "native/core/src/api.cpp:174-177"
+        "native/core/src/api.cpp:175-178"
       ],
       "confidence": "checked",
       "note": "AddLogListener is no read: it writes Kiln's callback into the game's listener list through the game's own function (no layout of Kiln's; the call shape rests on that function's bytes). The listener itself only records, but the registration is a write into the game: class 3."
@@ -173,11 +173,11 @@
       "writes": [
         {
           "what": "an entity created",
-          "at": "native/services/spawn/spawn.cpp:1361"
+          "at": "native/services/spawn/spawn.cpp:1561"
         }
       ],
       "evidence": [
-        "native/services/spawn/spawn.cpp:1361"
+        "native/services/spawn/spawn.cpp:1561"
       ],
       "confidence": "checked",
       "note": "entities spawned through the game's create path"
@@ -209,7 +209,7 @@
             "world.storage",
             "world.jobs"
           ],
-          "at": "native/core/src/tick.cpp:597-599"
+          "at": "native/core/src/tick.cpp:617-619"
         },
         {
           "what": "the same wait in the WorldDestroy detour before a server or client world's STOPPING (world.lifecycle installs that detour)",
@@ -217,15 +217,15 @@
             "WaitWorldJobs",
             "WorldDestroy"
           ],
-          "at": "native/core/src/tick.cpp:804-810"
+          "at": "native/core/src/tick.cpp:825-831"
         }
       ],
       "evidence": [
-        "native/core/src/tick.cpp:852-856",
-        "native/core/src/tick.cpp:592-609",
-        "native/core/src/tick.cpp:798-813",
+        "native/core/src/tick.cpp:873-877",
+        "native/core/src/tick.cpp:612-629",
+        "native/core/src/tick.cpp:819-834",
         "sigdb/symbols/server.json:38-47",
-        "native/services/saves/saves.cpp:1071-1072",
+        "native/services/saves/saves.cpp:1099-1100",
         "native/services/decisions/decisions.cpp:563"
       ],
       "confidence": "checked",
@@ -259,8 +259,8 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "native/services/world/world.cpp:69",
-        "native/services/queries/queries.cpp:292"
+        "native/services/world/world.cpp:70",
+        "native/services/queries/queries.cpp:293"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"

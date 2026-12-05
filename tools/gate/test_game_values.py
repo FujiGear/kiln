@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Tests of tools/gate/game_values.py on a throwaway repository: each kind of compiled-in game value is found (offsets,
-layout constants and size checks, enum numbers by the dump's type names, exact build lists, byte patterns); comments,
-messages, Kiln ABI checks, name hashes and Kiln limits are not; an annotation or an allowlist row exempts a value, one
+layout constants and size checks, enum numbers by the dump's type names, HUD screen numbers by the name compared, decimal
+numbers in a statement about the game, exact build lists, byte patterns), in mods/ too; comments, messages, Kiln ABI
+checks, name hashes, ordinary math and Kiln limits are not; an annotation or an allowlist row exempts a value, one
 more use of an allowed literal fails, malformed rows and annotations fail, stale rows are listed, the warn switch
 (--warn, KILN_GAME_VALUES_WARN=1) prints but passes. python3 -I tools/gate/test_game_values.py"""
 import json
@@ -115,6 +116,63 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.scan('// PlayerInputType bits\nconstexpr int kSprint = 53;\nint f();\nconstexpr int kRetries = 3;\n'),
                          [(2, 'enum', 'kSprint=53')])
 
+    def test_screen_switch(self):
+        # ui_values_inventory.cpp's pointer_screen at 0.2.0-dev.32.17: the case labels of a switch on the HUD screen are raw
+        # keen::HudScreenType numbers (their comments name the screens, not the enum)
+        self.assertEqual(self.scan('bool pointer_screen(const KilnUiScreen& s) {\n'
+                                   '    if (s.size == 0 || s.ui_state != KILN_UI_STATE_PLAY) return false;\n'
+                                   '    switch (s.hud_screen) {\n'
+                                   '        case 4:   // InGameMenu\n'
+                                   '        case 22:  // StorageChest\n'
+                                   '            return true;\n'
+                                   '        default:\n'
+                                   '            return false;\n'
+                                   '    }\n'
+                                   '}\n'
+                                   'int other(int op) {\n'
+                                   '    switch (op) {\n'
+                                   '        case 4: return 1;\n'
+                                   '    }\n'
+                                   '    return 0;\n'
+                                   '}\n'),
+                         [(4, 'enum', 'hud_screen==4'), (5, 'enum', 'hud_screen==22')])
+        # a nested switch's labels are its own; the brace on its own line; a C# switch expression's arms
+        self.assertEqual(self.scan('void f(int hud, int op) {\n    switch (hud)\n    {\n    case 9:\n'
+                                   '        switch (op) { case 3: break; }\n        break;\n    case 41: break;\n    }\n}\n'),
+                         [(4, 'enum', 'hud==9'), (7, 'enum', 'hud==41')])
+        self.assertEqual(self.scan('var kind = (byte)st.Screen switch { 9 or 4 => 1u, 22 => 2u, _ => 0u };\n'
+                                   'var z = op switch { 9 => 1, _ => 0 };\n', 'x.cs'),
+                         [(1, 'enum', 'Screen==9'), (1, 'enum', 'Screen==4'), (1, 'enum', 'Screen==22')])
+        # a label whose comment names the game's enum keeps the switch's literal (gv-gate review)
+        self.assertEqual(self.scan('void f(const KilnUiScreen& s) {\n    switch (s.hud_screen) {\n'
+                                   '        case 4:   // keen::HudScreenType InGameMenu\n        case 22:  // StorageChest\n'
+                                   '            return;\n    }\n}\n'),
+                         [(3, 'enum', 'hud_screen==4'), (4, 'enum', 'hud_screen==22')])
+        # an annotation on a label covers its own statement
+        self.assertEqual(self.scan('switch (hud) {\n    case 5: return 1;  // kiln-game-value: kiln.types keen::HudScreenType.Map\n'
+                                   '    case 6: return 2;\n}\n'), [(3, 'enum', 'hud==6')])
+
+    def test_screen_patterns_with_integer_suffixes(self):
+        self.assertEqual(self.scan('switch (s.hud_screen) {\n'
+                                   '    case 4u: return true;\n'
+                                   '    case 0x16UL: return false;\n}\n'),
+                         [(2, 'enum', 'hud_screen==4'), (3, 'enum', 'hud_screen==0x16')])
+        self.assertEqual(self.line('var open = view.HudScreen is 1u or 4u;'),
+                         [('enum', 'HudScreen==1'), ('enum', 'HudScreen==4')])
+        self.assertEqual(self.scan('var open = view.HudScreen switch { 1u or 4u => true, _ => false };\n', 'x.cs'),
+                         [(1, 'enum', 'HudScreen==1'), (1, 'enum', 'HudScreen==4')])
+
+    def test_float_comment_over_a_run(self):
+        # backdrop.h: one comment over two constants covers both; widgets_list.cpp: each constant's own comment, not the
+        # comments above the earlier ones in the run
+        self.assertEqual(self.scan('// The game\'s frosted glass: soft-clipped from 0.6 with a 0.4 shoulder.\n'
+                                   'constexpr float kSoftClipThreshold = 0.6f;\nconstexpr float kSoftClipShoulder = 0.4f;\n'),
+                         [(2, 'float', 'kSoftClipThreshold=0.6f'), (3, 'float', 'kSoftClipShoulder=0.4f')])
+        self.assertEqual(self.scan('// the game\'s count plate\nconstexpr float kCornerAlpha = 0.86f;\n'
+                                   '// the meter\nconstexpr float kMeterW = 118, kMeterH = 10.5f;\n\n'
+                                   'constexpr float kGap = 3.5f;\n'),
+                         [(2, 'float', 'kCornerAlpha=0.86f')])
+
     def test_annotation_covers_one_statement(self):
         scan = self.scan
         # a block statement's head, not its block
@@ -180,6 +238,73 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.line('    0x48,0x8b,0xc4,0x48,0x89,0x58,0x18,'), [('bytes', '0x48,0x8b,0xc4,0x48')])
         self.assertEqual(self.line(r'if (std::memcmp(p, "\x48\x89\x5c\x24", 4) == 0) {'), [('bytes', r'\x48\x89\x5c\x24')])
         self.assertEqual(self.line('const uint8_t e[] = {0x48, 0x89};'), [])
+
+    def test_screen_numbers(self):
+        # Kiln.Map's MapView.cs:106 at 0.2.0-dev.32.17: the raw HUD screen 4 (keen::HudScreenType InGameMenu), no enum name
+        # on the line; the old gate passed it
+        self.assertEqual(self.line('    public bool InMenuTab => Data.HudScreen == 4;'), [('enum', 'HudScreen==4')])
+        # the native screen checks of ui_values_*.cpp / ui_native_chest.cpp
+        self.assertEqual(self.line('if (hud != 45) return 0;'), [('enum', 'hud!=45')])
+        self.assertEqual(self.line('        (m.screen.hud_screen == 22 || m.screen.hud_screen == 41) && env().screen_target)'),
+                         [('enum', 'hud_screen==22'), ('enum', 'hud_screen==41')])
+        self.assertEqual(self.line('if (4 == s.hud_screen && n == 0) return;'), [('enum', 'hud_screen==4')])
+        self.assertEqual(self.line('ok = s.ui_state == 7;'), [('enum', 'ui_state==7')])
+        self.assertEqual(self.line('if (hud == 0x2d) return;'), [('enum', 'hud==0x2d')])
+        # C# patterns: "is 1 or 4" (InGame or the in-game menu), "is not"
+        self.assertEqual(self.line('var open = view.HudScreen is 1 or 4;'), [('enum', 'HudScreen==1'), ('enum', 'HudScreen==4')])
+        self.assertEqual(self.line('if (s.HudScreen is not 5) return;'), [('enum', 'HudScreen!=5')])
+        # the literal does not depend on the comments: a comment naming keen::HudScreenType (or a game enum) keeps
+        # `hud_screen==4`, so an allowlist row still matches after the comment is edited (gv-gate review: before, the enum
+        # rule took the span first and the literal became a bare `4`)
+        self.assertEqual(self.line('if (s.hud_screen == 4) return;  // keen::HudScreenType InGameMenu'),
+                         [('enum', 'hud_screen==4')])
+        # not screen numbers: no screen (0), a range check, another name, a Kiln struct's offset check, a size
+        for text in ('if (s.hud_screen == 0) return;', 'if (hud < 0 || hud > 255) return;', 'if (hud_anchor == 3) return;',
+                     'static_assert(offsetof(KilnMapView, hud_screen) == 120);', 'if (screen.Size != 0) return;',
+                     'if (fullscreen == 1) return;', 'var m = kind is 1 or 4;', 'if (screen == other) return;'):
+            self.assertEqual(self.line(text), [], text)
+
+    def test_float_values(self):
+        # Kiln.Admin's creature_stats at 0.2.0-dev.32.17 (Ops.CreatureStats.cs before 928c97b3): the game's 0.01 per level
+        # and 3 attribute points per level, compiled in; the old gate saw no decimal numbers
+        self.assertEqual(self.line('        var growth = lv * 0.01f + 1f;  // the game\'s code: a constant of MaxHealth, not data '
+                                   '(see the file\'s head)'), [('float', '0.01f')])
+        self.assertEqual(self.line('        health *= lv * 3f;  // the game\'s code: a constant of the formula, not data (see the '
+                                   'file\'s head)'), [('float', '3f')])
+        # the comment above says it; a keen:: type or a game enum named in the code
+        self.assertEqual(self.hits('var h = lv * 0.02f;', '', ' The game\'s growth term'), [('float', '0.02f')])
+        self.assertEqual(self.line('auto s = rd<float>(p, kOffScale) * 1.25;  // keen::ItemInfo scale'), [('float', '1.25')])
+        # a constant: name=value; a whole number given to a float declaration; a list of them
+        self.assertEqual(self.line('constexpr float kCreep = 0.15f;  // the game\'s powerCreepWeapon'), [('float', 'kCreep=0.15f')])
+        self.assertEqual(self.line('const float AttributePointsPerLevel = 3;  // the game\'s'),
+                         [('float', 'AttributePointsPerLevel=3')])
+        self.assertEqual(self.line('internal const float ShippedCreep = 0.15f, ShippedArmorOffset = 23;  // the game\'s'),
+                         [('float', 'ShippedCreep=0.15f'), ('float', 'ShippedArmorOffset=23')])
+        self.assertEqual(self.line('let v = x * 1.5_f32;  // the game\'s'), [('float', '1.5_f32')])
+        # a game enum named in the code (outside strings) makes the line the game's
+        self.assertEqual(self.line('var s = k == PlayerInputType.Sprint ? 1.25f : 1f;'), [('float', '1.25f')])
+        # a limit is named by a whole word; a name that only starts like one is judged (gv-gate review: KILN_LIMIT_NAME's
+        # prefixes let kCapsuleRadius, CaptionOver and kMinuteSeconds through)
+        self.assertEqual(self.line('constexpr float kCapsuleRadius = 0.35f;  // the game\'s player capsule'),
+                         [('float', 'kCapsuleRadius=0.35f')])
+        self.assertEqual(self.line('internal const float CaptionOver = 20;  // the game\'s caption'),
+                         [('float', 'CaptionOver=20')])
+        self.assertEqual(self.line('constexpr float kMinuteSeconds = 60.5f;  // the game\'s'),
+                         [('float', 'kMinuteSeconds=60.5f')])
+        # not game values: no word of the game near it, ordinary math, a tolerance, a limit's name, a parameter's default,
+        # a range, a tuple field, hex digits
+        for text in ('var growth = lv * 0.01f + 1f;', 'var x = w * 0.85f;  // Kiln\'s own look',
+                     'var s = ms / 1000.0;  // the game\'s clock', 'var half = d * 0.5;  // the game\'s',
+                     'var deg = r * 180.0 / 3.14159265;  // the game\'s yaw', 'if (glow > 0.001f) return;  // the game\'s',
+                     'constexpr double kMaxDistance = 31.5;  // the game\'s reach', 'const double ToolRadiusMinimum = 0.25;  // the game\'s',
+                     'void Follow(double distance = 4) { }  // the game\'s walk', 'var r = list[1..3];  // the game\'s',
+                     'var t = pair.0 + pair.1;  // the game\'s', 'var m = flags & 0x1f;  // the game\'s',
+                     'var f = 4294967296.0;  // the game\'s 32.32 fixed point',
+                     # a keen:: type in a message string is not the code naming it (gv-gate review)
+                     'Log($"keen::ItemInfo scale {x}"); var y = x * 1.25;',
+                     # limits by a whole word of their name
+                     'constexpr float kHardCap = 7.5f;  // the game\'s', 'const float MAX_SPEED = 7.5f;  // the game\'s'):
+            self.assertEqual(self.line(text), [], text)
 
     def test_not_game_values(self):
         for text in (
@@ -248,11 +373,45 @@ class Repo(unittest.TestCase):
     def test_scope(self):
         # tests, cook tools, the C ABI headers and code outside the binding paths are not scanned
         for p in ('native/services/x/tests/t.cpp', 'native/services/x/x_test.cpp', 'native/services/vfx/cook/w.cpp',
-                  'native/core/abi/services/kiln_x.h', 'crates/kiln-manage/src/a.rs', 'native/services/x/Generated/g.cs'):
+                  'native/core/abi/services/kiln_x.h', 'crates/kiln-manage/src/a.rs', 'native/services/x/Generated/g.cs',
+                  'mods/tests/x-test/XTest.cs', 'mods/samples/X/obj/Debug/g.cs'):
             self.put(p, 'int f(const uint8_t* p) { return p[0x104]; }\n')
         rc, out = self.run_check()
         self.assertEqual(rc, 0, out)
         self.assertIn('0 game-value literals', out)
+
+    def test_mods_are_scanned(self):
+        # Kiln.Admin and the bundled samples are scanned (before 0.2.0-dev.32.18 nothing under mods/ was): creature_stats'
+        # formula at 0.2.0-dev.32.17 (Ops.CreatureStats.cs before 928c97b3) fails, and so does a sample's screen number;
+        # mods/tests stays out with the other tests
+        self.put('mods/Kiln.Admin/Ops.CreatureStats.cs',
+                 'internal static class CreatureStatsMath\n{\n'
+                 '    public static int MaxHealth(CreatureBalance b, uint level, float factor, float worldHealthFactor)\n    {\n'
+                 '        float lv = level;\n'
+                 '        var growth = lv * 0.01f + 1f;  // the game\'s code: a constant of MaxHealth, not data (see the file\'s head)\n'
+                 '        return (int)(b.Seed * growth * factor * worldHealthFactor);\n    }\n\n'
+                 '    public static uint Hit(CreatureBalance b, uint level, float damageMod)\n    {\n'
+                 '        float lv = level;\n        float health = b.PlayerHealthPerAP;\n'
+                 '        health *= lv * 3f;  // the game\'s code: a constant of the formula, not data (see the file\'s head)\n'
+                 '        return (uint)(health * damageMod);\n    }\n}\n')
+        self.put('mods/samples/MapTab/MapTabMod.cs', 'public sealed class MapTabMod\n{\n'
+                                                     '    public bool InMenuTab(MapView v) => v.Data.HudScreen == 4;\n}\n')
+        self.put('mods/tests/map-test/MapTest.cs', 'public static class T { public static bool B(byte h) => h == 4; '
+                                                   'public static bool C(MapView v) => v.Data.HudScreen == 4; }\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('game-values: FAIL mods/Kiln.Admin/Ops.CreatureStats.cs:6: float 0.01f outside sigdb and kiln.types', out)
+        self.assertIn('game-values: FAIL mods/Kiln.Admin/Ops.CreatureStats.cs:14: float 3f outside sigdb and kiln.types', out)
+        self.assertIn('game-values: FAIL mods/samples/MapTab/MapTabMod.cs:3: enum HudScreen==4 outside sigdb and kiln.types', out)
+        self.assertNotIn('mods/tests', out)
+        self.assertTrue(out.strip().split('\n')[-1].startswith('game-values: FAILED: 3 finding(s); 2 files scanned'), out)
+        # the allowlist takes float rows like any other kind
+        self.allow += ['mods/Kiln.Admin/Ops.CreatureStats.cs\tfloat\t0.01f\t1\tpending sigdb creatures/HealthGrowthPerLevel\n',
+                       'mods/Kiln.Admin/Ops.CreatureStats.cs\tfloat\t3f\t1\tpending sigdb creatures/AttributePointsPerLevel\n',
+                       'mods/samples/MapTab/MapTabMod.cs\tenum\tHudScreen==4\t1\tpending kiln.types keen::HudScreenType\n']
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn('3 pending', out)
 
     def test_rust_tests_module_not_scanned(self):
         self.put('native/plugins/sl/src/game.rs', 'fn f(p: *const u8) -> u8 { unsafe { *p.add(0xb0) } }\n'

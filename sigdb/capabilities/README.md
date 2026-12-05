@@ -9,6 +9,7 @@ the gate ignore it. `tools/capdeps/capdeps.py` checks it, as a warning stage of 
 One file per producing area: `<area>.json` holds the rows whose state that area's code decides (`items.json`: kiln-items
 and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format: `schema/capability-deps.schema.json`.
 `not-rows.json` lists row-shaped string literals that are not rows (the checker's coverage scan finds them).
+`anchors/<area>.json` holds what each code citation of `<area>.json` cites (below, Anchors).
 
 ```json
 "items.fuel": {
@@ -76,10 +77,39 @@ Since 0.2.0-dev.32.15, engine-profile-backed writes name their `engineProfile` s
 those JSON values are compiled literals. They still require the new build's validated, exact-image runtime profile;
 moving the data neither qualifies a new build nor enables an automatic port by itself.
 
+## Anchors
+
+A citation (`evidence`, `hooks[].at`, `writes[].at`, the `<file>:<line>` a literal starts with) names lines, and a merge
+that moves the code leaves it naming other lines, which still exist. So each citation has an anchor in
+`anchors/<area>.json` (written by `capdeps.py --anchor`; format `schema/capability-anchors.schema.json`): a snippet of
+the code it cites. That is the shortest prefix of whole tokens of a cited line, at least 20 characters, that no other line
+of the file has, taken from the first cited line that has one (`{"text": ..., "offset": <line - first>}` when that is not
+the first). Whitespace is collapsed, so re-indenting changes nothing. Cited lines none of which is unique on its own (a
+brace, a statement the file repeats) get several whole lines from the first one on. The manifest's format is unchanged:
+a reader of the manifest alone never sees the anchors.
+
+The check fails a citation whose snippet is not on its line:
+
+- on exactly one other line: the code moved. The error names the citation's new lines, and `capdeps.py --fix` rewrites
+  every such citation and its anchor (nothing else in the manifest);
+- on no line, or on several: the code changed. Check the citation by hand, drop its anchor and run `--anchor`.
+
+A citation with no anchor, and an anchor of a citation no entry has, are warnings.
+
+`capdeps.py --anchor` anchors every citation that has none. A citation written before a merge moved its code first
+follows it from the commit that wrote it to where those lines are now. That commit is git blame's for its manifest line,
+past commits that only edited the rest of the line; for a lane that committed its manifest before the code, the lane's
+later commits count too. So `--anchor` is safe after merging manifests written without anchors. A citation not committed
+yet is taken as written against the working tree. It prints each citation it moved (`FOLLOW`), those to look at
+(`CHECK`: the cited lines went far apart, so the citation kept its length) and those it left unanchored (`LEFT`: none of
+the cited lines is in the file any more).
+
 ## Check
 
 ```sh
-python3 -I tools/capdeps/capdeps.py                    # errors exit 1; warnings (rows with no entry) exit 0
+python3 -I tools/capdeps/capdeps.py                    # errors exit 1; warnings (rows with no entry, unanchored citations) exit 0
+python3 -I tools/capdeps/capdeps.py --anchor           # after adding citations, or merging manifests without anchors
+python3 -I tools/capdeps/capdeps.py --fix              # after a merge moved cited code: the check's errors name the new lines
 python3 -I tools/capdeps/capdeps.py --caps-json <a lab's state/capabilities.json>   # rows a real run wrote
 python3 -I -m unittest discover -s tools/capdeps -p 'test_*.py'
 ```

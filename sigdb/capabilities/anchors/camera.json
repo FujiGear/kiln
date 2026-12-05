@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "area": "camera",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/camera.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "managed/services/Kiln.Camera/Camera.cs:74": "[ServerOnly, TickThreadOnly, RequiresCapability(\"camera.server\")]",
+    "managed/services/Kiln.Camera/Camera.cs:90": "[ClientOnly, TickThreadOnly",
+    "managed/services/Kiln.Camera/CameraCapabilities.cs:13": "public const string Server =",
+    "managed/services/Kiln.Camera/CameraCapabilities.cs:15": "public const string Local =",
+    "native/core/abi/services/kiln_camera.h:39": "#define KILN_CAMERA_SERVICE",
+    "native/services/camera/camera.cpp:104": "kcam::ModeBackend g_mode",
+    "native/services/camera/camera.cpp:333": "row(\"camera.service\",",
+    "native/services/camera/camera.cpp:344-350": "row(\"camera.server_mode\", false, KILN_CAP_REASON_FAULTED, \"kiln.world'",
+    "native/services/camera/camera.cpp:344-356": "row(\"camera.server_mode\", false, KILN_CAP_REASON_FAULTED, \"kiln.world'",
+    "native/services/camera/camera.cpp:355-360": "write_row(\"camera.server_mode",
+    "native/services/camera/camera.cpp:361-362": "if (!(remote & KILN_CAMERA_CAP_REMOTE",
+    "native/services/camera/camera.cpp:367": "row(\"camera.resource_profile",
+    "native/services/camera/local.cpp:321-345": "const bool snapshot_row",
+    "native/services/camera/local.cpp:339": "selection = install(",
+    "native/services/camera/local.cpp:342": "captured = install(hooks"
+  }
+}

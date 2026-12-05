@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:878"
+          "at": "native/services/vfx/boot.cpp:911"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:878",
-        "native/services/vfx/boot.cpp:1690"
+        "native/services/vfx/boot.cpp:911",
+        "native/services/vfx/boot.cpp:1741"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -64,7 +64,7 @@
           "via": [
             "vfx/CreateInstance"
           ],
-          "at": "native/services/vfx/game.cpp:591-615"
+          "at": "native/services/vfx/game.cpp:611-639"
         }
       ],
       "evidence": [
@@ -102,13 +102,13 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/vfx/game.cpp:566-567 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
+          "native/services/vfx/game.cpp:586-587 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:877",
-        "native/services/vfx/boot.cpp:1689",
-        "native/services/vfx/game.cpp:566-568"
+        "native/services/vfx/boot.cpp:910",
+        "native/services/vfx/boot.cpp:1740",
+        "native/services/vfx/game.cpp:586-588"
       ],
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
@@ -124,7 +124,7 @@
         {
           "symbol": "vfx/CreateInstance",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:583"
+          "at": "native/services/vfx/game.cpp:603"
         }
       ],
       "writes": [
@@ -141,15 +141,15 @@
             "vfx/map.count",
             "vfx/map.keys"
           ],
-          "at": "native/services/vfx/game.cpp:341-354"
+          "at": "native/services/vfx/game.cpp:353-366"
         }
       ],
       "api": [
         "Vfx.Play"
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:341-354",
-        "native/services/vfx/game.cpp:552-588"
+        "native/services/vfx/game.cpp:353-366",
+        "native/services/vfx/game.cpp:572-608"
       ],
       "confidence": "checked",
       "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
@@ -188,8 +188,8 @@
       "evidence": [
         "sigdb/symbols/client.d/vfx.json:152",
         "native/services/vfx/game.cpp:632-635",
-        "native/services/vfx/core.cpp:318-324",
-        "native/services/vfx/core.cpp:702-722"
+        "native/services/vfx/core.cpp:319-325",
+        "native/services/vfx/core.cpp:709-729"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },
@@ -204,12 +204,12 @@
         {
           "symbol": "vfx/FxStart",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:614"
+          "at": "native/services/vfx/game.cpp:638"
         },
         {
           "symbol": "vfx/FxUpdate",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:615"
+          "at": "native/services/vfx/game.cpp:639"
         }
       ],
       "writes": [
@@ -220,12 +220,12 @@
             "vfx/FxStart",
             "vfx/FxUpdate"
           ],
-          "at": "native/services/vfx/game.cpp:591-615"
+          "at": "native/services/vfx/game.cpp:611-639"
         }
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:591",
-        "native/services/vfx/game.cpp:614-615",
+        "native/services/vfx/game.cpp:611",
+        "native/services/vfx/game.cpp:638-639",
         "managed/services/Kiln.Vfx/VfxSlots.cs:22"
       ],
       "confidence": "guess",

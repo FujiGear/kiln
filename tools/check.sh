@@ -42,15 +42,18 @@
 #           behind the Gate (pending, counted per lane). A new file that touches game data outside the Gate fails here;
 #           KILN_GATE_STRICT=1 fails the pending rows too (TM3/INT3, once every lane landed)
 #   values  tools/gate/game_values.py (a few seconds): no game value compiled into the game-binding code (native core services,
-#           services and plugins, ShroudLink's Rust, the managed services): a struct offset or size, an enum number, an exact
-#           build hash/stamp list or a byte pattern outside sigdb comes from sigdb or kiln.types per build, or carries a
+#           services and plugins, ShroudLink's Rust, the managed services, Kiln.Admin and the bundled sample mods): a struct
+#           offset or size, an enum or HUD screen number, a decimal number of the game's, an exact build hash/stamp list or
+#           a byte pattern outside sigdb comes from sigdb or kiln.types per build, or carries a
 #           reviewed exemption ("// kiln-game-value: <source or reason>", or a row of tools/gate/game_values.tsv, which holds
 #           the 12-01 inventory). A new one fails here (owner 12-01); KILN_GAME_VALUES_WARN=1 downgrades the stage to a
 #           warning for an emergency hotfix (docs/kiln/sigport.md, "Game values come from the build")
 #   capdeps tools/capdeps/capdeps.py and its tests (a second): the capability dependency manifest (sigdb/capabilities/,
 #           its README): every entry's class, inputs, hooks and writes are well formed and name real sigdb, regmap, engine
-#           profile and capability names, with no capability cycle, and every row the code declares has an entry. WARN
-#           only: its findings never fail the check (nothing enforces the manifest yet)
+#           profile and capability names, with no capability cycle, every row the code declares has an entry, and every
+#           code citation still holds the code it cites (its anchor, sigdb/capabilities/anchors/; a merge that moved the
+#           code fails it, capdeps.py --fix rewrites it). WARN only: its findings never fail the check (nothing enforces
+#           the manifest yet)
 #   build   every managed project with a PublicAPI.Shipped.txt (found by that file, so gate 1, the PublicApiAnalyzers
 #           record, runs), Kiln.Host and the unit test projects: one Release build of one generated solution
 #           ($KILN_OUT/check/check.slnx), so each project is built once
