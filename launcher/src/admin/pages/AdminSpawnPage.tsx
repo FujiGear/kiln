@@ -1,6 +1,7 @@
 // /servers/:id/admin/spawn: spawn creatures by template (picked from the creature catalog, the
 // enemies the server has seen, or a GUID), 1 to 20 at a time, next to a player or at coordinates; remove everything
 // spawned from here. The seen types as a table; the spawn form beside it.
+import { keepPreviousData } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useAdminCall, useAdminQuery, useAdminState, useHasOp } from "../../api/admin";
 import { useT } from "../../i18n";
@@ -36,7 +37,20 @@ function SpawnPage() {
   // the picked creature: a template GUID (the `spawn` op's), from the list or pasted
   const [guid, setGuid] = useState("");
   const scanPos = where.startsWith("p:") ? players.find((p) => p.entity === Number(where.slice(2)))?.pos : parseCoords(coords).pos;
-  const seen = useAdminQuery<EnemiesResult>("enemies", scanPos ? { near: { x: scanPos.x, y: scanPos.y, z: scanPos.z }, radius: 80 } : {}, { refetchInterval: 15_000 });
+  // Only the nearby scan is coarse: jumping/moving within a cell keeps its key; spawning still uses the exact position.
+  const near = scanPos && {
+    x: Math.round(scanPos.x / 16) * 16,
+    y: Math.round(scanPos.y / 16) * 16,
+    z: Math.round(scanPos.z / 16) * 16,
+  };
+  // Each axis can be 8 m off. A fixed margin covers the player's whole 80 m sphere anywhere in the cell.
+  const seen = useAdminQuery<EnemiesResult>("enemies", near ? { near, radius: 80 + 8 * Math.sqrt(3) } : {}, {
+    refetchInterval: 15_000,
+    meta: { spawnTarget: where },
+    // Keep rows across this target's cell changes, never across a player, server or session change.
+    placeholderData: (data, query) => query?.queryKey[1] === id && query.queryKey[4] === st.session?.session && query.meta?.spawnTarget === where
+      ? keepPreviousData(data) : undefined,
+  });
   const spawn = useAdminCall<SpawnResult>("spawn");
   const despawn = useAdminCall<{ removed: number }>("despawn_spawned", { onSuccess: (r) => toastOk(t("admin.spawn.removed", { n: r.removed })), onError: (e) => toastError(e) });
   const hasDespawn = useHasOp("despawn_spawned");
