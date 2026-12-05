@@ -25,6 +25,7 @@ kiln_plugin(emf
     src/api_terrain.cpp
     src/api_v40.cpp
     src/api_orders.cpp
+    src/api_paths.cpp
     src/orders_model.cpp
     src/api_markers.cpp
     src/api_hits.cpp
@@ -77,8 +78,12 @@ target_include_directories(emf-permissions-test PRIVATE "${CMAKE_CURRENT_SOURCE_
     "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players")
 set_target_properties(emf-permissions-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
 
-# EmfApi v49 path refusals (including v47 and v48 callers) through the production api_v40.cpp; headless native Windows test.
-add_executable(emf-path-test tests/path_test.cpp src/api_v40.cpp)
+# EmfApi v37/v48/v49 paths: production adapter without a service and with a fake native pull queue.
+add_executable(emf-path-walk-test tests/path_walk_test.cpp src/api_v40.cpp src/api_paths.cpp)
+target_include_directories(emf-path-walk-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players")
+set_target_properties(emf-path-walk-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
+add_executable(emf-path-test tests/path_test.cpp src/api_v40.cpp src/api_paths.cpp)
 target_include_directories(emf-path-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players")
 set_target_properties(emf-path-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")

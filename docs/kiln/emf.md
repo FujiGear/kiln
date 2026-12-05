@@ -2,7 +2,7 @@
 
 Kiln loads unmodified mods for **EMF** (Enshrouded Modding Framework, MIT; API versions through EMF 0.6.22 / v49)
 through the plugin `kiln/plugins/kiln-emf.dll`. It supplies an `EmfApi` v49 table built on Kiln's services:
-of 144 C slots, 93 are full, 30 partial, and 21 (functions EMF added between 0.6.3 and 0.6.19)
+of 144 C slots, 94 are full, 31 partial, and 19 (functions EMF added between 0.6.3 and 0.6.19)
 answer "not available on Kiln yet" ([what that means for a mod](#mods-built-for-emf-063-to-0622)). v41, v42, v45 and
 v48/v49 (EMF 0.6.10, 0.6.11, 0.6.14, 0.6.20 and 0.6.22) added no function. API coverage is not a guarantee for every mod
 pairing or player-facing feature. Every function and its evidence: [emf-parity.md](emf-parity.md). You keep your EMF
@@ -97,8 +97,8 @@ EMF 0.6.10 (API v41) and 0.6.11 (v42) only raised the version: v41 gave move ord
 stayed 1088 bytes. Since 0.2.0-dev.28 kiln-emf says version 42, so a mod whose `mod.json` says `"emf": 41` or `42`
 loads instead of being refused ("needs EMF API v42; kiln-emf provides v40"), and `emf::has_v41()` and `has_v42()`
 answer true. Since 0.2.0-dev.31.13 `enemy_move` is carried and reads `stuck_seconds` when a 136-byte order has it (a
-128-byte order gets the 15 s default); `EMF_MOVE_PEACEFUL_ALL` is refused with its reason. `path_find` is still among
-the functions Kiln does not carry: no path result reaches a mod.
+128-byte order gets the 15 s default); `EMF_MOVE_PEACEFUL_ALL` is refused with its reason. `path_find` now carries walking requests on the native query queue; results have no door points.
+Creature profiles and other move kinds remain refused ([path parity](emf-parity.md#v28-to-v40-emf-063-to-068)).
 
 EMF 0.6.13 (API v43) and 0.6.14 (v44 to v46) grew the table to 1144 bytes: the game's own permissions of a player
 (`player_permissions`), breaking player-built blocks (`break_blocks`, `block_at`, `find_wall`; v45 spares the world's
@@ -135,16 +135,17 @@ path as a given creature walks, `EmfPathQuery` 52 to 56 bytes) and results the v
 (`EmfPathResult.moves`, `jump_up`, `jump_down`, `width`, `height`; 32 to 48 bytes); EMF's `lua` mod 1.41 gives them as
 `emf.path_find`'s option `as` and `result.used`. Since 0.2.0-dev.30.8 kiln-emf says version 48, so a `mod.json` that
 says `"emf": 48` loads and `emf::has_v48()` answers true; mods built with EMF 0.6.19's and 0.6.20's SDK both start (the
-table size is the same). `path_find` is still not carried, so the new fields change nothing: a query of either size,
-with or without `as_entity`, gets 0 and no callback, and no result is handed to a mod. A Lua script that passes `as`
-now gets `nil` from `emf.path_find`, as any path query on Kiln, where a v47 table made the `lua` mod raise "as needs
-EMF 0.6.20 or newer". See [the v48 section](emf-parity.md#v48-emf-0620).
+table size is the same). `path_find` now carries walking requests with the search's used values in each result.
+The native service cannot express a creature profile: `as_entity` is still refused (0, reason, no callback), as are
+jump, door and swim options. Lua without `as` can receive walking results and `result.used`; with `as` it gets `nil`.
+See [the v48 section](emf-parity.md#v48-emf-0620).
 
 EMF 0.6.22 (API v49, Lua host 1.43) adds **no C function slots**: the table remains 1160 bytes. The adapter
 admits manifest requirements through `"emf": 49`; version 50 and later remain refused. All v48 slots and prefix
 layouts are preserved. `has_v49()` now reports the contract version, **not path or movement availability**.
 `EmfPathQuery.as_state` adds calm/Guard planning (56 to 60 bytes); `EMF_MOVE_CLEAR` requests wall-clear arrival.
-Guard path planning remains unavailable: all `path_find` queries return 0, logged, without a callback or result.
+Creature calm/Guard path planning remains unavailable: `as_entity` is refused with a reason, 0 and no callback;
+ordinary walking queries are carried. Unknown states and Guard without a creature are also refused.
 `enemy_move` now carries `EMF_MOVE_CLEAR` through `kiln.build.find_wall`: arrival requires a successfully read,
 building-block-clear line 1 m above both feet positions. A blocked or unreadable line does not count as arrival;
 without the wall-query service the order is refused before points are read.
@@ -153,8 +154,8 @@ This does not enable Kiln-native path/orders hooks or establish gameplay parity 
 
 Lua 1.42 adds `emf.offer(..., {sequence = "chest"})`; its C value (`EMF_SEQUENCE_CHEST`) already passes unchanged
 through the existing offer component queue. Host tests verify the sequence bytes, **not opening a chest in game**.
-Lua 1.43 parses `state = "calm"/"guard"` (requires `as`) and `clear = true`; path calls still receive the above
-unavailable answer (`nil`); `clear = true` uses the carried enemy-move wall check. Neither upstream Lua DLL has been executed for this change.
+Lua 1.43 parses `state = "calm"/"guard"` (requires `as`) and `clear = true`; creature-profile path calls still
+receive the unavailable answer (`nil`); `clear = true` uses the carried enemy-move wall check. Neither upstream Lua DLL has been executed for this change.
 EMF's new `keys` conflict listing and key-setting `"shared": true` are upstream diagnostic/UI features, not new
 adapter API functions; kiln-emf does not provide that listing and ignores `shared`. When EMF's own loader runs,
 0.6.22 leaves EML content building to Kiln if `<game>/kiln/kiln.json` exists. kiln-emf remains separate from that
@@ -178,10 +179,13 @@ Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
   the mapping and what differs are in [emf-parity.md](emf-parity.md#markers-on-kiln-v33-and-v47s-bar);
 - enemy orders and move orders (`enemy_order` ... `enemy_moving`) on `kiln.creature_control` leases: the game's own AI
   attacks or walks, and an order with `damage` or a move with the peaceful options is refused with its reason.
+- walking `path_find` and `path_cancel` on `kiln.queries`: results after a server step, including closest-route
+  `reaches` and used clearance. Its existing anchor identity, queue, clearance, point and deadline limits remain;
+  a refusal is logged with its reason. This is host-tested translation, not an in-game route check.
 
 Not yet: player join/leave/death events, item names and the game's language, character names, changing hits
 (`on_hit_before`, hit rules), map clicks and map actions, canvases and the rest of the minimap's parts (`fog_at`,
-`map_markers`), `remove_building`, paths, doors, a player's game permissions and villager moves. A mod that calls one of those gets
+`map_markers`), `remove_building`, doors, a player's game permissions and villager moves. A mod that calls one of those gets
 EMF's documented "not available" answer, as on a game build EMF does not know: the rest of the mod runs. `kiln.log`
 says once per mod and function `emf: <mod> called <fn>, not supported (not available on Kiln yet)`, and
 `kiln/state/emf.json` lists the calls under `unsupported`.

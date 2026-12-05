@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Pinned EMF 0.6.22 v49 ABI and production path refusals, with no game or engine services.
+// Pinned EMF 0.6.22 v49 ABI and production path refusals when kiln.queries is absent, with no game or engine services.
 // v47/v48/v49 queries (52/56/60 bytes) must never be mistaken for supported planning. ASan checks exact old
 // allocations; no callback is allowed. Move orders (v40/v41, 128/136 bytes) are carried since 0.2.0-dev.31.13:
 // tests/orders_test.cpp (api_orders.cpp), and fill_v40 leaves their slots to fill_orders.
@@ -16,6 +16,9 @@ static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL %d: %s\n", __LINE__, #x); } } while (0)
 namespace kemf {
 const KilnApi* g_api;
+KilnOwner g_owner = 77;
+thread_local Context t_ctx;
+bool guarded(Mod*, const char*, ThunkFn fn, void* data) { fn(data); return true; }
 uint32_t g_side = KILN_SIDE_SERVER;
 Services S;  // the carried v43 permissions slot also uses kiln.players
 static Mod mod;
@@ -49,10 +52,11 @@ static void path_cb(EmfWorld*, uint32_t, const EmfPathResult*, const EmfPathPoin
 int main() {
     EmfApi t{};
     fill_v40(&t);
+    fill_paths(&t);
     CHECK(t.path_find && t.path_cancel && !t.enemy_move && !t.enemy_move_cancel && !t.enemy_moving);
     if (!t.path_find || !t.path_cancel) return 1;
     auto* w = reinterpret_cast<EmfWorld*>(uintptr_t{0x1000});
-    const std::string not_yet = "not available on Kiln yet";
+    const std::string not_yet = "kiln.queries path queue is not available";
 
     EmfPathQuery q{};
     q.from[0] = 1;
@@ -95,8 +99,7 @@ int main() {
     CHECK(!t.path_cancel(0) && !t.path_cancel(1) && !t.path_cancel(UINT32_MAX));
 
     CHECK(callbacks == 0 && refusals == 0);
-    for (const char* fn : {"path_find", "path_cancel"})
-        CHECK(unsupported_fns.count(fn) == 1);
-    std::printf("path_test (EmfApi v49, v47/v48 callers, paths refused): %d checks, %d failures\n", checks, failures);
+    CHECK(unsupported_fns.count("path_find") == 1 && unsupported_fns.count("path_cancel") == 0);
+    std::printf("path_test (EmfApi v49, v47/v48 callers, no path service): %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

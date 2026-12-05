@@ -905,6 +905,7 @@ static void test_v40(KilnApi &api) {
     };
     EmfApi t{};
     fill_v40(&t);
+    fill_paths(&t);
     {
         // world_to_screen is an any-thread function: first calls that race see one lookup and all get the answer
         std::atomic<int> good{0};
@@ -981,7 +982,7 @@ static void test_v40(KilnApi &api) {
     rb.refunded = 77;
     CHECK(!t.remove_building(w, &rb) && rb.refunded == 0 && std::string(rb.why) == "not available on Kiln yet");
     const int counted = unsupported_calls - before;
-    CHECK(counted >= 14);  // every function of this file that is not carried reported itself at least once
+    CHECK(counted >= 13);  // every function of this file that is not carried reported itself at least once
     rb = {};
     rb.size = sizeof rb - 1;
     rb.refunded = 77;

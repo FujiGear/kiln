@@ -11,13 +11,13 @@ API (`docs/modding/lua.md` in matenm/emf-enshrouded), with the Kiln service behi
 - **tested**: `probe` = the conformance probe (`mods/tests/emf-test/probe`, lab server), `host` = host test
   (`native/plugins/emf/tests/run.sh`), `client` = only a joined player can show it (client checklist in
   [emf.md](emf.md)), `lab-mod` = a shipped EMF mod uses it in the lab check (`tools/emf/lab-check.py`).
-- Counts: **93 full, 30 partial, 21 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
-  v40 append 45: fourteen full (`world_to_screen`; since 0.2.0-dev.31.13 `buff_types`, `buff_type`, `buffs_of`,
+- Counts: **94 full, 31 partial, 19 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
+  v40 append 45: fifteen full (`world_to_screen`; since 0.2.0-dev.31.13 `buff_types`, `buff_type`, `buffs_of`,
   `buff_remove`, `on_buff`, `marker_remove`, `marker_clear`, `marker_unsend`, `enemy_order_cancel`,
-  `enemy_move_cancel` and `enemy_moving`; since 0.2.0-dev.32.17 `on_player` and `game_language`), thirteen partial
+  `enemy_move_cancel` and `enemy_moving`; since 0.2.0-dev.32.17 `on_player` and `game_language`; now `path_cancel`), fourteen partial
   (`chat_tell_ex`, `chat_broadcast_ex`, `on_hit` since 0.2.0-dev.30.3; since 0.2.0-dev.31.13 `buff_text`,
   `buff_apply`, `player_view`, `marker_set`, `marker_types`, `marker_send`, `enemy_order`, `enemy_target` and
-  `enemy_move`; since 0.2.0-dev.32.17 `item_name`) and 18 not yet
+  `enemy_move`; since 0.2.0-dev.32.17 `item_name`; now `path_find`) and 16 not yet
   ([the table below](#v28-to-v40-emf-063-to-068)). v43 to v46 append 7: two full, two partial and three not yet
   ([their table](#v43-to-v46-emf-0613-to-0614)). v47 appends 2, both full (`spawn_facing`,
   `find_wall_ex`; [v47](#v47-emf-0619)); v48 and v49 append none ([v48](#v48-emf-0620), [v49](#v49-emf-0622)). Counts are C table slots, not
@@ -57,9 +57,10 @@ Structs passed in are read up to their `size` field (EMF's `api_sizes.h` rules):
 `villager_move`, `EmfBreakBlocks`) whose `size` is smaller than EMF's minimum (144, 120, 128 and 160 bytes) is refused
 untouched, as in EMF. v41's `EmfMoveOrder.stuck_seconds` (136 bytes) is read by `enemy_move` when the order's `size`
 covers it (since 0.2.0-dev.31.13; a v40 mod's 128-byte order gets the 15 s default and nothing past `why` is read);
-v42's `EmfPathResult.doors` (32 bytes) changes nothing on Kiln: `path_find` never answers (not yet). The same holds for v48's `EmfPathQuery.as_entity` (52 to 56 bytes) and `EmfPathResult`'s used values
-(32 to 48 bytes): `path_find` answers 0 without reading the query, so a v47 mod's 52-byte query and a v48 mod's
-56-byte one are treated alike, and no result of either size is written. v45's `EmfBlockInfo.world` (40 to 44 bytes) is written only when covered by the caller's size; the block
+v42's `EmfPathResult.doors` is NULL for walking-only results.
+`path_find` now copies 52/56/60-byte query prefixes without reading past `size`, rejects nonzero `as_entity` (no native
+creature profile) and Guard/unknown `as_state` without a fallback, and delivers the 48-byte result with the walking
+search's used values (width/height rounded up to half metres). v45's `EmfBlockInfo.world` (40 to 44 bytes) is written only when covered by the caller's size; the block
 queries and `EMF_BREAK_WORLD` are translated onto `kiln.build` since 0.2.0-dev.30.6. v46's
 `EmfMoveOrder.hold_seconds` (in `pad2`'s place, still 136 bytes) and `EMF_MOVE_HOLD` remain unavailable with
 `villager_move`.
@@ -156,7 +157,8 @@ not carry yet. Host tests check every answer (`tests/glue_test.cpp`, `test_v40`;
 | `player_view` (35) | Since 0.2.0-dev.31.13. `kiln.client`'s local player and its CurrentTransform (position, heading from its orientation: 0 north, 90 east), read in the client world on the game's main thread or in the server world on a host's tick thread; `camera_yaw_deg` with `EMF_VIEW_CAMERA` from `kiln.render`'s camera while it is valid; `world_size` 10240 m. Another thread: the copy of the latest client step, kept while a mod asked in the last 10 s. False on the dedicated server, at the menu and before the player is known. | partial: off those two threads the first call (and the first in a new world) answers false; `world_size` is always 10240 (EMF reads it from its fog grid once it has one) | host (also native Windows); probe (dedicated server: false, not run yet); client check pending |
 | `fog_at`, `map_markers`, `canvas_set`, `canvas_draw` (35) | Answer: `false` / 0. No canvas is drawn. Why: no Kiln service reads the fog of war (EMF copies the client world's FogOfWar grid) or the game's own map list (EMF captures it with its hooks), and a canvas over `kiln.render` with the FOG, MARKERS and MAP commands needs both and the v33 markers. | not yet | host, probe |
 | `remove_building` (36) | Answer: `false`, `refunded` 0, `why` "not available on Kiln yet". Nothing is removed. | not yet | host, probe |
-| `path_find`, `path_cancel` (37) | Answer: 0 / `false`; no callback. | not yet | host, probe |
+| `path_find` (37) | `api_paths.cpp` on `kiln.queries.path_submit/path_poll`: walking requests (moves 0 or WALK), copied query prefixes, owner 0 = local player else first in-game player (resolved at the call, using the snapshot at most one Pre old), used fields, FOUND/closest reaches, native failure statuses. Results once on server Post in the mod's world-callback context; a null callback is accepted. Cross-thread asks queue for Post; a native admission refusal there produces OTHER and a logged reason (on the tick thread: 0, no callback). World closure: CANCELLED with world NULL; disabled mods and plugin shutdown receive no callbacks. | partial: no creature profile (`as_entity`, including calm/Guard) or jump/door/swim planning; native default node rules (the adapter cannot request EMF's explicit closed-door exclusion); anchors need SpawnTime as well as CurrentTransform; native 16 m clearance, 32 global/8 per owner, 4096-point read cap and 10 s **and** 150-step deadline remain (no new adapter limits). Native refusals are logged with the exact reason; unsupported/truncated/malformed results are OTHER, never a fabricated walk (an empty game PathFound is NO_PATH, as EMF). EMF's 512-point output prefix, length from the start, and reaches against the full route are retained. | host: `path_walk_test` (prefixes/used values, native refusals, result statuses, 512-point format, cross-thread ask/cancel, teardown); `path_test` (no service, no query reads); no in-game check |
+| `path_cancel` (37) | Any thread: marks a pending request cancelled, true once; false for an unknown/answered/already-cancelled id. Native cancellation and one CANCELLED result at the next server Post; cancellation wins over an unconsumed native terminal result. | full | host: `path_walk_test` (cancellation and teardown) |
 | `door_state`, `door_set`, `door_lock` (38) | Answer: `EMF_DOOR_NONE` / `false`. | not yet | host, probe |
 | `enemy_order` (39) | Since 0.2.0-dev.31.13. EMF's checks and `why` texts (server world callback, flags, seconds, damage 0..100000, a player, no enemy AI, a boss, a player's ally without `EMF_ORDER_ALLIES`, no or dead target, 256 orders); a new order on the enemy ends its old one (and takes over its live lease, so an order renewed every few seconds keeps its hold without a gap), a move on it ends (cancelled) once the order holds. Kiln: an AI-on PetCombat lease of `kiln.creature_control` on the enemy (the broker's refusal is the `why`: "creature control: Busy: ..."); once the lease is Active, `kiln.creatures` holds the target as its pick (`target_prefer`: SelectedTargets slot 0, the game's next target change at "never", re-asserted every Pre) and sends the game's AddThreatTargetEvent (threat 100, again every 3 s while it is out of its fight with the target). Ends: its time, the target gone or dead, the enemy dead, gone, a player or a player's ally without the flag, cancel, the broker ending the lease, the mod stopping, the world closing; then the hold is let go and the lease and binding released. While a higher lease holds the body (a ride) nothing is held; it is held again on resume. The fight states, Guard and PlayerAlly the rules compare are read by name from the running build's reflection (`kiln.types`: `keen::enemy01::State` Combat, ControlledByAttack, Hit, Circling, BlockProjectile, Stunned, Falling, Landing, Guard; `keen::FactionType` PlayerAlly; since 0.2.0-dev.32.16, before compiled in): a build without one of them refuses orders and moves alone, "enemy orders are off (keen::enemy01::State.Stunned is not on this game build)". | partial: `damage` > 0 is refused ("its damage could not be added (hit rules are off on this game build)": Kiln carries no hit rules); the hold starts with the lease Active (the next step), not at once; the threat stands in for EMF's alarmed aggro entry and Combat state (an enemy at rest goes to Combat on AddThreatTargetEvent, docs/re/creatures.md §11, lab); EMF's Combat to Idle when the order ends without a pick is not written (the game picks again) | host (`tests/orders_test.cpp`); probe (refusal) |
 | `enemy_order_cancel` (39) | Since 0.2.0-dev.31.13. At once inside a world callback on the server world, else at the next step; false for no such order. | full | host; probe |
@@ -297,6 +299,16 @@ unverified; the probe is non-destructive for these calls.
 | `villager_move` (46) | Answer: 0 with `why` "not available on Kiln yet"; no callback. The same with `hold_seconds` or `EMF_MOVE_HOLD`. An order smaller than 128 bytes, or none, is refused untouched. | not yet | host; probe (not run yet) |
 | `villager_move_cancel`, `villager_moving` (46) | Answer: `false` / 0. | not yet | host; probe (not run yet) |
 
+The villager family remains stopped at a native service gap, not approximated by an enemy guard order or managed
+`HoldAt`. `kiln.creatures.npc_command` appends to a shared FIFO; it has no owner-scoped replace/drop of an unexecuted
+GoTo (`native/services/creatures/program.cpp`, `program_npc_command` / `send_npc_commands`). Upstream's villager
+model drops or replaces that queued send on cancel/new orders and while ending a hold. `kiln.routines.hold` also
+forces Idle and keeps the NPC awake, unlike EMF's wait-through-sleep/talk semantics. A follow-up proposal is a native
+villager snapshot (npc id, state/decision, home, effective walk area/leash, interaction/player distance, walker target
+and result tick/status) plus owner-scoped replace/drop GoTo commands. The snapshot facts are currently assembled in
+managed `Kiln.Creatures`; raw component/template readers exist, but this lane adds no new typed core service or public
+API. `hold_seconds`, HOLD, cancel and moving remain unavailable together until that contract is approved.
+
 ## v47 (EMF 0.6.19)
 
 Two slots are appended: `find_wall_ex` at byte 1144 and `spawn_facing` at 1152; the table is 1160 bytes. The header is
@@ -356,18 +368,16 @@ is 48 bytes). Those are the v48 layouts; the current copied header is the pinned
 
 | EMF addition | On Kiln | Status | Tested |
 |---|---|---|---|
-| `EmfPathQuery.as_entity`: plan the path as that creature walks (its `PathWalker` room and node rules, `PathFinder` steps, default moves and costs, read from its templates) | `path_find` is not carried: it answers 0 without reading the query, logs the not-available line once per mod and calls no callback. A 52-byte (v47) and a 56-byte (v48) query get the same answer. | not yet (existing slot) | host; probe (not run in a lab yet) |
-| `EmfPathResult.moves`, `jump_up`, `jump_down`, `width`, `height`: what the search planned with | No result is handed to a mod, so neither a 32-byte nor a 48-byte result is written. | not yet (existing slot) | host |
-| Lua 1.41: `emf.path_find`'s option `as = entity` and `result.used` | `emf.path_find` gives `nil`, with or without `as`; `result.used` never arrives. On the v47 table, `as` raised the `lua` mod's error "as needs EMF 0.6.20 or newer". | not yet | not run on Kiln |
+| `EmfPathQuery.as_entity`: plan the path as that creature walks (its `PathWalker` room and node rules, `PathFinder` steps, default moves and costs, read from its templates) | `path_find` carries walking queries, but nonzero `as_entity` is refused with its reason, 0 and no callback: the native request cannot express a creature profile. Both 52-byte and 56-byte query prefixes are copied within `size`. | not yet (existing partial slot) | host: `path_walk_test` (unsupported options, versioned prefixes); no in-game check |
+| `EmfPathResult.moves`, `jump_up`, `jump_down`, `width`, `height`: what the search planned with | Walking results carry all five fields in the 48-byte result: moves WALK, query jump limits, clearance rounded up to half metres. Doors NULL. | full for the carried walking subset (existing partial slot) | host: `path_walk_test` |
+| Lua 1.41: `emf.path_find`'s option `as = entity` and `result.used` | `emf.path_find` without `as` can deliver a walking result and `result.used`; with `as` it gives `nil` and no callback. On the v47 table, `as` raised the `lua` mod's error "as needs EMF 0.6.20 or newer". | partial (as C) | Lua not executed; C host tests |
 | EMF's console command `path ... as <entity>` | EMF's own console, not part of the API; kiln-emf has no `path` command. | not part of the API | none |
 
-Why `path_find` stays unavailable: Kiln's own path queue (`kiln.queries` `path_submit`,
-[queries.md](services/queries.md#native-table)) finds walking routes only, with free space and an iteration limit,
-and is not wired to kiln-emf: it has no jump or door moves, and no creature profile. Planning as a creature needs that
-creature's walking profile (its `PathWalker`, `PathFinder` and behaviour templates) as a fact Kiln owns, from Kiln's
-own qualified reverse engineering, so a mod never sees game layouts; EMF's notes (`docs/engine_parts/re_path_queries.md` in matenm/emf-enshrouded)
-say which game behaviour matters, not where Kiln reads it. Carrying it takes three parts: the other move kinds in
-`kiln.queries`, a creature profile read inside Kiln core, and kiln-emf's query and result translation.
+The remaining path gap is in `kiln.queries`' native table, not the EMF ABI: its request has clearance, an anchor,
+iterations and closest fallback, but no move mask, jump limits, node rules/costs, creature profile or door entities.
+Those options are refused, not silently planned as an ordinary walker. Proposal (not implemented here): extend the
+native request with move/jump and creature/state inputs, and native results with used planning facts and per-point
+doors; core owns profile reads. That requires public service approval and is outside this lane's permitted changes.
 
 ## v49 (EMF 0.6.22)
 
@@ -378,10 +388,10 @@ See the [source/header and loader audit](../re/emf-compat.md#pinned-emf-0622-v49
 
 | Addition | On Kiln | Evidence/limit |
 |---|---|---|
-| `uint32_t EmfPathQuery.as_state` at 56, `sizeof` 60, calm 0 / Guard 1 | All path queries remain refused: 0, unsupported log, no callback or result. Unknown states are not masked to calm. | Production adapter host tests: exact 52/56/60-byte allocations, calm/Guard/unknown, with/without `as_entity`. |
+| `uint32_t EmfPathQuery.as_state` at 56, `sizeof` 60, calm 0 / Guard 1 | Calm with no `as_entity` uses the ordinary walking query; creature calm/Guard planning is refused (0, reason, no callback). Unknown states and Guard without an entity are refused, never masked to calm. | Production adapter host tests: exact 52/56/60-byte allocations, calm/Guard/unknown, with/without `as_entity`. |
 | `EMF_MOVE_CLEAR = 0x10` (existing `uint32_t flags`; move order still 136 bytes) | Since 0.2.0-dev.31.13 `enemy_move` is carried (v40 table above); CLEAR is carried through `kiln.build.find_wall`, flags 0: arrival requires a successful NOT_FOUND with refusal NONE on the line 1 m above both endpoints. A wall, unloaded line or service failure keeps the move running until clear, stuck or timeout. Without a wall-query member: 0 and `why` "EMF_MOVE_CLEAR: EMF cannot look for walls on this game build", before points, lease or waypoint. Unknown flags are refused too and never become a move. | Production adapter host tests (`tests/orders_test.cpp`): 128/136-byte orders, CLEAR arrival blocked/clear/unreadable, CLEAR stuck, HOLD/PEACEFUL/unknown flags, an unreadable point pointer (`v49 clear arrival` cases). |
 | Lua 1.42 `sequence = "chest"`, `EMF_SEQUENCE_CHEST = 0x3E49C160` | Existing C offer model preserves this sequence in runtime component bytes. No inventory is created by an offer. | Model test only; upstream Lua DLL and storage screen not run. |
-| Lua 1.43 `state = "calm"/"guard"`, `clear = true` | Source-pinned parsing; path states remain unavailable (`nil`); `clear = true` uses the carried C wall-clear arrival check. | Source audit plus C refusal tests, not Lua execution. |
+| Lua 1.43 `state = "calm"/"guard"`, `clear = true` | Source-pinned parsing; creature path states remain unavailable (`nil`); `clear = true` uses the carried C wall-clear arrival check. | Source audit plus C refusal tests, not Lua execution. |
 | `keys`, key-setting `shared`, EML content-owner detection | Upstream tooling, no new C API slots. No keys-list UI is supplied here; `shared` is ignored. Upstream EMF defers EML to Kiln when `kiln/kiln.json` exists. | Source audit; no loader/UI/content code changed in this task. |
 
 The table's availability helpers still report version/slot presence, not successful path or movement support.
@@ -440,7 +450,7 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.player_view` | v35 `player_view` | since 0.2.0-dev.31.13: partial (as C; `world_size` 10240) |
 | `emf.fog_at`, `emf.map_markers`, `emf.canvas`, `emf.canvas_draw` | v35 | not yet |
 | `emf.remove_building` | v36 | not yet |
-| `emf.path_find`, `emf.path_cancel` | v37 | not yet |
+| `emf.path_find`, `emf.path_cancel` | v37 | partial / full: walking queries and cancellation carried; `as`, jumps, doors and swim refused; `result.used` present (as C; Lua DLL not executed) |
 | `emf.door`, `emf.door_open`, `emf.door_close`, `emf.door_lock` | v38 | not yet |
 | `emf.enemy_order`, `emf.enemy_order_cancel`, `emf.enemy_target`, `emf.enemy_move`, `emf.enemy_move_cancel`, `emf.enemy_moving` | v39, v40 | as C (since 0.2.0-dev.31.13): cancels and `enemy_moving` full; `enemy_order` partial (no `damage`), `enemy_target` partial (server world only), `enemy_move` partial (the peaceful options are refused with their reason; `clear` uses building-only wall checks) |
 | `world:permissions` (1.36) | v43 `player_permissions` | since 0.2.0-dev.32.17: carried, partial as C (last server Pre snapshot); `admin` is the game's admin bit when known; unknown rights return nil |
@@ -449,7 +459,7 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.spawn(..., components, {yaw = degrees})` (1.40) | v47 `spawn_facing` through `kiln.spawn` | full |
 | `emf.find_wall(..., {terrain = true})`, `emf.break_blocks` terrain option (1.40) | v47 block additions above | query full; breaking partial (as C) |
 | marker `bar` (1.40) | v47 marker addition above | partial (as C, since 0.2.0-dev.31.13) |
-| `emf.path_find(world, from, to, {as = entity}, fn)`, `result.used` (1.41) | v48 `EmfPathQuery.as_entity`, `EmfPathResult`'s used values | not yet (`nil`, as every `emf.path_find`) |
+| `emf.path_find(world, from, to, {as = entity}, fn)`, `result.used` (1.41) | v48 `EmfPathQuery.as_entity`, `EmfPathResult`'s used values | partial: `as` still gives `nil`; without `as`, walking results include `used` (C host tests, Lua not executed) |
 
 ## Lifetime and host checks
 
@@ -477,6 +487,11 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
 - EMF's own console UI, debug bridge, save backups and profile manager are EMF's tooling, not API.
 
 ## Changelog
+
+- **Next release after 0.2.0-dev.32.21 (emf-move):** walking `path_find` and `path_cancel` carried on the native
+  `kiln.queries` pull queue; native limitations and unsupported creature/non-walking planning above. v49
+  `enemy_move` CLEAR uses `kiln.build`'s building-only wall check. Host ASan/UBSan only; no game/Lua run.
+  Counts: 94 full, 31 partial, 19 not yet (was 93 / 30 / 21).
 
 - **0.2.0-dev.32.17:** v43 `player_permissions` / Lua `world:permissions` carried on `kiln.players`, with the
   one-Pre-snapshot timing difference documented above; `EMF_PERM_KICK_BAN` follows the game's admin bit, as in EMF.

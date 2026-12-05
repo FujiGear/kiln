@@ -600,6 +600,7 @@ void dispatch_after_step(EmfWorld* w, uint8_t kind) {
     if (!w) return;
     terrain_after_step(w, kind); // break results queued by this step, before mod on_tick callbacks
     orders_after_step(w, kind);  // v39/v40: orders and moves walked on, move callbacks, before on_tick
+    paths_after_step(w, kind);   // v37: native path results on the server world's Post
     events_after_step(w, kind);
     players_after_step(w, kind);     // v28: after the relays handed the step's deaths and hits
     components_after_step(w, kind);  // v23/v25: answers of change_component, offer upkeep
@@ -633,6 +634,7 @@ const EmfApi* api_table() {
         fill_players(&g_table);     // v28 on_player (api_players.cpp)
         fill_text(&g_table);        // v29 item_name, game_language (api_text.cpp)
         fill_orders(&g_table);      // v39 enemy orders, v40 move orders (api_orders.cpp)
+        fill_paths(&g_table);       // v37 walking paths (api_paths.cpp, kiln.queries)
         fill_markers(&g_table);     // v33 markers, v47 bars (api_markers.cpp, kiln.markers)
         fill_buffs(&g_table);       // v32 buffs (api_buffs.cpp)
         fill_view(&g_table);        // v35 player_view (api_view.cpp)

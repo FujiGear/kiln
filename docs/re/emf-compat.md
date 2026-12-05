@@ -60,8 +60,8 @@ is at 1000, `enemy_move` at 1064 and the last slot, `spawn_facing`, at 1152. No 
 
 | Type/member | Exact type, x64 size/alignment and offsets | Contract and adapter behavior |
 |---|---|---|
-| `EmfPathQuery` | alignment 4; v37/v47 size 52, v48 size 56, v49 size 60; `moves` is `uint16_t` at 32; `max_nodes` is `uint32_t` at 48; `as_entity` is `uint32_t` at 52; appended `as_state` is `uint32_t` at 56 | `EMF_PATH_AS_CALM = 0`, `EMF_PATH_AS_GUARD = 1`. Guard needs an enemy `as_entity`, its extended move bits and roaming costs, in a server-world callback. Unknown states are refused upstream. Kiln refuses **all** queries before reading them, including old/short queries and unknown states: 0, unsupported log, no callback/result, no state change. |
-| `EmfPathResult` | unchanged from v48: size 48, alignment 8; `const uint32_t* doors` at 24, `uint16_t moves` at 32, `uint8_t jump_up/jump_down` at 34/35, `float width/height` at 36/40; field end 44, padded size 48 | Neither old 32-byte nor current 48-byte results are delivered by this adapter. |
+| `EmfPathQuery` | alignment 4; v37/v47 size 52, v48 size 56, v49 size 60; `moves` is `uint16_t` at 32; `max_nodes` is `uint32_t` at 48; `as_entity` is `uint32_t` at 52; appended `as_state` is `uint32_t` at 56 | `EMF_PATH_AS_CALM = 0`, `EMF_PATH_AS_GUARD = 1`. Guard needs an enemy `as_entity`, its extended move bits and roaming costs, in a server-world callback. Unknown states are refused upstream. Kiln now copies old/new query prefixes within `size` and carries ordinary walking searches; nonzero `as_entity` is refused because the native request has no profile/state inputs. Unknown states and Guard without an entity are refused without a fallback. |
+| `EmfPathResult` | unchanged from v48: size 48, alignment 8; `const uint32_t* doors` at 24, `uint16_t moves` at 32, `uint8_t jump_up/jump_down` at 34/35, `float width/height` at 36/40; field end 44, padded size 48 | The adapter delivers 48-byte walking results with used fields; doors NULL. The result is callback-owned, so older mods read only their known prefix. |
 | `EmfMoveOrder` | unchanged size 136, alignment 8; `uint32_t flags` at 8; `const EmfPathPoint* points` at 16; `char why[96]` at 32; `float stuck_seconds` at 128 and `float hold_seconds` at 132; v40 minimum prefix 128 | New `EMF_MOVE_CLEAR = 0x10`, enemy moves only: an arrival point requires a building-block-clear line 1 m above both feet positions; not terrain line-of-sight. Upstream refuses unknown flags and CLEAR if wall checks are unavailable. Since 0.2.0-dev.31.13 Kiln carries `enemy_move` (api_orders.cpp) and now carries CLEAR through `kiln.build.find_wall` (building-only, feet + 1 m; unreadable is not clear); a missing wall-query service is refused before points; unknown flags do not become a supported move. Undersized requests are refused untouched. |
 | `EmfOffer` | unchanged size 24, alignment 8; `uint32_t sequence` at 16; `uint8_t range_m` at 20 | New named constant `EMF_SEQUENCE_CHEST = 0x3E49C160` uses the entity's own `InventorySetup`; an offer does not create inventory. Existing offer translation preserves the hash in `InteractionOfferRuntime` bytes at 8. Host tests prove byte forwarding, not a storage-screen or inventory gameplay check. |
 
@@ -76,8 +76,8 @@ is at 1000, `enemy_move` at 1064 and the last slot, `spawn_facing`, at 1152. No 
 - Lua 1.42 (`src/lua_host/bindings.cpp`) accepts only named offer sequences `touch`, `button`, `chest`; arbitrary
   sequence options remain errors in the Lua host. The C API already forwards sequence hashes and is not narrowed.
 - Lua 1.43 `path_bindings.cpp` accepts only `state = "calm"` or `"guard"`, requires `as`, and errors below version
-  49 if `state` is explicitly supplied. A valid query on Kiln still returns `nil` without a callback. Its
-  `move_bindings.cpp` accepts boolean `clear` and ORs CLEAR into the existing flags; a valid move on Kiln still
+  49 if `state` is explicitly supplied. A creature-profile query on Kiln still returns `nil` without a callback; ordinary walking queries can answer. Its
+  `move_bindings.cpp` accepts boolean `clear` and ORs CLEAR into the existing flags; a valid move on Kiln now
   uses the carried building-only wall-clear arrival check. These Lua outcomes are traced from source, not executed here.
 - `keys` and key-setting `"shared": true` are upstream console/app conflict diagnostics (`src/core/key_list.*`,
   `manifest.*`), with a numpad scan-code fix; `sdk/include/emf/keys.hpp` is unchanged from v48. There is no new
@@ -98,10 +98,12 @@ is at 1000, `enemy_move` at 1064 and the last slot, `spawn_facing`, at 1152. No 
 
 `tests/abi_test.cpp` freezes types/offsets and the whole slot map; `tests/v26_model_test.cpp` covers v48/v49 table
 sizes, minimum-version normalization and unknown later versions, plus chest-sequence bytes. `tests/path_test.cpp`
-runs the production refusal adapter against fakes with exact 52/56/60-byte queries, calm/Guard/unknown states, null
-inputs and callback sentinels (ASan/UBSan on the host); since 0.2.0-dev.31.13 the 128/136-byte move orders and
+checks absent-service refusals with exact 52/56/60-byte queries, calm/Guard/unknown states, null
+inputs and callback sentinels (ASan/UBSan on the host). `tests/path_walk_test.cpp` now checks the production
+`api_paths.cpp` against a fake native queue: prefix reads, used fields, statuses, cancellation, cross-thread calls
+and teardown; since 0.2.0-dev.31.13 the 128/136-byte move orders and
 CLEAR/mixed/unknown flags are `tests/orders_test.cpp` (the carried `enemy_move`).
-Those tests must pass without paths, movement, new game hooks, or any game services. The live probes' current-header
+These host tests use fake services only, without a game or new game hooks. The live probes' current-header
 version pins are updated, but no probe/game/server was launched. Full player-facing feature parity, Lua DLL startup,
 release payload equivalence, keys UI, and in-game chest behavior remain unverified. The separate #142 Kiln-native
 path/orders work must be trial-merged and built/tested by the coordinator; this change does not activate it.

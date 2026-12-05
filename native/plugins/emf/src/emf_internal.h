@@ -23,6 +23,7 @@
 //                 documented failure (chat_tell_ex / chat_broadcast_ex are in api_game.cpp)
 //   api_orders.cpp v39 enemy orders and v40 move orders on kiln.creature_control leases, kiln.creatures and
 //                 kiln.spawn (the logic without the game: orders_model.*)
+//   api_paths.cpp v37 walking paths and v48 used results on kiln.queries (creature profiles remain refused)
 //   api_markers.cpp v33 markers and v47 marker bars through kiln.markers (since 0.2.0-dev.31.13)
 //   api_hits.cpp  v31 on_hit: the server world's HitEvents through kiln-emf's event relay (hits_model.* without the game)
 //   api_buffs.cpp v32 buffs: kiln.playerstate reads, the BuffRegistry's types, kiln.abilities programs that run the
@@ -299,6 +300,12 @@ std::string terrain_status_json();
 void fill_v40(EmfApi* t);  // api_v40.cpp (v28-v48, without the two chat functions of api_game.cpp)
 // v39 enemy orders and v40 move orders (api_orders.cpp, orders_model.*; since 0.2.0-dev.31.13): after fill_v40
 void fill_orders(EmfApi* t);
+// v37 walking paths through kiln.queries; no creature profile or non-walking request is downgraded.
+void fill_paths(EmfApi* t);
+void paths_after_step(EmfWorld* w, uint8_t kind);
+void paths_world_stopping();
+void paths_world_started();
+void paths_shutdown();
 void orders_after_step(EmfWorld* w, uint8_t kind);  // the server world's: orders and moves walked on, callbacks
 void orders_world_stopping();                       // every move ends cancelled (world NULL), every order ends
 void orders_world_started();
