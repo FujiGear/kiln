@@ -121,7 +121,7 @@ pub fn refusal(status: u16, body: &[u8]) -> Error {
         (403, "refused") => Error::new(ErrorCode::Refused, "Kiln support isn't answering right now.").with_detail(json!({ "kind": Kind::Relay.as_str(), "refused": true })),
         // A security layer can answer with a 403 HTML page before the relay. Do not call that an outage;
         // All JSON refusals keep their handling, including unknown or missing reasons and the blocked-account answer.
-        (403, "") if !is_json => err(ErrorCode::Refused, Kind::Blocked, "The request was blocked before reaching Kiln support. Please try again later, or sign in with Discord and send the report that way."),
+        (403, "") if !is_json => err(ErrorCode::Refused, Kind::Blocked, "The request was blocked before reaching Kiln support. Please try again later."),
         (429, "slow_down") => Error::new(ErrorCode::Busy, "Asked too soon.").with_detail(json!({ "kind": Kind::Relay.as_str(), "slow": true })),
         (404, _) => err(ErrorCode::NotFound, Kind::NotFound, "Kiln support doesn't know this any more."),
         (410, _) => err(ErrorCode::Timeout, Kind::Expired, "This has expired."),
@@ -727,7 +727,8 @@ mod tests {
             assert_eq!(kind_of(&e), Some("blocked"));
             assert_eq!(e.code, ErrorCode::Refused);
             assert!(e.message.contains("blocked before reaching Kiln support"));
-            assert!(e.message.contains("try again later") && e.message.contains("Discord"));
+            assert!(e.message.contains("try again later"));
+            assert!(!e.message.contains("sign in"));
             assert_eq!(kind_of(&refusal(502, body)), Some("relay"), "a gateway error stays an outage");
         }
         // JSON refusals keep the relay's reasons, including its deliberately vague blocked-account answer.
@@ -757,6 +758,20 @@ mod tests {
         assert_eq!(seen.len(), 1, "no automatic retry");
         assert_eq!((seen[0].method.as_str(), seen[0].path()), ("POST", "/reports/anonymous"));
         assert!(seen[0].header("authorization").is_none());
+    }
+
+    #[test]
+    fn a_signed_in_report_blocked_before_the_relay_does_not_ask_for_signin() {
+        let fake = FakeRelay::start(|_| super::super::testing::Answer { status: 403, body: "<html>Forbidden</html>".into() });
+        let t = fake.transport();
+        let e = Relay::new(base(), &t, "1").with_session(KEY).report(json!({ "title": "Mods don't load" }), Attachment::ReportJson(b"{}")).unwrap_err();
+        assert_eq!(kind_of(&e), Some("blocked"));
+        assert_eq!(e.code, ErrorCode::Refused);
+        assert!(!e.message.contains("sign in"), "{}", e.message);
+        let seen = fake.seen();
+        assert_eq!(seen.len(), 1, "no automatic retry");
+        assert_eq!((seen[0].method.as_str(), seen[0].path()), ("POST", "/reports"));
+        assert_eq!(seen[0].header("authorization"), Some(format!("Bearer {KEY}").as_str()));
     }
 
     #[test]

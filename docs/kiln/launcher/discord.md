@@ -223,7 +223,7 @@ Bearer <session key>`. JSON bodies are `Content-Type: application/json`.
 |---|---|---|
 | no answer (DNS, refused, reset, timeout before connecting) | `offline` | "You're offline"; the draft is kept |
 | 503 `unavailable`, 5xx, 422 `bad-zip`, 409, 403 `refused`, a body that is not JSON (except 403), a redirect, an answer over its bound | `relay` | "Kiln support can't be reached"; Retry. A blocked account gets this answer too, on purpose (PLAN 7.3) |
-| 403 with a non-JSON body (such as a web security HTML page); JSON 403s keep their existing reason handling | `blocked` | "The request was blocked" before reaching Kiln support; the draft is kept; try again later or sign in with Discord and send that way |
+| 403 with a non-JSON body (such as a web security HTML page); JSON 403s keep their existing reason handling | `blocked` | "The request was blocked" before reaching Kiln support; the draft is kept; try again later. Signed-out players can also sign in with Discord and send that way |
 | 502 `discord-refused` (`discordStatus`, `discordCode`, `discordMessage`) | `discord` (`limited: false`, `status`, `code`, `reason`: Discord's reason when it is one printable line of at most 160 characters) | "Discord didn't accept the report" with Discord's reason: on Kiln's side, not the player's connection; the draft is kept; Retry, Save report. Not an outage: the page's "isn't answering" line is not shown |
 | 503 `discord-rate-limited` (`retryAfter`) | `discord` (`limited: true`, `waitMin`) | "Discord asks Kiln support to wait" and when to try again; the draft is kept; Retry, Save report |
 | 401 `signed-out` | `signin` | forgets the session key (signed out) |

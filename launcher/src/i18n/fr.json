@@ -5360,6 +5360,7 @@
         "relay": "frostdev.io ne répond pas. Votre brouillon est gardé. Réessayez dans quelques minutes.",
         "blockedTitle": "La demande a été bloquée",
         "blocked": "La demande a été bloquée avant de parvenir à l'assistance Kiln. Votre brouillon est gardé. Réessayez plus tard, ou connectez-vous avec Discord et envoyez le rapport de cette façon.",
+        "blockedSignedIn": "La demande a été bloquée avant de parvenir à l'assistance Kiln. Votre brouillon est gardé. Réessayez plus tard.",
         "notMemberTitle": "Vous n'êtes pas encore sur le Discord de Kiln",
         "notMember": "L'assistance Kiln ne publie en votre nom que pour les membres du Discord de Kiln. Rejoignez-le et appuyez sur « J'ai rejoint », ou envoyez ce rapport sans Discord.",
         "joined": "J'ai rejoint",

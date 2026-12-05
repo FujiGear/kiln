@@ -5360,6 +5360,7 @@
         "relay": "frostdev.io antwortet nicht. Dein Entwurf bleibt erhalten. Versuch es in ein paar Minuten noch einmal.",
         "blockedTitle": "Die Anfrage wurde blockiert",
         "blocked": "Die Anfrage wurde blockiert, bevor sie den Kiln-Support erreichte. Dein Entwurf bleibt erhalten. Versuch es später noch einmal oder melde dich mit Discord an und sende den Bericht darüber.",
+        "blockedSignedIn": "Die Anfrage wurde blockiert, bevor sie den Kiln-Support erreichte. Dein Entwurf bleibt erhalten. Versuch es später noch einmal.",
         "notMemberTitle": "Du bist noch nicht im Kiln-Discord",
         "notMember": "Der Kiln-Support postet nur für Mitglieder des Kiln-Discords in deinem Namen. Tritt bei und drück „Ich bin beigetreten“, oder sende diesen Bericht ohne Discord.",
         "joined": "Bin beigetreten",
