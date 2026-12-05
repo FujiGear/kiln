@@ -124,7 +124,7 @@ export function SchemaForm({ schema, values, onChange, onReset, errors = [], pen
         <div key={g.section?.path ?? "_"} className="k-sform-section">
           {g.section && (
             <div className="k-sform-section-head">
-              <span className="k-sform-section-title">{label(g.section.path)}</span>
+              <span className="k-sform-section-title">{g.section.path.split(".").map(label).join(" · ")}</span>
               {g.section.synced && <span className="k-word-sm k-tone-info" title={t("ui.schemaForm.syncedTitle")}>{t("ui.schemaForm.synced")}</span>}
               {g.section.comment && <span className="k-hint">{g.section.comment}</span>}
             </div>
