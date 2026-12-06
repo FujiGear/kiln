@@ -4,7 +4,7 @@
 import { t } from "../i18n";
 
 /** The file dialog's extensions, without the dot. */
-export const MOD_FILE_EXTENSIONS = ["zip", "7z", "rar", "dll"];
+export const MOD_FILE_EXTENSIONS = ["zip", "7z", "rar", "dll", "kiln"];
 
 /** "zip" → "[zZ][iI][pP]": the extension in any letter case, as a glob. */
 export const anyCase = (ext: string) => [...ext].map((c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toLowerCase()}${c.toUpperCase()}]`)).join("");
@@ -16,13 +16,22 @@ export const anyCase = (ext: string) => [...ext].map((c) => (c.toLowerCase() ===
  *  backends hand the glob to the same GtkFileFilter. Its globs take character classes (checked with GTK 3 and 4:
  *  `*.[zZ][iI][pP]` takes NightOwl.Zip, a.zip and b.ZIP), so Linux gets one pattern per extension that matches every
  *  letter case. Windows matches `*.zip` without case and macOS by type: one plain pattern each. */
-export function modFileFilters(windowsOrMac: boolean): { name: string; extensions: string[] }[] {
+export function modFileFilters(windowsOrMac: boolean, extensions = MOD_FILE_EXTENSIONS): { name: string; extensions: string[] }[] {
   // the filter's name is read when the dialog opens (a getter), so it is in the language of that moment
-  return [{ get name() { return t("shell.modFiles.filterName"); }, extensions: windowsOrMac ? MOD_FILE_EXTENSIONS : MOD_FILE_EXTENSIONS.map(anyCase) }];
+  return [{ get name() { return t("shell.modFiles.filterName"); }, extensions: windowsOrMac ? extensions : extensions.map(anyCase) }];
 }
 
 /** The filter for this window's platform. */
-export const MOD_FILE_FILTERS = modFileFilters(typeof navigator !== "undefined" && /Windows|Macintosh|Mac OS X/i.test(navigator.userAgent));
+const plain = typeof navigator !== "undefined" && /Windows|Macintosh|Mac OS X/i.test(navigator.userAgent);
+export const MOD_FILE_FILTERS = modFileFilters(plain);
+export const SERVER_MOD_FILE_FILTERS = modFileFilters(plain, [...MOD_FILE_EXTENSIONS, "kilnpack"]);
 
 /** "zip, 7z, rar, folder or DLL", for a sentence. */
 export const modFileWords = () => t("shell.modFiles.words");
+
+/** Used by both window drops and associated-file opens. Packs require Crucible's preview, never Library import. */
+export function takePackFiles(paths: string[], preview: (path: string) => void): string[] {
+  const pack = paths.find(p => /\.kilnpack$/i.test(p));
+  if (pack) preview(pack);
+  return paths.filter(p => !/\.kilnpack$/i.test(p));
+}

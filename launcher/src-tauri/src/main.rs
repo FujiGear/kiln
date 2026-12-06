@@ -78,7 +78,12 @@ fn main() {
     {
         std::process::exit(0);
     }
-    if nxm.is_none() && link.is_none() && args.iter().any(|a| a == "--selftest") {
+    let file = match kiln_launcher_lib::mod_files::argument(&args) {
+        Ok(file) => file,
+        Err(()) => std::process::exit(1),
+    };
+    if let Some(path) = file && !kiln_launcher_lib::mod_files::entry(path) { std::process::exit(0); }
+    if file.is_none() && nxm.is_none() && link.is_none() && args.iter().any(|a| a == "--selftest") {
         #[cfg(windows)]
         attach_parent_console();
         std::process::exit(kiln_launcher_lib::selftest());

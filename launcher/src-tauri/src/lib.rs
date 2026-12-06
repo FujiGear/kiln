@@ -6,6 +6,7 @@
 //! `--selftest` mode.
 
 pub mod assets;
+pub use commands::mod_files;
 // data-only build packs: the index on frostdev.io read every two hours for the game folders this launcher knows
 pub mod buildpacks;
 pub mod commands;
@@ -161,6 +162,7 @@ pub fn run() {
             commands::profile::activation_notices,
             commands::profile::notices_unseen,
             commands::profile::notices_shown,
+            commands::mod_files::mod_package_files,
             commands::library::library_list,
             commands::library::library_detect,
             commands::library::library_icon,
@@ -470,6 +472,8 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the Kiln Launcher")
         .run(|_, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event { mod_files::opened(urls); }
             // any exit (the page's own close, Deck's Quit, a restart): the close path quits nothing more (webproc.rs)
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 webproc::leaving();

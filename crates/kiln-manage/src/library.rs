@@ -236,7 +236,7 @@ pub struct ImportRecord {
     pub side: Option<Side>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clients: Option<Clients>,
-    /// Plugins: the DLL's file name inside the folder.
+    /// Plugins: the DLL's file name. Packaged Kiln mods: <id>.kiln, inside the Library metadata folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     /// Engine mods: the id the mod's own manifest gives, when `id` (a Kiln id made from it) is not that. The files
@@ -1155,6 +1155,12 @@ fn children(dir: &Path, depth: usize, top_name: Option<&str>) -> Vec<Detected> {
             } else if d.kind != DetectKind::Unknown || !is_junk_folder(&name) {
                 out.push(d);
             }
+        } else if crate::mod_package::is_package(&e) {
+            match detect(&e) {
+                Ok(d) => out.push(d),
+                Err(err) => out.push(Detected { kind: DetectKind::Unknown, path: e.display().to_string(), id: None,
+                    version: None, name: None, reason: err.message, items: vec![], asi_omit: vec![], engine: None }),
+            }
         } else if name.to_lowercase().ends_with(".dll") {
             let mut d = detect_dll(&e);
             if native.as_ref() == Some(&e) {
@@ -1210,6 +1216,11 @@ pub fn detect(path: &Path) -> Result<Detected> {
     let lower = path.to_string_lossy().to_lowercase();
     if lower.ends_with(".dll") {
         return Ok(detect_dll(path));
+    }
+    if crate::mod_package::is_package(path) {
+        let m = crate::mod_package::manifest(path)?;
+        return Ok(Detected { kind: DetectKind::Kiln, path: path.display().to_string(), id: Some(m.id), version: Some(m.version),
+            name: Some(m.name), reason: "a packaged Kiln mod".into(), items: vec![], asi_omit: vec![], engine: None });
     }
     if is_archive(path) {
         let tmp = unpack_to_temp(path, &std::env::temp_dir())?;
@@ -1300,6 +1311,10 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
     use std::io::Read;
     let f = std::fs::File::open(zip).map_err(io(zip, "opening"))?;
     let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
+    if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
+        return Err(Error::invalid("duplicate or overlapping entries in release zip"));
+    }
+    let mut names = std::collections::HashSet::new();
     if a.len() > crate::quick::MAX_IMPORT_ENTRIES {
         return Err(Error::new(ErrorCode::Refused, "Too many files in this zip."));
     }
@@ -1310,7 +1325,10 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
         if e.is_symlink() {
             return Err(Error::new(ErrorCode::Refused, format!("{}: symlink entry {name}", zip.display())));
         }
-        let rel = crate::bundle::safe_rel_path(name.trim_end_matches('/'))?;
+        let rel = crate::bundle::safe_rel_path(name.strip_suffix('/').unwrap_or(&name))?;
+        if !names.insert(crate::modpack::pack::fold_name(rel)) || rel.split('/').any(crate::modpack::pack::windows_device) {
+            return Err(Error::invalid(format!("duplicate or reserved zip path: {rel}")));
+        }
         if Path::new(rel).components().count() > crate::quick::MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Paths in this zip are too deeply nested."));
         }
@@ -1325,7 +1343,7 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
         if let Some(p) = target.parent() {
             std::fs::create_dir_all(p).map_err(io(p, "creating"))?;
         }
-        let mut out = std::fs::File::create(&target).map_err(io(&target, "writing"))?;
+        let mut out = std::fs::File::create_new(&target).map_err(io(&target, "writing"))?;
         let allowance = crate::quick::MAX_IMPORT_FILE.min(crate::quick::MAX_IMPORT_BYTES - total);
         let n = std::io::copy(&mut (&mut e).take(allowance + 1), &mut out).map_err(io(&target, "writing"))?;
         if n > allowance || n != e.size() {
@@ -1458,7 +1476,8 @@ pub fn commit_folder(dirs: &DataDirs, prepared: &Path, rec: ImportRecord, report
 /// [`commit_folder`] with the process lookup given (`find(game folder, exe name)`), for tests.
 pub(crate) fn commit_folder_with(dirs: &DataDirs, prepared: &Path, rec: ImportRecord, report: &mut ImportReport,
                                  find: &mut dyn FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>) -> Result<()> {
-    crate::quick::validate_import_path(prepared)?;
+    let package = crate::mod_package::payload(&rec).map(|name| prepared.join(name));
+    crate::quick::validate_tree(prepared, package.as_deref())?;
     let r = LibraryRef { kind: rec.kind, id: rec.id.clone(), version: rec.version.clone(), hash: rec.hash.clone() };
     let folder = checked_entry(dirs, &r)?;
     if rec.format != 1 || recorded_hash(prepared, &rec)? != rec.hash {
@@ -2232,6 +2251,9 @@ fn import_native_folder(dirs: &DataDirs, d: &Detected, src: &Path, dlls: Vec<Str
 fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, report: &mut ImportReport) -> Result<()> {
     let staging_parent = dirs.library();
     std::fs::create_dir_all(&staging_parent).map_err(io(&staging_parent, "creating"))?;
+    if d.kind == DetectKind::Kiln && src.is_file() && crate::mod_package::is_package(src) {
+        return crate::mod_package::import(dirs, src, from, report);
+    }
     let now = crate::util::now_rfc3339();
     let skip = |report: &mut ImportReport, why: String| report.skipped.push(Skipped { path: d.path.clone(), reason: why });
     match d.kind {

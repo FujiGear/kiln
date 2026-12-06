@@ -393,7 +393,7 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
         let stem = Path::new(file_name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| shown.clone());
         Detected { kind: DetectKind::Eml, path: path.clone(), id: None, version: None, name: Some(stem),
             reason: "a .zip in EML's folder".into(), items: vec![], asi_omit: vec![], engine: Some(Engine::Eml) }
-    } else if too_large(abs) {
+    } else if !crate::mod_package::is_package(abs) && too_large(abs) {
         return found(shown, path, FoundState::CannotRun, format!("A DLL here is larger than {} MiB, too large to inspect.", MAX_DLL >> 20));
     } else {
         match crate::library::detect(abs) {
@@ -443,6 +443,21 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
         return m;
     }
     if let Some(pm) = profile_entry(cx.dirs, cx.profile, kind, d.id.as_deref(), abs) {
+        if kind == ModKind::Kiln && root.kinds.contains(&kind) && cx.profile.dropins_file().names(kind) {
+            let r = LibraryRef { kind, id: pm.id.clone(), version: pm.version.clone(), hash: pm.hash.clone() };
+            if let Ok(rec) = crate::library::record(cx.dirs, &r) {
+                let package = crate::mod_package::payload(&rec).is_some();
+                if package && abs.is_dir() {
+                    let mut m = found_loads(cx, kind, m);
+                    m.reason = "package-folder-conflict".into();
+                    m.profile_mod = Some(pm.id.clone());
+                    return m;
+                } else if !package && abs.is_file() && crate::mod_package::is_package(abs) {
+                    m.reason = "package-folder-conflict".into();
+                    return m;
+                }
+            }
+        }
         m.state = FoundState::InProfile;
         m.reason = if pm.enabled {
             "This profile has this mod too. The profile's copy loads.".into()
@@ -691,7 +706,8 @@ pub fn scan(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> FoundR
                 }
             } else if t.is_file() {
                 let dll = lower.ends_with(".dll");
-                if !((dll && root.files.dll) || (is_zip && root.files.zip)) {
+                if !((dll && root.files.dll) || (is_zip && root.files.zip)
+                    || (root.kinds.contains(&ModKind::Kiln) && crate::mod_package::is_package(&abs))) {
                     continue;
                 }
                 if root.kinds.contains(&ModKind::Plugin)
@@ -706,6 +722,7 @@ pub fn scan(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> FoundR
             rep.mods.push(entry(&cx, &root, &abs, &name, is_zip));
         }
     }
+    if profile.dropins_file().names(ModKind::Kiln) { crate::mod_package::mark_folder_conflicts(game, &mut rep.mods); }
     rep
 }
 

@@ -90,6 +90,29 @@ int main(int argc, char** argv) try {
         assert(g_state.mods[KILN_PROFILE_KIND_KILN].empty() && g_state.missing.size() == 1);
     }
 
+    // Only managed .kiln files are profile sources. Keep both conflicting entries for the host to report, in
+    // the order the profile declares (never confuse a Crucible .kilnpack with a mod).
+    {
+        const auto file = resolve("profiles/test/kiln/same.KILN"); // native parser uses Windows separators
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream(file) << "package bytes";
+        std::ofstream(kiln::g_test_root / "mod.kilnpack") << "modpack bytes";
+        std::filesystem::create_directories(kiln::g_test_root / "dev");
+        auto p = profile();
+        p["mods"]["kiln"] = {{{"id", "same"}, {"path", "profiles/test/kiln/same.KILN"}}, {{"id", "same"}, {"path", "dev"}},
+                               {{"id", "pack"}, {"path", "mod.kilnpack"}}};
+        g_state = State{}; parse(p.dump());
+        assert(g_state.mods[KILN_PROFILE_KIND_KILN].size() == 2);
+        assert(std::filesystem::path(g_state.mods[KILN_PROFILE_KIND_KILN][0].path) == file);
+        assert(std::filesystem::path(g_state.mods[KILN_PROFILE_KIND_KILN][1].path).filename() == "dev");
+        assert(g_state.missing.size() == 1 && g_state.missing[0].id == "pack");
+        for (const char* kind : {"native", "emf"}) {
+            p = profile();
+            p["mods"][kind] = {{{"id", "not-managed"}, {"path", "profiles/test/kiln/same.KILN"}}};
+            g_state = State{}; parse(p.dump());
+            assert(g_state.missing.size() == 1);
+        }
+    }
     for (const char* kind : kEngineKinds) {
         auto p = profile();
         p["mods"][kind] = {{{"id", "safe"}, {"path", "mods/safe"}, {"version", "../escape"}}};

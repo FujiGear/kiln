@@ -228,7 +228,8 @@ void parse(const std::string& text) {
         for (auto& e : mods[k]) {
             const fs::path p = resolve(e.path);
             e.path = u8(p);
-            // a Shroudtopia entry may name the mod DLL itself
+            // Managed packages are .kiln only, never Crucible's .kilnpack or native plugins. A Shroudtopia entry
+            // may still name its mod DLL itself. Archive integrity and same-id conflict reporting belong to the host.
             const bool present = k == KILN_PROFILE_KIND_PLUGIN ? fs::is_regular_file(p, ec)
                                  : fs::is_directory(p, ec) || (((k == KILN_PROFILE_KIND_KILN && kiln::mod_files::package_path(p)) ||
                                         std::string_view(kind_name(k)) == "shroudtopia") && fs::is_regular_file(p, ec));

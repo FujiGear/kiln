@@ -428,6 +428,12 @@ fn plan_one(server: &Path, copies: &control::EngineCopies, r: &LibraryRef, rec: 
     if control::loader_folder(server, &target) {
         return refuse(item, format!("{} is the Enshwick loader's own folder.", rel(server, &target)));
     }
+    let package = crate::mod_package::payload(rec);
+    if let Some(name) = package {
+        let (dst, enabled) = control::package_target(server, name)?;
+        target = dst;
+        item.stays_off = !enabled;
+    }
     let engine = r.kind.is_engine();
     if engine {
         // a switched-off engine mod stays off: its new version goes where the off copy is
@@ -443,16 +449,18 @@ fn plan_one(server: &Path, copies: &control::EngineCopies, r: &LibraryRef, rec: 
     }
     item.to = Some(rel(server, &target));
     if target.exists() {
-        match control::read_marker(&target) {
+        let marked = if package.is_some() { control::package_owner(copies, &target).cloned() }
+            else { control::read_marker(&target).map(|m| m.library) };
+        match marked {
             None => return refuse(item, format!("A folder put there by hand has this name ({}): remove or rename it first.", rel(server, &target))),
-            Some(m) if m.library.kind != r.kind || m.library.id != r.id =>
+            Some(m) if m.kind != r.kind || m.id != r.id =>
                 return refuse(item, format!("Another mod has the folder {}.", rel(server, &target))),
             Some(_) if engine && !control::owned_engine(server, &target, r.kind, copies)? =>
                 return refuse(item, format!("{} has changes made on the server: it is left as it is.", rel(server, &target))),
-            Some(m) if m.library == *r => item.action = AddAction::Same,
+            Some(m) if m == *r => item.action = AddAction::Same,
             Some(m) => {
                 item.action = AddAction::Update;
-                item.replaces = Some(m.library.version);
+                item.replaces = Some(m.version);
             }
         }
         if !engine && target.join(control::DISABLED).exists() {

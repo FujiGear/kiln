@@ -31,9 +31,10 @@
       KilnUpdatesNexusModId, KilnUpdatesNexusFileChainId  the same for one file of a Nexus Mods page
       KilnUpdatesProvider    github | nexus (default: from which of the two is set)
       KilnServer         a server folder (with enshrouded_server.exe) for KilnDeploy, or KilnModsDir (its kiln/mods)
+      KilnDeployPackage  true: deploy <id>.kiln instead of a folder (default false); leaves existing dev folders alone
       KilnReload         true: KilnDeploy also asks the running server to hot-reload the mod (kiln/control); refused (KILN012)
                          while kiln/state/debug/session.json says a debugger is attached (kiln debug writes it)
-      KilnPackageOutputPath  where KilnPack writes <id>-<version>.zip (default: next to the output folder; a relative path is
+      KilnPackageOutputPath  where KilnPack writes <id>-<version>.kiln and its Nexus release .zip (default: next to the output folder; a relative path is
                          relative to the project folder, wherever the build runs from)
       KilnModFolders     ;-list of data folders copied into the mod folder (default content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries)
       KilnIncludeModFolders  false: copy none of them automatically
@@ -248,35 +249,50 @@
   </Target>
 
   <!-- dotnet build -t:KilnDeploy -p:KilnServer=<server folder> [-p:KilnReload=true] -->
-  <Target Name="KilnDeploy" DependsOnTargets="_KilnReloadDebugGuard;Build;_KilnModFiles">
+  <Target Name="KilnDeploy" DependsOnTargets="_KilnReloadDebugGuard;Build;_KilnModFiles;_KilnDeployPackageBuild">
     <PropertyGroup>
       <_KilnModsDir Condition="'$(KilnModsDir)' != ''">$(KilnModsDir)</_KilnModsDir>
       <_KilnModsDir Condition="'$(KilnModsDir)' == '' and '$(KilnServer)' != ''">$(KilnServer)/kiln/mods</_KilnModsDir>
       <_KilnControl Condition="'$(KilnServer)' != ''">$(KilnServer)/kiln/control</_KilnControl>
       <_KilnControl Condition="'$(KilnServer)' == '' and '$(_KilnModsDir)' != ''">$(_KilnModsDir)/../control</_KilnControl>
+      <_KilnDeployTemp Condition="'$(KilnDeployPackage)' == 'true'">$(_KilnModsDir)/.$([System.Guid]::NewGuid()).tmp</_KilnDeployTemp>
       <_KilnDeployDir>$(_KilnModsDir)/$(KilnResolvedModId)</_KilnDeployDir>
     </PropertyGroup>
     <Error Condition="'$(_KilnModsDir)' == ''" Code="KILN010"
            Text="KilnDeploy needs -p:KilnServer=&lt;server folder with enshrouded_server.exe&gt; or -p:KilnModsDir=&lt;its kiln/mods folder&gt;" />
     <Error Condition="'$(KilnServer)' != '' and !Exists('$(KilnServer)/kiln')" Code="KILN011"
            Text="$(KilnServer) has no kiln folder: deploy Kiln to that server first (tools/deploy-server.sh)" />
-    <ItemGroup>
+    <ItemGroup Condition="'$(KilnDeployPackage)' != 'true'">
       <_KilnStale Include="$(_KilnDeployDir)/*.dll;$(_KilnDeployDir)/*.pdb;$(_KilnDeployDir)/kiln.mod.json;$(_KilnDeployDir)/kiln.programs.json;$(_KilnDeployDir)/kiln.gametypes.json" />
     </ItemGroup>
-    <Delete Files="@(_KilnStale)" />
-    <Copy SourceFiles="@(_KilnModFile)" DestinationFiles="@(_KilnModFile->'$(_KilnDeployDir)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Delete Files="@(_KilnStale)" Condition="'$(KilnDeployPackage)' != 'true'" />
+    <Copy Condition="'$(KilnDeployPackage)' != 'true'" SourceFiles="@(_KilnModFile)" DestinationFiles="@(_KilnModFile->'$(_KilnDeployDir)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy Condition="'$(KilnDeployPackage)' == 'true'" SourceFiles="$(_KilnPackFile)" DestinationFiles="$(_KilnDeployTemp)" />
+    <Move Condition="'$(KilnDeployPackage)' == 'true'" SourceFiles="$(_KilnDeployTemp)" DestinationFiles="$(_KilnModsDir)/$(KilnResolvedModId).kiln" />
+    <Message Condition="'$(KilnDeployPackage)' == 'true' and Exists('$(_KilnDeployDir)/kiln.mod.json')" Importance="high"
+             Text="$(KilnResolvedModId): the folder wins over the package; move the dev folder aside to load the .kiln" />
     <WriteLinesToFile Condition="'$(KilnReload)' == 'true'" File="$(_KilnControl)/deploy-$(KilnResolvedModId).cmd"
                       Lines="reload $(KilnResolvedModId)" Overwrite="true" />
-    <Message Importance="high" Text="$(MSBuildProjectName) -> $(_KilnDeployDir) (mod $(KilnResolvedModId) $(KilnResolvedModVersion))" />
+    <Message Condition="'$(KilnDeployPackage)' != 'true'" Importance="high" Text="$(MSBuildProjectName) -> $(_KilnDeployDir) (mod $(KilnResolvedModId) $(KilnResolvedModVersion))" />
+    <OnError ExecuteTargets="_KilnCleanDeployTemp" />
   </Target>
 
-  <!-- dotnet build -t:KilnPack: <id>-<version>.zip holding <id>/ (unzip into kiln/mods). -->
+  <Target Name="_KilnCleanDeployTemp" Condition="'$(_KilnDeployTemp)' != ''">
+    <Delete Files="$(_KilnDeployTemp)" />
+  </Target>
+
+  <Target Name="_KilnDeployPackageBuild" DependsOnTargets="KilnPack" Condition="'$(KilnDeployPackage)' == 'true'" />
+
+  <!-- dotnet build -t:KilnPack: a read-only .kiln (zip, manifest at root), plus a Nexus zip holding only that package.
+       Build completes its bakes before _KilnModFiles enumerates the output, so generated blocks are packaged too. -->
   <Target Name="KilnPack" DependsOnTargets="Build;_KilnModFiles">
     <PropertyGroup>
       <_KilnPackStage>$(IntermediateOutputPath)kilnpack/</_KilnPackStage>
       <!-- a relative KilnPackageOutputPath is under the project folder; with or without a trailing slash -->
       <_KilnPackDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(KilnPackageOutputPath)'))</_KilnPackDir>
-      <_KilnPackFile>$(_KilnPackDir)$(KilnResolvedModId)-$(KilnResolvedModVersion).zip</_KilnPackFile>
+      <_KilnPackFile>$(_KilnPackDir)$(KilnResolvedModId)-$(KilnResolvedModVersion).kiln</_KilnPackFile>
+      <_KilnReleaseStage>$(IntermediateOutputPath)kiln-release/</_KilnReleaseStage>
+      <_KilnReleaseFile>$(_KilnPackDir)$(KilnResolvedModId)-$(KilnResolvedModVersion).zip</_KilnReleaseFile>
     </PropertyGroup>
     <PropertyGroup>
       <_KilnPackExcludeAbs>$(OutDir)$(KilnPackExclude.Replace(' ', '').Replace(',', ';').Replace(';', ';$(OutDir)'))</_KilnPackExcludeAbs>
@@ -285,9 +301,13 @@
       <_KilnPackFile Include="@(_KilnModFile)" Exclude="$([MSBuild]::Unescape($(_KilnPackExcludeAbs)))" />
     </ItemGroup>
     <RemoveDir Directories="$(_KilnPackStage)" />
-    <Copy SourceFiles="@(_KilnPackFile)" DestinationFiles="@(_KilnPackFile->'$(_KilnPackStage)$(KilnResolvedModId)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_KilnPackFile)" DestinationFiles="@(_KilnPackFile->'$(_KilnPackStage)%(RecursiveDir)%(Filename)%(Extension)')" />
     <MakeDir Directories="$(_KilnPackDir)" />
     <ZipDirectory SourceDirectory="$(_KilnPackStage)" DestinationFile="$(_KilnPackFile)" Overwrite="true" />
-    <Message Importance="high" Text="$(MSBuildProjectName) -> $(_KilnPackFile)" />
+    <RemoveDir Directories="$(_KilnReleaseStage)" />
+    <Copy SourceFiles="$(_KilnPackFile)" DestinationFolder="$(_KilnReleaseStage)" />
+    <ZipDirectory SourceDirectory="$(_KilnReleaseStage)" DestinationFile="$(_KilnReleaseFile)" Overwrite="true" />
+    <RemoveDir Directories="$(_KilnReleaseStage)" />
+    <Message Importance="high" Text="$(MSBuildProjectName) -> $(_KilnPackFile) (release zip: $(_KilnReleaseFile))" />
   </Target>
 </Project>

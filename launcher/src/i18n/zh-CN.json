@@ -4775,7 +4775,7 @@
     },
     "modFiles": {
       "filterName": "模组",
-      "words": "ZIP、7z、RAR、文件夹或 DLL"
+      "words": ".kiln, ZIP、7z、RAR、文件夹或 DLL"
     },
     "mods": {
       "emberNoAbi": "Ember 尚未发布模组 ABI",
@@ -4809,6 +4809,7 @@
       "olderGameBuilds": "它是为较旧的游戏版本制作的。",
       "olderGameUpdate": "游戏构建：{date}。",
       "olderGameUpdateBuild": "游戏构建：{date}（版本 {build}）。",
+      "folderWins": "文件夹优先于此 .kiln 包",
       "foundLoads": "从游戏文件夹加载",
       "foundOff": "不会加载",
       "foundInProfile": "列表中有一个副本",

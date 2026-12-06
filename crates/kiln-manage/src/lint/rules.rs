@@ -141,6 +141,7 @@ pub(crate) fn run(l: &mut Linter) {
                 "cook" => cook(&mut out, m, f),
                 "natives" => natives(&mut out, m, f),
                 "schematic" => schematic(&mut out, f),
+                "source" => { if let Ok(text) = std::str::from_utf8(&f.bytes) { out.diags.extend(super::package_paths::check(&f.display, text)); } },
                 "skills" => skills(&mut out, f),
                 "blocks" => { if let Some(root) = &f.root { block_relations(&mut out, &f.display, root, "", ""); } },
                 _ => {}

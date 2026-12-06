@@ -118,6 +118,7 @@ pub mod install;
 pub mod blocked;
 pub mod archive;
 pub mod library;
+pub mod mod_package;
 pub mod manifest;
 pub mod mod_age;
 pub mod mod_icons;

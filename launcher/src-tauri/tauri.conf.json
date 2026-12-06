@@ -34,6 +34,10 @@
   },
   "bundle": {
     "active": true,
+    "fileAssociations": [
+      { "ext": ["kiln"], "name": "Kiln Mod", "mimeType": "application/vnd.kiln.mod+zip", "role": "Viewer", "exportedType": { "identifier": "io.frostdev.kiln.mod", "conformsTo": ["public.zip-archive"] } },
+      { "ext": ["kilnpack"], "name": "Crucible Modpack", "mimeType": "application/vnd.kiln.pack+zip", "role": "Viewer", "exportedType": { "identifier": "io.frostdev.kiln.pack", "conformsTo": ["public.zip-archive"] } }
+    ],
     "targets": [
       "appimage",
       "deb",
@@ -58,11 +62,13 @@
     "linux": {
       "deb": {
         "files": {
+          "/usr/share/mime/packages/io.frostdev.kiln.packages.xml": "linux/io.frostdev.kiln.packages.xml",
           "/usr/share/icons/hicolor/scalable/apps/kiln-launcher.svg": "icons/icon.svg"
         }
       },
       "rpm": {
         "files": {
+          "/usr/share/mime/packages/io.frostdev.kiln.packages.xml": "linux/io.frostdev.kiln.packages.xml",
           "/usr/share/icons/hicolor/scalable/apps/kiln-launcher.svg": "icons/icon.svg"
         }
       }

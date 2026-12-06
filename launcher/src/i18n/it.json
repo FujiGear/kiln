@@ -4408,7 +4408,7 @@
     },
     "modFiles": {
       "filterName": "Mod",
-      "words": "zip, 7z, rar, cartella o DLL"
+      "words": ".kiln, zip, 7z, rar, cartella o DLL"
     },
     "mods": {
       "emberNoAbi": "Ember non ha ancora pubblicato un'ABI per le mod",
@@ -4442,6 +4442,7 @@
       "olderGameBuilds": "È stata fatta per versioni precedenti del gioco.",
       "olderGameUpdate": "Build del gioco: {date}.",
       "olderGameUpdateBuild": "Build del gioco: {date} (build {build}).",
+      "folderWins": "La cartella ha la precedenza su questo pacchetto .kiln",
       "foundLoads": "Si carica dalla cartella del gioco",
       "foundOff": "Non si carica",
       "foundInProfile": "Una copia è nel tuo elenco",

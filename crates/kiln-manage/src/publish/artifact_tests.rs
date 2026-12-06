@@ -338,3 +338,30 @@ fn an_oversized_source_is_refused_before_normalization_or_copy() {
     assert_eq!(reason_of(&normalize_root(&path, &d.0.join("normalized.zip")).unwrap_err()), Some("too-large"));
     assert!(!d.0.join("normalized.zip").exists());
 }
+
+#[test]
+fn kiln_release_wrapper_audits_the_mod_inside_without_hiding_forbidden_files() {
+    let d = Dir::new();
+    for forbidden in [false, true] {
+        let mut files = vec![("kiln.mod.json", MANIFEST.as_bytes()), ("GoodMod.dll", &b"MZ own code"[..])];
+        if forbidden { files.push(("assets/cooked/game.kfc", &b"KFC4 game data"[..])); }
+        let package = d.zip("good-mod.kiln", &files);
+        let wrapper = d.zip("release.zip", &[("good-mod-1.2.3.kiln", &std::fs::read(package).unwrap())]);
+        let result = audit(&wrapper, &AuditInput::default());
+        // The existing audit checks the game's KFC4 magic before cooked-folder provenance (also true on ac6c3829).
+        if forbidden { assert_eq!(reason_of(&result.unwrap_err()), Some("game-data")); }
+        else {
+            let r = result.unwrap();
+            assert_eq!(r.id, "good-mod");
+            assert_eq!((r.zip_sha256, r.zip_bytes), crate::hash::sha256_file(&wrapper).unwrap());
+        }
+    }
+}
+
+#[test]
+fn native_plugins_cannot_be_published_as_kiln_mod_packages() {
+    let d = Dir::new();
+    let package = d.zip("native.kiln", &[("native.json", NATIVE.as_bytes()), ("native-mod.dll", b"MZ own code")]);
+    let wrapper = d.zip("release.zip", &[("native.kiln", &std::fs::read(package).unwrap())]);
+    assert!(audit(&wrapper, &AuditInput::default()).is_err());
+}

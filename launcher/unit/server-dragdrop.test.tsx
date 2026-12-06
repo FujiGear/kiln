@@ -9,7 +9,7 @@ import { afterEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DroppedPack, LibraryRef, PackSkipped, ServerAddItem, ServerAddPlan } from "../src/api/commands";
-import { PackSection, PlanRow, ServerDropVeil, useServerDrop } from "../src/pages/servers/ServerModsDrop";
+import { PICK, PackSection, PlanRow, ServerDropVeil, useServerDrop } from "../src/pages/servers/ServerModsDrop";
 import { dropInside, entryKey, installEntries, isRemote, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers } from "../src/pages/servers/serverAddMods";
 
 const ref = (id: string, kind: LibraryRef["kind"] = "kiln", version = "1.0.0"): LibraryRef => ({ kind, id, version, hash: `kdh1:${id.padEnd(64, "0")}` });
@@ -198,4 +198,10 @@ test("a pack's section names the mods (ids on hover only), the reasons, a pack m
   expect(client).toContain("Get the server pack from its author");
   expect(client).toContain("Not in this pack file");
   expect(render(pk({ forPlayers: true, format: 1 }), [])).toContain("the mods players need, not the mods only that server runs");
+});
+
+test("the server picker offers both single mods and modpacks", () => {
+  const takes = (ext: string) => PICK.filters[0].extensions.some(pattern => new RegExp(`^${pattern}$`, "i").test(ext));
+  expect(takes("kiln")).toBe(true);
+  expect(takes("kilnpack")).toBe(true);
 });

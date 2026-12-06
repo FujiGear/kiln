@@ -310,6 +310,12 @@ pub fn audit(zip: &Path, input: &AuditInput) -> Result<AuditReport> {
     f.rewind().map_err(crate::util::io_at(zip, "reading"))?;
     let mut a = zip::ZipArchive::new(f).map_err(unreadable)?;
     let entries = list(&mut a)?;
+    if entries.len() == 1 && !entries[0].is_dir && crate::mod_package::is_package(Path::new(&entries[0].name)) {
+        let mut report = crate::mod_package::audit_release(&mut a, input)?;
+        report.zip_bytes = zip_bytes;
+        report.zip_sha256 = zip_sha256;
+        return Ok(report);
+    }
     let (root, manifest_name) = layout(&entries)?;
     let prefix = format!("{root}/");
 
