@@ -168,6 +168,15 @@ test("the reused Repair and Reinstall labels exist in every locale", () => {
   }
 });
 
+test("every shipped language explains EMF repairs and limited mod features", () => {
+  const dir = new URL("../src/i18n/", import.meta.url);
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+    const { notices, mods } = JSON.parse(readFileSync(new URL(f, dir), "utf8")).shell;
+    for (const k of ["emfLoaderReplacedKiln", "emfLoaderNotNeeded", "emfBackedUp", "emfListDisabled", "emfListFull"]) expect(notices[k], `${f}:${k}`).toBeString();
+    for (const k of ["emfLimitedLast", "emfLimitedReason"]) expect(mods[k], `${f}:${k}`).toBeString();
+  }
+});
+
 // Render Deck portals inline; no browser, controller or launcher process is needed.
 function withDeckPortal(fn: (clickRepair: () => void) => void) {
   const before = Object.getOwnPropertyDescriptor(globalThis, "document");

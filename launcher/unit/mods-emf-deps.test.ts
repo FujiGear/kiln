@@ -129,3 +129,11 @@ test("loaded EMF mods expose unavailable features without claiming the whole mod
   expect(row.note).toMatchObject({ text: "Some features are not available yet", tone: "warn" });
   expect(row.note!.title).toContain("path_find");
 });
+
+test("an EMF mod installed directly in the game gets its own feature note, not a profile mod's", () => {
+  const found = [{ kind: "emf", id: "pet", name: "Pet", version: "1.0", path: "emf/mods/pet", state: "loads", reason: "", via: "kiln" }] as const;
+  const state = emfJson([{ origin: "legacy", source: "pet\\", id: "pet", version: "1.0", status: "loaded", reason: "Some features are not available on Kiln yet: fog_at" }]);
+  const [row] = buildRows(inputs({ launch, found: [...found], emfState: state }));
+  expect(row.note?.title).toContain("fog_at");
+  expect(row.wontRun).toBeNull();
+});

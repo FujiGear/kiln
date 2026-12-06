@@ -44,3 +44,11 @@ test("an uneventful runtime change has no recovery notice", () => {
   notifyInstall(uninstalled);
   expect(useToasts.getState().items).toHaveLength(0);
 });
+
+test("repair identifies each edited EMF list once", () => {
+  const files = ["kiln/chain.ini", "dinput8-chain.ini"];
+  const warning = (file: string) => `${file}: EMF's own loader is not needed: Kiln runs EMF mods itself. Its entries are commented out; its files are kept.`;
+  notifyInstall({ ...installed, warnings: files.map(warning) });
+  const detail = useToasts.getState().items[0].detail;
+  for (const file of files) expect(detail).toContain(file);
+});

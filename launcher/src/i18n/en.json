@@ -5238,8 +5238,11 @@
       "backedUpDetail": "The install replaced these changed files: {files}. Their previous copies were kept in the game's kiln/backups folder.",
       "filesKept": "Some files were kept",
       "installNotes": "Install notes",
-      "emfLoaderReplacedKiln": "EMF's loader replaced Kiln's dinput8.dll. Repair Kiln: Kiln runs EMF mods itself and keeps EMF's loader in a backup, not in the chain.",
-      "emfLoaderNotNeeded": "EMF's own loader is not needed: Kiln runs EMF mods itself. Install and repair keep its files and disable its chain entries. To undo a disabled entry, remove its kiln comment in the chain file."
+      "emfLoaderReplacedKiln": "EMF replaced Kiln's loader. Choose Repair to put Kiln back. Kiln runs EMF mods itself and keeps a backup of EMF's loader.",
+      "emfLoaderNotNeeded": "Kiln skips EMF's loader because it runs EMF mods itself.",
+      "emfBackedUp": "Kiln kept a backup of EMF's loader. Your EMF mods and settings stay where they are.",
+      "emfListDisabled": "Kiln turned off EMF's loader in {file} and kept its files. To restore the entry for another loader, remove the added comment at the start of the line.",
+      "emfListFull": "Kiln left {file} unchanged so your other mods can still load. It skips EMF's loader when the game starts."
     },
     "dataFolderText": {
       "listAnd": "{list} and {last}",
