@@ -4280,6 +4280,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpec, text) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpec, text_style) == 96);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpec, show_icon) == 100);
+    assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerSpecEx>() == 128);
+    assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkerSpecEx>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, base) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, appearance) == 104);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, bar) == 108);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, image) == 112);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, shape) == 120);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, reserved) == 124);
     assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerResult>() == 280);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkerResult>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerResult, size) == 0);
@@ -4348,7 +4356,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerCatalogChange, count) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerCatalogChange, generation) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerCatalogChange, reason) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkersApi>() == 144);
+    assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkersApi>() == 160);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkersApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkersApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkersApi, bind_owner) == 8);
@@ -4368,6 +4376,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkersApi, suppress_sent) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkersApi, subscribe) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkersApi, unsubscribe) == 136);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkersApi, set_local_ex) == 144);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkersApi, send_ex) == 152);
     assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerPeer>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkerPeer>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerPeer, size) == 0);

@@ -568,6 +568,16 @@ uint32_t api_image_load(const char* path) {
 
 }  // namespace
 
+// Borrowed until plugin shutdown. Marker icons use the first decoded frame, as EMF does (no fps on a marker).
+bool image_native(uint32_t icon, KilnHandle* out) {
+    *out = 0;
+    std::lock_guard lock(g_img_mutex);
+    const Image* im = image_of(icon);
+    if (!im) return false;
+    if (!im->frames.empty()) *out = im->frames.front();
+    return !im->frames.empty() || !im->pending.empty();
+}
+
 bool windows_want_frame() { return g_open.load(); }
 
 void windows_after_step(EmfWorld* w, uint8_t kind) {

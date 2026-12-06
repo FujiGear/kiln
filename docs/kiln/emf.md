@@ -121,7 +121,7 @@ provenance and raw material hardness/health;
 `find_wall_ex(..., EMF_FIND_TERRAIN)` includes only player-placed terrain. Breaks never remove natural/unknown terrain,
 even with `EMF_BREAK_WORLD`. Damage uses native building cracks and caller-configured terrain health ×250 / 20-second
 healing. `EMF_BREAK_DROPS` still refuses the whole request (id 0, the documented unavailable reason, no callback).
-Since 0.2.0-dev.31.13 `EMF_MARKER_BAR` is drawn as ten cells after the marker's text (below). Kiln clears exactly selected cells, unlike EMF's possible isolated-terrain
+Since 0.2.0-dev.31.13 `EMF_MARKER_BAR` used ten text cells; 0.2.0-dev.32.23 draws a graphical world-label bar (below). Kiln clears exactly selected cells, unlike EMF's possible isolated-terrain
 cleanup just outside the box. Ruin protection still shrinks building spheres as EMF does; terrain keeps the original
 radius and its own natural/unknown-cell protection. Spheres crossing a grid edge skip only the outside cells;
 wholly outside or unloaded spheres are successful no-ops. A non-fault refusal fails only that request, not later
@@ -181,7 +181,7 @@ Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
 For the next release after 32.21, map clicks and cursor queries, fog sampling and the game's map-marker list now
 use Kiln's native services. `marker_types` now lists the types observed in this world, not the entire icon catalog
 (and gives 0 on the dedicated server). Both enumerators use native v3 entity identity to omit entity-less rows,
-matching EMF's filter. Marker pictures, minimap drawing and graphical bars remain unavailable.
+matching EMF's filter. 0.2.0-dev.32.23 adds local world-marker pictures, a distance line, shape glyphs and a native graphical bar (also carried by sent markers on schema-3 peers). Minimap drawing is still unavailable.
 The cursor now reads the current OS pointer through the native map tail; fog uses a snapshot; the exact differences and host-test evidence are in
 [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068). This is not a client gameplay check.
 
@@ -201,7 +201,7 @@ What that means for EMF's own mods of 0.6.8, read from their source (not seen wi
   - `beastmaster.spawn` puts the beast 5 m in the camera's direction (`emf.player_view`; on the host's console thread
     from the server world's copy of the host's player).
   - Markers (`/beastmaster markers on`, `/beastmaster stable_markers on`): each beast you have out gets its name and
-    its health as ten cells (`Rex [########..]`) over its head, following it, on Kiln's compass strip (direction and
+    its health over its head (a native graphical bar in 0.2.0-dev.32.23; ten text cells on older Kiln), following it, on Kiln's compass strip (direction and
     distance) and on the map as one of the game's pin icons; the stables show on the map, and within 200 m in the
     world. Players who joined need Kiln 0.2.0-dev.31.12 or later on their own game (not EMF; Beastmaster there is
     not needed); a player without Kiln sees none.

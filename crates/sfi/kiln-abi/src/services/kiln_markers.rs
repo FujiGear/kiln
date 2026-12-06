@@ -16,6 +16,10 @@ pub const KILN_MARKER_ADDED: i32 = 0;
 pub const KILN_MARKER_AMBIGUOUS: i32 = 8;
 pub const KILN_MARKER_ANCHOR_ENDED: i32 = 7;
 pub const KILN_MARKER_API: i32 = 0;
+pub const KILN_MARKER_APPEAR_BAR: i32 = 2;
+pub const KILN_MARKER_APPEAR_DISTANCE: i32 = 1;
+pub const KILN_MARKER_APPEAR_MINIMAP: i32 = 8;
+pub const KILN_MARKER_APPEAR_SHAPE: i32 = 4;
 pub const KILN_MARKER_BAD_POSITION: i32 = 11;
 pub const KILN_MARKER_BEHIND: i32 = 4;
 pub const KILN_MARKER_CAPABILITY_OFF: i32 = 9;
@@ -78,6 +82,17 @@ pub struct KilnMarkerSpec {
     pub text: KilnStr,
     pub text_style: u32,
     pub show_icon: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMarkerSpecEx {
+    pub base: KilnMarkerSpec,
+    pub appearance: u32,
+    pub bar: f32,
+    pub image: KilnHandle,
+    pub shape: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -187,6 +202,8 @@ pub struct KilnMarkersApi {
     pub suppress_sent: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, *mut KilnMarkerResult) -> KilnResult>,
     pub subscribe: Option<unsafe extern "C" fn(KilnOwner, KilnMarkerChangedFn, KilnMarkerVisibilityFn, KilnMarkerCatalogFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unsubscribe: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub set_local_ex: Option<unsafe extern "C" fn(KilnOwner, *const KilnMarkerSpecEx, *mut KilnMarkerResult) -> KilnResult>,
+    pub send_ex: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnMarkerSpecEx, *mut KilnMarkerResult) -> KilnResult>,
 }
 
 #[repr(C)]

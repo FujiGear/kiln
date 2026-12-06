@@ -17,9 +17,10 @@
 //   KILN_MARKER_COMPASS (Kiln's strip: the direction and the distance), EMF_MARKER_GAME_MAP = KILN_MARKER_MAP with an
 //   icon of Kiln's catalog: `game_icon` when the catalog has it for the map, else one of the game's own pin types by
 //   `shape` (diamond, circle, square = the first, second, third custom-pin type by id); EMF_MARKER_NONE gets no map icon
-//   (Kiln's map has no text). EMF_MARKER_DISTANCE and EMF_MARKER_MINIMAP have no surface of their own.
-// - The v47 bar (EMF_MARKER_BAR, `bar` 0..1) is ten cells after the text, "Rex [########..]": Kiln's labels have text
-//   and no bar.
+//   (Kiln's map has no text). DISTANCE adds a world-label line; MINIMAP is retained metadata.
+// - The optional appearance tail carries local PNG glyphs, shape, world distance and graphical bars. Schema 3
+//   carries the non-image fields to receiving clients; old native hosts retain the ten-cell text-bar fallback.
+//   Minimap metadata is retained, but drawing it still needs a canvas renderer.
 // - `entity`: a lease from capture_anchor on that world (the server's for sends), released once the record holds its
 //   own reference. An entity the world does not know yet is drawn at x, y, z and tried again once a second (EMF: "where
 //   it is drawn until the game knows the entity"); a set from another thread than the client world's is placed at
@@ -70,13 +71,14 @@ struct Want {
     uint32_t entity = 0;
     double x = 0, y = 0, z = 0;
     float height = 0, max_distance = 0;
-    uint32_t rgba = 0, flags = 0, game_icon = 0;
+    uint32_t rgba = 0, flags = 0, game_icon = 0, icon = 0;
+    float bar = 0;
     uint8_t shape = 0;
 };
 struct Retry {
-    bool follow = false, map = false;
+    bool follow = false, map = false, image = false;
     uint64_t at = 0;
-    bool any() const { return follow || map; }
+    bool any() const { return follow || map || image; }
 };
 struct Local {
     Want w;
@@ -225,12 +227,9 @@ const char* check(const EmfMarker* m, Want* w) {
     w->flags = m->flags;
     w->game_icon = m->game_icon;
     w->shape = m->shape;
+    w->icon = m->icon;
+    w->bar = (m->flags & EMF_MARKER_BAR) ? std::clamp(m->bar, 0.0f, 1.0f) : 0;
     w->text = clean_text(m->text);
-    if (m->flags & EMF_MARKER_BAR) {
-        const int filled = static_cast<int>(std::lround(std::clamp(m->bar, 0.0f, 1.0f) * kBarCells));
-        std::string bar = "[" + std::string(filled, '#') + std::string(kBarCells - filled, '.') + "]";
-        w->text = w->text.empty() ? bar : w->text + " " + bar;
-    }
     return nullptr;
 }
 
@@ -241,7 +240,7 @@ const KilnMarkersApi* km() {  // g_mu held. Looked up once: services are publish
         const auto* t = g_api && g_api->service
                             ? static_cast<const KilnMarkersApi*>(g_api->service(kstr(KILN_MARKERS_SERVICE), KILN_MARKERS_VERSION))
                             : nullptr;
-        g_km = t && t->header.size >= sizeof(KilnMarkersApi) ? t : nullptr;
+        g_km = t && t->header.size >= offsetof(KilnMarkersApi, set_local_ex) ? t : nullptr;
     }
     return g_km;
 }
@@ -387,8 +386,11 @@ Put put(const KilnMarkersApi* k, ModMarkers& st, const Want& w, bool server, uin
                 out.retry.at = rc == KILN_ERR_WRONG_THREAD ? now : now + kRetryMs;
             }
         }
-        KilnMarkerSpec spec{};
-        spec.size = sizeof spec;
+        KilnMarkerSpecEx ex{};
+        KilnMarkerSpec& spec = ex.base;
+        const bool extended = k->header.size >= offsetof(KilnMarkersApi, send_ex) + sizeof(k->send_ex) &&
+                              k->set_local_ex && k->send_ex;
+        spec.size = extended ? sizeof ex : sizeof spec;
         spec.surfaces = surfaces;
         spec.key = kstr(w.key);
         spec.position = {w.x, w.y, w.z};
@@ -397,9 +399,26 @@ Put put(const KilnMarkersApi* k, ModMarkers& st, const Want& w, bool server, uin
         spec.max_distance = w.max_distance;
         spec.icon_type = (surfaces & KILN_MARKER_MAP) ? icon : 0;
         spec.rgba = w.rgba ? w.rgba : 0xffffffffu;
-        spec.text = kstr(w.text);
+        std::string fallback = w.text;
+        if (extended) {
+            ex.appearance = KILN_MARKER_APPEAR_SHAPE;
+            if (w.flags & EMF_MARKER_DISTANCE) ex.appearance |= KILN_MARKER_APPEAR_DISTANCE;
+            if (w.flags & EMF_MARKER_BAR) ex.appearance |= KILN_MARKER_APPEAR_BAR;
+            if (w.flags & EMF_MARKER_MINIMAP) ex.appearance |= KILN_MARKER_APPEAR_MINIMAP;
+            ex.shape = w.shape;
+            ex.bar = w.bar;
+            spec.show_icon = w.shape != EMF_MARKER_NONE;
+            if (!server && w.icon) out.retry.image = image_native(w.icon, &ex.image) && !ex.image;
+        } else if (w.flags & EMF_MARKER_BAR) {
+            const int filled = static_cast<int>(std::lround(w.bar * kBarCells));
+            if (!fallback.empty()) fallback += ' ';
+            fallback += "[" + std::string(filled, '#') + std::string(kBarCells - filled, '.') + "]";
+        }
+        spec.text = kstr(fallback);
         KilnMarkerResult r = result();
-        const KilnResult rc = server ? k->send(m->owner, player, &spec, &r) : k->set_local(m->owner, &spec, &r);
+        const KilnResult rc = extended
+            ? (server ? k->send_ex(m->owner, player, &ex, &r) : k->set_local_ex(m->owner, &ex, &r))
+            : (server ? k->send(m->owner, player, &spec, &r) : k->set_local(m->owner, &spec, &r));
         if (anchor) k->release_anchor(m->owner, anchor);  // the record holds its own reference
         if (rc == KILN_ERR_UNAVAILABLE) {
             const std::string row = r.reason;
@@ -738,6 +757,7 @@ void markers_after_step(EmfWorld*, uint8_t kind) {
     const uint64_t now = now_ms();
     bool catalog_checked = false, catalog = false;
     auto due = [&](const Retry& r) {
+        if (r.image) return true;
         if (r.follow && now >= r.at) return true;
         if (!r.map) return false;
         if (!catalog_checked) {  // the map: once the catalog is there

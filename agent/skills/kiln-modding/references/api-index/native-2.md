@@ -352,7 +352,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.cursor` @80 `upcoming` — Optional tail (0.2.0-dev.32.22): current OS pointer projected through the last map frame.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
-### KilnMarkersApi — 144 bytes
+### KilnMarkersApi — 160 bytes
 - kiln_markers.h `KilnMarkersApi.bind_owner` @8 `0.2.17` — bind_owner: KILN_OK (also again with the same namespace); KILN_ERR_INVALID_ARGUMENT: owner 0, a namespace...
 - kiln_markers.h `KilnMarkersApi.release_owner` @16 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.catalog_count` @24 `0.2.17` — The icon catalog: 0 and 0 while it warms up. catalog_at: KILN_ERR_NOT_FOUND past the end. catalog_resolve...
@@ -370,6 +370,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers.h `KilnMarkersApi.suppress_sent` @120 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.subscribe` @128 `0.2.17` — subscribe: every change of every publisher, as immutable copies valid for the call.
 - kiln_markers.h `KilnMarkersApi.unsubscribe` @136 `0.2.17`
+- kiln_markers.h `KilnMarkersApi.set_local_ex` @144 `upcoming` — Optional tail: atomic appearance-bearing counterparts.
+- kiln_markers.h `KilnMarkersApi.send_ex` @152 `upcoming`
 ### KilnMarkersBridgeApi — 48 bytes
 - kiln_markers.h `KilnMarkersBridgeApi.attach` @8 `0.2.17`
 - kiln_markers.h `KilnMarkersBridgeApi.peer_up` @16 `0.2.17`
@@ -484,12 +486,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.33` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
 - kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
 - kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.33`
-
-## services/kiln_pins.h — service `kiln.pins`
-### KilnPinsApi — 56 bytes
-- kiln_pins.h `KilnPinsApi.status` @8 `0.2.35` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
-- kiln_pins.h `KilnPinsApi.snapshot` @16 `0.2.35` — Copies one consistent published snapshot. *count is the total required, not the number copied.
-- kiln_pins.h `KilnPinsApi.subscribe` @24 `0.2.35` — No initial replay: obtain the initial state from snapshot.
-- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `0.2.35` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
-- kiln_pins.h `KilnPinsApi.create` @40 `0.2.35` — Both queue calls copy their inputs and return immediately.
-- kiln_pins.h `KilnPinsApi.remove` @48 `0.2.35`

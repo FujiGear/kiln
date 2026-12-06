@@ -14,6 +14,14 @@ public sealed class AbiTests
     public unsafe void The_mirror_has_the_headers_v1_layouts()
     {
         Assert.Equal(104, sizeof(MarkersNative.Spec));
+        Assert.Equal(128, sizeof(MarkersNative.SpecEx));
+        Assert.Equal(160, sizeof(MarkersNative.AppearanceTable));
+        var ex = MarkersNative.Extend(default, new MarkerSpec("k", default, "", MarkerIcon.None)
+            { ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square });
+        Assert.Equal(128u, ex.Base.Size);
+        Assert.Equal(7u, ex.Appearance);
+        Assert.Equal(.75f, ex.Bar);
+        Assert.Equal(2u, ex.Shape);
         Assert.Equal(280, sizeof(MarkersNative.Result));
         Assert.Equal(320, sizeof(MarkersNative.AnchorResult));
         Assert.Equal(304, sizeof(MarkersNative.Icon));
@@ -105,6 +113,21 @@ public sealed class MarkersTests : MarkersFixture
         Assert.Equal((6u, 2.5f, 300f, -7, 0x80ff00ffu, 1u, "Zoë — 東京"), (t.Surfaces, t.Height, t.MaxDistance, t.Priority, t.Rgba, t.MapLabel, t.Text));
         Assert.Equal("bind 77 boss.mod", FakeMarkers.Calls[0]);
         Assert.Single(FakeMarkers.Calls, c => c.StartsWith("bind", StringComparison.Ordinal));  // bound once
+    }
+
+    [Fact]
+    public void Appearance_reaches_the_optional_native_setter_and_old_tables_refuse_it()
+    {
+        var mod = Mod("appearance.mod", 77);
+        var spec = new MarkerSpec("health", Gate, "Rex", MarkerIcon.None, MarkerSurface.World)
+            { ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square };
+        Assert.Throws<KilnUnavailableException>(() => As(mod, () => Markers.Set(spec)));
+        FakeMarkers.EnableAppearance();
+        Assert.True(As(mod, () => Markers.Set(spec)).Ok);
+        Assert.Equal(128u, FakeMarkers.LastAppearance.Base.Size);
+        Assert.Equal(7u, FakeMarkers.LastAppearance.Appearance);
+        Assert.Equal(.75f, FakeMarkers.LastAppearance.Bar);
+        Assert.Equal(2u, FakeMarkers.LastAppearance.Shape);
     }
 
     [Fact]

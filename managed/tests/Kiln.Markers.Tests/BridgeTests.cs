@@ -35,7 +35,8 @@ public sealed class BridgeTests : MarkersFixture, IDisposable
     [InlineData(null, 1u)]
     [InlineData("1", 1u)]
     [InlineData("2", 2u)]
-    [InlineData("3", 2u)]
+    [InlineData("3", 3u)]
+    [InlineData("99", 3u)]
     [InlineData("oops", 1u)]
     [InlineData("-2", 1u)]
     public void Schema_property_negotiates_only_announced_support(string? value, uint expected)

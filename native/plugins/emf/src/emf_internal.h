@@ -359,7 +359,8 @@ bool wheel_is_open();                              // a wheel is open (any mod's
 void components_world_stopping();
 void components_world_started();
 bool server_requests_allowed();
-bool windows_want_frame();  // a mod window is open (kiln.ui demand)
+bool windows_want_frame();
+bool image_native(uint32_t icon, KilnHandle* out);  // a mod window is open (kiln.ui demand)
 // attribute_get / attribute_add of EMF_ATTR_XP* / EMF_ATTR_LEVEL (api_attributes.cpp hands them over)
 bool level_attribute_get(Mod* m, EmfWorld* w, uint32_t entity, uint32_t attr, int32_t* out);
 bool level_attribute_add(Mod* m, EmfWorld* w, uint32_t entity, uint32_t attr, int32_t delta);

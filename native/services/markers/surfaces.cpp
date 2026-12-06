@@ -784,6 +784,9 @@ struct Drawable {
     uint32_t rgba = 0xffffffffu;
     uint32_t text_style = 0;
     uint8_t show_icon = 1;
+    uint32_t appearance = 0, shape = 0;
+    float bar = 0;
+    KilnHandle image = 0;
     std::string text;
 };
 struct FrameSnap {
@@ -857,7 +860,9 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
         p[1] += d.height;
         float out[3];
         if (!g_render->world_to_screen(p, f->width, f->height, out)) continue;  // behind the near plane
-        draw_world_label(*g_render, out[0], out[1], scale, d.rgba, d.text, d.text_style, d.show_icon != 0);
+        const double dx = p[0] - c.position[0], dy = p[1] - d.height - c.position[1], dz = p[2] - c.position[2];
+        draw_world_label(*g_render, out[0], out[1], scale, d.rgba, d.text, d.text_style, d.show_icon != 0,
+                         d.appearance, d.bar, d.image, d.shape, std::sqrt(dx * dx + dy * dy + dz * dz));
     }
     if (!s->compass.empty()) {
         const Strip st = strip_of(f->width, scale);
@@ -935,6 +940,7 @@ void post_frame(const std::vector<uint32_t>& world, const std::vector<uint32_t>&
         d.rgba = r.rec.rgba;
         d.text_style = r.rec.text_style;
         d.show_icon = r.rec.show_icon;
+        d.appearance = r.rec.appearance; d.bar = r.rec.bar; d.image = r.rec.image; d.shape = r.rec.shape;
         d.text.assign(r.rec.text.data(), r.rec.text.size());
         Segment seg;
         for (int k = 0; k < 3; ++k) seg.from[k] = d.from[k], seg.to[k] = d.to[k];

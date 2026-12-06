@@ -99,7 +99,15 @@ public static unsafe partial class Markers
                 ShowIcon = marker.ShowIcon ? (byte)1 : (byte)0,
                 Text = new NativeStr { Ptr = x, Len = (nuint)text.Length },
             };
-            rc = t->SetLocal(owner, &s, &r);
+            if (MarkersNative.HasAppearance(marker))
+            {
+                var exTable = (MarkersNative.AppearanceTable*)t;
+                if (t->Header.Size < sizeof(MarkersNative.AppearanceTable) || exTable->SetLocalEx == null)
+                    throw new KilnUnavailableException(MarkersCaps.Local, "this kiln.markers has no appearance tail");
+                var ex = MarkersNative.Extend(s, marker);
+                rc = exTable->SetLocalEx(owner, &ex, &r);
+            }
+            else rc = t->SetLocal(owner, &s, &r);
         }
         return Answer(rc, &r, MarkersCaps.Local, nameof(marker));
     }

@@ -67,6 +67,7 @@ Server::Spec1 spec_of(const Record& rec, uint64_t serial) {
     s.label_mode = rec.label_mode;
     s.text_style = rec.text_style;
     s.show_icon = rec.show_icon;
+    s.appearance = rec.appearance; s.bar = rec.bar; s.shape = rec.shape;
     s.follow = serial;
     s.text.assign(rec.text.data(), rec.text.size());
     return s;
@@ -329,6 +330,7 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
     Record rec;
     std::string_view key;
     if (const char* why = validate_spec(*spec, &rec, &key)) return bad_arg(r, "%s", why);
+    if (rec.image) return bad_arg(r, "image handles are local only");
     // MapLabel.NativeTooltip (issue 160): the server has no map of its own; each link takes it when its HELLO offered MapText
     // with the map (accepted_mask), and every other player is refused for this spec (compatible): nothing is drawn partly
     uint64_t serial = 0;
@@ -865,8 +867,9 @@ void Server::release_owner(KilnOwner owner) {
 
 KilnResult Server::peer_up(const KilnMarkerPeer& p) {
     if (p.role != kRoleServer) return KILN_ERR_INVALID_ARGUMENT;
-    const uint16_t schema = p.route == kRouteLoopback ||
-        (p.size >= offsetof(KilnMarkerPeer, record_schema) + sizeof(p.record_schema) && p.record_schema >= 2) ? 2 : 1;
+    const uint16_t schema = p.route == kRouteLoopback ? 3 :
+        p.size >= offsetof(KilnMarkerPeer, record_schema) + sizeof(p.record_schema)
+            ? static_cast<uint16_t>(std::clamp(p.record_schema, 1u, 3u)) : 1;
     std::lock_guard g(mu_);
     if (Link* l = find_peer(p.peer)) {
         if (l->generation == p.generation) {  // the same connection: flags, player, limits (idempotent)
@@ -1247,6 +1250,7 @@ wire::Record Server::to_wire(const EKey& k, const ViewRow& v) const {
     r.label_mode = static_cast<uint8_t>(v.spec.label_mode);
     r.text_style = v.spec.text_style;
     r.show_icon = v.spec.show_icon;
+    r.appearance = v.spec.appearance; r.bar = v.spec.bar; r.shape = v.spec.shape;
     r.followed = v.spec.follow ? 1 : 0;
     r.source_reason = static_cast<uint16_t>(v.reason);
     r.x = v.px;

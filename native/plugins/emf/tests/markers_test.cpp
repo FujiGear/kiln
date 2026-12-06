@@ -43,6 +43,7 @@ void refuse(const Mod* m, const char* fn, const char* why, bool) {
 }
 void note_call(const char*) {}
 void mark_status_dirty() {}
+bool image_native(uint32_t icon, KilnHandle* out) { *out = icon == 7 ? 42 : 0; return icon == 7; }
 static uint64_t clock_ms = 1000;
 uint64_t now_ms() { return clock_ms; }
 void logf(int, const char*, ...) {}
@@ -63,9 +64,12 @@ struct Rec {
     float height = 0, max_distance = 0;
     uint32_t icon = 0, rgba = 0;
     std::string text;
+    uint32_t appearance = 0, shape = 0;
+    float bar = 0;
+    KilnHandle image = 0;
     bool operator==(const Rec& o) const {
         return surfaces == o.surfaces && pos.x == o.pos.x && pos.y == o.pos.y && pos.z == o.pos.z && follow == o.follow &&
-               height == o.height && max_distance == o.max_distance && icon == o.icon && rgba == o.rgba && text == o.text;
+               height == o.height && max_distance == o.max_distance && icon == o.icon && rgba == o.rgba && text == o.text && appearance == o.appearance && shape == o.shape && bar == o.bar && image == o.image;
     }
 };
 using LKey = std::pair<KilnOwner, std::string>;
@@ -137,6 +141,10 @@ static const char* invalid(const KilnMarkerSpec& s, Rec* out) {
     r.icon = s.icon_type;
     r.rgba = s.rgba;
     r.text = text;
+    if (s.size >= sizeof(KilnMarkerSpecEx)) {
+        const auto& ex = reinterpret_cast<const KilnMarkerSpecEx&>(s);
+        r.appearance = ex.appearance; r.bar = ex.bar; r.shape = ex.shape; r.image = ex.image;
+    }
     *out = r;
     return nullptr;
 }
@@ -579,24 +587,30 @@ static void test_ids_and_text(const EmfApi& t) {
     CHECK(t.marker_set(&e) && local_of(mod_a, "text")->text == sixty3);
     e.text = "a\tb\nc\x7f" "d\xff" "e\xc2\x85" "f";
     CHECK(t.marker_set(&e) && local_of(mod_a, "text")->text == "a b c de f");
-    // v47 bar: EMF_MARKER_BAR with `bar` 0..1 is drawn as ten cells after the text (Kiln's labels have no bar)
+    // v47 bar now travels as a graphical native field, not text cells.
     EmfMarker bar = marker("bar", EMF_MARKER_WORLD | EMF_MARKER_BAR);
     bar.text = "Rex";
     bar.bar = 0.75f;
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex [########..]");
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex" && local_of(mod_a, "bar")->bar == .75f && (local_of(mod_a, "bar")->appearance & KILN_MARKER_APPEAR_BAR));
     bar.bar = 0;
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex [..........]");
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex" && local_of(mod_a, "bar")->bar == 0);
     bar.bar = 7;  // past 1: full
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex [##########]");
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex" && local_of(mod_a, "bar")->bar == 1);
     bar.text = nullptr;
     bar.bar = 0.5f;
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "[#####.....]");
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text.empty() && local_of(mod_a, "bar")->bar == .5f);
     bar.flags = EMF_MARKER_WORLD;  // no flag: no bar, whatever `bar` holds
     CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text.empty());
+    EmfMarker picture = marker("picture", EMF_MARKER_WORLD | EMF_MARKER_DISTANCE | EMF_MARKER_MINIMAP);
+    picture.icon = 7; picture.shape = EMF_MARKER_SQUARE;
+    CHECK(t.marker_set(&picture));
+    const auto* decorated = local_of(mod_a, "picture");
+    CHECK(decorated && decorated->image == 42 && decorated->shape == EMF_MARKER_SQUARE &&
+          decorated->appearance == (KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_SHAPE | KILN_MARKER_APPEAR_MINIMAP));
     const std::string sixty4(64, 'y');
     bar.text = sixty4.c_str();
     bar.flags |= EMF_MARKER_BAR;
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == sixty4 + " [#####.....]");  // 77 bytes, under Kiln's 128
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == sixty4);  // 77 bytes, under Kiln's 128
 }
 
 static void test_ownership(const EmfApi& t) {
@@ -770,7 +784,7 @@ static void test_send(const EmfApi& t) {
     CHECK(one(t, 5, beast) == 1);
     const Rec* r = sent_of(lua, 5, "beastmaster:beast.900");
     CHECK(r && r->surfaces == (KILN_MARKER_MAP | KILN_MARKER_COMPASS | KILN_MARKER_WORLD) && r->follow == 900 &&
-          r->icon == 0x10000001u && r->text == "Rex [########..]" && r->height == 1.7f);
+          r->icon == 0x10000001u && r->text == "Rex" && r->bar == .75f && (r->appearance & KILN_MARKER_APPEAR_DISTANCE) && r->height == 1.7f);
     CHECK(count_calls("capture server 900") == 1 && released.size() == 1 && bound[lua.owner] == "emf:lua");
     // the same again: nothing changes, still "1 player"
     CHECK(one(t, 5, beast) == 1);
@@ -940,6 +954,8 @@ int main(int argc, char** argv) {
     fake.capture_anchor = &f_capture;
     fake.release_anchor = &f_release_anchor;
     fake.set_local = &f_set_local;
+    fake.set_local_ex = +[](KilnOwner o, const KilnMarkerSpecEx* s, KilnMarkerResult* r) -> KilnResult { return f_set_local(o, &s->base, r); };
+    fake.send_ex = +[](KilnOwner o, KilnEntity to, const KilnMarkerSpecEx* s, KilnMarkerResult* r) -> KilnResult { return f_send(o, to, &s->base, r); };
     fake.remove_local = &f_remove_local;
     fake.clear_local = &f_clear_local;
     fake.send = &f_send;

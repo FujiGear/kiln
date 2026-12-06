@@ -474,7 +474,11 @@ static void test_images(KilnUiApi &ui) {
     const auto path = dir.string();
     CHECK(table.image_load(path.c_str()) == 0);
     CHECK(live_images == 0 && free_images == 1);
-    CHECK(table.image_load(path.c_str()) != 0);
+    const uint32_t loaded = table.image_load(path.c_str());
+    CHECK(loaded != 0);
+    KilnHandle native_image = 0;
+    CHECK(image_native(loaded, &native_image) && native_image == 13);
+    CHECK(!image_native(0, &native_image) && native_image == 0);
     CHECK(live_images == 2);
     const auto big = P.emf / "large.png";
     {

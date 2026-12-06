@@ -19,6 +19,7 @@ internal sealed record FakeSpec(ulong Owner, uint Size, uint Surfaces, string Ke
 internal static unsafe class FakeMarkers
 {
     public static MarkersNative.Table* Table;
+    public static MarkersNative.SpecEx LastAppearance;
     public static readonly List<string> Calls = new();
     public static readonly List<FakeSpec> Specs = new();
     public static readonly Dictionary<(ulong Owner, string Key), FakeSpec> Records = new();
@@ -43,10 +44,25 @@ internal static unsafe class FakeMarkers
     private static readonly List<MarkersNative.Change> Queue = new();
     private static ulong _sequence;
 
+    public static void EnableAppearance()
+    {
+        var ex = (MarkersNative.AppearanceTable*)Table;
+        ex->Prefix.Header.Size = (uint)sizeof(MarkersNative.AppearanceTable);
+        ex->SetLocalEx = &SetLocalEx;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetLocalEx(ulong owner, MarkersNative.SpecEx* s, MarkersNative.Result* r)
+    {
+        LastAppearance = *s;
+        delegate* unmanaged[Cdecl]<ulong, MarkersNative.Spec*, MarkersNative.Result*, int> set = &SetLocal;
+        return set(owner, &s->Base, r);
+    }
+
     public static void Install(uint size = 0)
     {
         Free();
-        Table = (MarkersNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MarkersNative.Table));
+        Table = (MarkersNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MarkersNative.AppearanceTable));
         Table->Header.Size = size != 0 ? size : (uint)sizeof(MarkersNative.Table);
         Table->Header.Version = 1;
         Table->BindOwner = &BindOwner;

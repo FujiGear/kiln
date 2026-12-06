@@ -2,9 +2,11 @@
 #include <cstring>
 #include "check.h"
 #include "world_label.h"
+#include "services/kiln_markers.h"
 
 namespace {
-int plain, styled, polys;
+int plain, styled, polys, rects, images;
+float filled_width;
 float x_seen, y_seen, size_seen;
 uint32_t style_seen, flags_seen, rgba_seen;
 std::string text_seen;
@@ -22,7 +24,13 @@ void KILN_CALL polyline(const float* xy, uint32_t count, uint32_t, float thickne
     CHECK(xy[0] == 100 && xy[1] == 190 && xy[2] == 110 && xy[3] == 200);
     CHECK(filled == (polys % 2));
 }
-void reset() { plain = styled = polys = 0; }
+void KILN_CALL rect(float x0, float, float x1, float, uint32_t, float, float, int32_t filled) {
+    ++rects; if (rects == 2 && filled) filled_width = x1 - x0;
+}
+void KILN_CALL image(KilnHandle handle, float, float, float, float, float, float, float, float, uint32_t) {
+    ++images; CHECK(handle == 42);
+}
+void reset() { plain = styled = polys = rects = images = 0; }
 }
 
 int main() {
@@ -57,5 +65,12 @@ int main() {
     reset(); kmk::draw_world_label(api, 100, 200, 2, 0x123456ff, "", 1, false);
     CHECK(plain == 0 && styled == 0 && polys == 0);
     kmk_test::end("world_label.null_tail_and_empty_text");
+    kmk_test::begin(); reset(); api.rect = &rect; api.image = &image;
+    kmk::draw_world_label(api, 100, 200, 2, 0x123456ff, "Player", 0, true,
+                         KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_BAR, .75f, 42, 0, 125);
+    CHECK(images == 1 && polys == 0);
+    CHECK(plain == 2 && text_seen == "125m");
+    CHECK(rects == 3 && filled_width == 84); // 56px * scale 2 * .75
+    kmk_test::end("world_label.picture_distance_and_graphical_bar");
     return kmk_test::finish("world_label_test");
 }

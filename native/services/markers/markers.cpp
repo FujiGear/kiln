@@ -494,11 +494,20 @@ KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnMarkerChangedFn changed, K
 }
 KilnResult KILN_CALL t_unsubscribe(KilnHandle handle) { return g_subs.unsubscribe(handle); }
 
+KilnResult KILN_CALL t_set_local_ex(KilnOwner owner, const KilnMarkerSpecEx* spec, KilnMarkerResult* r) {
+    if (!spec || spec->base.size < sizeof *spec) return KILN_ERR_INVALID_ARGUMENT;
+    return t_set_local(owner, &spec->base, r);
+}
+KilnResult KILN_CALL t_send_ex(KilnOwner owner, KilnEntity to, const KilnMarkerSpecEx* spec, KilnMarkerResult* r) {
+    if (!spec || spec->base.size < sizeof *spec || spec->image) return KILN_ERR_INVALID_ARGUMENT;
+    return t_send(owner, to, &spec->base, r);
+}
+
 const KilnMarkersApi kTable = {{sizeof(KilnMarkersApi), KILN_MARKERS_VERSION},
                                &t_bind_owner, &t_release_owner, &t_catalog_count, &t_catalog_at, &t_catalog_resolve,
                                &t_world_epoch, &t_capture_anchor, &t_release_anchor, &t_set_local, &t_remove_local,
                                &t_clear_local, &t_send, &t_unsend, &t_clear_sent, &t_suppress_sent, &t_subscribe,
-                               &t_unsubscribe};
+                               &t_unsubscribe, &t_set_local_ex, &t_send_ex};
 
 
 void KILN_CALL on_ready(void*) {

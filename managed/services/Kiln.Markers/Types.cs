@@ -88,6 +88,19 @@ public readonly record struct MarkerIcon(uint Id)
     public static MarkerIcon None { get; } = default;
 }
 
+/// <summary>The world-label glyph. Since mod API 0.2.47.</summary>
+public enum MarkerShape
+{
+    /// <summary>A diamond.</summary>
+    Diamond = 0,
+    /// <summary>A circle.</summary>
+    Circle = 1,
+    /// <summary>A square.</summary>
+    Square = 2,
+    /// <summary>No glyph.</summary>
+    None = 3,
+}
+
 /// <summary>One marker, by key. Defaults and units are the same in C#, the native ABI and JSON
 /// (<see cref="FromJson(string)"/>).</summary>
 /// <param name="Id">The key: 1 to 64 characters of <c>A-Z a-z 0-9 _ . : -</c>. One record per key and mod; setting a key
@@ -124,6 +137,15 @@ public sealed partial record MarkerSpec(string Id, WorldPosition Position, strin
     /// <summary>Whether the world label draws its diamond (default true). Map and compass are unchanged.
     /// Since 0.2.0-dev.32.2.</summary>
     public bool ShowIcon { get; init; } = true;
+
+    /// <summary>Show distance below the world label (camera to point, metres). Since mod API 0.2.47.</summary>
+    public bool ShowDistance { get; init; }
+
+    /// <summary>A graphical world-label bar in [0,1], or null for none. Since mod API 0.2.47.</summary>
+    public float? Bar { get; init; }
+
+    /// <summary>The world glyph, or null for the legacy diamond. Since mod API 0.2.47.</summary>
+    public MarkerShape? Shape { get; init; }
 }
 
 /// <summary>What became of a marker request, by Kiln's error rule: a bad argument throws <see cref="ArgumentException"/>, a

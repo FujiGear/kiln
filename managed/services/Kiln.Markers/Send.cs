@@ -72,7 +72,15 @@ public static unsafe partial class Markers
                 ShowIcon = marker.ShowIcon ? (byte)1 : (byte)0,
                 Text = new NativeStr { Ptr = x, Len = (nuint)text.Length },
             };
-            rc = t->Send(owner, player.Value, &s, &r);
+            if (MarkersNative.HasAppearance(marker))
+            {
+                var exTable = (MarkersNative.AppearanceTable*)t;
+                if (t->Header.Size < sizeof(MarkersNative.AppearanceTable) || exTable->SendEx == null)
+                    throw new KilnUnavailableException(MarkersCaps.Send, "this kiln.markers has no appearance tail");
+                var ex = MarkersNative.Extend(s, marker);
+                rc = exTable->SendEx(owner, player.Value, &ex, &r);
+            }
+            else rc = t->Send(owner, player.Value, &s, &r);
         }
         return Answer(rc, &r, MarkersCaps.Send, nameof(marker));
     }

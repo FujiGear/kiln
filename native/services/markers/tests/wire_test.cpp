@@ -455,7 +455,7 @@ void strict_reads() {
     CHECK(encode_delta(h, dops).size() <= kMaxBody);
     // schema and flags
     Header other = h;
-    other.schema = 3;
+    other.schema = 4;
     CHECK(!check_header(other));
     other = h;
     other.flags = 1;
@@ -582,6 +582,15 @@ void negotiated_record_schemas() {
 }  // namespace
 
 int main() {
+    kmk_test::begin();
+    Header appearance_header = head(); appearance_header.schema = 3;
+    Record decorated = record(); decorated.appearance = 3; decorated.bar = .75f; decorated.shape = 2;
+    DeltaOp upsert; upsert.op = kUpsert; upsert.record = decorated;
+    const auto packet = encode_delta(appearance_header, {upsert});
+    Header decoded_header; std::vector<DeltaOp> decoded; const char* why = nullptr;
+    CHECK(decode_delta(packet.data(), packet.size(), &decoded_header, &decoded, &why));
+    CHECK(decoded.size() == 1 && decoded[0].record.appearance == 3 && decoded[0].record.bar == .75f && decoded[0].record.shape == 2);
+    kmk_test::end("wire.appearance_schema_3");
     negotiated_record_schemas();
     golden_frames();
     strict_reads();
