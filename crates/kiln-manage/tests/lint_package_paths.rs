@@ -43,6 +43,9 @@ var quoted = "File.ReadAllText(Context.Info.Directory)";
 var raw = """File.ReadAllText(Context.Info.Directory)""";
 File.ReadAllBytes(Path.Combine(Context.DataDirectory, "state"));
 File.WriteAllText("output.txt", Context.Info.Directory);
+File.WriteAllText(Path.Combine(Context.DataDirectory, "cache"), "state");
+var settings = Path.Combine(Context.Info.Directory, "..", "..", "config", "me.json");
+File.WriteAllText(settings, "settings");
 var root = Context.Info.Directory;
 root = Context.DataDirectory;
 Directory.CreateDirectory(root);
@@ -73,5 +76,13 @@ fn real_nested_interpolations_do_not_stall_linting() {
     let code = format!("{}\nFile.ReadAllText(Context.Info.Directory);", include_str!("../../../mods/Kiln.Admin/Staging.cs"));
     let s = source("staging-interpolations", &code);
     let r = lint::lint_paths(&[s.0.clone()], &opts());
+    assert_eq!(r.diagnostics.iter().filter(|d| d.code == "KL507").count(), 1);
+}
+
+#[test]
+fn deeply_nested_interpolations_use_one_forward_scan() {
+    let code = format!("File.ReadAllText({}Context.Info.Directory{});", "$\"{".repeat(2048), "}\"".repeat(2048));
+    let s = source("deep-interpolations", &code);
+    let r = lint::lint_text(&s.0.join("Mod.cs"), &code, &opts());
     assert_eq!(r.diagnostics.iter().filter(|d| d.code == "KL507").count(), 1);
 }
