@@ -2479,6 +2479,18 @@
           },
           "size": 16
         },
+        "KilnCreatureCalmResult": {
+          "align": 8,
+          "fields": {
+            "display_name": 16,
+            "dropped": 8,
+            "reason": 144,
+            "reserved": 12,
+            "size": 0,
+            "slots": 4
+          },
+          "size": 160
+        },
         "KilnCreatureCommand": {
           "align": 4,
           "fields": {
@@ -2594,6 +2606,8 @@
             "arsenal_selftest": 200,
             "attack_override": 280,
             "attack_pick_arsenal": 288,
+            "calm": 376,
+            "calm_ready": 384,
             "command": 136,
             "gate_below": 344,
             "gate_set": 336,
@@ -2601,6 +2615,9 @@
             "header": 0,
             "inspect": 48,
             "npc_command": 160,
+            "npc_go_to": 360,
+            "npc_go_to_drop": 368,
+            "npc_motion": 352,
             "release_owner": 120,
             "reset": 72,
             "rules_condition_clear": 224,
@@ -2624,7 +2641,7 @@
             "villager_brain": 320,
             "villager_brains_status": 328
           },
-          "size": 352
+          "size": 392
         },
         "KilnCreaturesStatus": {
           "align": 8,
@@ -2668,6 +2685,36 @@
             "type": 4
           },
           "size": 56
+        },
+        "KilnNpcMotionSnapshot": {
+          "align": 8,
+          "fields": {
+            "bed_radius": 60,
+            "closest_player_distance": 64,
+            "current_target": 120,
+            "decision": 20,
+            "display_name": 192,
+            "entity": 4,
+            "flags": 44,
+            "home": 96,
+            "interaction_flags": 36,
+            "last_result_tick": 32,
+            "npc_id": 8,
+            "original_walker_target": 168,
+            "override_roaming_range": 40,
+            "path_result": 28,
+            "position": 72,
+            "previous_state": 16,
+            "reason": 320,
+            "roaming_radius": 52,
+            "roaming_range": 48,
+            "size": 0,
+            "state": 12,
+            "target_radius": 56,
+            "walker_state": 24,
+            "walker_target": 144
+          },
+          "size": 512
         },
         "KilnRuleWork": {
           "align": 8,
@@ -2736,7 +2783,7 @@
           "size": 216
         }
       },
-      "sha256": "8123307fba8c88c2a2399a35bc0e34028c548c16eb4af70d9687133e745b557a"
+      "sha256": "e9f709fb97be945a117ec901fc98f495894362b30d88e00d113e9d4f8d970a98"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -7469,8 +7516,10 @@
             "header": 0,
             "path_cancel": 32,
             "path_poll": 40,
+            "path_poll_ex": 112,
             "path_retire": 48,
             "path_submit": 24,
+            "path_submit_ex": 104,
             "ray_voxels": 8,
             "ray_voxels_by": 56,
             "water": 72,
@@ -7478,7 +7527,7 @@
             "water_clear_box": 96,
             "water_remove": 88
           },
-          "size": 104
+          "size": 120
         },
         "KilnQueryEntityRequest": {
           "align": 8,
@@ -7516,6 +7565,32 @@
           },
           "size": 40
         },
+        "KilnQueryPathAdmissionEx": {
+          "align": 8,
+          "fields": {
+            "admission": 8,
+            "plan": 48,
+            "reserved": 4,
+            "size": 0
+          },
+          "size": 216
+        },
+        "KilnQueryPathPlan": {
+          "align": 8,
+          "fields": {
+            "display_name": 40,
+            "entity": 4,
+            "horizontal_space": 24,
+            "jump_down": 17,
+            "jump_up": 16,
+            "moves": 12,
+            "reserved": 18,
+            "size": 0,
+            "state": 8,
+            "vertical_space": 32
+          },
+          "size": 168
+        },
         "KilnQueryPathPoint": {
           "align": 8,
           "fields": {
@@ -7538,6 +7613,32 @@
             "vertical_space": 64
           },
           "size": 80
+        },
+        "KilnQueryPathRequestEx": {
+          "align": 8,
+          "fields": {
+            "as_entity": 88,
+            "as_state": 92,
+            "flags": 4,
+            "jump_down": 105,
+            "jump_up": 104,
+            "moves": 96,
+            "path": 8,
+            "reserved": 106,
+            "size": 0,
+            "timeout_ms": 100
+          },
+          "size": 112
+        },
+        "KilnQueryPathStep": {
+          "align": 8,
+          "fields": {
+            "display_name": 32,
+            "door": 28,
+            "move": 24,
+            "position": 0
+          },
+          "size": 64
         },
         "KilnQueryPathUpdate": {
           "align": 8,
@@ -7646,7 +7747,7 @@
           "size": 80
         }
       },
-      "sha256": "b1117306cd958c4d6d423f857819be2b91f01349307ef9c79e0d4d057dfa5cf6"
+      "sha256": "ed48f03593ba7929f76506ac811e563bc1fe24064dd2084b3dac7f4ef4f60d51"
     },
     "native/core/abi/services/kiln_registry.h": {
       "function_macros": [],
@@ -13654,7 +13755,7 @@
   },
   "outputs": {
     "src/bindings.rs": "3fe0fba7a8a906f56219d758365fff33d232e60dfd6a0b3e516fcad68feaaa59",
-    "src/layout.rs": "0289140beb7b881f4ef49d09826c022a87f71c1a2008ff19e2a5e61e31061896",
+    "src/layout.rs": "94c1f6f1cb1b857f1ccd1fb5318efd6fb28208eb765066d88103cab1fe1bc421",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -13680,7 +13781,7 @@
     "src/services/kiln_component_changes.rs": "91d043f6b4257e141af61bc4659fcb8a5d3be65dbcdfac9d338dc9910f108288",
     "src/services/kiln_content.rs": "1bb2a51f64c9b9509979eee682ccfc0f38ab2d98a0175a3e608f370556e56455",
     "src/services/kiln_creature_control.rs": "57bd170993d6d3b4462e01d79eb1b117a91f39fc2ec86dc733d6cf9aea6a080e",
-    "src/services/kiln_creatures.rs": "a91ab6b4ab2c928e8ce88b65f0d13d2e3714da9eaa9fd79990c462c5de4274b5",
+    "src/services/kiln_creatures.rs": "4084db19fbff5f1e51f07c0133abcccde1c84b1cb0e5a520587b9b58aa84241a",
     "src/services/kiln_decisions.rs": "f9d377e84fd02ce4eed6cb8e7c0120eeac441fc710a60c5fcff008998db8b6ab",
     "src/services/kiln_eml.rs": "f14dcf2521847e30d61ed8d7e8bce6dbcb4196b6155f09e89702df3c9c8e194b",
     "src/services/kiln_eml_archive.rs": "60b3c01d20c6bfd91ed2c85f9e0fd5fcadf2564fc1e91204f93fb8387ba2970e",
@@ -13726,7 +13827,7 @@
     "src/services/kiln_preview.rs": "ac46f05d94f384aef7dda7d2fba036d73d789b5fe9325a45d87649335cffc386",
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
-    "src/services/kiln_queries.rs": "8d7350cdfe8ef8acab59ebfd6fd769415f069b9152c483d90bb213a496fa5ec2",
+    "src/services/kiln_queries.rs": "dcddeaa86f7a6cdf300c6dd9a1630321fcc5b08365825a9125cb17835b07182d",
     "src/services/kiln_registry.rs": "ced91393dd4941908706424a61c1f14cb9a17bf685ac7a2f1c656c4023c0e41b",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
