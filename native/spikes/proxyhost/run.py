@@ -268,7 +268,7 @@ kiln\\chain\\chain-b.dll
 
 
 def s_emf():
-    """EMF 0.5: its loader (which also exports ShroudForge's chain-host name) loads as EMF; dinput8-chain.ini [EMF]
+    """EMF 0.5: its loader (which also exports ShroudForge's chain-host name) is refused as EMF; dinput8-chain.ini [EMF]
     (the DLLs EMF's installer renamed) loads with [Chain] in file order, with the same dedupe and refusals."""
     g = Game("emf")
     g.dll("fake-emf05", "kiln/chain/emf-dinput8.dll")
@@ -294,7 +294,7 @@ chain-a.dll
     print(f"[emf] rc {g.rc}")
     c = g.chain()
     expect = [  # (status, source, detail, path suffix)
-        ("0", "0", "0", "\\kiln\\chain\\emf-dinput8.dll"),
+        ("3", "0", "8", "\\kiln\\chain\\emf-dinput8.dll"),
         ("0", "2", "0", "\\mods\\emf-x.dll"),
         ("0", "2", "0", "\\emf-y.dll"),
         ("4", "2", "0", "\\mods\\emf-x.dll"),
@@ -311,8 +311,8 @@ chain-a.dll
         ok = e["status"] == st and e["source"] == src and e["detail"] == det and e["path"].lower().endswith(suffix.lower())
         check(g, ok, f"entry {i}: status {st} source {src} detail {det} {suffix} "
                      f"(got {e['status']}/{e['source']}/{e['detail']} {e['path']})")
-    check(g, has(g.lines, "dll fake-emf05 attach"), "EMF 0.5's loader is loaded, not refused as ShroudForge")
-    check(g, ordered(g.lines, ["dll fake-emf05 attach", "dll emf-x attach", "dll emf-y attach", "dll chain-a attach",
+    check(g, not has(g.lines, "dll fake-emf05 attach"), "EMF 0.5 is refused without running its loader")
+    check(g, ordered(g.lines, ["dll emf-x attach", "dll emf-y attach", "dll chain-a attach",
                                "core boot", "main reached"]),
           "order: [chain], then dinput8-chain.ini [Chain] and [EMF] in file order; core; main")
     check(g, not has(g.lines, "dll chain-b"), "other sections of dinput8-chain.ini are not loaded")
@@ -341,9 +341,9 @@ def s_engine_bounds():
     g.write("dinput8-chain.ini", "[Chain]\nemf.dll\nemf-wide.dll\nown.dll\nmalformed.dll\n")
     g.run()
     c = g.chain()
-    check(g, [(e["status"], e["detail"]) for e in c] == [("0", "0"), ("0", "0"), ("3", "3"), ("3", "5")],
-          "export-only and UTF-16 EMF accepted; export-only Kiln and malformed PE refused")
-    check(g, has(g.lines, "dll fake-emf-exports attach"), "EMF without identity marker loads before SF refusal")
+    check(g, [(e["status"], e["detail"]) for e in c] == [("3", "8"), ("3", "8"), ("3", "3"), ("3", "5")],
+          "export-only and UTF-16 EMF refused; export-only Kiln and malformed PE refused")
+    check(g, not has(g.lines, "dll fake-emf-exports attach"), "EMF without identity marker does not attach")
 
     # The Steam library behind a symlink: the exe is started through the link.
     linked = Game("engine-bounds-linked")
@@ -1283,26 +1283,25 @@ def s_late_requires_realcore():
 
 
 def s_late_already_loaded_realcore():
-    """EMF's loader (chained) starts the DLLs of dinput8-chain.ini itself, so [late] cannot defer them: the late phase finds
+    """A non-EMF chained loader starts the DLLs of dinput8-chain.ini itself, so [late] cannot defer them: the late phase finds
     the DLL in the process and says so (native.json, boot.json, a kiln.log warning, and the compat rule outcomes)."""
     g, lib, profile = realcore_game("late-already")
     empty_profile(profile)
     json.dump(profile, open(os.path.join(g.kiln, "profile.json"), "w"))
-    g.dll("emf-loader", "kiln/chain/emf-loader.dll")
+    g.dll("chain-starter", "kiln/chain/chain-starter.dll")
     g.dll("emf-x", "mods/emf-x.dll")
-    g.write("kiln/chain.ini", "[chain]\nchain/emf-loader.dll\n[late]\nmods/emf-x.dll\n")
+    g.write("kiln/chain.ini", "[chain]\nchain/chain-starter.dll\n[late]\nmods/emf-x.dll\n")
     g.write("dinput8-chain.ini", "[Chain]\nmods\\emf-x.dll\n")
     json.dump({"format": 1, "rules": [
         {"id": "x-late", "action": "late", "subject": {"module": "emf-x.dll"}, "message": "xx"},
-        {"id": "loader-late", "action": "late", "subject": {"module": "emf-loader.dll"}, "message": "ll"},
     ]}, open(os.path.join(g.kiln, "compat-rules.json"), "w"))
     g.run()
     print(f"[late already real core] rc {g.rc}")
     n, b, log = state(g, "native.json"), state(g, "boot.json"), kiln_log(g)
-    check(g, any("emf-loader.dll loaded at" in x for x in g.proxy_log) and
+    check(g, any("chain-starter.dll loaded at" in x for x in g.proxy_log) and
           any("dinput8-chain.ini" in x and "emf-x.dll deferred" in x for x in g.proxy_log),
           "the proxy: the loader loads, the dinput8-chain.ini entry is deferred")
-    check(g, sum(1 for x in g.lines if x == "dll emf-x attach") == 1 and has(g.lines, "loader emf-loader started mods\\emf-x.dll: yes"),
+    check(g, sum(1 for x in g.lines if x == "dll emf-x attach") == 1 and has(g.lines, "loader chain-starter started mods\\emf-x.dll: yes"),
           "emf-x runs once, started by the loader")
     row = late_rows(n).get("emf-x.dll", {})
     check(g, row.get("status") == "already-loaded" and "another loader started it" in row.get("note", "") and "ms" not in row,
@@ -1314,13 +1313,11 @@ def s_late_already_loaded_realcore():
           f"boot.json: loaded, late, lateIgnored ({chain['emf-x.dll']})")
     check(g, any("compat: emf-x.dll is named in chain.ini [late], but another loader started it first" in l for l in log),
           "compat rule: the late rule on it is not applied, and says why")
-    check(g, any("compat: emf-loader.dll is EMF's loader" in l and "cannot be moved late" in l for l in log), "compat rule: a late rule on EMF's loader is not applied")
     return g
 
 
 def s_late_loader_and_entry():
-    """EMF's own loader is never deferred, even when [late] names it (it starts EMF itself, which kiln-emf has to see when
-    the plugins start). Any other DLL may patch the entry point from the late phase: the gate put the entry's bytes back
+    """EMF's own loader is refused even when [late] names it. Any other DLL may patch the entry point from the late phase: the gate put the entry's bytes back
     before the core started, so the patch saves the right bytes and runs before the game's entry, last in, first out."""
     g = Game("late-emf-loader")
     for n in ("emf-loader", "emf-loader-patch", "chain-a"):
@@ -1331,13 +1328,10 @@ def s_late_loader_and_entry():
     g.run()
     print(f"[late EMF loader] rc {g.rc}")
     c = g.chain()
-    check(g, [(e["status"], e["module"]) for e in c] == [("0", "1"), ("0", "1"), ("6", "0")],
-          f"EMF's loaders load in their place, the other entry is deferred ({[(e['status'], e['module']) for e in c]})")
-    check(g, sum(1 for x in g.proxy_log if "is EMF's loader: it starts EMF itself" in x and "does not defer it" in x) == 2, "proxy.log: one line per loader")
-    check(g, ordered(g.lines, ["dll emf-loader-patch attach", "core boot", "gate emf-loader-patch", "main reached"]),
-          "a loader that holds the start keeps its entry patch: Kiln's gate, then its gate, then the game")
-    check(g, not any("entry point" in x and "patched" in x for x in g.proxy_log), "no entry-patch line for a patch made before the gate")
-    check(g, has(g.lines, "core entry bytes ff 25") and has(g.lines, "core entry is kiln gate=0"), "at kiln_boot the entry holds the loader's jump again, not Kiln's gate")
+    check(g, [(e["status"], e["detail"], e["module"]) for e in c] == [("3", "8", "0"), ("3", "8", "0"), ("6", "0", "0")],
+          f"both EMF loaders refused without attaching; the ordinary DLL is deferred ({c})")
+    check(g, not any("dll emf-loader" in x or "gate emf-loader" in x for x in g.lines), "neither EMF fixture ran")
+    check(g, ordered(g.lines, ["core boot", "main reached"]), "the core and the game still start")
 
     # a DLL deferred to the late phase that patches the entry point: it saves the game's own bytes and its gate runs
     r, lib, profile = realcore_game("late-entry-patch")

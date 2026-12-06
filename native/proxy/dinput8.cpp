@@ -439,7 +439,7 @@ enum Refusal : uint32_t {
     kNotDll = KILN_CHAIN_REFUSED_NOT_DLL,
     kOutside = KILN_CHAIN_REFUSED_OUTSIDE,
     kTooMany = KILN_CHAIN_REFUSED_TOO_MANY,
-    kEmf = 8,  // internal refusal detail; no public ABI addition
+    kEmf = kEmfChainRefusal,
 };
 
 const wchar_t* refusal_text(uint32_t r) {
@@ -531,7 +531,7 @@ bool export_flags(const unsigned char* b, size_t n, unsigned* flags) {
         const auto* name = reinterpret_cast<const char*>(pe.rva(name_rva, 1, &left));
         if (!name || !memchr(name, 0, left < 1024 ? left : 1024)) return false;
         if (!strcmp(name, "KilnProxyInfo") || !strcmp(name, "kiln_boot")) *flags |= 1;
-        if (!strcmp(name, "emf_loader_identity") || !strcmp(name, "emf_loader_play_once")) *flags |= 2;
+        if (!strcmp(name, "emf_loader_identity") || !strcmp(name, "emf_loader_play_once") || !strcmp(name, "emf_core_start")) *flags |= 2;
         if (!strcmp(name, "ShroudforgeSetDinput8Provider")) *flags |= 4;
         if (!strcmp(name, "shroudlink_shutdown")) *flags |= 8;
         if (!strcmp(name, "DirectInput8Create")) *flags |= 16;
@@ -590,9 +590,8 @@ void view_close(FileView* v) {
     *v = FileView{};
 }
 
-// `emf_loader` (optional): set when the DLL is EMF's own loader (its exports or marker text).
 // `gated_addon`: same two-export identity as kiln-manage's is_gated_addon; never defer its live-code scans.
-uint32_t classify(const wchar_t* path, bool* emf_loader = nullptr, bool* gated_addon = nullptr) {
+uint32_t classify(const wchar_t* path, bool* gated_addon = nullptr) {
     const wchar_t* leaf = path;
     for (const wchar_t* p = path; *p; ++p) if (*p == L'\\' || *p == L'/') leaf = p + 1;
     if (wieq(leaf, L"emf_core.dll")) return kEmf;
@@ -609,10 +608,7 @@ uint32_t classify(const wchar_t* path, bool* emf_loader = nullptr, bool* gated_a
             if (memcmp(b + 0x40, kWine, sizeof kWine - 1) == 0) result = kSystem;
             else if ((flags & 1) || contains(b, n, kCore, sizeof kCore - sizeof(wchar_t)) || marker(b, n, "KilnProxy/"))
                 result = kKiln;
-            else if ((flags & 2) || marker(b, n, "EMF-LOADER-7d3c9f")) {
-                result = kEmf;
-                if (emf_loader) *emf_loader = true;
-            }
+            else if ((flags & 2) || marker(b, n, "EMF-LOADER-7d3c9f")) result = kEmf;
             else if ((flags & 4) || marker(b, n, "shroudforge")) result = kShroudForge;
             else result = kAccept;
         }
@@ -778,8 +774,8 @@ void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_
             return;
         }
     }
-    bool emf_loader = false, gated_addon = false;
-    if (refusal == kAccept) refusal = classify(shown, &emf_loader, &gated_addon);
+    bool gated_addon = false;
+    if (refusal == kAccept) refusal = classify(shown, &gated_addon);
     if (late_at >= 0 && refusal == kAccept && gated_addon) {
         plog(L"chain: %s: %s is shroudlink's client addon: its scans must finish before Kiln hooks, so chain.ini [late] "
              L"does not defer it; loaded now", source_name(source), shown);

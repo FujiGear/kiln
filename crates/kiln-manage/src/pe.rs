@@ -743,6 +743,8 @@ mod tests {
         assert_eq!(k(&["DirectInput8Create"], b"x shroudforge/config/modloader-config.json").kind, ProxyKind::ShroudForge);
         assert_eq!(k(&["DirectInput8Create", "ShroudforgeSetDinput8Provider"], b"").kind, ProxyKind::ShroudForge);
         assert_eq!(k(&["DirectInput8Create", "emf_loader_identity"], b"").kind, ProxyKind::Emf);
+        assert_eq!(k(&["emf_core_start"], b"").kind, ProxyKind::Emf);
+        assert_eq!(k(&["DirectInput8Create"], b"emf_core_start\0emf_loader_identity").kind, ProxyKind::Unknown);
         assert_eq!(k(&["emf_loader_play_once"], b"").kind, ProxyKind::Emf);
         assert_eq!(k(&["DirectInput8Create"], b"").kind, ProxyKind::Unknown);
         // EMF 0.4+ exports ShroudForge's chain-host function too: still EMF (fixture shaped like EMF 0.5.1's loader)

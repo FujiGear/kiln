@@ -226,7 +226,7 @@ pub struct EngineInfo {
 /// loader carries ShroudForge's export name, many loaders mention `dinput8-chain.ini`).
 pub const ENGINES: &[EngineInfo] = &[
     EngineInfo { engine: Engine::Emf, word: "emf", name: "EMF", proxies: &["dinput8.dll"],
-        exports: &["emf_loader_identity", "emf_loader_play_once"], texts: &["emf-loader-7d3c9f"],
+        exports: &["emf_loader_identity", "emf_loader_play_once", "emf_core_start"], texts: &["emf-loader-7d3c9f"],
         what: "the Enshrouded Modding Framework" },
     // EML-R's proxy names its config or runtime and can also contain the broader ShroudForge and EML texts.
     EngineInfo { engine: Engine::EmlR, word: "eml-r", name: "Enshrouded Mod Loader - Revamped", proxies: &["dbghelp.dll"],

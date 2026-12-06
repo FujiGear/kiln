@@ -11,7 +11,7 @@ enum { kAccept, kSystem, kKiln, kNotDll, kShroudForge, kEmf = 8 };
 struct FileView { const unsigned char* bytes; size_t size; };
 static bool view_open(const wchar_t*, FileView* v) { *v = {reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size()}; return true; }
 static void view_close(FileView*) {}
-static bool export_flags(const unsigned char*, size_t, unsigned* flags) { *flags = exports; return true; }
+static const char* symbol = "";
 static bool contains(const unsigned char* b, size_t n, const void* p, size_t m) {
     return std::string(reinterpret_cast<const char*>(b), n).find(std::string(static_cast<const char*>(p), m)) != std::string::npos;
 }
@@ -28,6 +28,11 @@ int main() {
     assert(classify(L"C:\\game\\emf\\EMF_CORE.DLL") != kAccept);
     assert(classify(L"emf_core.dll") != kAccept);
     assert(classify(L"other.dll") == kAccept);
+    symbol = "emf_core_start";
+    assert(classify(L"renamed-core.dll") == kEmf);
+    symbol = "emf_mod_load";
+    bytes += "emf_loader_identity"; // mentioning the loader is not exporting its identity
+    assert(classify(L"emf-dinput8.dll") == kAccept);
     exports = 1; assert(classify(L"kiln.dll") == kKiln);
-    std::puts("EMF no-chain classification: 7 checks passed");
+    std::puts("EMF no-chain classification: 9 checks passed");
 }

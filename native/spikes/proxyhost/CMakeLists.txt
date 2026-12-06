@@ -33,6 +33,7 @@ proxyhost_dll(emf-y)
 proxyhost_dll(entrypatch-1 TEST_ENTRY_PATCH)
 proxyhost_dll(entrypatch-2 TEST_ENTRY_PATCH)
 # EMF's loader, as the proxy recognises it (exports): one that starts mods\emf-x.dll itself, one that holds the start
+proxyhost_dll(chain-starter TEST_LOADS_EMF_X) # ordinary loader: the already-loaded late phase still applies
 proxyhost_dll(emf-loader TEST_EMF_EXPORTS TEST_LOADS_EMF_X)
 proxyhost_dll(emf-loader-patch TEST_EMF_EXPORTS TEST_ENTRY_PATCH)
 proxyhost_dll(failing TEST_FAIL)
