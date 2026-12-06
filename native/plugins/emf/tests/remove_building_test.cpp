@@ -81,11 +81,11 @@ static EmfRemoveBuilding request(uint32_t refund = EMF_REFUND_NONE, uint32_t fla
     EmfRemoveBuilding r{}; r.size = sizeof r; r.entity = 3000; r.refund = refund; r.flags = flags; r.player = 1;
     r.refunded = 123; std::strcpy(r.why, "dirty"); return r;
 }
-static void finish_give(uint32_t count) {
+static void finish_give(uint32_t count, uint32_t status = KILN_ITEMS_NO_ROOM) {
     CHECK(given != nullptr);
     if (!given) return;
     auto fn = given; auto* user = given_user; given = nullptr; given_user = nullptr;
-    KilnItemsResult result{}; result.size = sizeof result; result.done = count;
+    KilnItemsResult result{}; result.size = sizeof result; result.done = count; result.status = count ? uint32_t(KILN_ITEMS_DONE) : status;
     fn(&result, user);
 }
 int main() {
@@ -118,6 +118,9 @@ int main() {
     CHECK(api_remove_building(w, &r)); finish_give(1); CHECK(pickups.empty());
     r = request(EMF_REFUND_PLAYER);
     CHECK(api_remove_building(w, &r)); ++session; finish_give(0); CHECK(pickups.empty());
+    // items converts an engine fault (including after commit) into UNAVAILABLE/done=0.
+    r = request(EMF_REFUND_PLAYER);
+    CHECK(api_remove_building(w, &r)); finish_give(0, KILN_ITEMS_UNAVAILABLE); CHECK(pickups.empty());
     r = request(EMF_REFUND_DROP); consume = false;
     CHECK(api_remove_building(w, &r) && !r.refunded && pickups.empty()); consume = true;
     r = request(); inventory = true; contents.resize(1); contents[0].item = 20; contents[0].count = 1;

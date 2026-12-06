@@ -12,6 +12,7 @@
 #include <map>
 
 #include "emf_internal.h"
+#include "services/kiln_items_storage.h"
 #include "slow_parts.h"
 #include "v26_model.h"
 #include "ws_value.h"
@@ -284,6 +285,14 @@ bool drop_removed_item(Mod* m, uint32_t item, uint32_t count, KilnVec3 p, uint32
 void KILN_CALL removed_refund_done(const KilnItemsResult* result, void* user) {
     std::unique_ptr<RemovedRefund> refund(static_cast<RemovedRefund*>(user));
     if (result && result->done) return;
+    // A transaction fault can be reported as UNAVAILABLE/done=0 even after the game's
+    // commit ran. Only issue a second delivery for a definite non-delivery.
+    if (!result || (result->status != KILN_ITEMS_NO_ROOM && result->status != KILN_ITEMS_NO_INVENTORY &&
+                    result->status != KILN_ITEMS_REFUSED && result->status != KILN_ITEMS_FILTERED &&
+                    result->status != KILN_ITEMS_DROPPED && result->status != KILN_ITEMS_UNKNOWN_ITEM)) {
+        mod_logf(refund->mod, KILN_LOG_WARN, "remove_building: refund delivery unconfirmed; not dropping a second item");
+        return;
+    }
     if (!g_api->world(KILN_WORLD_SERVER) || refund->session != server_session()) {
         mod_logf(refund->mod, KILN_LOG_WARN, "remove_building: refund did not fit and its world closed; nothing dropped");
         return;
