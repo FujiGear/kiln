@@ -14,6 +14,7 @@
 #include <cstdio>
 
 #include "emf_internal.h"
+#include "../../../core/src/boot_with_chain.h"
 #include "mod_cost.h"
 #include "nlohmann/json.hpp"
 #include "slow_parts.h"
@@ -108,67 +109,6 @@ std::string emf_in_process() {
     return {};
 }
 
-// EMF's loader listed (an active line) in a chain list, or sitting in kiln/chain/, without being loaded: worth a line
-// (it does not run, so kiln-emf loads the mods).
-bool is_emf_loader_file(const std::filesystem::path& f) {
-    std::string data;
-    if (!read_file(f, &data)) return false;
-    data.erase(std::remove(data.begin(), data.end(), '\0'), data.end());  // UTF-16 version-resource markers too
-    return (data.find("EMF-LOADER-") != std::string::npos || data.find("emf_loader_identity") != std::string::npos ||
-            data.find("emf_loader_play_once") != std::string::npos || lower(to_utf8(f.filename().wstring())) == "emf_core.dll");
-}
-
-bool note_chain_lists() {
-    bool found = false;
-    for (const auto& [list, base] : {std::pair{P.game / L"dinput8-chain.ini", P.game}, std::pair{P.kiln / L"chain.ini", P.kiln}, std::pair{P.kiln / L"chain" / L"once.ini", P.kiln}}) {
-        const bool shared = base == P.game;  // dinput8-chain.ini: the proxy's shared-spec rules (shared_chain_value)
-        std::string t;
-        if (!read_file(list, &t)) continue;
-        if (t.size() >= 2 && static_cast<unsigned char>(t[0]) == 0xff && static_cast<unsigned char>(t[1]) == 0xfe) {
-            std::wstring w;
-            for (size_t k = 2; k + 1 < t.size(); k += 2)
-                w.push_back(static_cast<wchar_t>(static_cast<unsigned char>(t[k]) | (static_cast<unsigned char>(t[k + 1]) << 8)));
-            t = to_utf8(w);
-        }
-        if (t.compare(0, 3, "\xef\xbb\xbf") == 0) t.erase(0, 3);
-        size_t i = 0;
-        while (i < t.size()) {
-            size_t j = t.find('\n', i);
-            if (j == std::string::npos) j = t.size();
-            std::string line = t.substr(i, j - i);
-            i = j + 1;
-            if (shared)
-                for (size_t k = 0; k + 1 < line.size(); ++k)
-                    if ((line[k] == ' ' || line[k] == '\t') && (line[k + 1] == ';' || line[k + 1] == '#')) {
-                        line.resize(k);
-                        break;
-                    }
-            while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
-            const size_t eq = line.find('=');
-            if (eq != std::string::npos) line = line.substr(eq + 1);
-            while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.erase(0, 1);
-            if (shared && line.size() >= 2 && line.front() == '"' && line.back() == '"') line = line.substr(1, line.size() - 2);
-            if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[' || line.rfind("//", 0) == 0) continue;
-            if (lower(line).size() < 4 || lower(line).substr(line.size() - 4) != ".dll") continue;
-            std::replace(line.begin(), line.end(), '/', '\\');
-            const std::filesystem::path p = (line.size() > 2 && line[1] == ':') ? std::filesystem::path(to_wide(line)) : base / to_wide(line);
-            if (is_emf_loader_file(p)) {
-                found = true;
-                logf(KILN_LOG_WARN, "%s lists EMF's loader (%s): Kiln skips it and hosts the EMF mods itself",
-                     path_utf8(list).c_str(), line.c_str());
-            }
-        }
-    }
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(P.kiln / L"chain", ec))
-        if (lower(to_utf8(e.path().extension().wstring())) == ".dll" && is_emf_loader_file(e.path())) {
-            found = true;
-            logf(KILN_LOG_INFO, "%s is EMF's loader, not loaded (switched off in kiln/chain.ini): kiln-emf loads the EMF mods",
-                 path_utf8(e.path()).c_str());
-        }
-    return found;
-}
-
 // ---------------------------------------------------------------------------------------------- ticks ---------
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     const uint32_t kind = tick ? tick->world_kind : KILN_WORLD_SERVER;
@@ -226,8 +166,8 @@ void KILN_CALL on_ready(void*) {
     }
 
     // 1. Kiln always hosts EMF mods, even if an outside loader put EMF in the process.
-    const bool listed_emf = note_chain_lists();
-    [[maybe_unused]] const bool emf_loader_present = !emf_in_process().empty() || listed_emf;
+    wchar_t refused[2]{};
+    const bool emf_loader_present = (GetEnvironmentVariableW(kEmfChainNotice, refused, 2) == 1 && refused[0] == L'1') || !emf_in_process().empty();
 
     // services (in-core and DLL services are all published by now)
     S.build = service<KilnBuildApi>(KILN_BUILD_SERVICE, 1);

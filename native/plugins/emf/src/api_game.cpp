@@ -1006,6 +1006,7 @@ void update_demand() {
 void KILN_CALL hud_frame(const KilnUiFrame* f, void*) {
     std::lock_guard lock(g_hud_mutex);
     const uint64_t now = now_ms();
+    for (auto& n : g_notes) if (!n.until) n.until = now + 10000;  // core note: time starts at its first frame
     // every expired note goes, not only leading ones: notes do not all stay equally long (core_note's stay longer)
     std::erase_if(g_notes, [now](const Note& n) { return n.until < now; });
     const float lh = 20.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f);
@@ -1097,7 +1098,7 @@ void core_note(std::string_view text) {
     logf(KILN_LOG_INFO, "[note] %.*s", static_cast<int>(text.size()), text.data());
     if (!S.ui) return;
     std::lock_guard lock(g_hud_mutex);
-    g_notes.push_back({std::string(text), now_ms() + 10000});
+    g_notes.push_back({std::string(text), 0});
     while (g_notes.size() > 5) g_notes.pop_front();
     ensure_frame();
     update_demand();

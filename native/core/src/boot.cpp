@@ -152,10 +152,11 @@ void log_proxy() {
                     "proxy: chain %u (%s) %.*s: %s%s%s%s", i + 1, chain_source(e.source), static_cast<int>(e.path.len),
                     e.path.ptr ? e.path.ptr : "", chain_status_name(e.status), detail ? " (" : "", detail ? detail : "",
                     detail ? ")" : "");
-        if (e.status == KILN_CHAIN_REFUSED && e.detail == 8)
-            KLOG_I("proxy: EMF's own loader is not needed: Kiln runs EMF mods itself");
         if (e.status == KILN_CHAIN_FAILED) KLOG_W("proxy: chain %u: error %d", i + 1, e.error);
     }
+    const bool skipped_emf = skipped_emf_chain(b);
+    if (skipped_emf) KLOG_I("proxy: EMF's own loader is not needed: Kiln runs EMF mods itself");
+    SetEnvironmentVariableW(kEmfChainNotice, skipped_emf ? L"1" : nullptr);
 }
 
 // Steam's per-launch args or the direct command carry this nonce, never Steam's persisted launch options.
