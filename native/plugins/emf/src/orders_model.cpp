@@ -76,38 +76,39 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
     Vec at{};
     if (!d_.position(r.target, &at)) return no("no such target (or it has no position)");
     if (!alive(r.target)) return no("the target is dead");
-    // Kiln carries no hit rules (hit_rule_add answers 0): EMF's answer on a game build without them
-    if (r.damage > 0) return no("its damage could not be added (hit rules are off on this game build)");
     std::vector<Done> done;
     uint32_t id = 0;
     {
         std::lock_guard<std::mutex> l(m_);
-        // A new order on the same enemy ends its old one. The old one's live lease is handed over (a mod renewing its
-        // order every few seconds keeps the body and its hold without a gap); a second lease would lose the tie.
+        auto old = std::find_if(orders_.begin(), orders_.end(), [&](const Order& o) { return o.enemy == r.enemy; });
+        if (old == orders_.end() && orders_.size() >= kOrdersMax) return no("too many orders (256)");
         Order o;
-        for (size_t i = 0; i < orders_.size(); ++i)
-            if (orders_[i].enemy == r.enemy) {
-                Order& old = orders_[i];
-                if (!old.cancelled && d_.lease_view(old.lease).state != LeaseState::Ended) {
-                    o.lease = old.lease;
-                    o.asserted = old.asserted;  // still held (with the old target until the next step writes this one)
-                    o.renewed = true;
-                    old.lease = 0;
-                    old.asserted = 0;
-                }
-                end_order(old);
-                orders_.erase(orders_.begin() + static_cast<std::ptrdiff_t>(i));
-                break;
-            }
-        if (orders_.size() >= kOrdersMax) {
-            if (o.lease) end_order(o);
-            return no("too many orders (256)");
+        // As upstream, all refusals precede replacement. Even a renewal needs a free shared rule slot before its
+        // old rule is removed; damage 0 needs none (and still works when the pool or native seam is unavailable).
+        if (r.damage > 0) {
+            o.rule = d_.add_rule ? d_.add_rule(r.enemy, r.target, r.damage, r.tag) : 0;
+            if (!o.rule)
+                return no("no hit rule for its damage: all 64 shared ones are in use, or hit rules are off on this build");
         }
+        // A live lease is handed over without a hold gap; a second lease would lose the tie.
+        const bool reuse = old != orders_.end() && !old->cancelled &&
+                           d_.lease_view(old->lease).state != LeaseState::Ended;
         std::string lease_why;
-        if (!o.lease) o.lease = d_.lease(r.enemy, true, &lease_why);
+        o.lease = reuse ? old->lease : d_.lease(r.enemy, true, &lease_why);
         if (!o.lease) {
+            if (o.rule) d_.remove_rule(o.rule);
             if (why) *why = lease_why;
             return 0;
+        }
+        if (old != orders_.end()) {
+            if (reuse) {
+                o.asserted = old->asserted;  // still held (with the old target until the next step writes this one)
+                o.renewed = true;
+                old->lease = 0;
+                old->asserted = 0;
+            }
+            end_order(*old);
+            orders_.erase(old);
         }
         o.id = id = next_order_++;
         o.enemy = r.enemy;
@@ -123,6 +124,8 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
 }
 
 void Orders::end_order(Order& o) {
+    if (o.rule) d_.remove_rule(o.rule);
+    o.rule = 0;
     if (o.asserted) d_.prefer(o.enemy, 0, 0);
     o.asserted = 0;
     if (o.lease) d_.release(o.lease);
@@ -481,6 +484,8 @@ void Orders::world_reset(bool callbacks) {
         for (const Move& m : moves_)  // a move cancelled for the next step gets its answer here
             if (callbacks) done.push_back({m.done, m.id, EMF_MOVE_CANCELLED, true});
         moves_.clear();
+        for (const Order& o : orders_)
+            if (o.rule) d_.remove_rule(o.rule);  // no world access, including shutdown after the native drain
         orders_.clear();
     }
     call(done);

@@ -319,7 +319,7 @@ code). How each part reaches the game on Kiln, and the evidence for it:
 |---|---|---|
 | writes `SelectedTargets[0]` (target, root) and `DynamicAggro.allowTargetSwitches = false` after every step | `kiln.creatures` `target_prefer`: the pick and `DynamicAggro.nextAllowedTargetChangeTime` = never, re-asserted every Pre | docs/re/npc-internals.md 4.4 [rt]: the game switches only when now passes that time, `allowTargetSwitches` is the game's own end-of-update write |
 | an alarmed aggro entry (100) and `state = Combat` for an enemy at rest | `kiln.creatures` command ATTACK (AddThreatTargetEvent, threat 100; again every 3 s while it is out of its fight with the target) | docs/re/creatures.md 11 [rt]: AddThreatTargetEvent put a PlayerAlly Vukah in Combat with the target as `SelectedTargets[0]` |
-| `damage`: a hit rule | refused with EMF's own "hit rules are off on this game build" | Kiln carries no `hit_rule_add` |
+| `damage`: a hit rule | Since 0.2.0-dev.32.23, calls the normal EMF `hit_rule_add` with enemy/target, scale 1, add = damage, kinds 0; zero needs none. Every order ending/replacement removes its rule; refused replacements preserve the old order. | Upstream `core.cpp:1438-1447`, `enemy_orders.cpp:47-70,113-115,193-196`; production `orders_test.cpp::test_order_damage` with the shared native before-hit subscription (ASan/UBSan, no game) |
 | the guard order on a waypoint (StartGuardingEvent through its own program), Idle first for a calm creature | `kiln.creatures` command GUARD; no state write | docs/re/creatures.md 12 [dis][rt]: StartGuardingEvent sets `guardEntityId` within 2 s and Guard walks the path walker; [rt] a guard of an entity 12-25 m away |
 | the waypoint: the TestTransform template through `spawn` | the same template through `kiln.spawn` (no track, transient) | EMF's GUID, `kWaypointGuid` |
 | `currentGuardTargetDistance` (+0x468) of the creature for the arrival radius | `guardSetup.targetDistance` of its template (`kiln.creatures` `ai_get`) x 1.2 | docs/re/creatures.md 12 [dis]: the guard distance is that value times a random factor on entering Guard (2.5-3.6 m for 3 m) |
@@ -511,8 +511,8 @@ per-point doors. Upstream also creates in `PathService::step`, not in `request`.
 no game component layout is compiled into that adapter. Native replace/drop commands withdraw pending destinations
 on cancel/replacement/world stop/shutdown. HOLD keeps one arrival callback and then ends quietly; paused sleep,
 water, social/talk and distance clocks are upstream rules. `api_orders.cpp` supplies synchronous native calm for
-peaceful player/all-target moves under active broker control. It does not implement enemy_order damage: integration
-uses emf-world's before-hit service. Evidence is the production host fixtures (`path_walk_test`, `villagers_test`,
+peaceful player/all-target moves under active broker control. The `emf-dmg` integration now carries enemy_order damage
+through the shared EMF before-hit rule path, including cleanup on every order end. Evidence is the production host fixtures (`path_walk_test`, `villagers_test`,
 `orders_test`) plus native profile/motion/lifecycle suites, not a Windows game or upstream Lua DLL run.
 
 ## Native environment observations (0.2.0-dev.32.23, mod API 0.2.47)

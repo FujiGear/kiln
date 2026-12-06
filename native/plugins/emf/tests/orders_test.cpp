@@ -34,6 +34,11 @@ thread_local Context t_ctx;
 static Mod mod_a, mod_b;
 static Mod* calling = &mod_a;
 Mod* caller_mod(const void*) { return calling; }
+Mod* mod_of_address(const void*) { return calling; }
+static EmfApi table{};
+const EmfApi* api_table() { return &table; }
+void account(Mod*, uint64_t) {}
+uint64_t qpc_ns() { return 0; }
 const char* mod_name(const Mod* m) { return m ? m->id.c_str() : "?"; }
 static std::vector<std::string> refusals, unsupported_calls;
 void unsupported(const Mod*, const char* fn, const char*) { unsupported_calls.push_back(fn); }
@@ -391,6 +396,206 @@ static EmfMoveOrder move_req(uint32_t enemy, uint32_t count, float arrive = 0, f
     return o;
 }
 
+// The real order adapter and real hit-rule adapter share one fake native subscription.
+static KilnInlineHitFn inline_hit = nullptr;
+static void* inline_user = nullptr;
+static int hit_subscribes = 0, hit_unsubscribes = 0, listener_sets = 0, before_calls = 0;
+static int32_t before_amount = 0;
+static KilnResult hit_subscribe_rc = KILN_OK;
+static KilnResult KILN_CALL subscribe_hit(KilnOwner owner, KilnInlineHitFn fn, void* user, KilnHandle* out) {
+    CHECK(owner == g_owner);
+    ++hit_subscribes;
+    if (hit_subscribe_rc != KILN_OK) return hit_subscribe_rc;
+    inline_hit = fn;
+    inline_user = user;
+    *out = 99;
+    return KILN_OK;
+}
+static void before_hit(EmfWorld* w, EmfHit* h, void*) {
+    CHECK(w == W() && t_ctx.mod == &mod_b && !t_ctx.world_cb);
+    ++before_calls;
+    before_amount = h->amount;
+}
+static int32_t hit(uint32_t attacker, uint32_t target, int32_t amount = 10) {
+    if (!inline_hit) return amount;  // the red test reports the missing bonus without crashing
+    KilnInlineHit facts{};
+    facts.size = sizeof facts;
+    facts.attacker = attacker;
+    facts.target = facts.part = target;
+    facts.attacker_class = 2;
+    facts.target_class = 3;
+    facts.health_before = 1000;
+    KilnInlineHitChange change{};
+    change.size = sizeof change;
+    change.amount = amount;
+    change.stamina = 7;
+    change.reaction = 2;
+    inline_hit(&facts, &change, inline_user);
+    CHECK(change.stamina == 7 && change.reaction == 2 && change.cancel == 0);
+    return change.amount;
+}
+
+static void test_order_damage(EmfApi& t) {
+    const int first_check = checks;
+    calling = &mod_a;
+    mod_a.status = mod_b.status = EMF_MOD_LOADED;
+    const uint32_t enemy = creature(5, 5), target = thing(15, 5), other = thing(20, 5);
+    auto start = [&](uint32_t e, uint32_t to, int32_t bonus = 25, float seconds = 0) {
+        auto req = order_req(e, to, seconds, 0, bonus);
+        const uint32_t id = t.enemy_order(W(), &req);
+        CHECK(id != 0 && req.why[0] == 0);
+        return id;
+    };
+    constexpr const char* no_rule =
+        "no hit rule for its damage: all 64 shared ones are in use, or hit rules are off on this build";
+    // Zero damage needs no hit service and does not waste a no-op rule.
+    const uint32_t zero = start(enemy, target, 0);
+    CHECK(hit_subscribes == 0 && t.enemy_order_cancel(zero));
+    auto req = order_req(enemy, target, 0, 0, 25);
+    CHECK(t.enemy_order(W(), &req) == 0 && std::string(req.why) == no_rule);
+    CHECK(!lease_of(enemy, KILN_CONTROL_ROLE_PET_COMBAT));
+    KilnCombatApi combat{};
+    combat.header.size = sizeof combat;
+    combat.set_listener = [](KilnCombatListenerFn, void*) -> KilnResult { ++listener_sets; return KILN_OK; };
+    combat.hit_subscribe = &subscribe_hit;
+    combat.hit_unsubscribe = [](KilnOwner owner, KilnHandle handle) -> KilnResult {
+        CHECK(owner == g_owner && handle == 99);
+        ++hit_unsubscribes;
+        inline_hit = nullptr;
+        return KILN_OK;
+    };
+    S.combat = &combat;
+    hit_subscribe_rc = KILN_ERR_UNAVAILABLE;
+    req = order_req(enemy, target, 0, 0, 25);
+    CHECK(t.enemy_order(W(), &req) == 0 && std::string(req.why) == no_rule);
+    CHECK(!lease_of(enemy, KILN_CONTROL_ROLE_PET_COMBAT));
+    hit_subscribe_rc = KILN_OK;
+    const uint32_t installed = start(enemy, target);
+    CHECK(inline_hit != nullptr && hit_subscribes == 2 && listener_sets == 0);
+    CHECK(hit(enemy, target) == 35 && hit(enemy, target, 0) == 25 && hit(enemy, target, 30) == 55);
+    CHECK(hit(enemy, other) == 10 && hit(other, target) == 10 && hit(enemy, target, -10) == -10);
+    // Existing before callbacks and unrelated rules use the same subscription and survive order cleanup.
+    calling = &mod_b;
+    CHECK(t.on_hit_before(&before_hit, nullptr) && hit_subscribes == 2);
+    EmfHitRule unrelated{};
+    unrelated.size = sizeof unrelated;
+    unrelated.attacker = other;
+    unrelated.target = target;
+    unrelated.scale = 1;
+    unrelated.add = 9;
+    const uint32_t unrelated_id = t.hit_rule_add(&unrelated);
+    CHECK(unrelated_id != 0 && hit(other, target) == 19 && before_amount == 19);
+    calling = &mod_a;
+    CHECK(t.enemy_order_cancel(installed) && hit(enemy, target) == 10);
+    CHECK(hit(other, target) == 19 && before_calls > 0 && hit_unsubscribes == 0);
+
+    // Both cancel entry paths: an arbitrary-thread cancel takes effect at server Post, as upstream does.
+    for (bool immediate : {true, false}) {
+        const uint32_t id = start(enemy, target);
+        tick_thread = immediate;
+        CHECK(t.enemy_order_cancel(id) && !t.enemy_order_cancel(id));
+        CHECK(hit(enemy, target) == (immediate ? 10 : 35));
+        tick_thread = true;
+        step();
+        CHECK(hit(enemy, target) == 10 && !t.enemy_order_cancel(id));
+    }
+    const uint32_t old = start(enemy, target);
+    const uint32_t replacement = start(enemy, other, 40);
+    CHECK(!t.enemy_order_cancel(old) && hit(enemy, target) == 10 && hit(enemy, other) == 50);
+    const uint32_t no_bonus = start(enemy, other, 0);
+    CHECK(!t.enemy_order_cancel(replacement) && hit(enemy, other) == 10 && t.enemy_order_cancel(no_bonus));
+    // A move replaces an order too.
+    const uint32_t moved = start(enemy, target);
+    pts[0] = EmfPathPoint{50, 10, 50, 0};
+    auto move = move_req(enemy, 1);
+    const uint32_t move_id = t.enemy_move(W(), &move, nullptr, nullptr);
+    CHECK(move_id != 0 && !t.enemy_order_cancel(moved) && hit(enemy, target) == 10);
+    CHECK(t.enemy_move_cancel(move_id));
+    // A different package replacing this enemy takes over only the order, not the old package's lifetime.
+    const uint32_t replaced_owner = start(enemy, target);
+    calling = &mod_b;
+    const uint32_t new_owner = start(enemy, other, 12);
+    calling = &mod_a;
+    mod_a.status = EMF_MOD_DISABLED;
+    step();
+    CHECK(!t.enemy_order_cancel(replaced_owner) && hit(enemy, target) == 10 && hit(enemy, other) == 22);
+    CHECK(t.enemy_order_cancel(new_owner) && hit(enemy, other) == 10);
+    mod_a.status = EMF_MOD_LOADED;
+
+    // Every after-step end drops only this order's rule; the other package's order/rule stay installed.
+    calling = &mod_b;
+    const uint32_t peer = creature(30, 30);
+    const uint32_t peer_id = start(peer, target, 11);
+    calling = &mod_a;
+    for (const std::string end : {"timeout", "target death", "target despawn", "enemy death", "enemy despawn",
+                                  "no AI", "player", "ally", "lease ended", "disabled", "failed", "rejected"}) {
+        const uint32_t e = creature(5, 5), to = creature(15, 5);
+        const uint32_t id = start(e, to, 25, end == "timeout" ? 1 : 0);
+        step();
+        CHECK(hit(e, to) == 35);
+        if (end == "target death") ents[to].dead = true;
+        if (end == "target despawn") ents.erase(to);
+        if (end == "enemy death") ents[e].dead = true;
+        if (end == "enemy despawn") ents.erase(e);
+        if (end == "no AI") ents[e].ai = false;
+        if (end == "player") ents[e].player = true;
+        if (end == "ally") ents[e].faction = kPlayerAlly;
+        if (end == "lease ended") {
+            auto* lease = lease_of(e, KILN_CONTROL_ROLE_PET_COMBAT);
+            if (lease) lease->state = KILN_CONTROL_FAILED;
+        }
+        if (end == "disabled") mod_a.status = EMF_MOD_DISABLED;
+        if (end == "failed") mod_a.status = EMF_MOD_FAILED;
+        if (end == "rejected") mod_a.status = EMF_MOD_REJECTED;
+        step(end == "timeout" ? 1000 : 100);
+        CHECK(!t.enemy_order_cancel(id) && hit(e, to) == 10);
+        CHECK(hit(peer, target) == 21 && hit(other, target) == 19);
+        mod_a.status = EMF_MOD_LOADED;
+    }
+    CHECK(t.enemy_order_cancel(peer_id));
+    // Rule exhaustion must not retire the old order or remove its rule on a refused replacement.
+    const uint32_t retained = start(enemy, target);
+    std::vector<uint32_t> full;
+    for (int i = 0; i < 62; ++i) {
+        const uint32_t id = t.hit_rule_add(&unrelated);
+        CHECK(id != 0);
+        full.push_back(id);
+    }
+    req = order_req(enemy, other, 0, 0, 50);
+    CHECK(t.enemy_order(W(), &req) == 0 && std::string(req.why) == no_rule);
+    CHECK(hit(enemy, target) == 35 && hit(enemy, other) == 10);
+    const uint32_t zero_full = start(enemy, target, 0);
+    CHECK(!t.enemy_order_cancel(retained) && hit(enemy, target) == 10);
+    CHECK(t.enemy_order_cancel(zero_full));
+    for (uint32_t id : full) CHECK(t.hit_rule_remove(id));
+    // A failed lease admission must roll back the newly added hit rule.
+    refuse_next = "Busy: another owner holds the body (PetFollow)";
+    req = order_req(enemy, target, 0, 0, 25);
+    CHECK(t.enemy_order(W(), &req) == 0 && std::string(req.why).find("creature control: Busy:") == 0);
+    CHECK(hit(enemy, target) == 10);
+    // More lifetimes than the shared pool has slots catch any cleanup leak.
+    for (int i = 0; i < 70; ++i) {
+        const uint32_t id = start(enemy, target);
+        CHECK(t.enemy_order_cancel(id));
+    }
+    const uint32_t world_id = start(enemy, target);
+    const size_t writes = prefers.size();
+    orders_world_stopping();
+    CHECK(!t.enemy_order_cancel(world_id) && hit(enemy, target) == 10 && prefers.size() == writes);
+    orders_world_started();
+    CHECK(hit(enemy, target) == 10 && hit(other, target) == 19);
+    const uint32_t unload_id = start(enemy, target);
+    orders_shutdown();
+    CHECK(!t.enemy_order_cancel(unload_id) && hit(enemy, target) == 10 && hit(other, target) == 19);
+    CHECK(t.hit_rule_remove(unrelated_id) && hit(other, target) == 10);
+    CHECK(hit_unsubscribes == 0 && listener_sets == 0 && hit_subscribes == 2);
+    hit_rules_shutdown();
+    CHECK(hit_unsubscribes == 1 && inline_hit == nullptr);
+    S.combat = nullptr;
+    unsupported_calls.clear();  // the deliberate unavailable-service cases above
+    std::printf("orders_test damage lifecycle: %d checks\n", checks - first_check);
+}
+
 int main(int argc, char** argv) {
     // the game's enemy states and factions by name; `renumbered`: a game that moved every number (kiln-emf follows)
     const bool renumbered = argc > 1 && std::string(argv[1]) == "renumbered";
@@ -443,9 +648,10 @@ int main(int argc, char** argv) {
     ents[1].player = true;  // a player
     ents[1].pos = KilnVec3{0, 10, 0};
 
-    EmfApi t{};
+    EmfApi& t = table;
     fill_v40(&t);
     fill_orders(&t);
+    fill_hit_rules(&t);
     CHECK(t.enemy_order && t.enemy_order_cancel && t.enemy_target && t.enemy_move && t.enemy_move_cancel && t.enemy_moving);
     if (!(t.enemy_order && t.enemy_order_cancel && t.enemy_target && t.enemy_move && t.enemy_move_cancel && t.enemy_moving)) {
         std::printf("orders_test: %d checks, %d failures (the six slots are not carried)\n", checks, failures);
@@ -518,9 +724,11 @@ int main(int argc, char** argv) {
         ents[troll].boss = true;
         CHECK(order_why(order_req(troll, wolf)) == "it is a boss: its fight and its leash stay the game's");
     }
-    // Kiln carries no hit rules: an order with damage is refused, as EMF refuses it on a build without them
+    // Without the native before-hit service, damage is refused without acquiring a lease.
     CHECK(order_why(order_req(wolf, dummy, 0, EMF_ORDER_ALLIES, 200)) ==
-          "its damage could not be added (hit rules are off on this game build)");
+          "no hit rule for its damage: all 64 shared ones are in use, or hit rules are off on this build");
+    CHECK(unsupported_calls == std::vector<std::string>({"hit_rule_add"}));
+    unsupported_calls.clear();
     refuse_next = "Busy: another owner holds the body (PetFollow)";
     CHECK(order_why(order_req(wolf, dummy, 0, EMF_ORDER_ALLIES)) ==
           "creature control: Busy: another owner holds the body (PetFollow)");
@@ -1047,6 +1255,7 @@ int main(int argc, char** argv) {
     CHECK(prefers.size() == prefers_before && cmds.size() == cmds_before2);
 
     CHECK(unsupported_calls.empty());
+    test_order_damage(t);
     std::printf("orders_test (EmfApi v39 enemy orders, v40 move orders on Kiln): %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

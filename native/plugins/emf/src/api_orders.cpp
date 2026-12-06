@@ -262,6 +262,17 @@ orders::Orders& model() {
         d.lease = &take_lease;
         d.lease_view = &view_lease;
         d.release = &give_back;
+        d.add_rule = [](uint32_t enemy, uint32_t target, int32_t damage, const void* tag) {
+            EmfHitRule r{};
+            r.size = sizeof r;
+            r.attacker = enemy;
+            r.target = target;
+            r.scale = 1.0f;
+            r.add = damage;  // upstream's per-hit bonus; kinds 0 = entity hits, healing 0
+            ContextScope scope(const_cast<Mod*>(static_cast<const Mod*>(tag)), t_ctx.world, false);
+            return api_table()->hit_rule_add(&r);
+        };
+        d.remove_rule = [](uint32_t id) { api_table()->hit_rule_remove(id); };
         d.prefer = [](uint32_t e, uint32_t target, double seconds) {
             svc().creatures->target_prefer(g_owner, e, target, static_cast<float>(seconds));
         };

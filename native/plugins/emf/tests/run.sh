@@ -72,6 +72,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/orders_test.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_orders.cpp" "$here/../src/orders_model.cpp" \
+    "$here/../src/api_hit_rules.cpp" "$here/../src/hit_rules_model.cpp" \
     -o "$out/orders_test"
 "$out/orders_test"
 "$out/orders_test" renumbered  # the same game on a build that renumbered enemy01::State and FactionType
