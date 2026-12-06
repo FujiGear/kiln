@@ -224,6 +224,9 @@ int main(int argc, char** argv) {
         KilnQueryPathRequestEx r{}; r.size=sizeof r; r.path=request();
         r.flags=KILN_PATH_ANCHOR_EXISTENCE | KILN_PATH_EXCLUDE_CLOSED_DOORS; r.moves=0x7d; r.jump_up=2; r.jump_down=4;
         KilnQueryPathAdmissionEx a{}; a.size=sizeof a;
+        r.path.size=0;
+        CHECK(t_path_submit_ex(owner,&r,&a) == KILN_ERR_INVALID_ARGUMENT && !a.admission.ok && !g_queue.open());
+        r.path.size=sizeof r.path;
         CHECK(t_path_submit_ex(owner,&r,&a) == KILN_OK && a.admission.ok && a.plan.moves == 0x7d && a.plan.display_name[0]);
         KilnQueryPathUpdate u{}; u.size=sizeof u; KilnQueryPathPlan plan{}; plan.size=sizeof plan; uint32_t needed=0;
         CHECK(t_path_poll_ex(owner,&u,&plan,nullptr,0,&needed) == KILN_OK && !u.terminal);
@@ -232,6 +235,9 @@ int main(int argc, char** argv) {
         doors={999,999,999,999,888,999}; result_count=raw.size(); readable=true; step();
         CHECK(t_path_poll_ex(owner,&u,&plan,nullptr,0,&needed) == KILN_ERR_BUFFER_TOO_SMALL && needed == 6);
         KilnQueryPathStep points[6]{};
+        points[0].door=123; u.request=456; plan.moves=789;
+        CHECK(t_path_poll_ex(owner,&u,&plan,points,5,&needed) == KILN_ERR_BUFFER_TOO_SMALL && needed == 6);
+        CHECK(points[0].door==123 && u.request==456 && plan.moves==789 && g_queue.open()==1);
         CHECK(t_path_poll_ex(owner,&u,&plan,points,6,&needed) == KILN_OK && u.status == KQ_FOUND && u.reaches_target);
         CHECK(plan.jump_up == 2 && plan.jump_down == 4 && plan.horizontal_space == .5 && plan.vertical_space == 2);
         for (int i=0; i<6; ++i) CHECK(points[i].display_name[0] && points[i].move == raw[i].move && points[i].door == (i == 4 ? 888u : 0u));

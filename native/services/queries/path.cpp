@@ -394,7 +394,7 @@ KilnResult KILN_CALL t_path_submit_ex(KilnOwner owner, const KilnQueryPathReques
     if (!output || output->size < sizeof *output) return KILN_ERR_INVALID_ARGUMENT;
     const auto size=output->size; *output={}; output->size=size;
     auto* out=&output->admission; out->size=sizeof *out;
-    if (!request || request->size < sizeof *request || !out || out->size < sizeof *out ||
+    if (!owner || !request || request->size < sizeof *request || request->path.size < sizeof request->path ||
         (request->flags & ~(KILN_PATH_EXCLUDE_CLOSED_DOORS | KILN_PATH_ANCHOR_EXISTENCE | KILN_PATH_CREATE_ONCE)) || request->moves > UINT16_MAX)
         return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread() || in_program()) return KILN_ERR_WRONG_THREAD;
