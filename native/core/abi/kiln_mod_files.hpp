@@ -20,9 +20,9 @@ namespace kiln::mod_files {
 inline std::mutex package_mutex;
 inline std::set<std::filesystem::path> package_roots;
 inline bool package_path(const std::filesystem::path& path) {
-    auto ext = path.extension().u8string();
+    auto ext = path.filename().u8string();
     for (auto& c : ext) if (c >= u8'A' && c <= u8'Z') c += u8'a' - u8'A';
-    return ext == u8".kiln";
+    return ext.ends_with(u8".kiln");
 }
 inline bool has_packages(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& mods, bool dropins) {
     std::error_code error;
@@ -74,10 +74,13 @@ inline bool read(const std::filesystem::path& state, std::vector<std::filesystem
             const auto dir = std::filesystem::path(std::u8string(text.begin(), text.end()));
             if (!dir.is_absolute()) return false;
             dirs.push_back(dir);
-            if (row.contains("source") && row["source"].is_string()) {
-                const auto source = row["source"].get<std::string>();
-                const auto path = std::filesystem::path(std::u8string(source.begin(), source.end()));
-                if (package_path(path) && path != dir) packed.push_back(dir);
+            if (!row.contains("source") || !row["source"].is_string()) return false;
+            const auto source = row["source"].get<std::string>();
+            const auto path = std::filesystem::path(std::u8string(source.begin(), source.end()));
+            if (!path.is_absolute()) return false;
+            if (path != dir) {
+                if (!package_path(path)) return false;
+                packed.push_back(dir);
             }
         }
         {
@@ -109,6 +112,26 @@ inline bool package_content(const KilnApi* api, const std::filesystem::path& dir
         if (root.lexically_normal() == directory.lexically_normal() || std::filesystem::equivalent(root, directory, error)) return true;
     }
     return false;
+}
+// A host-published hash starts immediately below .kiln-content. Inspect both, not the game's ancestors.
+inline bool plain_package_path(const std::filesystem::path& root, const std::filesystem::path& file) {
+    const auto plain = [](const std::filesystem::path& p) {
+#ifdef _WIN32
+        const DWORD a = GetFileAttributesW(p.c_str());
+        return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+        std::error_code error;
+        const auto st = std::filesystem::symlink_status(p, error);
+        return !error && (std::filesystem::is_regular_file(st) || std::filesystem::is_directory(st));
+#endif
+    };
+    const auto rel = file.lexically_relative(root);
+    if (rel.empty() || !plain(root.parent_path()) || !plain(root)) return false;
+    auto at = root;
+    for (const auto& part : rel) {
+        if (part == ".." || !plain(at /= part)) return false;
+    }
+    return true;
 }
 inline bool read_strings(const KilnApi* api, std::vector<std::string>& out) {
     std::vector<std::filesystem::path> paths;

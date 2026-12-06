@@ -374,7 +374,10 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
     auto one = [&](const std::string& dir) {
         std::error_code ec;
         const fs::path base(widen(dir));
+        const bool package = kiln::mod_files::package_content(g_api, base);
+        const auto allowed = [&](const fs::path& path) { return !package || kiln::mod_files::plain_package_path(base, path); };
         const fs::path qdir = base / L"quests";
+        if (!allowed(base / L"kiln.mod.json")) return;
         const qb::ojson mf = qb::ojson::parse(read_file(base / L"kiln.mod.json"), nullptr, false, true);
         if (mf.is_discarded() || !mf.is_object() || !mf.contains("id") || !mf["id"].is_string()) {
             if (fs::is_directory(qdir, ec)) KW("native: %s has quests/ but no readable kiln.mod.json: skipped", dir.c_str());
@@ -411,7 +414,7 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
         std::vector<std::pair<std::string, qb::ojson>> block_quests;
         {
             std::vector<fs::path> paths;
-            for (auto it = fs::directory_iterator(base / L"blocks", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+            if (allowed(base / L"blocks")) for (auto it = fs::directory_iterator(base / L"blocks", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
                 if (it->path().extension() == L".json") paths.push_back(it->path());
             std::sort(paths.begin(), paths.end());
             std::vector<qb::ojson> bodies;
@@ -419,7 +422,7 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
                 const std::u8string u = path.filename().u8string();
                 const std::string label = "blocks/" + std::string(u.begin(), u.end());
                 const uintmax_t size = fs::file_size(path, ec);
-                qb::ojson d = ec || size > qb::kMaxBlockFile ? qb::ojson(qb::ojson::value_t::discarded) : qb::parse_blocks_json(read_block_file(path));
+                qb::ojson d = !allowed(path) || ec || size > qb::kMaxBlockFile ? qb::ojson(qb::ojson::value_t::discarded) : qb::parse_blocks_json(read_block_file(path));
                 ec.clear();
                 if (d.is_discarded() || !d.is_object()) {
                     KW("native: %s: %s: not read (not a JSON object, over 16 MiB, or nested deeper than %d): its quests, dialogues and NPCs are not built at start",
@@ -536,9 +539,9 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
         for (const auto& existing : *mods)
             if (existing.id == m.id) return;
         std::vector<fs::path> files, generated;
-        for (auto it = fs::directory_iterator(qdir, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+        if (allowed(qdir)) for (auto it = fs::directory_iterator(qdir, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
             if (it->path().extension() == L".json") files.push_back(it->path());
-        for (auto it = fs::directory_iterator(qdir / L"generated", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+        if (allowed(qdir / L"generated")) for (auto it = fs::directory_iterator(qdir / L"generated", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
             if (it->path().extension() == L".json") generated.push_back(it->path());
         std::sort(files.begin(), files.end());
         std::sort(generated.begin(), generated.end());
@@ -573,8 +576,9 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
             if (i == own_files && has_blocks_or_boot) push_blocks();
             const fs::path& f = files[i];
             const std::string name = reinterpret_cast<const char*>(f.filename().u8string().c_str());
-            std::ifstream probe(f, std::ios::binary);
-            const bool readable = static_cast<bool>(probe);
+            std::ifstream probe;
+            if (i >= own_files || allowed(f)) probe.open(f, std::ios::binary);
+            const bool readable = static_cast<bool>(probe) && probe.is_open();
             qb::ojson doc = readable ? qb::ojson::parse(read_file(f), nullptr, false, true) : qb::ojson(qb::ojson::value_t::discarded);
             if (i < own_files && doc.is_object() && doc.contains("npcs") && doc["npcs"].is_object())
                 for (auto& [npc_name, npc] : doc["npcs"].items()) {
@@ -598,9 +602,9 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
             if (document.contains("npcs") && document["npcs"].is_object())
                 for (const auto& [name, npc] : document["npcs"].items())
                     if (npc.is_object() && npc.contains("body") && npc["body"].is_object() && npc["body"].contains("model")) m.authored_body = true;
-        const qb::ojson audio = qb::ojson::parse(read_file(base / L"assets" / L"cooked" / L"audio.json"), nullptr, false, true);
+        const qb::ojson audio = qb::ojson::parse(allowed(base / L"assets" / L"cooked" / L"audio.json") ? read_file(base / L"assets" / L"cooked" / L"audio.json") : "", nullptr, false, true);
         if (!audio.is_discarded()) m.audio = audio;
-        const qb::ojson cook = qb::ojson::parse(read_file(base / L"assets" / L"cook.json"), nullptr, false, true);
+        const qb::ojson cook = qb::ojson::parse(allowed(base / L"assets" / L"cook.json") ? read_file(base / L"assets" / L"cook.json") : "", nullptr, false, true);
         if (!cook.is_discarded() && cook.is_object()) m.guid_namespace = cook.value("guidNamespace", "");
         else if (fs::exists(base / L"assets" / L"cook.json", ec)) strict("assets/cook.json", "not valid JSON (its \"guidNamespace\" names the mod's GUIDs)");
         mods->push_back(std::move(m));
@@ -774,15 +778,10 @@ bool read_mod_file(const std::string& dir, const std::string& file, size_t max, 
     if (dir.empty() || !qb::bodyadmit::contained(file)) { *why = "not a contained path of the mod"; return false; }
     std::error_code ec;
     fs::path at(widen(dir));
-    const bool package = kiln::mod_files::package_content(g_api, at);
-    for (size_t from = 0;;) {
-        const size_t end = file.find('/', from);
-        at /= widen(file.substr(from, end == std::string::npos ? std::string::npos : end - from));
-        // a link, and on Windows a junction (MSVC's file_type::junction, neither a folder nor a file here): review3 N2
-        const fs::file_status st = package ? fs::symlink_status(at, ec) : fs::status(at, ec);
-        if (fs::is_symlink(st) || (fs::exists(st) && !fs::is_directory(st) && !fs::is_regular_file(st))) { *why = "a link is on its path"; return false; }
-        if (end == std::string::npos) break;
-        from = end + 1;
+    const auto root = at;
+    at /= widen(file);
+    if (kiln::mod_files::package_content(g_api, root) && !kiln::mod_files::plain_package_path(root, at)) {
+        *why = "a package file is missing or reached through a link"; return false;
     }
     if (!fs::is_regular_file(at, ec)) { *why = "missing"; return false; }
     const uintmax_t size = fs::file_size(at, ec);

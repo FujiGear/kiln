@@ -18,7 +18,7 @@ fs::path utf8_path(std::string_view text) { return fs::path(std::u8string_view(r
 std::string bounded_file(const fs::path& file) {
     std::error_code error;
     if (!fs::is_regular_file(file, error) || error ||
-        (kiln::mod_files::package_content(g_api, file.parent_path()) && (fs::is_symlink(file, error) || error))) throw std::runtime_error("not a regular file");
+        (kiln::mod_files::package_content(g_api, file.parent_path()) && !kiln::mod_files::plain_package_path(file.parent_path(), file))) throw std::runtime_error("not a regular file");
     std::ifstream input(file, std::ios::binary);
     if (!input) throw std::runtime_error("cannot read file");
     std::string text(kBootProgramBytes + 1, '\0');

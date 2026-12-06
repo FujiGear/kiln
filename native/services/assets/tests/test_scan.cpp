@@ -120,6 +120,16 @@ int main(int argc, char** argv) {
     CHECK(names_plain(linked_mod / "assets", "x.bin", kind_posix, &why));
     CHECK(!names_plain(linked_mod / "assets", "x.bin", kind_posix, &why, false));
 
+    const auto cache = root / ".kiln-content";
+    fs::create_directories(cache);
+    fs::create_directory_symlink(assets.parent_path(), cache / "hash");
+    CHECK(!names_plain(cache / "hash" / "assets", "models/a.bin", kind_posix, &why, false));
+    fs::rename(cache, root / "real-cache");
+    fs::create_directory_symlink(root / "real-cache", cache);
+    fs::create_directories(cache / "plain" / "assets");
+    put(cache / "plain" / "assets" / "data", "test");
+    CHECK(!names_plain(cache / "plain" / "assets", "data", kind_posix, &why, false));
+
     // the load order's scan covers every enabled mod, with or without an assets.json: mod A is data-only (no
     // assets/assets.json) with an unreceipted assets/cooked/payload.bin; mod B names assets/loose.bin, a link to A's
     // file (a plain file under Wine). B's loose.bin is an alias, refused under every policy

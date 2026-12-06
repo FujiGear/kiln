@@ -244,7 +244,7 @@ void add_limited(const fs::path& mod, const std::wstring& root, const fs::path& 
             left_out(std::string(prefix) + "/", "it cannot be opened");
             return;
         }
-        if (package && (!kvx_generated::path_inside(root, final_path(dh.h)) || reparse_on_the_way(mod, folder))) {
+        if (package && (!kvx_generated::path_inside(root, final_path(dh.h)) || !kiln::mod_files::plain_package_path(mod, folder))) {
             KV_W("vfx: %s: %s/ is a link or reparse point, or leads outside the mod's folder: not read", m->id.c_str(), prefix);
             left_out(std::string(prefix) + "/", "a link or reparse point, or it leads outside the mod's folder");
             return;
@@ -283,7 +283,7 @@ void add_limited(const fs::path& mod, const std::wstring& root, const fs::path& 
             left_out(what, "it cannot be opened");
             continue;
         }
-        if (package && (!kvx_generated::path_inside(root, final_path(fh.h)) || reparse_on_the_way(mod, f))) {
+        if (package && (!kvx_generated::path_inside(root, final_path(fh.h)) || !kiln::mod_files::plain_package_path(mod, f))) {
             KV_W("vfx: %s: %s/%s: not read: a link or reparse point, or it leads outside the mod's folder", m->id.c_str(), prefix, name.c_str());
             left_out(what, "a link or reparse point, or it leads outside the mod's folder");
             continue;
@@ -376,7 +376,7 @@ bool read_mod(const std::string& dir, const fs::path& pending_root, kvb::ModInpu
     const fs::path d = to_path(dir);
     std::error_code ec;
     const fs::path manifest = d / L"kiln.mod.json";
-    if (!fs::exists(manifest, ec)) return false;
+    if (!fs::exists(manifest, ec) || (kiln::mod_files::package_content(g_api, d) && !kiln::mod_files::plain_package_path(d, manifest))) return false;
     const ojson j = kvb::parse_relaxed(read_text(manifest));
     if (j.is_discarded() || !j.is_object() || !j.contains("id") || !j["id"].is_string()) {
         KV_W("vfx: %s: kiln.mod.json has no id: its VFX blocks are skipped", dir.c_str());

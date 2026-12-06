@@ -73,6 +73,10 @@ AliasVerdict alias_verdict(bool named_cooked, bool in_cooked_ids, bool ids_compl
 bool names_plain(const std::filesystem::path& base, const std::filesystem::path& rel, const AttrFn& attr, std::string* why,
                  bool follow_links) {
     namespace fs = std::filesystem;
+    if (!follow_links && (attr(base.parent_path()) != NameKind::Plain || attr(base.parent_path().parent_path()) != NameKind::Plain)) {
+        *why = "the package cache root is missing or linked";
+        return false;
+    }
     switch (attr(base)) {
         case NameKind::Missing: *why = "cannot read " + utf8(base); return false;
         case NameKind::Link:

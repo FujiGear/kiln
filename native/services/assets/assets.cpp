@@ -313,6 +313,12 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                          const CookedIds* cooked_ids_in = nullptr, const json* doc_in = nullptr, std::vector<std::string>* errors = nullptr) {
     OriginScope origin(KILN_BLOB_ORIGIN_MANIFEST);  // every blob this registers (icons and textures too): catalog provenance
     const fs::path base = fs::path(widen(mod_dir)) / L"assets";
+    const auto mod_root = base.parent_path();
+    const bool follow_links = !kiln::mod_files::package_content(g_api, mod_root);
+    if (!follow_links && !kiln::mod_files::plain_package_path(mod_root, mod_root / L"kiln.mod.json")) {
+        *report = "missing or linked package manifest";
+        return KILN_ERR_NOT_FOUND;
+    }
     const std::string manifest_mod = kiln::boot::mod_id_of(fs::path(widen(mod_dir)));  // the asset registry's layers name it
     const int manifest_gen = dir_generation(fs::path(widen(mod_dir)));                 // and its generation (two stacks)
     const fs::path mf = base / L"assets.json";
@@ -327,7 +333,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             return KILN_ERR_NOT_FOUND;
         }
         std::vector<uint8_t> text;
-        if (!read_file(mf.wstring(), &text, &why)) {
+        if (!read_contained(base, mf, &text, &why, nullptr, kCookedDefault, nullptr, follow_links)) {
             *report = "assets/assets.json cannot be read: " + why;
             return KILN_ERR_INTERNAL;
         }
@@ -381,7 +387,6 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     // a file outside its own assets/cooked that a cut scan could not clear: loaded under "warn" and said once (below)
     int unproven = 0;
     std::string unproven_names;
-    const bool follow_links = !kiln::mod_files::package_content(g_api, base.parent_path());
     auto read = [&](const fs::path& fp, std::vector<uint8_t>* out, std::string* w) {
         bool u = false;
         if (!read_contained(base, fp, out, w, cooked_ids, trust().policy, &u, follow_links)) return false;
