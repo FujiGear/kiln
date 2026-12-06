@@ -255,6 +255,7 @@
       <_KilnModsDir Condition="'$(KilnModsDir)' == '' and '$(KilnServer)' != ''">$(KilnServer)/kiln/mods</_KilnModsDir>
       <_KilnControl Condition="'$(KilnServer)' != ''">$(KilnServer)/kiln/control</_KilnControl>
       <_KilnControl Condition="'$(KilnServer)' == '' and '$(_KilnModsDir)' != ''">$(_KilnModsDir)/../control</_KilnControl>
+      <_KilnDeployTemp Condition="'$(KilnDeployPackage)' == 'true'">$(_KilnModsDir)/.$([System.Guid]::NewGuid()).tmp</_KilnDeployTemp>
       <_KilnDeployDir>$(_KilnModsDir)/$(KilnResolvedModId)</_KilnDeployDir>
     </PropertyGroup>
     <Error Condition="'$(_KilnModsDir)' == ''" Code="KILN010"
@@ -266,12 +267,18 @@
     </ItemGroup>
     <Delete Files="@(_KilnStale)" Condition="'$(KilnDeployPackage)' != 'true'" />
     <Copy Condition="'$(KilnDeployPackage)' != 'true'" SourceFiles="@(_KilnModFile)" DestinationFiles="@(_KilnModFile->'$(_KilnDeployDir)/%(RecursiveDir)%(Filename)%(Extension)')" />
-    <Copy Condition="'$(KilnDeployPackage)' == 'true'" SourceFiles="$(_KilnPackFile)" DestinationFiles="$(_KilnModsDir)/$(KilnResolvedModId).kiln" />
+    <Copy Condition="'$(KilnDeployPackage)' == 'true'" SourceFiles="$(_KilnPackFile)" DestinationFiles="$(_KilnDeployTemp)" />
+    <Move Condition="'$(KilnDeployPackage)' == 'true'" SourceFiles="$(_KilnDeployTemp)" DestinationFiles="$(_KilnModsDir)/$(KilnResolvedModId).kiln" />
     <Message Condition="'$(KilnDeployPackage)' == 'true' and Exists('$(_KilnDeployDir)/kiln.mod.json')" Importance="high"
              Text="$(KilnResolvedModId): the folder wins over the package; move the dev folder aside to load the .kiln" />
     <WriteLinesToFile Condition="'$(KilnReload)' == 'true'" File="$(_KilnControl)/deploy-$(KilnResolvedModId).cmd"
                       Lines="reload $(KilnResolvedModId)" Overwrite="true" />
     <Message Condition="'$(KilnDeployPackage)' != 'true'" Importance="high" Text="$(MSBuildProjectName) -> $(_KilnDeployDir) (mod $(KilnResolvedModId) $(KilnResolvedModVersion))" />
+    <OnError ExecuteTargets="_KilnCleanDeployTemp" />
+  </Target>
+
+  <Target Name="_KilnCleanDeployTemp" Condition="'$(_KilnDeployTemp)' != ''">
+    <Delete Files="$(_KilnDeployTemp)" />
   </Target>
 
   <Target Name="_KilnDeployPackageBuild" DependsOnTargets="KilnPack" Condition="'$(KilnDeployPackage)' == 'true'" />

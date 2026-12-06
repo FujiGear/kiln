@@ -151,7 +151,8 @@ public sealed class KilnPackPathTests
             File.WriteAllText(Path.Combine(folder, "kiln.mod.json"), "{}");
             var installed = Path.Combine(mods, "pack-stub.kiln");
             File.WriteAllText(installed, "previous package");
-            var (code, output, mod, _, _) = Pack(root, "-t:KilnDeploy", $"-p:KilnModsDir={mods}",
+            using var previous = new StreamReader(new FileStream(installed, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            var (code, output, mod, _, _) = Pack(root, "-v:diag", "-t:KilnDeploy", $"-p:KilnModsDir={mods}",
                 $"-p:KilnDeployPackage={package.ToString().ToLowerInvariant()}", "-p:KilnReload=true");
             Assert.True(code == 0, output);
             Assert.Equal("dev folder", File.ReadAllText(Path.Combine(folder, "keep.txt")));
@@ -159,6 +160,8 @@ public sealed class KilnPackPathTests
                 File.ReadAllText(Path.Combine(mods, "..", "control", "deploy-pack-stub.cmd")));
             if (package)
             {
+                Assert.Contains("Task \"Move\"", output); // publish only after the staging copy has finished
+                Assert.Equal("previous package", previous.ReadToEnd()); // readers see one complete generation
                 using var zip = ZipFile.OpenRead(installed);
                 Assert.Contains(zip.Entries, e => e.FullName == "kiln.mod.json");
                 Assert.Contains(zip.Entries, e => e.FullName == "blocks/generated/pack-stub.json");
