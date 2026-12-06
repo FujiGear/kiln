@@ -32,7 +32,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_api.h `KilnApi.session` @208
 
 ## services/kiln_abilities.h — service `kiln.abilities`
-### KilnAbilitiesApi — 320 bytes
+### KilnAbilitiesApi — 328 bytes
 - kiln_abilities.h `KilnAbilitiesApi.status` @8 — any thread
 - kiln_abilities.h `KilnAbilitiesApi.set_listener` @16 — NULL removes it
 - kiln_abilities.h `KilnAbilitiesApi.hold_filter` @24 — Narrows HOLD to instances of these programs (count 0 = hold every new instance while HOLD interest is set).
@@ -72,6 +72,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_abilities.h `KilnAbilitiesApi.native_ecs_read` @296 `0.2.4` — since 0.2.0-dev.29: the ECS bridge (chapter 06c 9.1), check header.size ---- Inside a sync native's or an...
 - kiln_abilities.h `KilnAbilitiesApi.native_ecs_write` @304 `0.2.4` — The same through the other_write accessor with the job's tracker (saved and replicated like the game's own...
 - kiln_abilities.h `KilnAbilitiesApi.item_use` @312 `0.2.13` — since 0.2.0-dev.30.3 (mod API 0.2.13): an item used from a player's slot, check header.size (a table...
+- kiln_abilities.h `KilnAbilitiesApi.buff_apply_item` @320 `upcoming` — Appended item-aware buff request.
 
 ## services/kiln_action_speed.h — service `kiln.combat.speed`
 ### KilnActionSpeedApi — 72 bytes

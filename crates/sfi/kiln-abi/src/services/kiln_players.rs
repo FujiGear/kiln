@@ -125,4 +125,5 @@ pub struct KilnPlayersApi {
     pub raw_slot: Option<unsafe extern "C" fn(u32, *mut KilnPlayerSlotRaw) -> KilnResult>,
     pub replay_log: Option<unsafe extern "C" fn(*const KilnStr, u32, *mut KilnPlayer, u32, *mut u32, *mut KilnPlayerEvent, u32, *mut u32) -> KilnResult>,
     pub probe_position: Option<unsafe extern "C" fn(KilnEntity, *mut KilnVec3) -> KilnResult>,
+    pub character_name: Option<unsafe extern "C" fn(KilnEntity, *mut core::ffi::c_char, u32, *mut u32) -> KilnResult>,
 }

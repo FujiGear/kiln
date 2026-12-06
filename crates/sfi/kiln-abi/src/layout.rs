@@ -276,7 +276,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnItemUse, count) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnItemUse, reserved) == 36);
     assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnItemUse, trigger_time) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_abilities::KilnAbilitiesApi>() == 320);
+    assert!(core::mem::size_of::<crate::services::kiln_abilities::KilnAbilitiesApi>() == 328);
     assert!(core::mem::align_of::<crate::services::kiln_abilities::KilnAbilitiesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnAbilitiesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnAbilitiesApi, status) == 8);
@@ -318,6 +318,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnAbilitiesApi, native_ecs_read) == 296);
     assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnAbilitiesApi, native_ecs_write) == 304);
     assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnAbilitiesApi, item_use) == 312);
+    assert!(core::mem::offset_of!(crate::services::kiln_abilities::KilnAbilitiesApi, buff_apply_item) == 320);
     assert!(core::mem::size_of::<crate::services::kiln_action_speed::KilnActionRate>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_action_speed::KilnActionRate>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionRate, entity) == 0);
@@ -4989,7 +4990,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayerSlotRaw, info_handle) == 44);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayerSlotRaw, info_admin) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayerSlotRaw, info_nonzero) == 52);
-    assert!(core::mem::size_of::<crate::services::kiln_players::KilnPlayersApi>() == 112);
+    assert!(core::mem::size_of::<crate::services::kiln_players::KilnPlayersApi>() == 120);
     assert!(core::mem::align_of::<crate::services::kiln_players::KilnPlayersApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayersApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayersApi, status) == 8);
@@ -5005,6 +5006,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayersApi, raw_slot) == 88);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayersApi, replay_log) == 96);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayersApi, probe_position) == 104);
+    assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayersApi, character_name) == 112);
     assert!(core::mem::size_of::<crate::services::kiln_playerstate::KilnPlayerAction>() == 64);
     assert!(core::mem::align_of::<crate::services::kiln_playerstate::KilnPlayerAction>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerAction, sequence) == 0);
@@ -6341,7 +6343,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnCleanup, destroyed) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnCleanup, missing) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnCleanup, kept) == 12);
-    assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnSpawnApi>() == 160);
+    assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnSpawnApi>() == 168);
     assert!(core::mem::align_of::<crate::services::kiln_spawn::KilnSpawnApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, spawn) == 8);
@@ -6363,6 +6365,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, spawn_by) == 136);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, destroy_by) == 144);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, origin) == 152);
+    assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, spawn_item_ex) == 160);
     assert!(core::mem::size_of::<crate::services::kiln_station_menus::KilnStationMenusInfo>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_station_menus::KilnStationMenusInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_station_menus::KilnStationMenusInfo, size) == 0);
