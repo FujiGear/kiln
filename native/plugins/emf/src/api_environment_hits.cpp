@@ -67,7 +67,14 @@ void environment_hits_after_step(EmfWorld *w, uint8_t kind) {
             h.flags |= EMF_HIT_KILLED;
         if (e.flags & KILN_ENV_DAMAGE_INSTANT)
             h.flags |= EMF_HIT_INSTANT;
-        // EMF's environment records have no attacker/weapon/position: do not invent entity-hit metadata.
+        // EMF resolves the target's position at delivery, not on the impact worker.
+        KilnVec3 pos{};
+        if (S.world && S.world->header.size >= offsetof(KilnWorldApi, position) + sizeof(S.world->position) &&
+            S.world->position && S.world->position(e.entity, &pos) == KILN_OK) {
+            h.position[0] = static_cast<float>(pos.x);
+            h.position[1] = static_cast<float>(pos.y);
+            h.position[2] = static_cast<float>(pos.z);
+        }
         hits_deliver(w, h);
     }
 }

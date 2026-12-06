@@ -546,6 +546,10 @@ static void test_environment(EmfApi&t){
     combat.environment_subscribe=[](KilnOwner o,KilnEnvironmentDamageFn fn,void*,KilnHandle*out)->KilnResult{CHECK(o==g_owner);environment_fn=fn;*out=123;return KILN_OK;};
     combat.environment_unsubscribe=[](KilnOwner,KilnHandle)->KilnResult{environment_fn=nullptr;return KILN_OK;};
     combat.environment_status=[](uint32_t*out)->KilnResult{*out=30;return KILN_OK;};
+    const_cast<KilnWorldApi*>(S.world)->position=[](KilnEntity e,KilnVec3*out)->KilnResult{
+        if(e!=2000)return KILN_ERR_NOT_FOUND;
+        *out={10,20,30};return KILN_OK;
+    };
     CHECK(t.on_hit(&cb_a,nullptr));hits_on_ready(true);events_on_ready();hits_after_ready();
     CHECK(environment_fn!=nullptr);if(!environment_fn)return;
     KilnEnvironmentDamage e{};e.size=sizeof e;e.kind=2;e.entity=2000;e.session=1;e.amount=10;e.health_before=10;e.health_after=-5;
@@ -558,6 +562,7 @@ static void test_environment(EmfApi&t){
         const auto&h=seen_a.hits.back();CHECK(h.kind==EMF_HIT_KIND_SHROUD && h.target==2000 && h.part==2000 && !h.attacker);
         CHECK(h.amount==10 && h.health_before==10 && h.health_after==0 && (h.flags&EMF_HIT_KILLED) && (h.flags&EMF_HIT_INSTANT));
         CHECK(seen_a.world_cb.back() && health_calls==0);
+        CHECK(h.position[0]==10 && h.position[1]==20 && h.position[2]==30);
     }
     environment_fn(&e,nullptr);environment_hits_world_stopping();environment_hits_after_step(server(),0);CHECK(seen_a.hits.size()==1);
     e.session=2;environment_fn(&e,nullptr);environment_hits_after_step(server(),0);CHECK(seen_a.hits.size()==1);
