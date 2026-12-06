@@ -365,7 +365,9 @@ static KilnResult KILN_CALL f_unsubscribe(KilnHandle h) {
 
 static KilnMarkersMapApi fake_map{};
 static std::vector<KilnMarkerGameRowDetail> game_rows;
+static uint32_t rows_capacity;
 static KilnResult KILN_CALL f_game_rows(KilnMarkerGameRowDetail* out, uint32_t cap, uint32_t* n, uint64_t*) {
+    rows_capacity = cap;
     *n = static_cast<uint32_t>(game_rows.size());
     for (uint32_t i = 0; out && i < cap && i < *n; ++i) out[i] = game_rows[i];
     return KILN_OK;
@@ -731,6 +733,7 @@ static void test_types(const EmfApi& t) {
     fresh();
     // EMF lists types seen on this world's own map, not the whole icon catalog; upstream fills only the ids.
     CHECK(t.marker_types(nullptr, 0) == 0);
+    CHECK(rows_capacity == 0); // the empty-map client tick must not allocate a full 1024-detail buffer
     for (const uint32_t type : {0x20000001u, 0xffe5e444u, 0x20000001u}) {
         KilnMarkerGameRowDetail row{};
         row.size = sizeof row;
@@ -756,6 +759,11 @@ static void test_types(const EmfApi& t) {
     markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
     game_rows.clear();
     CHECK(t.marker_types(out, 4) == 3 && out[0].id == 123);
+    // EMF samples the first 256 entity-backed rows of each pass, before deduplicating types.
+    game_rows.assign(256, row);
+    row.marker.type = 987; game_rows.push_back(row);
+    CHECK(t.marker_types(nullptr, 0) == 3);
+    game_rows.clear();
     catalog.clear();  // marker_types does not depend on the icon catalog's readiness
     CHECK(t.marker_types(nullptr, 0) == 3);
     g_side = KILN_SIDE_SERVER;
