@@ -9,6 +9,12 @@ python3 -I - "$here/../dinput8.cpp" "$out/classify.inc" <<'PY'
 from pathlib import Path
 import sys
 s = Path(sys.argv[1]).read_text()
+notice = "EMF's own loader is not needed: Kiln runs EMF mods itself"
+native = Path(sys.argv[1]).resolve().parent.parent
+assert notice not in s, "proxy repeats kiln-emf's player notice"
+assert notice not in (native / 'core/src/boot.cpp').read_text(), "boot repeats kiln-emf's player notice"
+assert (native / 'plugins/emf/src/plugin.cpp').read_text().count(notice) == 1, "kiln-emf owns the player notice"
+print('EMF loader notice: only kiln-emf owns the player-facing text')
 a = s.index('template <size_t N>\nbool marker(')
 b = s.index('// A whole file as read-only bytes', a)
 c = s.index('uint32_t classify(')

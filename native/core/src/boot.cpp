@@ -149,14 +149,17 @@ void log_proxy() {
     for (uint32_t i = 0; i < b.chain_count; ++i) {
         const KilnChainEntry& e = b.chain[i];
         const char* detail = e.status == KILN_CHAIN_REFUSED ? chain_detail(e.detail) : nullptr;
-        log::writef(e.status == KILN_CHAIN_FAILED || e.status == KILN_CHAIN_MISSING ? KILN_LOG_WARN : KILN_LOG_INFO, "kiln",
-                    "proxy: chain %u (%s) %.*s: %s%s%s%s", i + 1, chain_source(e.source), static_cast<int>(e.path.len),
-                    e.path.ptr ? e.path.ptr : "", chain_status_name(e.status), detail ? " (" : "", detail ? detail : "",
-                    detail ? ")" : "");
+        if (e.status == KILN_CHAIN_REFUSED && e.detail == kEmfChainRefusal)
+            KLOG_I("proxy: refused EMF loader %.*s (kiln-emf hosts EMF mods)", static_cast<int>(e.path.len),
+                   e.path.ptr ? e.path.ptr : "");
+        else
+            log::writef(e.status == KILN_CHAIN_FAILED || e.status == KILN_CHAIN_MISSING ? KILN_LOG_WARN : KILN_LOG_INFO, "kiln",
+                        "proxy: chain %u (%s) %.*s: %s%s%s%s", i + 1, chain_source(e.source), static_cast<int>(e.path.len),
+                        e.path.ptr ? e.path.ptr : "", chain_status_name(e.status), detail ? " (" : "", detail ? detail : "",
+                        detail ? ")" : "");
         if (e.status == KILN_CHAIN_FAILED) KLOG_W("proxy: chain %u: error %d", i + 1, e.error);
     }
     const bool skipped_emf = skipped_emf_chain(b);
-    if (skipped_emf) KLOG_I("proxy: EMF's own loader is not needed: Kiln runs EMF mods itself");
     SetEnvironmentVariableW(kEmfChainNotice, skipped_emf ? L"1" : nullptr);
 }
 

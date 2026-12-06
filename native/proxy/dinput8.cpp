@@ -444,7 +444,7 @@ enum Refusal : uint32_t {
 
 const wchar_t* refusal_text(uint32_t r) {
     switch (r) {
-        case kEmf: return L"EMF's own loader is not needed: Kiln runs EMF mods itself";
+        case kEmf: return L"EMF loader (kiln-emf hosts EMF mods)";
         case kSelf: return L"this proxy itself";
         case kSystem: return L"the system dinput8";
         case kKiln: return L"a Kiln proxy or core";
