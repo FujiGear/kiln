@@ -82,9 +82,14 @@ Its name, version and icon come from its manifest. Packages and folder mods appe
 
 The Library preserves the original package bytes. It keeps a metadata copy of the manifest and display icons beside
 them so the normal profile, version, icon and rollback tools work; this does not unpack the mod's code or content.
-The game-side profile points to the `.kiln` itself. Installing another version changes the profile's selected
-package and replaces its game-side copy, not its settings or saved state. A manual drop-in update similarly replaces
-one `.kiln` file in `kiln/mods/`.
+The game-side profile points to the `<id>.kiln` **file**, not the metadata folder. When the game can read the Library,
+that path is the selected Library version's file. In Copy mode the launcher atomically replaces the single file
+`kiln/profiles/<profile>/kiln/<id>.kiln`. Neither mode puts a profile-only selection in the shared drop-in folder.
+
+Manual installs, `kiln deploy --package` and standalone server sync use files directly in `kiln/mods/`; the tools
+write `<id>.kiln`. To update a manual install, replace the old file rather than leaving two versions together.
+Switching off a synced server package moves it to `kiln/disabled/kiln/`. As with folder mods, removing the mod
+from the profile or server leaves its separate settings and saved data alone.
 
 ## Read files through `Context.Files`
 

@@ -355,8 +355,9 @@ existing matching rules; they do not get this Kiln-only release fallback.
 
 ## What the loader does (Forge's ModSorter + dependency checks)
 At the first server-world step (a client: in the menu; its side "server" mods at each hosted world's first step, see
-docs/kiln/client.md), for every folder with a `kiln.mod.json` (a `.disabled` file skips the folder), and every `.kiln`
-mod package:
+[client loading](../client.md)), the loader reads the profile's explicit paths. When drop-ins are on, it also reads
+folders with a `kiln.mod.json` and `.kiln` files directly in `kiln/mods/`. A `.disabled` file skips its folder.
+The manifest id, not the package filename, identifies the mod. For each source the loader will:
 1. Read and validate the manifest. Errors name the field; a folder with an unreadable manifest is reported as `folder:<name>`.
 2. For a folder/package conflict on the same id, the folder wins: the log and Mods page name the skipped package.
    Reject other duplicates (the first folder in name order keeps the id), mods for the other **side** (skipped, not an
