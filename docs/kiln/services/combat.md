@@ -1006,7 +1006,7 @@ Subscriptions have no Kiln listener-count cap and run in registration order on t
 `KilnInlineHitChange` for amount, stamina, reaction and cancellation. Later callbacks see earlier changes.
 
 Subscribe/remove are any-thread **outside** an inline callback. Removing a subscription or releasing its owner stops
-admission and drains admitted callbacks before returning. A native callback fault rolls back its changes and disables
+admission and drains admitted callbacks before returning, even when another removal is already waiting on that callback. A native callback fault rolls back its changes and disables
 only its subscription. Whole-hit cancellation skips health, stamina, event, reaction, aggro and credit. Native retired-root,
 pet, shelter, villager and god-mode protections run on final changes and may still deny them. Tick-only services must
 not be called from the worker; use the supplied facts and queue work for the tick thread instead.
@@ -1023,7 +1023,8 @@ over managed tick events. Native API reference: `native/core/abi/services/kiln_c
 Native `environment_subscribe(owner, callback, user, out_handle)` / `environment_unsubscribe(owner, handle)` append
 a separate read-only multicast stream. `environment_status(out_active_kinds)` returns a bit per active kind: 1 fall,
 2 shroud, 3 cold, 4 drowning (all active = 30). Registration/removal are any-thread outside worker callbacks; removal
-and `release_owner` stop admission and drain admitted callbacks. Status is a lock-free read. No subscription-count cap.
+and `release_owner` stop admission and drain admitted callbacks. Status is a lock-free read. The active mask clears at
+server-world stop; subscriptions survive for the next world. No subscription-count cap.
 
 Callbacks receive copied `KilnEnvironmentDamage` on the environment worker, after the actual loss. Positive amount
 is before minus after, saturated to the API's signed integer range; raw health values can be negative. Flags identify
@@ -1041,6 +1042,6 @@ Capability `combat.environment_damage` reports pending/missing/disabled wraps; i
 are active. Existing world-wrap policy/budgets apply. A managed-held fall released later in Pre, outside the fall
 program, is not observed here. This service does not implement environment before-damage callbacks or rules.
 EMF queues these worker copies and delivers guarded `on_hit` after the server step; its pending records cannot leak
-into another session. Host tests: 46 native wrap/subscription checks, four qualified worker-fact checks and 12 EMF
-delivery checks, ASan/UBSan. Real damage, game save/replication and client rendering remain unverified.
+into another session. EMF looks up the target position at delivery, outside the worker. Host tests: 50 native
+wrap/subscription checks, four qualified worker-fact checks and 13 EMF delivery checks, ASan/UBSan. Real damage, game save/replication and client rendering remain unverified.
 A managed observer counterpart needs worker-safe dispatch/lifetime support rather than a thin tick-event wrapper.

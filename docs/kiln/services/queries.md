@@ -413,14 +413,16 @@ InteractionOfferRuntime.isDisabled, LogicGraphNodeConnected.writerGraphId and qu
 A refused/faulted native program disables the capability. `queries.door_persistence` also needs the saves world GUID
 and a readable/writable sidecar. The first asynchronous load must finish before mutations; callers may retry UNAVAILABLE.
 Disk I/O is serialized on a service-owned worker; it never reads game memory. Results carry the server-session stamp,
-so an old load of the same world cannot arm the next session. The worker drains at service shutdown.
+so an old load cannot arm the next session and a failed read or write cannot disable locks in another world.
+The worker drains at service shutdown.
 
 Locks persist by namespace, world GUID and place in `<config>/kiln.doors/<GUID>.txt` (UTF-8, versioned, staged replacement
-with a backup), rather than by transient entity id. Matching is the first eligible door within 0.5 m. Streamed-out or
+with a backup), rather than by transient entity id. Live operations use the bound door id; only an unbound place picks the first
+eligible door within 0.5 m. Streamed-out or
 broken places remain pending; a replacement at that place inherits the lock. Existing EMF slot-sidecar files are not
 imported. These are explicit differences from EMF's nearest matching and near-player broken-door forgetting.
 
 Host fixtures cover tracked writes, queued-state refusal, holds, composition, logic refusal/unlock, streaming, namespace
-isolation, real sidecar reload and stale load rejection (44 native / 23 EMF checks). Game collision/path changes, real
+isolation, neighboring live doors, sidecar reload and failed/stale session isolation (52 native / 23 EMF checks). Game collision/path changes, real
 save timing and multiplayer remain unverified. Existing managed read-only `Doors.State` is unchanged; the new mutable
 managed counterpart needs owner/namespace lifecycle integration and remains follow-up.
