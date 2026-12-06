@@ -72,12 +72,23 @@ internal static class BlockJson
         return Make<MaterialBlock>(mod, name, e);
     }
 
+    private static IEnumerable<string> BlockNames(string directory, bool followLinks)
+    {
+        if (followLinks)
+        {
+            foreach (var file in Directory.EnumerateFileSystemEntries(Path.Combine(directory, "blocks")))
+                yield return Path.GetFileName(file);
+            yield break;
+        }
+        using var dir = ModFileDirectory.OpenPackage(directory, "blocks");
+        if (dir is not null) foreach (var entry in dir.Entries()) yield return entry.Name;
+    }
+
     /// <summary>Reads a mod's blocks/*.json and compiles nothing yet: each block waits, and a reference by name compiles it. So the mod's code can name its data files'
     /// blocks from its first <see cref="Blocks.Define{T}"/> on, and a data block can name a block its code defined before.</summary>
     public static void Read(ModBlocks mod, string directory)
     {
-        var followLinks = !ModFiles.OfDirectory(directory).IsPackage;
-        directory = ModFiles.ContentDirectory(directory);
+        directory = ModFiles.ContentDirectory(directory, out var followLinks);
         if (mod.Data != null) return;
         var data = mod.Data = new DataFiles();
         var dir = Path.Combine(directory, "blocks");
@@ -93,14 +104,14 @@ internal static class BlockJson
         try
         {
             var seen = 0;
-            foreach (var path in Directory.EnumerateFileSystemEntries(dir))
+            foreach (var name in BlockNames(directory, followLinks))
             {
                 if (++seen > MaxEntries)
                 {
                     Fail(mod, $"blocks/ holds more than {MaxEntries} entries: none of its block files are read");
                     return;
                 }
-                if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) names.Add(Path.GetFileName(path));
+                if (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) names.Add(name);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -199,17 +210,20 @@ internal static class BlockJson
     /// shape counts 0; any failure of the whole, out of memory included, is the caller's to catch (BlocksStartup: no total).</summary>
     internal static ulong CountEntries(string directory)
     {
-        var followLinks = !ModFiles.OfDirectory(directory).IsPackage;
-        directory = ModFiles.ContentDirectory(directory);
+        directory = ModFiles.ContentDirectory(directory, out var followLinks);
         var dir = Path.Combine(directory, "blocks");
         if (!Directory.Exists(dir)) return 0;
         var names = new List<string>();
         var seen = 0;
-        foreach (var path in Directory.EnumerateFileSystemEntries(dir))
+        try
         {
-            if (++seen > MaxEntries) return 0;
-            if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) names.Add(Path.GetFileName(path));
+            foreach (var name in BlockNames(directory, followLinks))
+            {
+                if (++seen > MaxEntries) return 0;
+                if (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) names.Add(name);
+            }
         }
+        catch (IOException) when (!followLinks) { return 0; }
         if (names.Count > MaxFiles) return 0;
         ulong n = 0;
         long total = 0;

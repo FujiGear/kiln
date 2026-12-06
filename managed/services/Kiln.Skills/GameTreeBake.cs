@@ -117,8 +117,8 @@ public static unsafe partial class GameTree
         try
         {
             // bounded: at most 4 MiB, folder-mod links allowed, package-content links refused (BakedFiles)
-            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory), Path.Combine("skills", BakedFileName(mod)),
-                    followLinks: !ModFiles.OfDirectory(modDirectory).IsPackage) is not { } text ||
+            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory, out var followLinks), Path.Combine("skills", BakedFileName(mod)),
+                    followLinks: followLinks) is not { } text ||
                 JsonNode.Parse(text) is not JsonObject o || (string?)o["comment"] != BakedComment) return map;
             if (o["gameTree"]?["nodes"] is JsonArray a)
                 foreach (var n in a.OfType<JsonObject>())

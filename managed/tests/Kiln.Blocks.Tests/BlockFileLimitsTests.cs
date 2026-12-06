@@ -34,6 +34,21 @@ public sealed class BlockFileLimitsTests : IDisposable
     }
 
     [Fact]
+    public void Package_blocks_refuse_a_linked_directory_before_listing_it()
+    {
+        var blocks = Path.Combine(_dir, "blocks");
+        Directory.Move(blocks, blocks + ".real");
+        Directory.CreateSymbolicLink(blocks, blocks + ".real");
+        var files = new ModFiles(_dir + ".kiln", "Package", _ => Stream.Null) { PhysicalDirectory = _dir };
+        files.Register();
+        var mod = new ModBlocks("package-list", 1);
+        BlockJson.Read(mod, _dir);
+        Assert.Contains(mod.Errors, e => e.Contains("blocks/ could not be listed"));
+        Assert.Equal(0UL, BlockJson.CountEntries(_dir));
+        GC.KeepAlive(files);
+    }
+
+    [Fact]
     public void Package_content_view_reads_the_same_block_files()
     {
         Write("packed.json", OneStatus.Replace("NAME", "packed"));

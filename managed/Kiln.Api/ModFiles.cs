@@ -13,7 +13,7 @@ public sealed class ModFiles
     private readonly Func<string, Stream>? _open;
     private readonly Func<string, bool>? _exists;
     private readonly Func<IEnumerable<string>>? _names;
-    private static readonly ConcurrentDictionary<string, WeakReference<ModFiles>> Views = new(
+    private static readonly ConcurrentDictionary<string, (WeakReference<ModFiles> View, bool Physical)> Views = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     internal ModFiles(string directory, string name, Func<string, Stream>? open = null,
@@ -79,12 +79,8 @@ public sealed class ModFiles
         while (pending.TryPop(out var next))
         {
             var current = next.Path;
-            var info = new DirectoryInfo(Path.Combine(_directory, current));
-            if (!info.Exists) continue;
-            var target = info.ResolveLinkTarget(true)?.FullName ?? info.FullName;
-            if (!next.Ancestors.Add(target)) continue; // follow directory links without walking a cycle forever
             using var dir = ModFileDirectory.Open(_directory, current, followLinks: true);
-            if (dir is null) continue;
+            if (dir is null || !next.Ancestors.Add(dir.Identity())) continue;
             foreach (var (name, attributes) in dir.Entries())
             {
                 if (!PortablePart(name)) continue;
@@ -96,28 +92,66 @@ public sealed class ModFiles
         return paths;
     }
 
-    internal void Register()
+    private static string ViewKey(string directory)
     {
-        if (_directory.Length > 0 && IsPackage)
+        if (OperatingSystem.IsWindows())
+        {
+            if (directory.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) directory = @"\\" + directory[8..];
+            else if (directory.StartsWith(@"\\?\", StringComparison.Ordinal) && directory.Length >= 7 &&
+                Path.IsPathFullyQualified(directory[4..]) && directory[5] == ':') directory = directory[4..];
+        }
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+    }
+
+    // The trusted side of the boundary can have several spellings (e.g. a junction to the game).
+    // Identify the owner directory, not the hash's target: a linked cache boundary must still be refused.
+    private static string? CacheKey(string full)
+    {
+        var parent = Path.GetDirectoryName(full);
+        if (parent is null || !Path.GetFileName(parent).Equals(".kiln-content", OperatingSystem.IsWindows() ?
+            StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || Path.GetDirectoryName(parent) is not { } owner) return null;
+        using var dir = ModFileDirectory.Open(owner, "", followLinks: true);
+        return dir is null ? null : "\0" + dir.Identity() + "/" + Path.GetFileName(full);
+    }
+
+    internal void Register(bool physicalOnly = false)
+    {
+        if (_directory.Length == 0) return;
+        var source = ViewKey(_directory);
+        if (IsPackage)
         {
             var view = new WeakReference<ModFiles>(this);
-            Views[Path.GetFullPath(_directory)] = view;
-            Views[Path.GetFullPath(PhysicalDirectory)] = view; // native readers may already have the cache path
+            var physical = ViewKey(PhysicalDirectory);
+            if (CacheKey(physical) is { } cache) Views[cache] = (view, true);
+            Views[physical] = (view, true);
+            if (!physicalOnly) Views[source] = (view, false);
         }
+        else if (!physicalOnly && Views.TryGetValue(source, out var old) && !old.Physical)
+            Views.TryRemove(new(source, old)); // a folder can replace a .kiln file at the same source path
     }
 
     internal bool IsPackage => _open is not null;
     // Only the host sets this: native APIs need real files, never a fictitious path inside a zip.
     internal string PhysicalDirectory { get; set; }
     internal string ReadText(string path) { using var reader = new StreamReader(Open(path)); return reader.ReadToEnd(); }
-    internal static ModFiles OfDirectory(string directory) => Views.TryGetValue(Path.GetFullPath(directory), out var weak) &&
-        weak.TryGetTarget(out var files) ? files : new ModFiles(directory, Path.GetFileName(directory));
-    internal static string ContentDirectory(string directory)
+    internal static ModFiles OfDirectory(string directory) => Views.TryGetValue(ViewKey(directory), out var weak) &&
+        weak.View.TryGetTarget(out var files) ? files : new ModFiles(directory, Path.GetFileName(directory));
+    internal static string ContentDirectory(string directory) => ContentDirectory(directory, out _);
+    internal static string ContentDirectory(string directory, out bool followLinks)
     {
+        followLinks = true;
         if (directory.Length == 0) return directory;
-        try { return OfDirectory(directory).PhysicalDirectory; }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
-        { return directory; } // preserve the caller's normal file/path error handling for malformed metadata
+        try
+        {
+            var key = ViewKey(directory);
+            if (Views.TryGetValue(key, out var weak) || (CacheKey(key) is { } cache && Views.TryGetValue(cache, out weak)))
+            {
+                followLinks = false; // a retired cache path never becomes a permissive folder view
+                if (weak.View.TryGetTarget(out var files)) return files.PhysicalDirectory;
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
+        return directory;
     }
 
     private static string Relative(string path, bool allowEmpty = false)

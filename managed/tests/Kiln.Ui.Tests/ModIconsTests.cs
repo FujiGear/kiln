@@ -199,6 +199,52 @@ public sealed class ModIconsTests : IDisposable
         GC.KeepAlive(files);
     }
 
+    [Theory]
+    [InlineData("engine")]
+    [InlineData("separator")]
+    [InlineData("manifest")]
+    [InlineData("hit")]
+    public void A_physical_package_icon_never_follows_links(string which)
+    {
+        var dir = KilnMod("package", "icons/icon.png", Png(128, 128));
+        var files = new ModFiles(dir + ".kiln", "Package", _ => throw new NotSupportedException()) { PhysicalDirectory = dir };
+        files.Register();
+        var iconDir = Path.Combine(dir, "icons");
+        if (which == "manifest")
+        {
+            var manifest = Path.Combine(dir, "kiln.mod.json");
+            File.Move(manifest, manifest + ".real");
+            File.CreateSymbolicLink(manifest, manifest + ".real");
+        }
+        else if (which == "engine") File.CreateSymbolicLink(Path.Combine(dir, ModIcons.Convention), Path.Combine(iconDir, "icon.png"));
+        else
+        {
+            if (which == "hit") Assert.False(ModIcons.For("kiln", dir).IsDefault);
+            Directory.Move(iconDir, iconDir + ".real");
+            Directory.CreateSymbolicLink(iconDir, iconDir + ".real");
+        }
+        Assert.True(ModIcons.For(which == "engine" ? "native" : "kiln", which == "separator" ? dir + Path.DirectorySeparatorChar : dir).IsDefault);
+        GC.KeepAlive(files);
+    }
+
+    [Fact]
+    public void Changing_the_game_folder_spelling_does_not_change_the_package_icon_policy()
+    {
+        var cache = Directory.CreateDirectory(Path.Combine(_root, "game", ".kiln-content", "hash")).FullName;
+        var alias = Path.Combine(_root, "game-link");
+        Directory.CreateSymbolicLink(alias, Path.Combine(_root, "game"));
+        File.WriteAllBytes(Path.Combine(_root, "pic.png"), Png(128, 128));
+        File.CreateSymbolicLink(Path.Combine(cache, ModIcons.Convention), Path.Combine(_root, "pic.png"));
+        var files = new ModFiles(Path.Combine(_root, "example.kiln"), "Package", _ => Stream.Null)
+            { PhysicalDirectory = Path.Combine(alias, ".kiln-content", "hash") };
+        files.Register();
+        Assert.True(ModIcons.For("kiln", cache).IsDefault);
+        GC.KeepAlive(files);
+    }
+
+    [Fact]
+    public void An_empty_install_folder_has_no_icon() => Assert.True(ModIcons.For("kiln", "").IsDefault);
+
     [Fact]
     public void Of_a_mod_id_Kiln_never_saw_is_the_Kiln_emblem()
     {

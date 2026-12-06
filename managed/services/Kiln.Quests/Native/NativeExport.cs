@@ -144,8 +144,8 @@ internal static class NativeExport
         try
         {
             // bounded: at most 4 MiB, folder-mod links allowed, package-content links refused (BakedFiles)
-            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory), Path.Combine("quests", "generated", mod + ".json"),
-                    followLinks: !ModFiles.OfDirectory(modDirectory).IsPackage) is not { } text) return null;
+            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory, out var followLinks), Path.Combine("quests", "generated", mod + ".json"),
+                    followLinks: followLinks) is not { } text) return null;
             return JsonNode.Parse(text) is JsonObject o && (string?)o["comment"] == BakedComment ? o : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)

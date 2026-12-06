@@ -18,21 +18,14 @@ internal static class BakedFiles
         {
             relative = relative.Replace('\\', '/');
             if (Path.IsPathRooted(relative) || relative.Contains(':') || relative.Split('/').Contains("..")) return null;
-            var root = Path.GetFullPath(modDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var root = Path.GetFullPath(modDirectory);
             var full = Path.GetFullPath(Path.Combine(root, relative));
             var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (!full.StartsWith(root + Path.DirectorySeparatorChar, cmp)) return null;
-            if (!followLinks)
-            {
-                var at = root;
-                foreach (var part in new[] { "" }.Concat(full[(root.Length + 1)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)))
-                {
-                    at = Path.Combine(at, part);
-                    FileSystemInfo info = Directory.Exists(at) ? new DirectoryInfo(at) : new FileInfo(at);
-                    if (!info.Exists || info.LinkTarget is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0) return null;
-                }
-            }
-            using var f = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
+            if (!full.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, cmp)) return null;
+            var slash = relative.LastIndexOf('/');
+            using var parent = followLinks ? null : ModFileDirectory.OpenPackage(root, slash < 0 ? "" : relative[..slash]);
+            using var f = followLinks ? new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 1) : parent?.Read(relative[(slash + 1)..]);
+            if (f is null) return null;
             if (f.Length > maxBytes) return null;
             var buf = new byte[f.Length];
             var n = 0;

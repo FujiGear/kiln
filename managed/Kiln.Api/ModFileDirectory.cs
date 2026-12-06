@@ -33,19 +33,49 @@ internal sealed class ModFileDirectory : IDisposable
         catch { view.Dispose(); throw; }
     }
 
+    // The identity of the opened directory, not the spelling used to reach it (an ancestor can be a link).
+    internal string Identity()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            if (!GetFileInformationByHandle(Handle, out var info)) throw Error(Marshal.GetLastPInvokeError(), _path);
+            return $"{info.Volume}:{info.IndexHigh}:{info.IndexLow}";
+        }
+        var p = realpath(_path, 0);
+        if (p == 0) throw Error(Marshal.GetLastPInvokeError(), _path);
+        try { return Marshal.PtrToStringUTF8(p)!; }
+        finally { free(p); }
+    }
+
+    internal static ModFileDirectory? OpenPackage(string root, string relative)
+    {
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root));
+        if (parent is null || !Path.GetFileName(parent).Equals(".kiln-content", OperatingSystem.IsWindows() ?
+            StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return Open(root, relative);
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+        return Open(parent, relative.Length == 0 ? name : name + "/" + relative);
+    }
+
+    private bool HasTarget(FileSystemInfo entry)
+    {
+        if (!_followLinks || (entry.Attributes & FileAttributes.ReparsePoint) == 0 || entry.LinkTarget is null) return true;
+        try { return entry.ResolveLinkTarget(true) is { Exists: true }; }
+        catch (IOException) { return false; } // e.g. a symlink pointing back to itself has no readable target
+    }
+
     internal bool Named(string part, bool directory)
     {
         foreach (var entry in new DirectoryInfo(Listing).EnumerateFileSystemInfos(part, Options))
         {
             if (entry.Name != part) continue;
             if (!_followLinks && (entry.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("mod file path crosses a link: " + part);
-            return ((entry.Attributes & FileAttributes.Directory) != 0) == directory;
+            return HasTarget(entry) && ((entry.Attributes & FileAttributes.Directory) != 0) == directory;
         }
         return false;
     }
 
     internal IEnumerable<(string Name, FileAttributes Attributes)> Entries() => new DirectoryInfo(Listing)
-        .EnumerateFileSystemInfos("*", Options).Select(f => (f.Name, f.Attributes));
+        .EnumerateFileSystemInfos("*", Options).Where(HasTarget).Select(f => (f.Name, f.Attributes));
 
     private bool Enter(string part)
     {
@@ -108,5 +138,15 @@ internal sealed class ModFileDirectory : IDisposable
     private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, nint security, uint disposition, uint flags, nint template);
     [DllImport("kernel32", ExactSpelling = true, SetLastError = true)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int kind, out TagInfo info, uint bytes);
+    [StructLayout(LayoutKind.Sequential)] private struct FileInfoByHandle
+    {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+    [DllImport("kernel32", ExactSpelling = true, SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfoByHandle info);
+    [DllImport("libc", SetLastError = true)] private static extern nint realpath(string path, nint resolved);
+    [DllImport("libc")] private static extern void free(nint pointer);
     [DllImport("libc", SetLastError = true)] private static extern int openat(int dir, string path, int flags);
 }

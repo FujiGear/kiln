@@ -45,8 +45,8 @@ internal static partial class VfxNative
         try
         {
             // bounded as kiln.vfx's boot reader bounds it: at most 4 MiB, folder-mod links allowed, package-content links refused
-            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory), Path.Combine("blocks", "generated", mod + ".json"),
-                    followLinks: !ModFiles.OfDirectory(modDirectory).IsPackage) is not { } text ||
+            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory, out var followLinks), Path.Combine("blocks", "generated", mod + ".json"),
+                    followLinks: followLinks) is not { } text ||
                 JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) is not JsonObject o ||
                 (string?)o["comment"] != BakedComment) return names;
             foreach (var section in new[] { "vfx", "materials" })
