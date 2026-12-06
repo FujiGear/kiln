@@ -16,20 +16,19 @@ internal static class BlockFiles
             throw new BlockError(ctx.Block, field, "the mod's folder is unknown; cannot resolve a file");
         try
         {
-            var files = ModFiles.OfDirectory(dir);
-            var root = Path.GetFullPath(files.PhysicalDirectory);
+            var root = Path.GetFullPath(ModFiles.ContentDirectory(dir, out var followLinks));
             var file = Path.GetFullPath(Path.Combine(root, relative));
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (!file.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, comparison))
+            if (!file.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, comparison))
                 throw new BlockError(ctx.Block, field, $"\"{name}\": a file in the mod's folder, with a relative path");
-            if (files.IsPackage)
+            if (!followLinks)
             {
+                relative = Path.GetRelativePath(root, file).Replace('\\', '/');
                 var slash = relative.LastIndexOf('/');
-                using var parent = ModFileDirectory.Open(root, slash < 0 ? "" : relative[..slash]);
+                using var parent = ModFileDirectory.OpenPackage(root, slash < 0 ? "" : relative[..slash]);
                 if (parent?.Named(relative[(slash + 1)..], directory: false) != true)
                     throw new BlockError(ctx.Block, field, $"\"{name}\" is not in the package's content");
             }
-            else file = Resolve(file);
             if (!File.Exists(file))
                 throw new BlockError(ctx.Block, field, $"\"{name}\" is not in the mod's folder ({file}). The build copies the mod's folders (KilnModFolders)");
             return file;
@@ -38,18 +37,5 @@ internal static class BlockFiles
         {
             throw new BlockError(ctx.Block, field, $"\"{name}\": cannot read a file in the mod's folder ({e.Message})");
         }
-    }
-
-    private static string Resolve(string path, int links = 64)
-    {
-        if (links == 0) throw new IOException("too many file links");
-        var current = Path.GetPathRoot(path)!;
-        foreach (var part in path[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            current = Path.Combine(current, part);
-            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
-            if (info.LinkTarget != null) current = Resolve(info.ResolveLinkTarget(true)!.FullName, links - 1);
-        }
-        return current;
     }
 }
