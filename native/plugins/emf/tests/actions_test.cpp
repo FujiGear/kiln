@@ -19,7 +19,7 @@ void note_call(const char*) {}
 void fill_terrain(EmfApi*) {}
 EmfWorld* world_of_kind(uint32_t kind) { return kind == KILN_WORLD_SERVER ? reinterpret_cast<EmfWorld*>(0x1000) : nullptr; }
 bool on_thread_of(EmfWorld* w) { return thread && w == world_of_kind(KILN_WORLD_SERVER); }
-bool guarded(Mod*, const char*, ThunkFn fn, void* user) { if (fault) return false; fn(user); return true; }
+bool guarded(Mod*, const char*, ThunkFn fn, void* user) { if (fault) return false; fn(user); return !fault; }
 bool commands_is_admin(uint32_t entity, uint64_t account) { return entity == 42 && account == 9; }
 }
 using namespace kemf;
@@ -69,6 +69,16 @@ int main() {
     action = registry.find(mod.owner, kstr("teleport"));
     fault = true; action->fn(&r, action->user); fault = false;
     CHECK(!registry.find(mod.owner, kstr("teleport")));
+    // A handler can replace itself and then fault; the replacement is a different registration.
+    CHECK(t.map_action("teleport", "Original", 1000, [](EmfWorld*, const EmfMapDone*, void* user) {
+        auto* t = static_cast<EmfApi*>(user);
+        CHECK(t->map_action("teleport", "Replacement", 1000, cb, nullptr));
+        fault = true;
+    }, &t));
+    action = registry.find(mod.owner, kstr("teleport"));
+    action->fn(&r, action->user); fault = false;
+    CHECK(registry.find(mod.owner, kstr("teleport")) != nullptr);
+    CHECK(t.map_action("teleport", nullptr, 0, nullptr, nullptr));
     // No native registration count cap, and removal/retirement do not invalidate a visitor's immutable strings.
     for (int i = 0; i < 1100; ++i) CHECK(t.map_action(("a" + std::to_string(i)).c_str(), "Label", 0, cb, nullptr));
     snapshot = registry.snapshot(&revision); CHECK(snapshot.size() == 1100);
