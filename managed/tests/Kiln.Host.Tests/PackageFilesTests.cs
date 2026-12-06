@@ -9,20 +9,70 @@ namespace Kiln.Host.Tests;
 public sealed class PackageFilesTests : ModsFixture
 {
     [Fact]
-    public void Folder_view_does_not_follow_a_replaced_root_or_child_link()
+    public void A_folder_replacing_a_package_source_does_not_inherit_its_cache_view()
     {
-        if (OperatingSystem.IsWindows()) return; // creating links can require elevation
+        var path = Path.Combine(ModsDir, "dev.kiln");
+        var package = new ModFiles(path, "old", _ => Stream.Null) { PhysicalDirectory = Path.Combine(DataDir, "old") };
+        package.Register();
+        var folder = new ModFiles(path, "new");
+        folder.Register();
+        Assert.Equal(path, ModFiles.ContentDirectory(path));
+        Assert.Equal(package.PhysicalDirectory, ModFiles.ContentDirectory(package.PhysicalDirectory));
+        GC.KeepAlive(package);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_unresolvable_folder_mod_link_is_not_a_file(bool loop)
+    {
+        var link = Path.Combine(ModsDir, "missing");
+        File.CreateSymbolicLink(link, loop ? link : Path.Combine(Root, "missing-target"));
+        var files = new ModFiles(ModsDir, "folder");
+        Assert.False(files.Exists("missing"));
+        Assert.Empty(files.Enumerate());
+    }
+
+    [Fact]
+    public void Folder_enumeration_keeps_sibling_aliases_but_not_cycles_below_an_alias()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(Root, "folder")).FullName;
+        var checkout = Directory.CreateDirectory(Path.Combine(Root, "checkout")).FullName;
+        var sub = Directory.CreateDirectory(Path.Combine(checkout, "sub")).FullName;
+        File.WriteAllText(Path.Combine(sub, "value"), "yes");
+        Directory.CreateSymbolicLink(Path.Combine(sub, "again"), sub);
+        Directory.CreateSymbolicLink(Path.Combine(dir, "a"), checkout);
+        Directory.CreateSymbolicLink(Path.Combine(dir, "b"), checkout);
+        var files = new ModFiles(dir, "folder");
+        Assert.Equal(["a/sub/value", "b/sub/value"], files.Enumerate());
+    }
+
+    [Fact]
+    public void Folder_view_follows_root_directory_and_file_links()
+    {
         var folder = Directory.CreateDirectory(Path.Combine(Root, "files")).FullName;
         var target = Directory.CreateDirectory(Path.Combine(Root, "other")).FullName;
         File.WriteAllText(Path.Combine(target, "value"), "test");
         var files = new ModFiles(folder, "test");
-        Directory.CreateSymbolicLink(Path.Combine(folder, "linked"), target);
-        Assert.Throws<IOException>(() => files.Open("linked/value"));
-        Assert.Empty(files.Enumerate());
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(folder, "linked"), target);
+            File.CreateSymbolicLink(Path.Combine(folder, "file"), Path.Combine(target, "value"));
+            Directory.CreateSymbolicLink(Path.Combine(target, "loop"), target);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        Assert.Equal("test", files.ReadText("linked/value"));
+        Assert.Equal("test", files.ReadText("file"));
+        Assert.True(files.Exists("file"));
+        Assert.Empty(files.Enumerate("missing"));
+        Assert.Equal(["file", "linked/value"], files.Enumerate());
         Directory.Delete(folder, true);
         Directory.CreateSymbolicLink(folder, target);
-        Assert.Throws<IOException>(() => files.Open("value"));
-        Assert.Throws<IOException>(() => files.Enumerate());
+        Assert.Equal("test", files.ReadText("value"));
+        Assert.Equal(["value"], files.Enumerate());
+        Assert.Throws<ArgumentException>(() => files.Open("../other/value"));
+        Assert.Throws<ArgumentException>(() => files.Open(Path.Combine(target, "value")));
     }
 
     [Fact]

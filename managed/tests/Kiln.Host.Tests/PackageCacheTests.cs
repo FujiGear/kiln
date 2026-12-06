@@ -23,6 +23,115 @@ public sealed class PackageCacheTests : ModsFixture
         return path;
     }
 
+    private static void LinkDirectory(string path, string target)
+    {
+        try { Directory.CreateSymbolicLink(path, target); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { Assert.Skip("this platform or account cannot create directory links: " + e.Message); }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("assets")]
+    public void Extraction_refuses_a_link_in_its_staging_tree(string component)
+    {
+        var package = ModPackage.Read(Package());
+        var cache = Directory.CreateDirectory(Path.Combine(DataDir, ModPackageCache.Folder)).FullName;
+        var staging = Path.Combine(cache, ".tmp-test");
+        var target = Directory.CreateDirectory(Path.Combine(Root, "unused")).FullName;
+        if (component.Length != 0) Directory.CreateDirectory(staging);
+        LinkDirectory(Path.Combine(staging, component), target);
+        Assert.Throws<IOException>(() => ModPackageCache.Populate(package, staging));
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+    }
+
+    [Fact]
+    public void Cache_under_a_linked_ancestor_can_materialize_read_and_retire_hashes()
+    {
+        var real = Directory.CreateDirectory(Path.Combine(Root, "real")).FullName;
+        var linked = Path.Combine(Root, "linked");
+        LinkDirectory(linked, real);
+        var parent = Path.Combine(linked, "data", "cache-test", ModPackageCache.Folder);
+        var first = ModPackage.Read(Package());
+        var old = Path.Combine(parent, first.Hash);
+        using (ModPackageCache.Materialize(first, old))
+            Assert.Equal("one", File.ReadAllText(Path.Combine(old, "assets", "cooked", "model.bin")));
+
+        var next = ModPackage.Read(Package("1.1.0", "two"));
+        var root = Path.Combine(parent, next.Hash);
+        using var lease = ModPackageCache.Materialize(next, root);
+        using var warm = ModPackageCache.Materialize(next, root);
+        ModPackageCache.RetireOtherHashes(root);
+        Assert.False(Directory.Exists(old));
+        Assert.False(File.Exists(old + ".use"));
+        Assert.Equal("two", File.ReadAllText(Path.Combine(root, "assets", "cooked", "model.bin")));
+        Assert.Equal("two", new ModFiles(root, "cache-test").ReadText("assets/cooked/model.bin"));
+        Assert.Equal("two", File.ReadAllText(Path.Combine(real, "data", "cache-test", ModPackageCache.Folder,
+            next.Hash, "assets", "cooked", "model.bin")));
+    }
+
+    [Fact]
+    public void Cache_folder_link_is_rejected()
+    {
+        var package = ModPackage.Read(Package());
+        var parent = Path.Combine(DataDir, ModPackageCache.Folder);
+        var target = Directory.CreateDirectory(Path.Combine(Root, "other-cache")).FullName;
+        LinkDirectory(parent, target);
+        var root = Path.Combine(parent, package.Hash);
+        Assert.Contains(parent, Assert.Throws<IOException>(() => ModPackageCache.Materialize(package, root)).Message);
+        Assert.Contains(parent, Assert.Throws<IOException>(() => ModPackageCache.RetireOtherHashes(root)).Message);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(target));
+    }
+
+    [Fact]
+    public void Cache_use_link_is_rejected_during_materialization_and_retirement()
+    {
+        var package = ModPackage.Read(Package());
+        var parent = Directory.CreateDirectory(Path.Combine(DataDir, ModPackageCache.Folder)).FullName;
+        var root = Path.Combine(parent, package.Hash);
+        Directory.CreateDirectory(root);
+        var target = Directory.CreateDirectory(Path.Combine(Root, "other-use")).FullName;
+        var use = root + ".use";
+        LinkDirectory(use, target);
+        Assert.Contains(use, Assert.Throws<IOException>(() => ModPackageCache.Materialize(package, root)).Message);
+        var current = Path.Combine(parent, new string('a', 64));
+        Assert.Contains(use, Assert.Throws<IOException>(() => ModPackageCache.RetireOtherHashes(current)).Message);
+        Assert.True(Directory.Exists(root));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(target));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cache_content_links_are_replaced_without_reading_or_deleting_their_targets(bool rootLink)
+    {
+        var package = ModPackage.Read(Package());
+        var root = Path.Combine(DataDir, ModPackageCache.Folder, package.Hash);
+        using (ModPackageCache.Materialize(package, root)) { }
+        var target = Directory.CreateDirectory(Path.Combine(Root, "outside-content")).FullName;
+        var outside = Path.Combine(target, "model.bin");
+        File.WriteAllText(outside, "outside");
+        var content = Path.Combine(root, "assets", "cooked", "model.bin");
+        if (rootLink)
+        {
+            ModPackageCache.Delete(root);
+            LinkDirectory(root, target);
+        }
+        else
+        {
+            File.SetAttributes(content, FileAttributes.Normal);
+            File.Delete(content);
+            try { File.CreateSymbolicLink(content, outside); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        }
+        using var lease = ModPackageCache.Materialize(package, root);
+        Assert.Equal("one", File.ReadAllText(content));
+        Assert.Equal("outside", File.ReadAllText(outside));
+        Assert.Equal(0, (int)(File.GetAttributes(root) & FileAttributes.ReparsePoint));
+        Assert.Equal(0, (int)(File.GetAttributes(content) & FileAttributes.ReparsePoint));
+    }
+
     [Fact]
     public void Preflight_prepares_native_files_without_loading_any_mod_code()
     {

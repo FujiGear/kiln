@@ -313,6 +313,12 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                          const CookedIds* cooked_ids_in = nullptr, const json* doc_in = nullptr, std::vector<std::string>* errors = nullptr) {
     OriginScope origin(KILN_BLOB_ORIGIN_MANIFEST);  // every blob this registers (icons and textures too): catalog provenance
     const fs::path base = fs::path(widen(mod_dir)) / L"assets";
+    const auto mod_root = base.parent_path();
+    const bool follow_links = !kiln::mod_files::package_content(g_api, mod_root);
+    if (!follow_links && !kiln::mod_files::plain_package_path(mod_root, mod_root / L"kiln.mod.json")) {
+        *report = "missing or linked package manifest";
+        return KILN_ERR_NOT_FOUND;
+    }
     const std::string manifest_mod = kiln::boot::mod_id_of(fs::path(widen(mod_dir)));  // the asset registry's layers name it
     const int manifest_gen = dir_generation(fs::path(widen(mod_dir)));                 // and its generation (two stacks)
     const fs::path mf = base / L"assets.json";
@@ -327,7 +333,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             return KILN_ERR_NOT_FOUND;
         }
         std::vector<uint8_t> text;
-        if (!read_file(mf.wstring(), &text, &why)) {
+        if (!read_contained(base, mf, &text, &why, nullptr, kCookedDefault, nullptr, follow_links)) {
             *report = "assets/assets.json cannot be read: " + why;
             return KILN_ERR_INTERNAL;
         }
@@ -364,8 +370,8 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             errors->push_back(entry_label() + ": cooked file " + name + " was not cooked by this game's cook, so it is not loaded (cook the mod here)");
         return v == CookedVerdict::LoadUnmade;
     };
-    // every file is read from the mod's own assets folder: a link or junction there (to another mod's assets/cooked,
-    // to anywhere) lends nothing, nor does another name for a cooked file of any mod of the load order (contained.cpp)
+    // Folder mods may deploy assets through links. Packages retain containment/reparse checks; both retain
+    // cooked-file provenance and alias checks (contained.cpp).
     std::optional<CookedIds> own_ids;
     const CookedIds* cooked_ids = cooked_ids_in;
     if (!cooked_ids) {
@@ -383,7 +389,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     std::string unproven_names;
     auto read = [&](const fs::path& fp, std::vector<uint8_t>* out, std::string* w) {
         bool u = false;
-        if (!read_contained(base, fp, out, w, cooked_ids, trust().policy, &u)) return false;
+        if (!read_contained(base, fp, out, w, cooked_ids, trust().policy, &u, follow_links)) return false;
         if (u && ++unproven <= 3)
             unproven_names += (unproven_names.empty() ? "" : ", ") + narrow(fp.lexically_normal().lexically_relative(base.lexically_normal()).generic_wstring());
         return true;
@@ -675,8 +681,7 @@ KilnResult dump(const std::string& spec, std::string* report) {
 
 // Called by store.cpp's on_resource_system_ready, on the game's thread, once S is available.
 // ---- for the Gate's asset kind (gate_binder.cpp) -------------------------------------------------------------------
-// A file of a loaded mod's own assets folder, read the way an assets.json entry's is (contained.cpp: no link, no other name
-// for another mod's cooked file). The mod by its id; KILN_ERR_NOT_FOUND: no such mod in the load order, or no such file.
+// A loaded mod's asset, with the same folder/package link policy and cook provenance as assets.json (contained.cpp). The mod by its id; KILN_ERR_NOT_FOUND: no such mod in the load order, or no such file.
 KilnResult gate_read_mod_file(const std::string& mod, const std::string& rel, std::vector<uint8_t>* out, std::string* why) {
     auto dirs = current_content_dirs();
     for (const std::string& dir : dirs) {
@@ -687,7 +692,8 @@ KilnResult gate_read_mod_file(const std::string& mod, const std::string& rel, st
         std::vector<fs::path> paths;
         for (const auto& d : dirs) paths.push_back(fs::path(widen(d)));
         const CookedIds ids = cooked_ids_of(paths);
-        return read_contained(base, fp, out, why, &ids, read_cook_trust().policy) ? KILN_OK : KILN_ERR_NOT_FOUND;
+        return read_contained(base, fp, out, why, &ids, read_cook_trust().policy, nullptr,
+                              !kiln::mod_files::package_content(g_api, base.parent_path())) ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
     *why = "no mod " + mod + " in the load order";
     return KILN_ERR_NOT_FOUND;

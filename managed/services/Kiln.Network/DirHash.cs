@@ -207,7 +207,7 @@ public static class DirHash
             var name = e.Name;
             if (name.StartsWith('.')) continue;
             if ((e.Attributes & FileAttributes.ReparsePoint) != 0 || e.LinkTarget != null)
-                throw new DirHashException($"{e.FullName}: symlinks are not allowed");
+                throw new DirHashException($"{e.FullName}: its folder contains links, which server sync does not send. Install the mod as a normal copy instead: switch Vortex to hardlink deployment, or copy the folder");
             var nfc = Nfc(name) ?? throw new DirHashException($"{e.FullName}: name is not valid Unicode");
             var path = rel.Length == 0 ? nfc : rel + "/" + nfc;
             if (e is DirectoryInfo d)

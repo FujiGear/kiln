@@ -4,7 +4,8 @@ using System.Collections.Concurrent;
 namespace Kiln;
 
 /// <summary>A mod's read-only content, whether installed as a folder or a <c>.kiln</c> package.
-/// Paths are relative to the mod root, use <c>/</c>, and cannot escape it. Write persistent files to
+/// Paths are relative to the mod root and use <c>/</c>; lexical traversal is refused. Folder mods follow
+/// links made by the user or mod manager, including targets outside the folder. Write persistent files to
 /// <see cref="ModContext.DataDirectory"/> instead. A package view is an immutable snapshot until reload.</summary>
 public sealed class ModFiles
 {
@@ -12,7 +13,7 @@ public sealed class ModFiles
     private readonly Func<string, Stream>? _open;
     private readonly Func<string, bool>? _exists;
     private readonly Func<IEnumerable<string>>? _names;
-    private static readonly ConcurrentDictionary<string, WeakReference<ModFiles>> Views = new(
+    private static readonly ConcurrentDictionary<string, (WeakReference<ModFiles> View, bool Physical)> Views = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     internal ModFiles(string directory, string name, Func<string, Stream>? open = null,
@@ -36,7 +37,7 @@ public sealed class ModFiles
         if (_open is null && _directory.Length == 0) throw new FileNotFoundException("the mod has no install directory", path);
         if (_open is not null) return _open(path);
         var slash = path.LastIndexOf('/');
-        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash]);
+        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash], followLinks: true);
         return parent?.Read(path[(slash + 1)..]) ?? throw new FileNotFoundException("no mod file", path);
     }
 
@@ -56,7 +57,7 @@ public sealed class ModFiles
         if (_exists is not null) return _exists(path);
         if (_directory.Length == 0) return false;
         var slash = path.LastIndexOf('/');
-        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash]);
+        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash], followLinks: true);
         return parent?.Named(path[(slash + 1)..], directory: false) == true;
     }
 
@@ -72,40 +73,85 @@ public sealed class ModFiles
             return _names().Where(p => !p.EndsWith('/') && p.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         }
         var paths = new List<string>();
-        var pending = new Stack<string>();
-        pending.Push(prefix);
-        while (pending.TryPop(out var current))
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var pending = new Stack<(string Path, HashSet<string> Ancestors)>();
+        pending.Push((prefix, new(comparer)));
+        while (pending.TryPop(out var next))
         {
-            using var dir = ModFileDirectory.Open(_directory, current);
-            if (dir is null) continue;
+            var current = next.Path;
+            using var dir = ModFileDirectory.Open(_directory, current, followLinks: true);
+            if (dir is null || !next.Ancestors.Add(dir.Identity())) continue;
             foreach (var (name, attributes) in dir.Entries())
             {
-                if (!PortablePart(name) || (attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (!PortablePart(name)) continue;
                 var child = current.Length == 0 ? name : current + "/" + name;
-                if ((attributes & FileAttributes.Directory) != 0) pending.Push(child); else paths.Add(child);
+                if ((attributes & FileAttributes.Directory) != 0) pending.Push((child, new(next.Ancestors, comparer))); else paths.Add(child);
             }
         }
         paths.Sort(StringComparer.Ordinal);
         return paths;
     }
 
-    internal void Register()
+    private static string ViewKey(string directory)
     {
-        if (_directory.Length > 0 && IsPackage) Views[Path.GetFullPath(_directory)] = new(this);
+        if (OperatingSystem.IsWindows())
+        {
+            if (directory.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) directory = @"\\" + directory[8..];
+            else if (directory.StartsWith(@"\\?\", StringComparison.Ordinal) && directory.Length >= 7 &&
+                Path.IsPathFullyQualified(directory[4..]) && directory[5] == ':') directory = directory[4..];
+        }
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+    }
+
+    // The trusted side of the boundary can have several spellings (e.g. a junction to the game).
+    // Identify the owner directory, not the hash's target: a linked cache boundary must still be refused.
+    private static string? CacheKey(string full)
+    {
+        var parent = Path.GetDirectoryName(full);
+        if (parent is null || !Path.GetFileName(parent).Equals(".kiln-content", OperatingSystem.IsWindows() ?
+            StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || Path.GetDirectoryName(parent) is not { } owner) return null;
+        using var dir = ModFileDirectory.Open(owner, "", followLinks: true);
+        return dir is null ? null : "\0" + dir.Identity() + "/" + Path.GetFileName(full);
+    }
+
+    internal void Register(bool physicalOnly = false)
+    {
+        if (_directory.Length == 0) return;
+        var source = ViewKey(_directory);
+        if (IsPackage)
+        {
+            var view = new WeakReference<ModFiles>(this);
+            var physical = ViewKey(PhysicalDirectory);
+            if (CacheKey(physical) is { } cache) Views[cache] = (view, true);
+            Views[physical] = (view, true);
+            if (!physicalOnly) Views[source] = (view, false);
+        }
+        else if (!physicalOnly && Views.TryGetValue(source, out var old) && !old.Physical)
+            Views.TryRemove(new(source, old)); // a folder can replace a .kiln file at the same source path
     }
 
     internal bool IsPackage => _open is not null;
     // Only the host sets this: native APIs need real files, never a fictitious path inside a zip.
     internal string PhysicalDirectory { get; set; }
     internal string ReadText(string path) { using var reader = new StreamReader(Open(path)); return reader.ReadToEnd(); }
-    internal static ModFiles OfDirectory(string directory) => Views.TryGetValue(Path.GetFullPath(directory), out var weak) &&
-        weak.TryGetTarget(out var files) ? files : new ModFiles(directory, Path.GetFileName(directory));
-    internal static string ContentDirectory(string directory)
+    internal static ModFiles OfDirectory(string directory) => Views.TryGetValue(ViewKey(directory), out var weak) &&
+        weak.View.TryGetTarget(out var files) ? files : new ModFiles(directory, Path.GetFileName(directory));
+    internal static string ContentDirectory(string directory) => ContentDirectory(directory, out _);
+    internal static string ContentDirectory(string directory, out bool followLinks)
     {
+        followLinks = true;
         if (directory.Length == 0) return directory;
-        try { return OfDirectory(directory).PhysicalDirectory; }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
-        { return directory; } // preserve the caller's normal file/path error handling for malformed metadata
+        try
+        {
+            var key = ViewKey(directory);
+            if (Views.TryGetValue(key, out var weak) || (CacheKey(key) is { } cache && Views.TryGetValue(cache, out weak)))
+            {
+                followLinks = false; // a retired cache path never becomes a permissive folder view
+                if (weak.View.TryGetTarget(out var files)) return files.PhysicalDirectory;
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
+        return directory;
     }
 
     private static string Relative(string path, bool allowEmpty = false)

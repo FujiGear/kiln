@@ -178,11 +178,11 @@ pub fn resolve(kind: &str, folder: &Path) -> ModIcon {
     ModIcon { emblem: Emblem::of_kind(kind), declared, candidates }
 }
 
-/// The mod's own icon when one can be shown: the first of [`ModIcon::candidates`] that is a regular file inside
-/// `folder` (links resolved), at most [`MAX_BYTES`], a PNG of at most [`MAX_EDGE`] px a side. -> (that file, its bytes).
+/// The mod's own icon when one can be shown: the first of [`ModIcon::candidates`] that is a lexically folder-relative regular file
+/// (folder deployment links followed), at most [`MAX_BYTES`], a PNG of at most [`MAX_EDGE`] px a side. -> (that file, its bytes).
 /// None: show the emblem.
 pub fn read_file(kind: &str, folder: &Path) -> Option<(PathBuf, Vec<u8>)> {
-    resolve(kind, folder).candidates.into_iter().find_map(|f| readable(folder, &f).map(|b| (f, b)))
+    resolve(kind, folder).candidates.into_iter().find_map(|f| readable(&f).map(|b| (f, b)))
 }
 
 /// The bytes of [`read_file`].
@@ -190,17 +190,26 @@ pub fn read(kind: &str, folder: &Path) -> Option<Vec<u8>> {
     read_file(kind, folder).map(|(_, b)| b)
 }
 
-fn readable(folder: &Path, file: &Path) -> Option<Vec<u8>> {
-    let root = std::fs::canonicalize(folder).ok()?;
-    let real = std::fs::canonicalize(file).ok()?;
-    if !real.starts_with(&root) {
-        return None;
-    }
-    let meta = std::fs::metadata(&real).ok()?;
+// Package metadata lives beside the ZIP in a Library wrapper. Its manifest and display copies are not a folder mod.
+pub(crate) fn read_package_mirror(folder: &Path) -> Option<Vec<u8>> {
+    let plain = |file: &Path| crate::engine_mods::refuse_symlink_path(folder, file).is_ok();
+    if !plain(folder) { return None; }
+    let declared = plain(&folder.join(crate::manifest::KILN_MANIFEST)).then(|| declared_path("kiln", folder)).flatten();
+    declared.as_deref().into_iter().chain([CONVENTION]).map(|name| folder.join(name))
+        .filter(|file| plain(file)).find_map(|file| readable(&file))
+}
+
+fn readable(file: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    if !file.is_file() { return None; }
+    let input = std::fs::File::open(file).ok()?;
+    let meta = input.metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_BYTES {
         return None;
     }
-    let data = std::fs::read(&real).ok()?;
+    let mut data = Vec::new();
+    input.take(MAX_BYTES + 1).read_to_end(&mut data).ok()?;
+    if data.len() as u64 > MAX_BYTES { return None; }
     let h = png_header(&data)?;
     (h.width <= MAX_EDGE && h.height <= MAX_EDGE).then_some(data)
 }
@@ -340,7 +349,7 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_link_out_of_the_mod_folder_is_not_read() {
+    fn a_folder_mod_can_link_its_icon_from_outside() {
         let base = std::env::temp_dir().join(format!("km-mod-icons-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (outside, dir) = (base.join("outside.png"), base.join("mod"));
@@ -348,7 +357,7 @@ pub(crate) mod tests {
         std::fs::write(&outside, header(256, 256, 6, &[])).unwrap();
         std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"m","version":"1.0.0","apiVersion":"0.2","icon":"icon.png"}"#).unwrap();
         std::os::unix::fs::symlink(&outside, dir.join("icon.png")).unwrap();
-        assert!(read("kiln", &dir).is_none());
+        assert!(read("kiln", &dir).is_some());
         // a link that stays inside the folder is fine
         std::fs::write(dir.join("real.png"), header(256, 256, 6, &[])).unwrap();
         std::fs::remove_file(dir.join("icon.png")).unwrap();

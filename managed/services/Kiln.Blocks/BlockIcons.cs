@@ -34,19 +34,17 @@ internal static class BlockIcons
     /// <summary>An item's icon as kiln.content takes it (a look's, a worn look's, a prop's, a material's block item's). A PNG is the file in the folder of the mod
     /// <paramref name="owner"/> (the block's by default), as its full path: kiln.content makes a relative path full only while that mod's code runs, a data file's
     /// blocks compile on a tick of Kiln's own, a boot definition lowers before the mod is loaded (against <see cref="ModBlocks.BootDirectory"/>), and kiln.assets
-    /// reads a relative path against &lt;game&gt;/kiln. A full path, as a mod's code may give one, is taken when it names a file in that folder. Anything else (<c>item:&lt;name&gt;</c>, a GUID) is as written.</summary>
+    /// reads a relative path against &lt;game&gt;/kiln. The name supplied by the mod must be relative. Anything else (<c>item:&lt;name&gt;</c>, a GUID) is as written.</summary>
     public static string? ItemIcon(BlockContext ctx, string icon, string path, string? owner = null)
     {
         if (!icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return icon;
-        var dir = ModFiles.ContentDirectory(ctx.Mod.DirectoryOf(owner ?? ctx.Mod.Id));
+        var source = ctx.Mod.DirectoryOf(owner ?? ctx.Mod.Id);
+        var dir = ModFiles.ContentDirectory(source);
         var file = Path.Combine(dir, icon.Replace('\\', '/'));
         try
         {
             file = Path.GetFullPath(file);
-            if (dir.Length > 0 && Path.IsPathRooted(icon) && Path.GetRelativePath(dir, icon) is var inside && !Path.IsPathRooted(inside)
-                && !inside.Replace('\\', '/').Split('/').Contains(".."))
-                icon = inside;
-            return BlockFiles.InMod(ctx, icon, path, dir);
+            return BlockFiles.InMod(ctx, icon, path, source);
         }
         catch (Exception e) when (e is BlockError or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

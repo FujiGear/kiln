@@ -25,7 +25,12 @@ internal sealed partial class ModManager
 
     private ModFiles ContentFiles(ModCandidate candidate)
     {
-        if (candidate.Package is not { } package) return new ModFiles(candidate.Directory, candidate.Manifest!.Name);
+        if (candidate.Package is not { } package)
+        {
+            var folder = new ModFiles(candidate.Directory, candidate.Manifest!.Name);
+            if (Find(candidate.Id) is null) folder.Register();
+            return folder;
+        }
         var root = Path.Combine(_dataDirectory, candidate.Id, ModPackageCache.Folder, package.Hash);
         if (!_packages.Leases.ContainsKey(root)) _packages.Leases[root] = ModPackageCache.Materialize(package, root);
         if (!_packages.Files.TryGetValue(root, out var files) || !SourceComparer.Equals(_packages.Sources[root].Directory, candidate.Directory))
@@ -36,7 +41,7 @@ internal sealed partial class ModManager
             _packages.Files[root] = files;
         }
         // Reading a replacement for admission checks must not switch the running mod's service readers to it.
-        if (Find(candidate.Id) is null) files.Register();
+        files.Register(physicalOnly: Find(candidate.Id) is not null);
         return files;
     }
 

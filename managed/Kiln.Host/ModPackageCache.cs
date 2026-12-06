@@ -25,34 +25,43 @@ internal static class ModPackageCache
     {
         var parent = Path.GetDirectoryName(root)!;
         using var gate = new CacheLock(parent);
-        NoLinks(parent);
+        NoLinks(parent, parent);
         Directory.CreateDirectory(parent);
-        NoLinks(root + ".use");
+        NoLinks(root + ".use", parent);
         if (!Complete(package, root))
         {
             var staging = Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(staging);
             try
             {
-                foreach (var name in package.Names)
-                {
-                    var path = Path.Combine(staging, name.Replace('/', Path.DirectorySeparatorChar));
-                    if (name.EndsWith('/')) { Directory.CreateDirectory(path); continue; }
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    using (var source = package.Open(name))
-                    using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
-                    File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
-                }
+                Populate(package, staging);
                 // Never expose a partially populated tree. Move a damaged one aside only once staging is complete.
                 var damaged = staging + ".old";
                 if (Directory.Exists(root)) Directory.Move(root, damaged);
                 else if (File.Exists(root) || new FileInfo(root).LinkTarget is not null) File.Delete(root);
+                NoLinks(staging, parent);
                 Directory.Move(staging, root);
                 if (Directory.Exists(damaged)) Delete(damaged);
             }
             finally { if (Directory.Exists(staging)) Delete(staging); }
         }
         return new FileStream(root + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
+    }
+
+    internal static void Populate(ModPackage package, string staging)
+    {
+        var parent = Path.GetDirectoryName(staging)!;
+        NoLinks(staging, parent);
+        foreach (var name in package.Names)
+        {
+            var path = Path.Combine(staging, name.Replace('/', Path.DirectorySeparatorChar));
+            NoLinks(Path.TrimEndingDirectorySeparator(path), parent);
+            if (name.EndsWith('/')) { Directory.CreateDirectory(path); continue; }
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (var source = package.Open(name))
+            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
+            File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+        }
     }
 
     private static bool Complete(ModPackage package, string root)
@@ -86,12 +95,12 @@ internal static class ModPackageCache
     {
         var parent = Path.GetDirectoryName(root)!;
         using var gate = new CacheLock(parent);
-        NoLinks(parent);
+        NoLinks(parent, parent);
         foreach (var old in Directory.EnumerateDirectories(parent))
         {
             var name = Path.GetFileName(old);
             if (old == root || name.Length != 64 || !name.All(Uri.IsHexDigit)) continue;
-            NoLinks(old + ".use");
+            NoLinks(old + ".use", parent);
             try { using var exclusive = new FileStream(old + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.None); }
             catch (IOException) { continue; } // another host is still serving this hash
             Delete(old);
@@ -100,13 +109,17 @@ internal static class ModPackageCache
         }
     }
 
-    private static void NoLinks(string path)
+    private static void NoLinks(string path, string cacheFolder)
     {
+        var boundary = Path.GetFullPath(cacheFolder);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         for (var at = Path.GetFullPath(path); at is not null; at = Path.GetDirectoryName(at))
         {
             FileSystemInfo info = Directory.Exists(at) ? new DirectoryInfo(at) : new FileInfo(at);
             if (info.LinkTarget is not null || (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0))
                 throw new IOException("the host's package cache crosses a link: " + at);
+            // Kiln owns .kiln-content and its children, not the game's data directory or its ancestors.
+            if (string.Equals(at, boundary, comparison)) break;
         }
     }
 

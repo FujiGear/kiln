@@ -16,6 +16,7 @@ int main(int argc, char** argv) {
     assert(kiln::mod_files::has_packages({}, state, true));
     assert(!kiln::mod_files::has_packages({}, state, false));
     assert(kiln::mod_files::has_packages({package}, state, false));
+    assert(kiln::mod_files::package_path(state / ".kiln")); // matches Path.GetExtension in the host
     std::filesystem::remove(package);
     std::filesystem::create_directory(state / "folder.kiln");
     assert(!kiln::mod_files::has_packages({}, state, true));
@@ -28,12 +29,32 @@ int main(int argc, char** argv) {
     assert(dirs.size() == 1 && dirs[0] == "unchanged");
     write({{"format", 1}, {"pid", 42}, {"mods", {{{"directory", "/data/mod/.kiln-content/hash"}, {"source", "/mods/mod.kiln"}},
                                              {{"directory", "/mods/development"}, {"source", "/mods/development"}}}}});
-    assert(kiln::mod_files::read(state, dirs, 42));
+    std::vector<std::filesystem::path> packages;
+    assert(kiln::mod_files::read(state, dirs, 42, &packages));
+    assert(packages.size() == 1 && packages[0] == "/data/mod/.kiln-content/hash");
+    assert(kiln::mod_files::package_content(nullptr, packages[0]));
+    assert(!kiln::mod_files::package_content(nullptr, "/mods/development"));
     assert(dirs.size() == 2 && dirs[0] == "/data/mod/.kiln-content/hash" && dirs[1] == "/mods/development");
+    write({{"format", 1}, {"pid", 42}, {"mods", {{{"directory", "/mods/folder.kiln"}, {"source", "/mods/folder.kiln"}}}}});
+    assert(kiln::mod_files::read(state, dirs, 42, &packages) && packages.empty());
+    assert(!kiln::mod_files::package_content(nullptr, "/mods/folder.kiln"));
+    assert(kiln::mod_files::package_content(nullptr, "/data/mod/.kiln-content/hash"));
     write({{"format", 1}, {"pid", 42}, {"mods", nlohmann::json::array()}});
     assert(kiln::mod_files::read(state, dirs, 42) && dirs.empty());
     write({{"format", 1}, {"pid", 42}, {"mods", {{{"directory", 12}}}}});
     assert(!kiln::mod_files::read(state, dirs, 42));
+    assert(kiln::mod_files::package_content(nullptr, "/data/mod/.kiln-content/hash"));
+    write({{"format", 1}, {"pid", 42}, {"mods", {{{"directory", "/data/mod/.kiln-content/unknown"}}}}});
+    assert(!kiln::mod_files::read(state, dirs, 42)); // never publish an unclassified directory
+    const auto cache = state / ".kiln-content", hash = cache / "hash";
+    std::filesystem::create_directories(hash);
+    std::ofstream(hash / "plain") << "test";
+    assert(kiln::mod_files::plain_package_path(hash, hash / "plain"));
+    std::filesystem::create_symlink(hash / "plain", hash / "link");
+    assert(!kiln::mod_files::plain_package_path(hash, hash / "link"));
+    std::filesystem::rename(cache, state / "elsewhere");
+    std::filesystem::create_directory_symlink(state / "elsewhere", cache);
+    assert(!kiln::mod_files::plain_package_path(hash, hash / "plain"));
     std::filesystem::remove_all(state);
-    std::cout << "mod file index and preflight selection: 12 checks passed\n";
+    std::cout << "mod file index and preflight selection: 25 checks passed\n";
 }

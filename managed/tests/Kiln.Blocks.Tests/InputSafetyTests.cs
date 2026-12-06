@@ -14,6 +14,19 @@ public sealed class InputSafetyTests : IDisposable
     public void Dispose() => Directory.Delete(_dir, true);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mod_rooted_at_the_filesystem_root_keeps_its_separator(bool baked)
+    {
+        var file = Path.Combine(_dir, "rooted.txt");
+        File.WriteAllText(file, "fixture");
+        var root = Path.GetPathRoot(file)!;
+        var name = Path.GetRelativePath(root, file);
+        if (baked) Assert.Equal("fixture", BakedFiles.Read(root, name));
+        else Assert.Equal(file, BlockFiles.InMod(Ctx(), name, "file", root));
+    }
+
+    [Theory]
     [InlineData("../outside.png")]
     [InlineData("..\\outside.png")]
     [InlineData("C:\\outside.png")]
@@ -40,7 +53,7 @@ public sealed class InputSafetyTests : IDisposable
     }
 
     [Fact]
-    public void File_and_directory_links_cannot_escape_the_mod()
+    public void Folder_mod_file_and_directory_links_can_point_outside_the_mod()
     {
         var root = Path.Combine(_dir, "mod");
         Directory.CreateDirectory(root);
@@ -49,10 +62,10 @@ public sealed class InputSafetyTests : IDisposable
         Directory.CreateSymbolicLink(Path.Combine(root, "icons"), _dir);
         File.CreateSymbolicLink(Path.Combine(root, "indirect.png"), Path.Combine(root, "icons", "outside.png"));
         foreach (var path in new[] { "file.png", "icons/outside.png", "indirect.png" })
-            Assert.Contains("links cannot leave", Assert.Throws<BlockError>(() => BlockFiles.InMod(Ctx(), path, "icon", root)).Problem);
+            Assert.Equal("outside", File.ReadAllText(BlockFiles.InMod(Ctx(), path, "icon", root)));
         File.WriteAllText(Path.Combine(root, "inside.png"), "inside");
         File.CreateSymbolicLink(Path.Combine(root, "safe.png"), Path.Combine(root, "inside.png"));
-        Assert.Equal(Path.Combine(root, "inside.png"), BlockFiles.InMod(Ctx(), "safe.png", "icon", root));
+        Assert.Equal("inside", File.ReadAllText(BlockFiles.InMod(Ctx(), "safe.png", "icon", root)));
     }
 
     // A complete, valid 1x1 RGBA PNG; invalid headers previously passed even without pixel data.

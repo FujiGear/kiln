@@ -70,11 +70,17 @@ AliasVerdict alias_verdict(bool named_cooked, bool in_cooked_ids, bool ids_compl
     return policy == CookedPolicy::Local ? AliasVerdict::Unproven : AliasVerdict::UnprovenWarn;
 }
 
-bool names_plain(const std::filesystem::path& base, const std::filesystem::path& rel, const AttrFn& attr, std::string* why) {
+bool names_plain(const std::filesystem::path& base, const std::filesystem::path& rel, const AttrFn& attr, std::string* why,
+                 bool follow_links) {
     namespace fs = std::filesystem;
+    if (!follow_links && (attr(base.parent_path()) != NameKind::Plain || attr(base.parent_path().parent_path()) != NameKind::Plain)) {
+        *why = "the package cache root is missing or linked";
+        return false;
+    }
     switch (attr(base)) {
         case NameKind::Missing: *why = "cannot read " + utf8(base); return false;
         case NameKind::Link:
+            if (follow_links) break;
             *why = "the mod's assets folder is a link or a junction: a mod's assets are read from its own folder only";
             return false;
         case NameKind::Plain: break;
@@ -85,6 +91,7 @@ bool names_plain(const std::filesystem::path& base, const std::filesystem::path&
         switch (attr(cur)) {
             case NameKind::Missing: *why = "cannot read " + utf8(base / rel) + " (no " + utf8(cur.lexically_relative(base)) + ")"; return false;
             case NameKind::Link:
+                if (follow_links) break;
                 *why = utf8(cur.lexically_relative(base)) + " is a link or a junction: a mod's assets are read from its own assets folder only";
                 return false;
             case NameKind::Plain: break;
