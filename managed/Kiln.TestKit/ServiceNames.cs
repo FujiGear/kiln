@@ -62,6 +62,7 @@ internal static class ServiceNames
         "kiln.log",
         "kiln.loot",
         "kiln.map",
+        "kiln.map.actions",
         "kiln.markers",
         "kiln.markers.bridge",
         "kiln.markers.lab",
