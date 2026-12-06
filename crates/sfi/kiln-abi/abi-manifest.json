@@ -1779,6 +1779,9 @@
             "attribute_set": 104,
             "attribute_set_by": 144,
             "damage": 32,
+            "environment_status": 216,
+            "environment_subscribe": 200,
+            "environment_unsubscribe": 208,
             "header": 0,
             "heal": 24,
             "heal_by": 136,
@@ -1798,7 +1801,7 @@
             "set_listener": 72,
             "status": 80
           },
-          "size": 200
+          "size": 224
         },
         "KilnCombatEvent": {
           "align": 8,
@@ -1894,6 +1897,22 @@
           },
           "size": 32
         },
+        "KilnEnvironmentDamage": {
+          "align": 8,
+          "fields": {
+            "amount": 16,
+            "display_name": 56,
+            "entity": 12,
+            "flags": 28,
+            "health_after": 24,
+            "health_before": 20,
+            "kind": 4,
+            "position": 32,
+            "session": 8,
+            "size": 0
+          },
+          "size": 120
+        },
         "KilnHealth": {
           "align": 4,
           "fields": {
@@ -1976,7 +1995,7 @@
           "size": 32
         }
       },
-      "sha256": "dc145d50c989c3cf08f4a2f3fa7455095d5cde7149ae29eb7cdeeb5114b39d24"
+      "sha256": "17f277f589fe1359e5beabe0565a0050d7597e03f6cc54ee4d4323774b937dee"
     },
     "native/core/abi/services/kiln_combat_damage.h": {
       "function_macros": [],
@@ -7509,6 +7528,11 @@
         "KilnQueriesApi": {
           "align": 8,
           "fields": {
+            "door_bind": 104,
+            "door_lock": 128,
+            "door_release_owner": 136,
+            "door_set": 120,
+            "door_state": 112,
             "entities": 16,
             "entities_by": 64,
             "header": 0,
@@ -7523,7 +7547,20 @@
             "water_clear_box": 96,
             "water_remove": 88
           },
-          "size": 104
+          "size": 144
+        },
+        "KilnQueryDoor": {
+          "align": 8,
+          "fields": {
+            "display_name": 40,
+            "entity": 4,
+            "position": 16,
+            "reserved": 13,
+            "side": 12,
+            "size": 0,
+            "state": 8
+          },
+          "size": 168
         },
         "KilnQueryEntityRequest": {
           "align": 8,
@@ -7691,7 +7728,7 @@
           "size": 80
         }
       },
-      "sha256": "b1117306cd958c4d6d423f857819be2b91f01349307ef9c79e0d4d057dfa5cf6"
+      "sha256": "6d8fe43dfc4d351335a73d0c5825349323009d5ef970a202ce953090ba668b52"
     },
     "native/core/abi/services/kiln_registry.h": {
       "function_macros": [],
@@ -13700,7 +13737,7 @@
   },
   "outputs": {
     "src/bindings.rs": "3fe0fba7a8a906f56219d758365fff33d232e60dfd6a0b3e516fcad68feaaa59",
-    "src/layout.rs": "8de56705439de642c2ca84df8e838662c09c6eee7512652fd3ccb5c88ef8a217",
+    "src/layout.rs": "5c63f9b9f580d42f876144f7a15acca96463b3d8f742ecefa0ca52182d9279a9",
     "src/services/kiln_abilities.rs": "c3da9af67f24ca6cda6df041b818c75a8f9e4f4f3a09d731ae8901f116cf01db",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -13719,7 +13756,7 @@
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "f3c09a9f48c6039ed583293afa8f640c9f44b2a816164cecba22638211c07a2a",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
-    "src/services/kiln_combat.rs": "1014bec96278184e32966035991b35f647782c057c6ec956e7043818013c4f92",
+    "src/services/kiln_combat.rs": "c06956c82a22ed3a709302ac644d7c43c0fad6af47900da6f2eb37d8039c08b0",
     "src/services/kiln_combat_damage.rs": "2dde09c4e2270751f57bb3c50b3c5904f2c395d5043a86e90a5533ab01c90073",
     "src/services/kiln_combat_hostility.rs": "d8f6cf1dbe9b38b4d8be20738b07c05dee1f3bd4085f1f047eca4f3acb87fa0b",
     "src/services/kiln_combat_shelter.rs": "dcff034c19d3adafcabcd8c60bc8054adaec731df566a0ae6aee1926577b964a",
@@ -13772,7 +13809,7 @@
     "src/services/kiln_preview.rs": "ac46f05d94f384aef7dda7d2fba036d73d789b5fe9325a45d87649335cffc386",
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
-    "src/services/kiln_queries.rs": "8d7350cdfe8ef8acab59ebfd6fd769415f069b9152c483d90bb213a496fa5ec2",
+    "src/services/kiln_queries.rs": "39de14d7947b64b71128c5cf903d4e30d53d3a3cd046a9076a9c08755f9af588",
     "src/services/kiln_registry.rs": "ced91393dd4941908706424a61c1f14cb9a17bf685ac7a2f1c656c4023c0e41b",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",

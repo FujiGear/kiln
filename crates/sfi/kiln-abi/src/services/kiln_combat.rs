@@ -4,6 +4,7 @@
 use crate::*;
 pub type KilnCombatListenerFn = Option<unsafe extern "C" fn(*mut KilnCombatEvent, u32, *mut core::ffi::c_void) -> u32>;
 pub type KilnInlineHitFn = Option<unsafe extern "C" fn(*const KilnInlineHit, *mut KilnInlineHitChange, *mut core::ffi::c_void)>;
+pub type KilnEnvironmentDamageFn = Option<unsafe extern "C" fn(*const KilnEnvironmentDamage, *mut core::ffi::c_void)>;
 pub const KILN_ATTR_BODY_HEAT: i32 = 4;
 pub const KILN_ATTR_HEALTH: i32 = 1;
 pub const KILN_ATTR_MANA: i32 = 3;
@@ -25,6 +26,9 @@ pub const KILN_DAMAGE_FORCE_INTERRUPT: i32 = 1;
 pub const KILN_DAMAGE_KILL: i32 = 8;
 pub const KILN_DAMAGE_NO_CREDIT: i32 = 16;
 pub const KILN_DAMAGE_SILENT: i32 = 2;
+pub const KILN_ENV_DAMAGE_INSTANT: i32 = 2;
+pub const KILN_ENV_DAMAGE_INSTANT_KNOWN: i32 = 4;
+pub const KILN_ENV_DAMAGE_KILLED: i32 = 1;
 pub const KILN_HEAL_ATTRIBUTE: i32 = 3;
 pub const KILN_HEAL_HIT: i32 = 0;
 pub const KILN_HEAL_KILN: i32 = 1;
@@ -246,6 +250,21 @@ pub struct KilnInlineHitChange {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnEnvironmentDamage {
+    pub size: u32,
+    pub kind: u32,
+    pub session: u32,
+    pub entity: KilnEntity,
+    pub amount: i32,
+    pub health_before: i32,
+    pub health_after: i32,
+    pub flags: u32,
+    pub position: KilnVec3,
+    pub display_name: [core::ffi::c_char; 64],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCombatApi {
     pub header: KilnServiceHeader,
     pub health: Option<unsafe extern "C" fn(KilnEntity, *mut KilnHealth) -> KilnResult>,
@@ -272,4 +291,7 @@ pub struct KilnCombatApi {
     pub max_health_get: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnMaxHealth) -> KilnResult>,
     pub hit_subscribe: Option<unsafe extern "C" fn(KilnOwner, KilnInlineHitFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub hit_unsubscribe: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub environment_subscribe: Option<unsafe extern "C" fn(KilnOwner, KilnEnvironmentDamageFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub environment_unsubscribe: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub environment_status: Option<unsafe extern "C" fn(*mut u32) -> KilnResult>,
 }

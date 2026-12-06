@@ -4,6 +4,10 @@
 use crate::*;
 pub type KilnQueryPathStatus = i32;
 pub type KilnQueryPathStage = i32;
+pub const KILN_DOOR_CLOSED: i32 = 1;
+pub const KILN_DOOR_LOCKED: i32 = 16;
+pub const KILN_DOOR_LOGIC: i32 = 32;
+pub const KILN_DOOR_OPEN: i32 = 2;
 pub const KILN_QUERIES_SERVICE: &[u8] = b"kiln.queries\0";
 pub const KILN_QUERIES_VERSION: u32 = 1;
 pub const KILN_QUERY_PATH_MAX_DISTANCE: f64 = 200.0;
@@ -205,6 +209,18 @@ pub struct KilnQueryWaterWriteResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryDoor {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub state: u32,
+    pub side: u8,
+    pub reserved: [u8; 3],
+    pub position: KilnVec3,
+    pub display_name: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesApi {
     pub header: KilnServiceHeader,
     pub ray_voxels: Option<unsafe extern "C" fn(*const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
@@ -219,4 +235,9 @@ pub struct KilnQueriesApi {
     pub water_add: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterWriteRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
     pub water_remove: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterWriteRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
     pub water_clear_box: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterBoxRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
+    pub door_bind: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
+    pub door_state: Option<unsafe extern "C" fn(KilnEntity, *mut KilnQueryDoor) -> KilnResult>,
+    pub door_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32) -> KilnResult>,
+    pub door_lock: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
+    pub door_release_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
 }

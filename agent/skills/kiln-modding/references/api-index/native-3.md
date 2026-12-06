@@ -92,7 +92,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 104 bytes
+### KilnQueriesApi — 144 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -105,6 +105,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.water_add` @80 `0.2.45` — since 0.2.0-dev.32.17.
 - kiln_queries.h `KilnQueriesApi.water_remove` @88 `0.2.45`
 - kiln_queries.h `KilnQueriesApi.water_clear_box` @96 `0.2.45`
+- kiln_queries.h `KilnQueriesApi.door_bind` @104 `upcoming` — Door state/set/lock: server tick thread, outside programs.
+- kiln_queries.h `KilnQueriesApi.door_state` @112 `upcoming`
+- kiln_queries.h `KilnQueriesApi.door_set` @120 `upcoming`
+- kiln_queries.h `KilnQueriesApi.door_lock` @128 `upcoming`
+- kiln_queries.h `KilnQueriesApi.door_release_owner` @136 `upcoming`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes

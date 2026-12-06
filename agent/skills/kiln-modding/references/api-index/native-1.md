@@ -278,7 +278,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_skill_input.h `KilnClientSkillInputApi.cancel` @24 `0.2.37` — *cancelled 1 for the caller's latest request while QUEUED; a SENT one cannot be called back (0).
 
 ## services/kiln_combat.h — service `kiln.combat`
-### KilnCombatApi — 200 bytes
+### KilnCombatApi — 224 bytes
 - kiln_combat.h `KilnCombatApi.health` @8 — NOT_FOUND: no such entity or it has no Health component.
 - kiln_combat.h `KilnCombatApi.set_health` @16 — Sets current health (clamped to 0..max) with the attribute system's own add (formulas re-evaluated).
 - kiln_combat.h `KilnCombatApi.heal` @24 — Adds 'amount' (> 0) up to max, silently (no HitEvent). *out_healed = health actually added.
@@ -303,6 +303,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.max_health_get` @176 `0.2.39`
 - kiln_combat.h `KilnCombatApi.hit_subscribe` @184 `upcoming` — Appended multicast inline subscriptions, independent of set_listener and its one-step hold.
 - kiln_combat.h `KilnCombatApi.hit_unsubscribe` @192 `upcoming`
+- kiln_combat.h `KilnCombatApi.environment_subscribe` @200 `upcoming` — Environment observations: multicast, owner-scoped and independent of set_listener and hit_subscribe.
+- kiln_combat.h `KilnCombatApi.environment_unsubscribe` @208 `upcoming`
+- kiln_combat.h `KilnCombatApi.environment_status` @216 `upcoming`
 
 ## services/kiln_combat_damage.h — service `kiln.combat.damage`
 ### KilnCombatDamageApi — 32 bytes

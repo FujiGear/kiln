@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * kiln.queries v1 (kiln-queries.dll): read-only questions about the server world, and (since 0.2.0-dev.32.17) the
- * game's own water writes for Kiln.Build ("water writes" below).
+ * game's own water writes for Kiln.Build ("water writes" below). Upcoming 0.2.47 also appends directional door control.
  *   ray_voxels   the first voxel surface (terrain or building voxels) on a segment. Not a physics ray: it does not see
  *                entity colliders, props or creatures.
  *   entities     the entities whose origin (CurrentTransform position) is inside a sphere or an axis-aligned box.
@@ -33,7 +33,7 @@
  *          cast the ray or submit the request in a tick handler and hand the result in.
  * Capabilities: "kiln.queries" (this table), "queries.voxel_ray" (ray_voxels; a sigdb feature), "queries.water" (water;
  * a sigdb feature, since 0.2.0-dev.32.14), "queries.water_write" (water_add, water_remove, water_clear_box; a sigdb
- * feature, since 0.2.0-dev.32.17: the only members that change the world).
+ * feature, since 0.2.0-dev.32.17). Door control/persistence capabilities and direct KilnResult answers are documented below.
  */
 #ifndef KILN_QUERIES_H
 #define KILN_QUERIES_H
@@ -261,7 +261,7 @@ typedef struct KilnQueryDoor {
 } KilnQueryDoor;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 104 (80 before 0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14,
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 144 (104 before 0.2.47; 80 before 0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14,
                                  56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
