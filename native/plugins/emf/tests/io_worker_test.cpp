@@ -4,7 +4,7 @@
 //    order; flush waits; stop drains; the poll runs between jobs; without a thread, pump runs everything on the caller;
 //  - SlowParts names the parts of a slow call, says nothing for a fast one, and gives at most one line a minute;
 //  - the sources: the server world's per-tick path (dispatch_server_pre, commands_server_pre, game_server_pre's parts,
-//    write_status, on_aside_pre) makes no file-system call (argv[1] = the plugin's src directory).
+//    write_status) makes no file-system call (argv[1] = the plugin's src directory).
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -224,10 +224,8 @@ void no_disk_on_tick(const std::string& dir) {
         for (const char* d : kDisk)
             check(body.find(d) == std::string::npos, (std::string(f.head) + " makes no disk call: " + d).c_str());
     }
-    // on_aside_pre reads emf_core.log, but on the disk thread (inside io_post)
-    const std::string aside = body_of(plugin, "void KILN_CALL on_aside_pre(");
-    check(aside.find("io_post(") != std::string::npos && aside.find("read_file(") > aside.find("io_post("),
-          "on_aside_pre reads emf_core.log inside io_post");
+    check(body_of(plugin, "void KILN_CALL on_aside_pre(").empty(),
+          "Kiln always hosts EMF mods: no step-aside tick polls EMF's log");
     // the kept world settings: read and written inside io_post
     const std::string load = body_of(game, "void persisted_settings_after_load(uint16_t slot) {");
     check(load.find("io_post(") != std::string::npos && load.find("read_file(") > load.find("io_post("),

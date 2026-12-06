@@ -194,6 +194,17 @@ void note_call(const char* fn) {
 
 // status-file helpers (plugin.cpp)
 std::string unsupported_json();
+std::string unsupported_reason(std::string_view id) {
+    std::lock_guard lock(g_once_mutex);
+    std::string calls;
+    for (const auto& [fn, mods] : g_unsupported) {
+        if (!mods.count(std::string(id))) continue;
+        if (!calls.empty()) calls += ", ";
+        calls += fn;
+    }
+    return calls.empty() ? "" : "Some features are not available on Kiln yet: " + calls;
+}
+
 std::string unsupported_json() {
     std::lock_guard lock(g_once_mutex);
     std::string s = "{";

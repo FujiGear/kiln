@@ -120,3 +120,12 @@ test("after a start, only what the preview judges again is dropped once it finds
   expect(note([rejected("needs lua, which is not loading (its DLL lua.dll is missing)")])).toMatchObject({ text: "Did not load at the last start" });
   expect(note([rejected("needs EMF API v50; kiln-emf provides v46")])).toMatchObject({ title: "Needs EMF API v50; kiln-emf provides v46." });
 });
+
+test("loaded EMF mods expose unavailable features without claiming the whole mod failed", () => {
+  const report = emfJson([{ id: "mage_skills", profileId: "mage_skills", version: "1.0.0", status: "loaded",
+    reason: "Some features are not available on Kiln yet: path_find" }]);
+  const row = buildRows(inputs({ library, profile: p, preview: preview([]), launch, emfState: report })).find((r) => r.id === "mage_skills")!;
+  expect(row.wontRun).toBeNull();
+  expect(row.note).toMatchObject({ text: "Some features are not available yet", tone: "warn" });
+  expect(row.note!.title).toContain("path_find");
+});

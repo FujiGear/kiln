@@ -178,7 +178,7 @@ function lastEmfStart(state: Json | null | undefined, st: BootState | null): Map
     if (!m || typeof m !== "object" || Array.isArray(m)) continue;
     const r = m as Record<string, Json>;
     const id = typeof r.profileId === "string" && r.profileId ? r.profileId : r.origin === "profile" && typeof r.id === "string" ? r.id : null;
-    if (!id || (r.status !== "rejected" && r.status !== "failed")) continue;
+    if (!id || (r.status !== "rejected" && r.status !== "failed" && !(r.status === "loaded" && typeof r.reason === "string" && r.reason.startsWith("Some features are not available on Kiln yet: ")))) continue;
     const reason = typeof r.reason === "string" ? r.reason : "";
     out.set(id, { status: r.status, reason, version: typeof r.version === "string" ? r.version : null, judged: r.status === "rejected" && previewJudges(reason, reasonOf) });
   }
@@ -272,7 +272,9 @@ export function buildRows(x: ModInputs): ModRow[] {
         const last = emfLast.get(id)!;
         const same = emfVersion(last.version) === emfVersion(row.version);
         if (same && !(x.preview && last.judged)) {
-          row.note = last.status === "failed"
+          row.note = last.status === "loaded"
+            ? { text: t("shell.mods.emfLimitedLast"), tone: "warn", title: t("shell.mods.emfLimitedReason", { functions: last.reason.slice("Some features are not available on Kiln yet: ".length) }) }
+            : last.status === "failed"
             ? { text: t("shell.mods.failedLast"), tone: "err", title: asSentence(last.reason) }
             : { text: t("shell.mods.emfRejectedLast"), tone: "warn", title: asSentence(last.reason) };
         }

@@ -398,7 +398,7 @@ fn play_locked(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, 
     if let Some(sha) = request.unverified_build.as_deref() {
         check_unverified_build(sha)?;
     }
-    // (KR-NXM5) another mod manager deployed Ultimate ASI Loader over Kiln's proxy again since the last install: said
+    // Another mod manager deployed EMF or Ultimate ASI Loader over Kiln's proxy again since the last install: said
     // plainly instead of a start without Kiln (every mode but vanilla needs Kiln's proxy, which reads play-once.ini)
     if request.mode != LaunchMode::Vanilla && let Some(e) = crate::install::ual_refusal(&install.path) {
         return Err(e);

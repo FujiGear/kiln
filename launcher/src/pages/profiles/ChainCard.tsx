@@ -82,7 +82,7 @@ export function ChainCard({ profile, update }: { profile: Profile; update: (edit
                       {e.section === "chain" ? t("profiles.chain.game") : t("profiles.chain.profile")}
                     </Badge>
                     {e.engine && <span className="k-hint">{e.engine}</span>}
-                    {e.loader && <span className="k-hint" title={t("profiles.chain.loaderHint")}>{t("profiles.chain.alwaysFirst")}</span>}
+                    {e.loader && <span className="k-hint" title={t("shell.notices.emfLoaderNotNeeded")}>{t("profiles.chain.refused")}</span>}
                     {off && <Badge tone="err" title={v.rules.find((x) => x.id === off)?.message}>{t("profiles.chain.offByRule", { id: off })}</Badge>}
                     <span className="k-spacer" />
                     {e.gated && <span className={e.late ? "k-hint k-tone-warn" : "k-hint"} data-gated style={{ flexBasis: "100%", order: 1 }}>{e.late ? t("profiles.chain.gatedLate") : t("profiles.chain.gated")}</span>}

@@ -324,7 +324,7 @@ fn install_and_uninstall_from_a_folder_equal_the_zip() {
         r
     };
     assert_eq!(same(&rd), same(&rz));
-    assert!(rd.replaced.iter().any(|x| x.action == install::ReplacedAction::Chained), "{:?}", rd.replaced);
+    assert!(rd.replaced.iter().any(|x| x.class == Some(install::ReplacedClass::Emf) && x.action == install::ReplacedAction::BackedUp), "{:?}", rd.replaced);
     assert!(rd.replaced.iter().any(|x| x.action == install::ReplacedAction::Adopted), "{:?}", rd.replaced);
     assert!(rd.replaced.iter().any(|x| x.action == install::ReplacedAction::Replaced), "{:?}", rd.replaced);
     let installed = tree(&games[0]);

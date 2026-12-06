@@ -29,3 +29,12 @@ PY
 "${CXX:-c++}" -std=c++20 -O1 -Wall -Wextra -Werror -I "$out" -I "$here/../../third_party" \
     "$here/boot_id_random_test.cpp" -o "$out/boot_id_random_test"
 "$out/boot_id_random_test"
+# Every native refusal detail must remain within the boot report's closed schema.
+python3 -I - "$src" "$here/../../../schema/state-boot.schema.json" <<'PY'
+import json, pathlib, re, sys
+source = pathlib.Path(sys.argv[1]).read_text()
+array = source.split('const char* const kChainDetail[] = {', 1)[1].split('};', 1)[0]
+allowed = json.loads(pathlib.Path(sys.argv[2]).read_text())["properties"]["chain"]["items"]["properties"]["detail"]["enum"]
+assert all(s in allowed for s in re.findall(r'"([^"]*)"', array)), array
+print("boot refusal detail schema: passed")
+PY

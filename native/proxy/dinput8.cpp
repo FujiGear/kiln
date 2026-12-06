@@ -21,13 +21,14 @@
 //      applies a staged server update, then loads <game>\kiln\kiln-core.dll (or %KILN_CORE%). The core checks the
 //      game build before telling the proxy to load or skip the chain. An older core gets the usual chain before boot.
 //   4. Chain loading (docs/kiln/launcher/contracts.md, "chain.ini"), in this order:
-//        kiln/chain.ini [chain]    proxies the installer displaced (EMF's loader, unknown dinput8 mods)
+//        kiln/chain.ini [chain]    proxies the installer displaced (unknown dinput8 mods)
 //        <game>/dinput8-chain.ini  EMF's chain file, [Chain], [EMF] (the DLLs EMF 0.5's installer renamed) and lines
 //                                  before any section, in file order, EMF's rules
 //        kiln/chain.ini [profile]  native mods of the profile with phase "dllmain"
 //      Each DLL: resolved, deduplicated by canonical path (GetFinalPathNameByHandleW), checked through a read-only file
 //      mapping (never loaded for that) and refused when it is this proxy, the system dinput8, another Kiln proxy or
-//      ShroudForge's dinput8 (EMF's loader, which also exports ShroudForge's chain-host name, is accepted), then LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH) under an SEH guard. Never FreeLibrary.
+//      ShroudForge's dinput8, EMF's loader or emf_core.dll, then LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)
+//      under an SEH guard. Never FreeLibrary.
 //      A loaded module whose headers are not the file's (Wine's builtin of the same name mapped in its place, which
 //      still reports the asked path; image_match.h) gets a warning with the WINEDLLOVERRIDES to set in proxy.log.
 //      The results go to the core in KilnBootInfo.chain (and kiln/logs/proxy.log). Before the first DLL loads, the length
@@ -37,10 +38,8 @@
 //      plugins and native mods ran (a closed-source DLL that hooks the same functions then hooks over Kiln instead of
 //      under it). Matching is by canonical path (the resolved path when the file is missing), in every mode (also
 //      play-once mode=profile). A [late] line that names no entry loads nothing (proxy.log says so). An older proxy
-//      ignores the unknown section and loads the entry as before. One limit: EMF's own loader (a [chain] entry) is
-//      never deferred, [late] or not: it starts EMF itself, and kiln-emf decides when the plugins start whether the
-//      real EMF is in the process. shroudlink's client addon (shroudlink_shutdown + DirectInput8Create exports) is never
-//      deferred either: its live-code scans must finish before Kiln hooks. A late DLL may patch the entry (step 4).
+//      ignores the unknown section and loads the entry as before. shroudlink's client addon
+//      (shroudlink_shutdown + DirectInput8Create exports) is never deferred: its live-code scans must finish before Kiln hooks. A late DLL may patch the entry (step 4).
 //      A chained DLL that patches the entry point saves the restored bytes. Its patch runs when the gate continues
 //      into the entry point, before the game starts.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -440,10 +439,12 @@ enum Refusal : uint32_t {
     kNotDll = KILN_CHAIN_REFUSED_NOT_DLL,
     kOutside = KILN_CHAIN_REFUSED_OUTSIDE,
     kTooMany = KILN_CHAIN_REFUSED_TOO_MANY,
+    kEmf = 8,  // internal refusal detail; no public ABI addition
 };
 
 const wchar_t* refusal_text(uint32_t r) {
     switch (r) {
+        case kEmf: return L"EMF's own loader is not needed: Kiln runs EMF mods itself";
         case kSelf: return L"this proxy itself";
         case kSystem: return L"the system dinput8";
         case kKiln: return L"a Kiln proxy or core";
@@ -592,6 +593,9 @@ void view_close(FileView* v) {
 // `emf_loader` (optional): set when the DLL is EMF's own loader (its exports or marker text).
 // `gated_addon`: same two-export identity as kiln-manage's is_gated_addon; never defer its live-code scans.
 uint32_t classify(const wchar_t* path, bool* emf_loader = nullptr, bool* gated_addon = nullptr) {
+    const wchar_t* leaf = path;
+    for (const wchar_t* p = path; *p; ++p) if (*p == L'\\' || *p == L'/') leaf = p + 1;
+    if (wieq(leaf, L"emf_core.dll")) return kEmf;
     FileView v;
     if (!view_open(path, &v)) return kAccept;  // LoadLibrary reports the real error
     uint32_t result = kNotDll;
@@ -606,7 +610,7 @@ uint32_t classify(const wchar_t* path, bool* emf_loader = nullptr, bool* gated_a
             else if ((flags & 1) || contains(b, n, kCore, sizeof kCore - sizeof(wchar_t)) || marker(b, n, "KilnProxy/"))
                 result = kKiln;
             else if ((flags & 2) || marker(b, n, "EMF-LOADER-7d3c9f")) {
-                result = kAccept;
+                result = kEmf;
                 if (emf_loader) *emf_loader = true;
             }
             else if ((flags & 4) || marker(b, n, "shroudforge")) result = kShroudForge;
@@ -779,14 +783,6 @@ void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_
     if (late_at >= 0 && refusal == kAccept && gated_addon) {
         plog(L"chain: %s: %s is shroudlink's client addon: its scans must finish before Kiln hooks, so chain.ini [late] "
              L"does not defer it; loaded now", source_name(source), shown);
-        late_at = -1;
-    }
-    if (late_at >= 0 && refusal == kAccept && emf_loader && source == KILN_CHAIN_SOURCE_CHAIN) {
-        // EMF's loader starts EMF itself (its core and the DLLs of dinput8-chain.ini). kiln-emf decides when the plugins
-        // start whether the real EMF is in the process; a loader that came after that would run EMF next to kiln-emf.
-        // It loads now, in its place in the chain, [late] or not.
-        plog(L"chain: %s: %s is EMF's loader: it starts EMF itself, so chain.ini [late] does not defer it; loaded now",
-             source_name(source), shown);
         late_at = -1;
     }
     KilnChainEntry* e = add(source, shown, KILN_CHAIN_LOADED);

@@ -224,3 +224,10 @@ test("Deck sends a missing repair bundle to the desktop Runtime importer, not an
   expect(html).not.toContain(">Repair</button>");
   expect(html).toContain(t("deck.shared.desktopUi"));
 }));
+
+test("EMF-over-proxy refusal offers Repair with translated Kiln-host guidance", () => {
+  expect(runtimeChange.notifyRuntimeRepair({ code: "refused", message: "backend fallback", detail: { emfOverProxy: true } }, () => {})).toBe(true);
+  const notice = useToasts.getState().items.at(-1)!;
+  expect(notice.title).toContain("Kiln runs EMF mods itself");
+  expect(notice.actions?.map((a) => a.label)).toEqual([t("runtime.repair")]);
+});

@@ -122,6 +122,6 @@ export function notifyInstall(r: InstallResult | UninstallResult | null | undefi
       ? t("shell.notices.backedUpDetailIn", { files, backup: r.backup })
       : t("shell.notices.backedUpDetail", { files }), { ms: 0 });
   }
-  if (r.warnings?.length) toast.info("placements" in r ? t("shell.notices.filesKept") : t("shell.notices.installNotes"), r.warnings.join(" "), { ms: 0 });
+  if (r.warnings?.length) toast.info("placements" in r ? t("shell.notices.filesKept") : t("shell.notices.installNotes"), r.warnings.map((w) => w.includes("EMF's own loader is not needed: Kiln runs EMF mods itself.") ? t("shell.notices.emfLoaderNotNeeded") : w).join(" "), { ms: 0 });
   if ("activation" in r) void notifyActivation(r.activation);
 }

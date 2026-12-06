@@ -130,10 +130,10 @@ const char* play_once_name(uint32_t v) {
     }
 }
 const char* const kChainSource[] = {"chain", "profile", "emf"};
-const char* const kChainDetail[] = {nullptr, "self", "system", "kiln", "shroudforge", "not-dll", "outside", "too-many"};
+const char* const kChainDetail[] = {nullptr, "self", "system", "kiln", "shroudforge", "not-dll", "outside", "too-many", "emf"};
 
 const char* chain_source(uint32_t s) { return s < 3 ? kChainSource[s] : "chain"; }
-const char* chain_detail(uint32_t d) { return d < 8 ? kChainDetail[d] : nullptr; }
+const char* chain_detail(uint32_t d) { return d < 9 ? kChainDetail[d] : nullptr; }
 
 void log_proxy() {
     const KilnBootInfo& b = g_boot_info;
@@ -152,6 +152,8 @@ void log_proxy() {
                     "proxy: chain %u (%s) %.*s: %s%s%s%s", i + 1, chain_source(e.source), static_cast<int>(e.path.len),
                     e.path.ptr ? e.path.ptr : "", chain_status_name(e.status), detail ? " (" : "", detail ? detail : "",
                     detail ? ")" : "");
+        if (e.status == KILN_CHAIN_REFUSED && e.detail == 8)
+            KLOG_I("proxy: EMF's own loader is not needed: Kiln runs EMF mods itself");
         if (e.status == KILN_CHAIN_FAILED) KLOG_W("proxy: chain %u: error %d", i + 1, e.error);
     }
 }

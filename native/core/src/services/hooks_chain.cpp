@@ -1865,8 +1865,10 @@ size_t check_foreign() {
             if (t->over.own)
                 KLOG_I("hooks: %s (a Kiln module) also hooks %s and sits in front of the registry's detour; both run",
                        dest_text(t->over).c_str(), links_text(*t).c_str());
+            // The entry jump identifies the foreign detour, not its continuation. A trampoline created
+            // before Kiln patched the entry can contain the original prologue and bypass every Kiln link.
             else if (!t->over.module.empty())
-                KLOG_W("hooks: %s hooked over Kiln's %s (Kiln's detour stays armed; it is reached through their jump)",
+                KLOG_W("hooks: %s hooked over Kiln's %s (reachability is unknown: their trampoline may bypass Kiln)",
                        dest_text(t->over).c_str(), links_text(*t).c_str());
             else
                 KLOG_W("hooks: something patched over Kiln's %s at %s (%s)", links_text(*t).c_str(),
