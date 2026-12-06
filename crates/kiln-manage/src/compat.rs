@@ -512,7 +512,7 @@ pub fn evaluate_with(rules: &[SourcedRule], facts: &Facts, entries: &[PlanEntry]
                     if res.targets.is_empty() {
                         res.note = Some(match subject {
                             _ if late && matched.iter().any(|e| e.is_emf_loader()) => {
-                                "EMF's loader starts EMF itself, so it always loads first and cannot be moved late".into()
+                                "Kiln skips EMF's loader and runs EMF mods itself".into()
                             }
                             _ if !matched.is_empty() => "Kiln's own files and ShroudForge's proxy are never moved or switched off".into(),
                             Matcher::Mod(s) if r.action == RuleAction::Disable && canon_mod(s).split(':').next() != Some("kiln") => {
@@ -563,8 +563,8 @@ fn before(res: &mut RuleResult, subject: &Matcher, target: Option<&Matcher>, fac
     }
     let cannot = if let Some(e) = first.iter().find(|e| last.contains(e)) {
         Some(format!("{} matches both sides of the rule, so it cannot load before itself.", e.file))
-    } else if let Some(e) = last.iter().find(|e| e.is_emf_loader()) {
-        Some(format!("{} is EMF's loader: it starts EMF itself, so it always loads first and {} cannot load before it.", e.file, files(&first)))
+    } else if let Some(e) = first.iter().chain(&last).find(|e| e.is_emf_loader()) {
+        Some(format!("Kiln skips {} (EMF's loader) and runs EMF mods itself.", e.file))
     } else {
         last.iter().find(|e| never_late(e)).map(|e| format!("{} is shroudlink's client addon: Kiln's start waits for it, so it always loads \
             first and {} cannot load before it.", e.file, files(&first)))
@@ -1396,7 +1396,7 @@ fn overlap_view(o: Overlap, entries: &[ChainViewEntry], lib: &[crate::library::L
             ("none", format!("{name} loads first by {}: another DLL has to load after it, so it is not moved late. Switch it or the other mod off if they clash.", by.replacen("rule:", "compat rule ", 1)))
         }
         (OverlapKind::ForeignBefore | OverlapKind::Refused, Some(_)) if loader => {
-            ("none", format!("{name} is EMF's loader: it starts EMF itself, so it always loads first. Switch it or the other mod off, or add a compat rule."))
+            ("none", format!("Kiln skips {name} (EMF's loader) and runs EMF mods itself."))
         }
         // it hooks first on purpose: loading it late skips Kiln's wait for it, and its MODS tab switches off again
         (OverlapKind::ForeignBefore | OverlapKind::Refused, Some(e)) if !late && gated(&e.entry) => {
@@ -1531,7 +1531,7 @@ pub fn set_entry_late(install: &GameInstall, profile: &mut Profile, entry: &Plan
                 return Err(Error::invalid(format!("{} is Kiln's own: it always loads first", entry.file)));
             }
             if late && entry.is_emf_loader() {
-                return Err(Error::invalid(format!("{} is EMF's loader: it starts EMF itself, so it always loads first", entry.file)));
+                return Err(Error::invalid(format!("Kiln skips {} (EMF's loader) and runs EMF mods itself", entry.file)));
             }
             // chain.ini is the proxy's input for the next start: not while a game that reads it is running
             crate::profile::refuse_running(install)?;
@@ -1796,7 +1796,7 @@ mod tests {
             notes: String::new(), mods: Default::default(), dropins: vec![], dropins_engines: false, data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![],
         };
         let err = set_entry_late(&install, &mut p, &loader, true).unwrap_err();
-        assert!(err.message.contains("EMF's loader"), "{}", err.message);
+        assert!(err.message.contains("Kiln skips"), "{}", err.message);
         // the overlap hint for it: no one-click fix
         let v = |e: PlanEntry| ChainViewEntry { loader: e.is_emf_loader(), entry: e, late: false, late_by: None, off_by: None, early_by: None, gated: false };
         let overlap = Overlap {

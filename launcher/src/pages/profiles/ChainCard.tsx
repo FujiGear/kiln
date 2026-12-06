@@ -7,7 +7,7 @@ import * as api from "../../api/commands";
 import type { ChainOverlap, ChainView, ChainViewEntry, CompatRuleResult, Profile } from "../../api/commands";
 import { useGame } from "../../api/hooks";
 import { Badge, Banner, Button, Panel, Skeleton, Toggle, errorText, fmtAgo, toast, type Tone } from "../../ui";
-import { entryOrder, orderSides, orderWarnings } from "./chainOrder";
+import { chainAdvice, entryOrder, orderSides, orderWarnings } from "./chainOrder";
 import { rich, t, useT } from "../../i18n";
 
 function overlapKind(kind: ChainOverlap["kind"]): { word: string; tone: Tone; title: string } {
@@ -117,7 +117,7 @@ export function ChainCard({ profile, update }: { profile: Profile; update: (edit
                           {!o.foreign?.game && <span className="k-hint">
                             {o.library ? rich("profiles.chain.overlapWhoLib", { module, library: o.library.name, owners }) : rich("profiles.chain.overlapWho", { module, owners })}
                           </span>}
-                          <span className="k-hint">{o.hint}</span>
+                          <span className="k-hint">{chainAdvice(o.hint)}</span>
                         </div>
                         {o.fix === "late" && entry && (
                           <Button size="s" loading={setChain.isPending} onClick={() => setLate(entry, true)}>{t("profiles.chain.loadLate")}</Button>
@@ -144,8 +144,8 @@ export function ChainCard({ profile, update }: { profile: Profile; update: (edit
                       {r.message && <span className="k-hint">{r.message}</span>}
                       {orderSides(r) ? <span className="k-hint k-mono">{orderSides(r)}</span>
                         : r.targets.length > 0 && <span className="k-hint k-mono">{r.targets.map((target) => target.split(/[\\/]/).pop()).join(", ")}</span>}
-                      {r.warning && <span className="k-hint k-tone-warn">{r.warning}</span>}
-                      {r.note && <span className="k-hint" style={{ fontStyle: "italic" }}>{r.note}</span>}
+                      {r.warning && <span className="k-hint k-tone-warn">{chainAdvice(r.warning)}</span>}
+                      {r.note && <span className="k-hint" style={{ fontStyle: "italic" }}>{chainAdvice(r.note)}</span>}
                     </div>
                   </div>
                 ))}

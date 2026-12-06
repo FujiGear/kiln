@@ -2,6 +2,8 @@
 // switches are the rule's: Kiln's shipped rule for Auto Loot Plus and Ultimate ASI Loader in the player's words, a
 // player's own rule without a message from the file names, and a rule that could not order them as a warning.
 import { expect, test } from "bun:test";
+import { setLanguage, setUserLocales } from "../src/i18n";
+import zh from "../src/i18n/zh-CN.json";
 import type { ChainViewEntry, CompatRuleResult } from "../src/api/commands";
 import { entryOrder, orderSentence, orderSides, orderWarnings } from "../src/pages/profiles/chainOrder";
 
@@ -47,4 +49,16 @@ test("an order that cannot be made is a warning, nothing else", () => {
   };
   expect(orderWarnings([stuck, shipped, { ...stuck, id: "idle", fired: false }])).toEqual([{ id: shipped.id, text: stuck.warning! }]);
   expect(entryOrder(entry(UAL, { lateBy: `rule:${shipped.id}` }), [stuck])).toBeNull();
+});
+
+test("an EMF refusal keeps the filename and explains the unchanged order in the player's language", () => {
+  setUserLocales([{ tag: "zh-CN", file: zh }]);
+  setLanguage("zh-CN");
+  try {
+    const warning = "Kiln skips renamed.dll (EMF's loader) and runs EMF mods itself. Nothing was moved.";
+    const result = orderWarnings([{ ...shipped, applied: false, warning }]);
+    expect(result[0].text).toContain("renamed.dll");
+    expect(result[0].text).toContain(zh.shell.notices.emfLoaderNotNeeded);
+    expect(result[0].text).toContain(zh.profiles.chain.orderNotChanged);
+  } finally { setUserLocales([]); setLanguage("en"); }
 });
