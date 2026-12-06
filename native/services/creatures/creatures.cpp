@@ -170,6 +170,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
              lab_ready_switch() ? "ON (lab only)" : "off");
     }
     if (g_spawn && g_spawn->world_state && g_spawn->world_state() == KILN_SPAWN_WORLD_RUNNING) catalog_check_engine();
+    motion_pre();
     layers_pre();
     arsenal_pre();
     rules_pre_work();
@@ -185,6 +186,7 @@ void KILN_CALL on_ready(void*) {
     catalog_init(g_spawn);
     program_register(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     brains_init(g_api);
+    motion_ready();
 }
 
 // ---------------------------------------------------------------------------------------------- the table ----
@@ -453,6 +455,7 @@ const KilnCreaturesApi kTable = {
     &attack_override_api, &attack_pick_arsenal_api, &ai_switch_api, &ai_switch_get_api, &target_prefer_api,
     &villager_brain_api, &villager_brains_status_api,
     &t_gate_set, &t_gate_below,
+    &npc_motion_api, &npc_go_to_api, &npc_go_to_drop_api, &calm_api, &calm_ready_api,
 };
 
 }  // namespace

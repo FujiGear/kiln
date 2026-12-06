@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -209,7 +210,7 @@ void request_release(KilnOwner owner);  // any thread
 enum MarkComp : uint32_t {
     MK_FACTION = 1u << 0, MK_SCALE = 1u << 1, MK_TRANSFORM = 1u << 2, MK_LEVEL = 1u << 3, MK_XP = 1u << 4,
     MK_LOOT = 1u << 5, MK_LOOT_SLOTS = 1u << 6, MK_RESIST = 1u << 7, MK_DAMAGE = 1u << 8, MK_MOVEMENT = 1u << 9,
-    MK_AI = 1u << 10,
+    MK_AI = 1u << 10, MK_AGGRO = 1u << 11, MK_TARGETS = 1u << 12,
 };
 void mark_request(KilnEntity e, uint32_t comps);
 // The marks program (worker threads, once per slice): a snapshot of the requests, then the entities it marked.
@@ -348,6 +349,16 @@ void brains_world_event(const KilnWorldEvent* ev);
 bool brains_switch_for(KilnEntity e);
 KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t on);
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
+
+// 0.2.47 typed movement facts and owner-scoped GoTo queue (motion.cpp).
+KilnResult KILN_CALL npc_motion_api(KilnEntity, KilnNpcMotionSnapshot*);
+KilnResult KILN_CALL npc_go_to_api(KilnOwner, KilnEntity, KilnVec3);
+KilnResult KILN_CALL npc_go_to_drop_api(KilnOwner, KilnEntity);
+KilnResult KILN_CALL calm_api(KilnOwner, KilnEntity, uint32_t, KilnCreatureCalmResult*);
+KilnResult KILN_CALL calm_ready_api(KilnStr*);
+void motion_pre();
+void motion_ready();
+void motion_emit(const std::function<bool(const KilnNpcCommand&)>&);
 
 // ---------------------------------------------------------------------------------------------- stats.cpp ----
 // creatures.stats (since 0.2.0-dev.32.17): the two numbers of the game's creature formulas that are in its code, read from

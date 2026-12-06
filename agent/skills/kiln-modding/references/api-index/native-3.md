@@ -2,6 +2,15 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_pins.h — service `kiln.pins`
+### KilnPinsApi — 56 bytes
+- kiln_pins.h `KilnPinsApi.status` @8 `0.2.35` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
+- kiln_pins.h `KilnPinsApi.snapshot` @16 `0.2.35` — Copies one consistent published snapshot. *count is the total required, not the number copied.
+- kiln_pins.h `KilnPinsApi.subscribe` @24 `0.2.35` — No initial replay: obtain the initial state from snapshot.
+- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `0.2.35` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
+- kiln_pins.h `KilnPinsApi.create` @40 `0.2.35` — Both queue calls copy their inputs and return immediately.
+- kiln_pins.h `KilnPinsApi.remove` @48 `0.2.35`
+
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 128 bytes
 - kiln_playeranim.h `KilnPlayerAnimApi.state` @8 `0.2.1` — KILN_PA_*
@@ -91,7 +100,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 104 bytes
+### KilnQueriesApi — 120 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -104,6 +113,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.water_add` @80 `0.2.45` — since 0.2.0-dev.32.17.
 - kiln_queries.h `KilnQueriesApi.water_remove` @88 `0.2.45`
 - kiln_queries.h `KilnQueriesApi.water_clear_box` @96 `0.2.45`
+- kiln_queries.h `KilnQueriesApi.path_submit_ex` @104 `upcoming` — Tick thread, between steps.
+- kiln_queries.h `KilnQueriesApi.path_poll_ex` @112 `upcoming` — Any thread, one consumer per owner.
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes

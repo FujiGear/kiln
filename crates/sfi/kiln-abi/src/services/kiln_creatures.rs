@@ -22,6 +22,8 @@ pub const KILN_CF_XP: i32 = 4;
 pub const KILN_CREATURES_SERVICE: &[u8] = b"kiln.creatures\0";
 pub const KILN_CREATURES_VERSION: u32 = 1;
 pub const KILN_CREATURE_ANIMAL: i32 = 3;
+pub const KILN_CREATURE_CALM_ALL: u32 = 1;
+pub const KILN_CREATURE_CALM_PLAYERS: u32 = 0;
 pub const KILN_CREATURE_CMD_ATTACK: i32 = 1;
 pub const KILN_CREATURE_CMD_CONTROL: i32 = 5;
 pub const KILN_CREATURE_CMD_GUARD: i32 = 2;
@@ -53,6 +55,35 @@ pub const KILN_CREATURE_VILLAGER: i32 = 4;
 pub const KILN_CREATURE_WILDLIFE: i32 = 2;
 pub const KILN_NPC_CMD_GOTO: i32 = 1;
 pub const KILN_NPC_CMD_RESET: i32 = 0;
+pub const KILN_NPC_DECISION_EAT: u32 = 6;
+pub const KILN_NPC_DECISION_IDLE: u32 = 7;
+pub const KILN_NPC_DECISION_INTERACT: u32 = 3;
+pub const KILN_NPC_DECISION_NONE: u32 = 0;
+pub const KILN_NPC_DECISION_ROAM: u32 = 1;
+pub const KILN_NPC_DECISION_SIT: u32 = 2;
+pub const KILN_NPC_DECISION_SLEEP: u32 = 5;
+pub const KILN_NPC_DECISION_SOCIALIZE: u32 = 4;
+pub const KILN_NPC_INTERACTION_TALKING: u32 = 1;
+pub const KILN_NPC_STATE_AVOID_BUILD_CURSOR: u32 = 14;
+pub const KILN_NPC_STATE_AVOID_WATER: u32 = 15;
+pub const KILN_NPC_STATE_DECIDE: u32 = 4;
+pub const KILN_NPC_STATE_EATING: u32 = 12;
+pub const KILN_NPC_STATE_FIND_BED: u32 = 2;
+pub const KILN_NPC_STATE_FIND_TARGET: u32 = 5;
+pub const KILN_NPC_STATE_FINISH: u32 = 17;
+pub const KILN_NPC_STATE_GO_TO_TARGET: u32 = 6;
+pub const KILN_NPC_STATE_IDLE: u32 = 3;
+pub const KILN_NPC_STATE_INTERACTING: u32 = 10;
+pub const KILN_NPC_STATE_INVALID: u32 = 0;
+pub const KILN_NPC_STATE_ROAM: u32 = 7;
+pub const KILN_NPC_STATE_SITTING: u32 = 9;
+pub const KILN_NPC_STATE_SLEEP: u32 = 8;
+pub const KILN_NPC_STATE_SOCIALIZING: u32 = 11;
+pub const KILN_NPC_STATE_START: u32 = 1;
+pub const KILN_NPC_STATE_WAIT_PLAYER: u32 = 13;
+pub const KILN_NPC_STATE_WATER: u32 = 16;
+pub const KILN_NPC_WALK_REACHED: u32 = 8;
+pub const KILN_NPC_WALK_UNREACHABLE: u32 = 9;
 pub const KILN_RA_ATTACK: i32 = 3;
 pub const KILN_RA_JOB: i32 = 4;
 pub const KILN_RA_PHASE: i32 = 2;
@@ -279,6 +310,46 @@ pub struct KilnVillagerBrainsStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnNpcMotionSnapshot {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub npc_id: u32,
+    pub state: u32,
+    pub previous_state: u32,
+    pub decision: u32,
+    pub walker_state: u32,
+    pub path_result: u32,
+    pub last_result_tick: u32,
+    pub interaction_flags: u32,
+    pub override_roaming_range: u32,
+    pub flags: u32,
+    pub roaming_range: f32,
+    pub roaming_radius: f32,
+    pub target_radius: f32,
+    pub bed_radius: f32,
+    pub closest_player_distance: f32,
+    pub position: KilnVec3,
+    pub home: KilnVec3,
+    pub current_target: KilnVec3,
+    pub walker_target: KilnVec3,
+    pub original_walker_target: KilnVec3,
+    pub display_name: [core::ffi::c_char; 128],
+    pub reason: [core::ffi::c_char; 192],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCreatureCalmResult {
+    pub size: u32,
+    pub slots: u32,
+    pub dropped: KilnEntity,
+    pub reserved: u32,
+    pub display_name: [core::ffi::c_char; 128],
+    pub reason: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreaturesApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnCreaturesStatus) -> KilnResult>,
@@ -324,4 +395,9 @@ pub struct KilnCreaturesApi {
     pub villager_brains_status: Option<unsafe extern "C" fn(*mut KilnVillagerBrainsStatus) -> KilnResult>,
     pub gate_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32, *const KilnCreatureValue) -> KilnResult>,
     pub gate_below: Option<unsafe extern "C" fn(KilnEntity, u32, u32, *mut KilnCreatureValue) -> KilnResult>,
+    pub npc_motion: Option<unsafe extern "C" fn(KilnEntity, *mut KilnNpcMotionSnapshot) -> KilnResult>,
+    pub npc_go_to: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnVec3) -> KilnResult>,
+    pub npc_go_to_drop: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
+    pub calm: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, *mut KilnCreatureCalmResult) -> KilnResult>,
+    pub calm_ready: Option<unsafe extern "C" fn(*mut KilnStr) -> KilnResult>,
 }

@@ -56,6 +56,9 @@ KilnResult KILN_CALL t_water_add(KilnOwner owner, const KilnQueryWaterWriteReque
 KilnResult KILN_CALL t_water_remove(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
 KilnResult KILN_CALL t_water_clear_box(KilnOwner owner, const KilnQueryWaterBoxRequest* request, KilnQueryWaterWriteResult* out);
 
+KilnResult KILN_CALL t_path_submit_ex(KilnOwner, const KilnQueryPathRequestEx*, KilnQueryPathAdmissionEx*);
+KilnResult KILN_CALL t_path_poll_ex(KilnOwner, KilnQueryPathUpdate*, KilnQueryPathPlan*, KilnQueryPathStep*, uint32_t, uint32_t*);
+
 // path.cpp
 void path_resolve();                       // kiln_plugin_main: sigdb
 void path_ready();                         // on_ready: the world program

@@ -9,15 +9,15 @@
 // v41 (0.6.10) and v42 (0.6.11) added no function, only fields at the end of two structs: EmfMoveOrder.stuck_seconds
 // (and the flag EMF_MOVE_PEACEFUL_ALL) and EmfPathResult.doors. kiln-emf's version (42 since 0.2.0-dev.28) lets a mod
 // whose mod.json says "emf": 41 or 42 load. enemy_move is carried since 0.2.0-dev.31.13 (api_orders.cpp: stuck_seconds
-// read when the order's size covers it; EMF_MOVE_PEACEFUL_ALL refused with its `why`); path_find is not carried yet
-// (below): no path result is ever handed to a mod.
-// v43 permissions use kiln.players' snapshot (below); v46 villager moves remain unavailable. The v44/v45/v47 block family is filled by
+// read when the order's size covers it; peaceful flags use synchronous native calm). Extended paths/profiles are
+// carried by api_paths.cpp (kiln.queries). v46 villagers use typed native motion and replace/drop commands.
+// v43 permissions use kiln.players' snapshot (below). The v44/v45/v47 block family is filled by
 // api_terrain.cpp through kiln.build; spawn_facing by api_spawn.cpp through kiln.spawn. The v33 markers and v47's
 // marker bar are api_markers.cpp's (kiln.markers, since 0.2.0-dev.31.13).
 // v48 (0.6.20) added no function: EmfPathQuery.as_entity (plan as a given creature) and EmfPathResult's used values
-// belong to path_find, which is not carried: a query of either size is answered 0 unread, and no result is written.
-// v49 (0.6.22) adds no slots: path as_state (calm/guard) and enemy_move CLEAR remain unavailable, not
-// approximated (CLEAR is refused with its `why` by api_orders.cpp). Unknown states/flags are also no-action refusals; no query, points or entity state are consumed.
+// belong to path_find: api_paths.cpp accepts old prefixes and reports the native search's used values.
+// v49 (0.6.22) adds no slots: creature calm/Guard planning uses native Ex slots, while enemy_move
+// CLEAR uses kiln.build's building-only wall check. Unknown states/flags are never downgraded.
 //
 // Carried: chat_tell_ex and chat_broadcast_ex (api_game.cpp: kiln.chat's server lines are already lines without a
 // speaker), world_to_screen (kiln.render's camera, below), on_hit (api_hits.cpp, fill_hits; since 0.2.0-dev.30.3),
@@ -27,7 +27,7 @@
 // 0.2.0-dev.32.17: v28 on_player (api_players.cpp, fill_players) and v29 item_name and game_language (api_text.cpp,
 // fill_text).
 //
-// Not carried yet (21 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
+// Not carried yet (16 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
 // EMF's own core answers where a feature is off on a game build, so a mod meets a state it already has to handle: the
 // documented failure value, out buffers cleared, `why` filled where the request has one, a request whose `size` is too
 // small refused as EMF refuses it, and no callback ever called.
@@ -155,19 +155,7 @@ bool api_remove_building(EmfWorld*, EmfRemoveBuilding* req) {
     return false;
 }
 
-// ---------------------------------------------------------------------------------------------- v37 -------------
-// EMF's answer while its path service is off on a game build: 0 before the query is read (so a v47 mod's 52-byte
-// query, a v48 mod's 56-byte one and a v49 mod's 60-byte one are treated alike, including unknown as_state).
-// No callback, no result, and no fallback to calm/player planning.
-uint32_t api_path_find(EmfWorld*, const EmfPathQuery*, EmfPathCallback, void*) {
-    KEMF_NOT_YET("path_find");
-    return 0;  // refused: no callback comes
-}
-
-bool api_path_cancel(uint32_t) {
-    KEMF_NOT_YET("path_cancel");
-    return false;
-}
+// v37-v49 paths: api_paths.cpp (fill_paths), through kiln.queries.
 
 // ---------------------------------------------------------------------------------------------- v38 -------------
 uint32_t api_door_state(EmfWorld*, uint32_t) {
@@ -227,29 +215,7 @@ bool api_player_permissions(EmfWorld* w, uint32_t player, uint32_t* perms) {
     return true;
 }
 
-// ---------------------------------------------------------------------------------------------- v46 -------------
-// The same order struct as enemy_move (EmfMoveOrder, at least v40's 128 bytes); hold_seconds and EMF_MOVE_HOLD change
-// nothing here: every order is refused with its `why`.
-uint32_t api_villager_move(EmfWorld*, EmfMoveOrder* order, EmfMoveCallback, void*) {
-    Mod* m = caller_mod(_ReturnAddress());
-    if (!order || order->size < v26::kMoveOrderV40Size) {
-        refuse(m, "villager_move", "no order, or its size field is not sizeof(EmfMoveOrder)", true);
-        return 0;
-    }
-    unsupported(m, "villager_move", kNotYet);
-    say_why(order->why);
-    return 0;  // refused: `cb` is not called
-}
-
-bool api_villager_move_cancel(uint32_t) {
-    KEMF_NOT_YET("villager_move_cancel");
-    return false;  // no such move
-}
-
-uint32_t api_villager_moving(EmfWorld*, uint32_t) {
-    KEMF_NOT_YET("villager_moving");
-    return 0;
-}
+// v46 villagers: api_villagers.cpp, typed kiln.creatures facts and withdrawable GoTo commands.
 
 }  // namespace
 
@@ -272,16 +238,13 @@ void fill_v40(EmfApi* t) {
     t->ground_at = &api_ground_at;
     // v35: fill_view (api_view.cpp), called after this
     t->remove_building = &api_remove_building;
-    t->path_find = &api_path_find;
-    t->path_cancel = &api_path_cancel;
+    // path_find, path_cancel: fill_paths (api_paths.cpp)
     t->door_state = &api_door_state;
     t->door_set = &api_door_set;
     t->door_lock = &api_door_lock;
     // enemy_order .. enemy_moving (v39, v40): fill_orders (api_orders.cpp), called after this
     t->player_permissions = &api_player_permissions;  // v43
-    t->villager_move = &api_villager_move;  // v46
-    t->villager_move_cancel = &api_villager_move_cancel;
-    t->villager_moving = &api_villager_moving;
+    // v46: fill_villagers (api_villagers.cpp)
     fill_terrain(t); // v44/v45/v47; spawn_facing is filled by fill_game / fill_spawn
 }
 

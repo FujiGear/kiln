@@ -654,6 +654,10 @@ static std::vector<RawPoint> route(std::initializer_list<std::array<float, 3>> p
     return v;
 }
 
+// RawHook states deliberately live for the process (kiln_hook.hpp); this fixture installs synthetic water hooks.
+// Match the creature PreferTarget fixture: suppress only those standing hook allocations, not other leaks.
+extern "C" const char* __lsan_default_suppressions() { return "leak:kiln::RawHook::install\n"; }
+
 static void test_path_classify() {
     const double target[3] = {10, 0, 0};
     // found: walking points, the last within 1.5 m (XZ) and 3 m (Y) of the target; length is along the points
@@ -678,7 +682,7 @@ static void test_path_classify() {
     o = classify(1, 0, false, {}, target);
     CHECK(o.status == KQ_MALFORMED && std::strcmp(o.reason, "EmptyFoundPath") == 0 && !o.ok);
     o = classify(1, 4097, false, {}, target);
-    CHECK(o.status == KQ_TRUNCATED && std::strcmp(o.reason, "PointLimitExceeded") == 0 && o.points.empty());
+    CHECK(o.status == KQ_MALFORMED && std::strcmp(o.reason, "MalformedPoints") == 0 && o.points.empty());
     o = classify(1, 3, false, {}, target);  // the array could not be read
     CHECK(o.status == KQ_MALFORMED && std::strcmp(o.reason, "MalformedPoints") == 0);
     auto nan = walk;
@@ -736,7 +740,7 @@ static void test_path_params() {
     CHECK(path_params(request(), &p) && p.hspace == 1 && p.vspace == 4 && p.max_iterations == 2000 && !p.fallback && p.anchor == 2000 && p.target[0] == 3);
     CHECK(path_params(request(0), &p));      // the same point is a request (the game answers a same-start route)
     CHECK(path_params(request(200), &p));
-    CHECK(!path_params(request(200.5), &p));
+    CHECK(path_params(request(200.5), &p));
     KilnQueryPathRequest r = request();
     r.to.y = std::nan("");
     CHECK(!path_params(r, &p));
@@ -744,12 +748,12 @@ static void test_path_params() {
     r.horizontal_space = -0.1;
     CHECK(!path_params(r, &p));
     r.horizontal_space = 16.5;
-    CHECK(!path_params(r, &p));
+    CHECK(path_params(r, &p));
     r = request();
     r.max_iterations = 0;
     CHECK(!path_params(r, &p));
     r.max_iterations = 65536;
-    CHECK(!path_params(r, &p));
+    CHECK(path_params(r, &p));
     r = request();
     r.closest_fallback = 2;
     CHECK(!path_params(r, &p));
@@ -761,7 +765,7 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 104);
+          sizeof(KilnQueriesApi) == 120);
     // appended in 0.2.0-dev.32.14: water
     CHECK(offsetof(KilnQueriesApi, water) == 72 && sizeof(KilnQueryWaterRequest) == 40 && sizeof(KilnQueryWaterResult) == 48);
     // appended in 0.2.0-dev.32.17: the water writes
@@ -807,6 +811,29 @@ static KilnResult take(PathQueue& q, KilnOwner owner, KilnQueryPathUpdate* u, st
     const KilnResult rc = q.poll(owner, u, buffer, capacity, &needed);
     if (rc == KILN_OK && pts) pts->assign(buffer, buffer + u->point_count);
     return rc;
+}
+
+static void test_legacy_poll_point_contract() {
+    for (bool extended_consumer : {false,true}) {
+        PathQueue q;uint64_t token=0;auto p=params();
+        CHECK(q.submit(7,p,1,0,0,&token)==KQ_PENDING);
+        uint32_t creates=0;q.next(token,1,&creates);q.created(token,99);
+        PathOutcome answer;answer.status=KQ_FOUND;answer.ok=true;answer.reaches=true;answer.points.resize(5000);
+        q.answered(token,1,answer);
+        KilnQueryPathUpdate update{};update.size=sizeof update;uint32_t needed=0;
+        KilnQueryPathPlan plan{};plan.size=sizeof plan;
+        // Same admitted request: legacy clients keep their 4096-point contract; Ex can receive the whole route.
+        if (!extended_consumer) {
+            while(q.poll(7,&update,nullptr,0,&needed)==KILN_OK && !update.terminal) {}
+            CHECK(update.terminal && update.status==KQ_TRUNCATED && !update.ok && !needed && !update.point_count && update.reason.len);
+        } else {
+            while(q.poll_ex(7,&update,&plan,nullptr,0,&needed)==KILN_OK && !update.terminal) {}
+            CHECK(needed==5000);
+            std::vector<KilnQueryPathStep> steps(needed);
+            CHECK(q.poll_ex(7,&update,&plan,steps.data(),steps.size(),&needed)==KILN_OK);
+            CHECK(update.terminal && update.ok && update.point_count==5000 && needed==5000);
+        }
+    }
 }
 
 static void test_path_queue() {
@@ -859,14 +886,14 @@ static void test_path_queue() {
     q.destroyed(2);
     CHECK(q.open() == 0);
 
-    // limits: 8 for one owner, 32 in all, counting results nobody polled yet; a refusal queues nothing
+    // No admission quota, even with results not polled yet: cross the former 8/32 limits.
     PathQueue full;
     for (int i = 0; i < 8; ++i) CHECK(full.submit(A, params(), 1, 100, 0, &t) == KQ_PENDING);
-    CHECK(full.submit(A, params(), 1, 100, 0, &t) == KQ_QUEUE_FULL && full.queued(A) == 8);
+    CHECK(full.submit(A, params(), 1, 100, 0, &t) == KQ_PENDING && full.queued(A) == 9);
     for (KilnOwner o = 20; o < 23; ++o)
         for (int i = 0; i < 8; ++i) CHECK(full.submit(o, params(), 1, 100, 0, &t) == KQ_PENDING);
-    CHECK(full.open() == 32 && full.submit(99, params(), 1, 100, 0, &t) == KQ_QUEUE_FULL);
-    // 8 creates in one update, the rest wait for the next
+    CHECK(full.open() == 33 && full.submit(99, params(), 1, 100, 0, &t) == KQ_PENDING);
+    // No create quota: the game command buffer decides which creates fit.
     creates = 0;
     int made = 0;
     for (uint64_t token : full.tokens(1))
@@ -874,21 +901,22 @@ static void test_path_queue() {
             ++made;
             full.created(token, 0);  // this fake update's Create attempts were refused
         }
-    CHECK(made == 8 && creates == 8);
+    CHECK(made == 34 && creates == 34);
     // a cancelled request frees its slot once its terminal is polled (it never had a game query)
     CHECK(full.cancel(A, 1) == KILN_OK && full.cancel(A, 1) == KILN_ERR_NOT_FOUND && full.cancel(B, 2) == KILN_ERR_NOT_FOUND && full.cancel(A, 999) == KILN_ERR_NOT_FOUND);
-    CHECK(full.submit(A, params(), 1, 100, 0, &t) == KQ_QUEUE_FULL);  // the terminal is not polled yet
+    CHECK(full.submit(A, params(), 1, 100, 0, &t) == KQ_PENDING);  // the terminal is not polled yet
     int terminals = 0;
     while (take(full, A, &u) == KILN_OK)
         if (u.terminal) {
             ++terminals;
             CHECK(u.request == 1 && u.status == KQ_CANCELLED && u.after == KQS_CANCELLED && std::string(u.reason.ptr, u.reason.len) == "Cancelled");
         }
-    CHECK(terminals == 1 && full.open() == 31 && full.submit(A, params(), 1, 100, 0, &t) == KQ_PENDING);
+    CHECK(terminals == 1 && full.open() == 34 && full.submit(A, params(), 1, 100, 0, &t) == KQ_PENDING);
 
     // the deadline: 10 s and 150 steps, both; one terminal only
     PathQueue late;
-    CHECK(late.submit(A, params(), 1, 100, 1'000, &t) == KQ_PENDING);
+    auto timed=params(); timed.timeout_ns=kPathDeadlineNs; timed.timeout_steps=kPathDeadlineSteps;
+    CHECK(late.submit(A, timed, 1, 100, 1'000, &t) == KQ_PENDING);
     late.deadlines(1, 250, 5'000'000'000ull);                      // the steps passed, the time did not
     late.deadlines(1, 249, 20'000'000'000ull);                     // the time passed, the steps did not
     CHECK(late.queued(A) == 1);
@@ -1416,6 +1444,7 @@ int main() {
     test_path_params();
     test_path_layout_refusal();
     test_path_queue();
+    test_legacy_poll_point_contract();
     test_water();
     test_water_writes();
     std::printf("queries-test: PASS (%d checks)\n", g_checks);

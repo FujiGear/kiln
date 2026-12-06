@@ -28,7 +28,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../inc
 "$out/v26_model_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
-    "$here/glue_test.cpp" "$here/../src/api_windows.cpp" "$here/../src/api_wheel.cpp" "$here/../src/api_attributes.cpp" "$here/../src/api_level.cpp" "$here/../src/api_components.cpp" "$here/../src/api_events.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_terrain.cpp" "$here/../src/v26_model.cpp" \
+    "$here/glue_test.cpp" "$here/../src/api_windows.cpp" "$here/../src/api_wheel.cpp" "$here/../src/api_attributes.cpp" "$here/../src/api_level.cpp" "$here/../src/api_components.cpp" "$here/../src/api_events.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_paths.cpp" "$here/../src/api_villagers.cpp" "$here/../src/villager_model.cpp" "$here/../src/api_terrain.cpp" "$here/../src/v26_model.cpp" \
     -o "$out/glue_test"
 "$out/glue_test" "$out"
 "$out/glue_test" "$out" no-render
@@ -37,11 +37,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/permissions_test.cpp" "$here/../src/api_v40.cpp" -o "$out/permissions_test"
 "$out/permissions_test"
-# v49 (EMF 0.6.22): v47/v48/v49 path no-action refusals against the production api_v40.cpp (also built natively: emf-path-test).
+# v37/v48/v49 paths: production adapter, absent service and a fake native pull queue.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
-    "$here/path_test.cpp" "$here/../src/api_v40.cpp" -o "$out/path_test"
+    "$here/path_test.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_paths.cpp" -o "$out/path_test"
 "$out/path_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/path_walk_test.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_paths.cpp" -o "$out/path_walk_test"
+"$out/path_walk_test"
 # v39 enemy orders and v40 move orders on kiln.creature_control leases, kiln.creatures and kiln.spawn (0.2.0-dev.31.13;
 # also built natively: emf-orders-test).
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
@@ -116,3 +120,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/mod_cost_test.cpp" -o "$out/mod_cost_test"
 "$out/mod_cost_test"
+
+# v46 typed villager movement and HOLD rules, production adapter/model.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/villagers_test.cpp" "$here/../src/api_villagers.cpp" "$here/../src/villager_model.cpp" -o "$out/villagers_test"
+"$out/villagers_test"

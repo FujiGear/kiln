@@ -10,8 +10,9 @@ public static unsafe partial class Queries
     public const double MaxPathDistance = 200;
 
     /// <summary>Asks for a walking route. The ticket's <see cref="QueryPathTicket.Completion"/> ends some server steps
-    /// later with a copy of the route as it was then (timeout after both 10 s and 150 server steps). Nothing is moved.
-    /// A refusal (the queue is full, the anchor has no SpawnTime marker, an endpoint is outside the world's grid) is a
+    /// later with a copy of the route as it was then. Nothing is moved. The native queue no longer imposes a deadline
+    /// in mod API 0.2.47; cancel requests whose answer is no longer needed (older runtimes time out after 10 s and 150 steps).
+    /// A refusal (the anchor has no SpawnTime marker, an endpoint is outside the world's grid, an older runtime's queue is full) is a
     /// ticket with <c>Ok = false</c>.</summary>
     /// <exception cref="ArgumentException">Numbers that are no request: not finite, more than <see cref="MaxPathDistance"/>
     /// apart, a space outside 0..16 m, iterations outside 1..65535, no anchor.</exception>

@@ -4,6 +4,17 @@
 use crate::*;
 pub type KilnQueryPathStatus = i32;
 pub type KilnQueryPathStage = i32;
+pub const KILN_PATH_ANCHOR_EXISTENCE: u32 = 2;
+pub const KILN_PATH_CREATE_ONCE: u32 = 4;
+pub const KILN_PATH_DOOR: u32 = 32;
+pub const KILN_PATH_EXCLUDE_CLOSED_DOORS: u32 = 1;
+pub const KILN_PATH_JUMP_ACROSS: u32 = 16;
+pub const KILN_PATH_JUMP_DOWN: u32 = 8;
+pub const KILN_PATH_JUMP_UP: u32 = 4;
+pub const KILN_PATH_PROFILE_CALM: u32 = 0;
+pub const KILN_PATH_PROFILE_GUARD: u32 = 1;
+pub const KILN_PATH_SWIM: u32 = 64;
+pub const KILN_PATH_WALK: u32 = 1;
 pub const KILN_QUERIES_SERVICE: &[u8] = b"kiln.queries\0";
 pub const KILN_QUERIES_VERSION: u32 = 1;
 pub const KILN_QUERY_PATH_MAX_DISTANCE: f64 = 200.0;
@@ -205,6 +216,54 @@ pub struct KilnQueryWaterWriteResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryPathRequestEx {
+    pub size: u32,
+    pub flags: u32,
+    pub path: KilnQueryPathRequest,
+    pub as_entity: KilnEntity,
+    pub as_state: u32,
+    pub moves: u32,
+    pub timeout_ms: u32,
+    pub jump_up: u8,
+    pub jump_down: u8,
+    pub reserved: [u8; 6],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryPathPlan {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub state: u32,
+    pub moves: u32,
+    pub jump_up: u8,
+    pub jump_down: u8,
+    pub reserved: [u8; 6],
+    pub horizontal_space: f64,
+    pub vertical_space: f64,
+    pub display_name: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryPathAdmissionEx {
+    pub size: u32,
+    pub reserved: u32,
+    pub admission: KilnQueryPathAdmission,
+    pub plan: KilnQueryPathPlan,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryPathStep {
+    pub position: KilnVec3,
+    pub r#move: u32,
+    pub door: KilnEntity,
+    pub display_name: [core::ffi::c_char; 32],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesApi {
     pub header: KilnServiceHeader,
     pub ray_voxels: Option<unsafe extern "C" fn(*const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
@@ -219,4 +278,6 @@ pub struct KilnQueriesApi {
     pub water_add: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterWriteRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
     pub water_remove: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterWriteRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
     pub water_clear_box: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterBoxRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
+    pub path_submit_ex: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryPathRequestEx, *mut KilnQueryPathAdmissionEx) -> KilnResult>,
+    pub path_poll_ex: Option<unsafe extern "C" fn(KilnOwner, *mut KilnQueryPathUpdate, *mut KilnQueryPathPlan, *mut KilnQueryPathStep, u32, *mut u32) -> KilnResult>,
 }

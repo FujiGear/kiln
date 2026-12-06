@@ -669,3 +669,34 @@ Kiln.Creatures follows [the API contract](../modding/contract.md). Server side o
 - Tested offline: rows, exceptions, attributes, the service's start (`ServiceStartTests`), and the writes with
   subscribers on a fake kiln.creatures table (`ChangeEventTests`). Against a real kiln.creatures no lab run in dev.27
   has watched the event.
+
+
+### Typed NPC motion and synchronous calm (upcoming, mod API 0.2.47)
+
+Five slots are appended after `gate_below`; check the service table's `header.size` before calling them:
+
+| Native function | Contract |
+|---|---|
+| `npc_motion(entity, snapshot)` | Server tick thread, between steps. Copies stable Kiln NPC state/decision/walker IDs, home and walk-area settings, interaction/player-distance facts, targets, position and a never-empty display name. Initialize `snapshot.size`. Missing required fields/enums return an explicit reason, never an awake/Idle substitute. Optional common/walker presence is flagged. |
+| `npc_go_to(owner, entity, position)` | Server tick thread, between steps. Latest pending GoTo replaces only this owner's pending point on this entity. The next native command program emits the game's ordinary GoToPosition. No wake, worker hold, home move or walk-area widening. Captures generation/session identity; a stale entity is never addressed by a recycled NPC ID. |
+| `npc_go_to_drop(owner, entity)` | Tick thread. Withdraws only this owner's pending GoTo before emission; `NOT_FOUND` means none remains. It cannot retract an event the game already received. |
+| `calm(owner, entity, scope, result)` | Server tick thread, between steps. Synchronously clears matching DynamicAggro entries and selected target/root; Combat becomes Idle only when no selected target remains. `PLAYERS` tests actual PlayerState; `ALL` includes nonplayers. The result gives cleared slot count, dropped selection, display name and refusal reason. |
+| `calm_ready(reason)` | Tick thread. Checks synchronous Gate availability and required reflected fields/enums; no creature is modified. |
+
+Commands have no request quota. Other owners' pending commands are not removed; at most one is emitted per NPC in
+one step (the game consumes one); a full game buffer retries. Revoked owners, stale entities and world stop discard
+pending commands. Legacy `npc_command` and routine sleep/talk behavior are unchanged.
+
+Motion and calm return their results synchronously. Their capability reports are coalesced until the next server Pre so subscribers cannot reenter the caller’s movement lock. Missing fields have refusal reasons. GoTo additionally requires
+the existing build-gated `creatures.commands` program. `creatures.calm` is reported by readiness and calls: every
+required location is preflighted, then bytes are written through attributed **Gate RAW_WRITE + NOW + SESSION**
+receipts under the caller's owner, removal KEEP; there is no untracked memcpy fallback. This is an immediate clear,
+not a target hold: another mod or the game can select a target again. Gate refusal can follow earlier applied writes;
+the error reason says so and no success counters are claimed. Changed components are marked for ECS replication.
+Runtime field offsets and enum values come from kiln.types, not a compiled game record.
+
+`tests/motion_test.cpp` drives production code over shifted fields and renumbered enums under ASan/UBSan, including
+owner isolation, replacement/drop, full-buffer retry, stale/revoked owners, world stop and exact calm byte edits.
+No Windows/game execution was run in this lane. Managed movement/profile counterparts are follow-up: the older
+hand-written managed native table ends at `target_prefer`, so exposing these coherently also needs its intervening
+slots, owner retirement and command/result models; no existing public C# member changes here.

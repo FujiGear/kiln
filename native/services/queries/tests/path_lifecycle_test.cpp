@@ -30,6 +30,8 @@ KilnCapsApi caps{};
 KilnProgramEachFn program_each = nullptr;
 KilnTickFn pre = nullptr;
 bool tick = true, inside = false, exists = true, stamped = true, revoked = false, feature = true, layout = true;
+bool extended = false;
+std::vector<uint32_t> doors;
 bool readable = false, destroy_queued = true, retire_in_create = false;
 // GetPathQueryResult's out record of the build (its sigdb captures): server 26430253 / client 26430625 (counter u32 +0x20,
 // result +0x24) or server 27054986 (counter u16 +0x20, result +0x22); "bad" captures no record a strategy stores.
@@ -160,7 +162,7 @@ bool seh_copy(uintptr_t p, void* out, size_t n) {
     if (fault == "copy" && p == reinterpret_cast<uintptr_t>(raw.data())) return false;
     if (!(readable_range(p, n, &context, sizeof context) || readable_range(p, n, job.data(), job.size()) ||
           readable_range(p, n, &grid, sizeof grid) || readable_range(p, n, realms, sizeof realms) ||
-          readable_range(p, n, &ray, sizeof ray) || readable_range(p, n, raw.data(), raw.size() * sizeof(RawPoint)))) return false;
+          readable_range(p, n, &ray, sizeof ray) || readable_range(p, n, raw.data(), raw.size() * sizeof(RawPoint)) || readable_range(p,n,doors.data(),doors.size()*4))) return false;
     std::memcpy(out, reinterpret_cast<const void*>(p), n); return true;
 }
 bool seh_path_defaults(uintptr_t fn, void* q) {
@@ -171,8 +173,9 @@ bool seh_path_defaults(uintptr_t fn, void* q) {
 bool seh_path_create(uintptr_t fn, void* cb, uint32_t* id, const void* q) {
     CHECK(fn == 2 && cb == &command_buffer); ++create_calls;
     CHECK(get<uint32_t>(q, 0) == 2000 && get<float>(q, 0x1c) == 3);
-    CHECK(get<uint32_t>(q, 0x48) == 2000 && get<uint16_t>(q, 0x54) == 1);
+    CHECK(get<uint32_t>(q, 0x48) == 2000 && get<uint16_t>(q, 0x54) == (extended ? 0x7d : 1));
     CHECK(get<uint32_t>(q, 0x100) == 1 && get<uint32_t>(q, 0x104) == 4 && get<uint8_t>(q, 0x80) == 0x5a);
+    if (extended) CHECK(get<uint8_t>(q,0x56) == 2 && get<uint8_t>(q,0x57) == 4 && (get<uint32_t>(q,0x60) & (1u<<19)));
     if (retire_in_create) t_path_retire(owner);
     *id = create_id; return fault != "create";
 }
@@ -184,7 +187,8 @@ bool seh_path_result(uintptr_t fn, void*, void* out, uint32_t id, bool* ready) {
         // as the build's own function stores it: points, count, aux pair, counter (u32 or u16), result after it
         auto* o = static_cast<unsigned char*>(out);
         std::memcpy(o, &points, 8); std::memcpy(o + 8, &result_count, 8);
-        std::memset(o + 0x10, 0, 0x10);
+        const uintptr_t dp=reinterpret_cast<uintptr_t>(doors.data()); const uint64_t dn=doors.size();
+        std::memcpy(o+0x10,&dp,8); std::memcpy(o+0x18,&dn,8);
         if (build == Build::New) {
             const uint16_t counter = 0x0101;  // +0x23.. stay as the caller left them (+0x24 is no result here)
             std::memcpy(o + 0x20, &counter, 2);
@@ -215,6 +219,39 @@ int main(int argc, char** argv) {
     if (scenario == "result-layout") build = Build::Bad;
     if (scenario == "result-missing") result_constants = false;
     setup();
+    if (scenario == "lost-stamp") {
+        KilnQueryPathRequestEx r{}; r.size=sizeof r; r.path=request(); r.flags=KILN_PATH_ANCHOR_EXISTENCE;
+        KilnQueryPathAdmissionEx a{}; a.size=sizeof a;
+        CHECK(t_path_submit_ex(owner,&r,&a)==KILN_OK && a.admission.ok);
+        poll(KQ_PENDING,false); stamped=false; step();
+        CHECK(create_calls==0); poll(KQ_OWNER_GONE,true); empty();
+        std::printf("queries lost stamp: PASS (%d checks)\n",checks); return 0;
+    }
+    if (scenario == "extended") {
+        extended=true; stamped=false;
+        KilnQueryPathRequestEx r{}; r.size=sizeof r; r.path=request();
+        r.flags=KILN_PATH_ANCHOR_EXISTENCE | KILN_PATH_EXCLUDE_CLOSED_DOORS; r.moves=0x7d; r.jump_up=2; r.jump_down=4;
+        KilnQueryPathAdmissionEx a{}; a.size=sizeof a;
+        r.path.size=0;
+        CHECK(t_path_submit_ex(owner,&r,&a) == KILN_ERR_INVALID_ARGUMENT && !a.admission.ok && !g_queue.open());
+        r.path.size=sizeof r.path;
+        CHECK(t_path_submit_ex(owner,&r,&a) == KILN_OK && a.admission.ok && a.plan.moves == 0x7d && a.plan.display_name[0]);
+        KilnQueryPathUpdate u{}; u.size=sizeof u; KilnQueryPathPlan plan{}; plan.size=sizeof plan; uint32_t needed=0;
+        CHECK(t_path_poll_ex(owner,&u,&plan,nullptr,0,&needed) == KILN_OK && !u.terminal);
+        step(); CHECK(t_path_poll_ex(owner,&u,&plan,nullptr,0,&needed) == KILN_OK && !u.terminal);
+        raw={{0,0,0,0,{}},{1,0,0,2,{}},{1.5f,0,0,3,{}},{2,0,0,4,{}},{2.5f,0,0,5,{}},{3,0,0,6,{}}};
+        doors={999,999,999,999,888,999}; result_count=raw.size(); readable=true; step();
+        CHECK(t_path_poll_ex(owner,&u,&plan,nullptr,0,&needed) == KILN_ERR_BUFFER_TOO_SMALL && needed == 6);
+        KilnQueryPathStep points[6]{};
+        points[0].door=123; u.request=456; plan.moves=789;
+        CHECK(t_path_poll_ex(owner,&u,&plan,points,5,&needed) == KILN_ERR_BUFFER_TOO_SMALL && needed == 6);
+        CHECK(points[0].door==123 && u.request==456 && plan.moves==789 && g_queue.open()==1);
+        CHECK(t_path_poll_ex(owner,&u,&plan,points,6,&needed) == KILN_OK && u.status == KQ_FOUND && u.reaches_target);
+        CHECK(plan.jump_up == 2 && plan.jump_down == 4 && plan.horizontal_space == .5 && plan.vertical_space == 2);
+        for (int i=0; i<6; ++i) CHECK(points[i].display_name[0] && points[i].move == raw[i].move && points[i].door == (i == 4 ? 888u : 0u));
+        CHECK(!g_queue.open());
+        std::printf("queries extended path: PASS (%d checks)\n",checks); return 0;
+    }
     if (scenario == "layout" || scenario == "feature" || scenario == "result-layout" || scenario == "result-missing") {
         CHECK(!program_each && !g_path_on); KilnQueryPathAdmission a{};
         CHECK(submit(&a) == KILN_ERR_UNAVAILABLE && !a.ok && !a.request && !calls());
@@ -291,6 +328,7 @@ int main(int argc, char** argv) {
                     } else {
                         const auto u = poll(expected, true);
                         CHECK(u.reaches_target == (expected == KQ_FOUND));
+                        if (scenario == "truncated") CHECK(std::string(u.reason.ptr,u.reason.len)=="PointLimitExceeded");
                     }
                     if (scenario == "fault-result" || scenario == "fault-destroy") {
                         CHECK(!g_path_on && reports == 2);

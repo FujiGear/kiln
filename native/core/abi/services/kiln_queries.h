@@ -96,20 +96,22 @@ typedef struct KilnQueryEntityResult {
  *
  * path_submit  tick thread. KILN_OK with ok = 1 and a token: the request is queued and the first update
  *              (CREATED -> QUEUED) waits in the owner's queue. KILN_OK with ok = 0: refused, nothing was queued; status
- *              and reason say why (QUEUE_FULL: 32 open requests in all or 8 for this owner, counting results not yet
- *              polled; IDENTITY_UNAVAILABLE; OUT_OF_GRID: an endpoint outside realm 0's voxel grid).
- *              KILN_ERR_INVALID_ARGUMENT: numbers that are no request (not finite, more than 200 m apart, clearance
- *              outside 0..16 m, iterations outside 1..65535). KILN_ERR_UNAVAILABLE: "queries.path" is off or there is
+ *              and reason say why (IDENTITY_UNAVAILABLE; OUT_OF_GRID: an endpoint outside realm 0's voxel grid).
+ *              QUEUE_FULL is retained for ABI compatibility, not a native request quota.
+ *              KILN_ERR_INVALID_ARGUMENT: numbers not representable by the query (non-finite coordinates,
+ *              clearance not representable in uint32 half metres, zero iterations). KILN_ERR_UNAVAILABLE: "queries.path" is off or there is
  *              no server world. KILN_ERR_REVOKED: the owner is gone or retired.
  * path_cancel  tick thread. KILN_OK: an own request that had no result yet ends CANCELLED (one terminal update).
  *              KILN_ERR_NOT_FOUND: unknown, another owner's, or already ended.
  * path_poll    any thread, one consumer per owner. Copies the oldest update and, for a terminal one, its points, and
  *              takes it out of the queue. KILN_ERR_NOT_FOUND: the queue is empty (*needed = 0).
  *              KILN_ERR_BUFFER_TOO_SMALL: *needed = the head's point count; nothing is taken. Works with no world.
+ *              Legacy consumers retain their 4096-point contract: longer routes end TRUNCATED without points.
+ *              path_poll_ex has no such fixed limit and can read the full result of either submission slot.
  * path_retire  any thread, no game call. The owner's queue is dropped and its requests end without a result; the
  *              game's queries are still destroyed by the service. Every later call for the owner is KILN_ERR_REVOKED.
  *
- * A request lives at most 10 s and 150 server steps (both must pass); then it ends TIMED_OUT. Each request yields at
+ * There is no implicit native deadline (Ex timeout_ms is caller selected). Each request yields at
  * most three updates: CREATED -> QUEUED, QUEUED -> SEARCHING (the game took the query), and one terminal.
  * Only walking routes are results: a route with any other move kind is UNSUPPORTED (its points are kept for
  * diagnosis). FOUND: the last point is within 1.5 m (XZ) and 3 m (Y) of `to`; PARTIAL: a walking route that ends
@@ -126,8 +128,8 @@ typedef enum KilnQueryPathStage {
     KQS_CREATED = 0, KQS_QUEUED = 1, KQS_SEARCHING = 2, KQS_COMPLETED = 3, KQS_CANCELLED = 4, KQS_TIMED_OUT = 5
 } KilnQueryPathStage;
 
-#define KILN_QUERY_PATH_MAX_POINTS 4096u
-#define KILN_QUERY_PATH_MAX_DISTANCE 200.0 /* metres between from and to */
+#define KILN_QUERY_PATH_MAX_POINTS 4096u /* legacy poll contract only; Ex has no fixed point limit */
+#define KILN_QUERY_PATH_MAX_DISTANCE 200.0 /* legacy constant; no longer enforced */
 #define KILN_QUERY_PATH_NO_GAME_RESULT 0xffffffffu
 
 typedef struct KilnQueryPathPoint { /* 32 bytes */
@@ -141,7 +143,7 @@ typedef struct KilnQueryPathRequest { /* 80 bytes */
     KilnEntity anchor;
     KilnVec3 from, to;
     double horizontal_space, vertical_space; /* free space the route needs, metres, as the game's query takes it */
-    uint32_t max_iterations;                 /* the search's iteration limit, 1..65535 */
+    uint32_t max_iterations;                 /* the search's iteration limit, 1..UINT32_MAX */
     uint32_t closest_fallback;               /* 1: allow the closest target node; endpoint tolerance decides FOUND/PARTIAL */
 } KilnQueryPathRequest;
 
@@ -246,8 +248,57 @@ typedef struct KilnQueryWaterWriteResult { /* 80 bytes */
     KilnVec3 min, max; /* water_clear_box with DONE: the box clamped to the simulation's area, what the game cleared */
 } KilnQueryWaterWriteResult;
 
+/* Extended paths (0.2.47). Old records/slots remain unchanged. All moves are mechanisms of the game's path grid.
+ * No request-count, distance, clearance or result-point quota. Memory/coordinate representation and the game's
+ * own search memory still bound an answer. timeout_ms is the caller's deadline (0: none), not a service policy.
+ * as_entity 0: defaults; otherwise read that creature's live template profile on the tick thread. Guard needs an
+ * enemy profile. DynamicPathFinder/PathWalker absent: UNAVAILABLE, not a fallback to ordinary walking. */
+#define KILN_PATH_WALK 0x01u
+#define KILN_PATH_JUMP_UP 0x04u
+#define KILN_PATH_JUMP_DOWN 0x08u
+#define KILN_PATH_JUMP_ACROSS 0x10u
+#define KILN_PATH_DOOR 0x20u
+#define KILN_PATH_SWIM 0x40u
+#define KILN_PATH_PROFILE_CALM 0u
+#define KILN_PATH_PROFILE_GUARD 1u
+#define KILN_PATH_EXCLUDE_CLOSED_DOORS 1u
+#define KILN_PATH_CREATE_ONCE 4u /* command-buffer refusal is terminal instead of retried */
+#define KILN_PATH_ANCHOR_EXISTENCE 2u /* opt into EMF/game entity-id ownership: no SpawnTime required, id reuse not distinguished */
+
+typedef struct KilnQueryPathRequestEx {
+    uint32_t size, flags;
+    KilnQueryPathRequest path;
+    KilnEntity as_entity;
+    uint32_t as_state, moves, timeout_ms;
+    uint8_t jump_up, jump_down;
+    uint8_t reserved[6];
+} KilnQueryPathRequestEx;
+
+typedef struct KilnQueryPathPlan {
+    uint32_t size;
+    KilnEntity entity;
+    uint32_t state, moves;
+    uint8_t jump_up, jump_down;
+    uint8_t reserved[6];
+    double horizontal_space, vertical_space;
+    char display_name[128]; /* never empty: localized creature name, catalog, else readable derived name */
+} KilnQueryPathPlan;
+
+typedef struct KilnQueryPathAdmissionEx {
+    uint32_t size, reserved;
+    KilnQueryPathAdmission admission;
+    KilnQueryPathPlan plan;
+} KilnQueryPathAdmissionEx;
+
+typedef struct KilnQueryPathStep {
+    KilnVec3 position;
+    uint32_t move; /* 0 walk, 2 up, 3 down, 4 across, 5 door, 6 swim */
+    KilnEntity door; /* 0 unless the game's per-point door list names one for this door step */
+    char display_name[32]; /* never empty: readable move name */
+} KilnQueryPathStep;
+
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 104 (80 before 0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14,
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 120 (104 before 0.2.47, 80 before 0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14,
                                  56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -299,6 +350,14 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* water_add)(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
     KilnResult(KILN_CALL* water_remove)(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
     KilnResult(KILN_CALL* water_clear_box)(KilnOwner owner, const KilnQueryWaterBoxRequest* request, KilnQueryWaterWriteResult* out);
+    /* Tick thread, between steps. Same admission/cancel/retire contract and owner queues as path_submit.
+     * Ex requests accept every supported traversal and return their used planning facts. Unavailable profiles or
+     * layouts refuse with a reason; never silently downgrade. Check header.size. */
+    KilnResult(KILN_CALL* path_submit_ex)(KilnOwner owner, const KilnQueryPathRequestEx* request, KilnQueryPathAdmissionEx* out);
+    /* Any thread, one consumer per owner. Copies one update and, for a terminal, the plan and steps. BUFFER_TOO_SMALL
+     * writes *needed but consumes nothing. plan.size/update.size must be set. Strings are in the copied records. */
+    KilnResult(KILN_CALL* path_poll_ex)(KilnOwner owner, KilnQueryPathUpdate* update, KilnQueryPathPlan* plan,
+                                       KilnQueryPathStep* steps, uint32_t capacity, uint32_t* needed);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

@@ -4,7 +4,7 @@
 // The game's path queries are created, read and destroyed through a world program's command buffer and context
 // (docs/re/queries.md), so the work is done by one program of Kiln's own, kiln_queries_path, once per server step:
 //   - a request's anchor is checked (still the entity it was: CurrentTransform there, SpawnTime unchanged);
-//   - a new request gets its game query (at most 8 a step); id 0 means the command buffer was full: next step;
+//   - a new request gets its game query; id 0 means the command buffer was full: next step;
 //   - a searching request is asked for its result (never a dirty one); a readable result is copied and checked before
 //     the game's query is destroyed, and the destroy is retried until it is queued, whoever still waits for the result;
 //   - a request that ended otherwise (cancelled, timed out, anchor gone) has its game query destroyed.
@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstring>
 #include <vector>
+#include <set>
 
 #include "internal.h"
 #include "path_core.h"
@@ -76,6 +77,7 @@ void put(unsigned char* q, int64_t at, T v) { std::memcpy(q + at, &v, sizeof v);
 bool same_anchor(KilnProgramCtx* ctx, uint64_t* iter, const PathParams& p) {
     uint32_t n = 0;
     if (!g_world->read_other(ctx, iter[s_transform], p.anchor, &n)) return false;
+    if (p.identity_optional) return true; // no stamp was available at admission
     const void* stamp = g_world->read_other(ctx, iter[s_stamp], p.anchor, &n);
     uint64_t bits = 0;
     if (!stamp || n != sizeof bits) return false;
@@ -140,8 +142,26 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
                 std::memcpy(q + c_target, w.params.to, 12);
                 q[c_target_type] = w.params.fallback ? 2 : 0;  // UseClosestTargetNodeAsFallback
                 put<uint32_t>(q, c_iterations, w.params.max_iterations);
-                put<uint16_t>(q, c_moves, 1);  // walk only
-                put<uint32_t>(q, c_start_search_v, 4);
+                put<uint16_t>(q, c_moves, static_cast<uint16_t>(w.params.plan.moves));
+                if (w.params.extended) {
+                    // The recognized query schema (path_layout_supported) and defaults pattern qualify these blocks.
+                    q[c_moves + 2] = w.params.plan.jump_up; q[c_moves + 3] = w.params.plan.jump_down;
+                    q[0xca] = 1;
+                    const auto& profile = w.params.profile;
+                    if (profile.present) {
+                        put<uint32_t>(q, 0x5c, profile.required); put<uint32_t>(q, 0x60, profile.forbidden);
+                        put<uint32_t>(q, 0x64, profile.required); put<uint32_t>(q, 0x68, profile.forbidden);
+                        std::memcpy(q + 0x6c, profile.costs, sizeof profile.costs);
+                        if (profile.finder) std::memcpy(q + 0xbc, profile.heights, sizeof profile.heights);
+                        put<uint32_t>(q, 0xf0, profile.start[0]); put<uint32_t>(q, c_start_search_v, profile.start[1]);
+                        put<uint32_t>(q, 0x108, w.params.hspace); put<uint32_t>(q, 0x10c, w.params.vspace);
+                    }
+                    if (w.params.flags & KILN_PATH_EXCLUDE_CLOSED_DOORS) {
+                        uint32_t forbidden = 0; std::memcpy(&forbidden, q + 0x60, 4);
+                        put<uint32_t>(q, 0x60, forbidden | (1u << 19));
+                    }
+                }
+                put<uint32_t>(q, c_start_search_v, w.params.profile.present ? w.params.profile.start[1] : 4);
                 put<uint32_t>(q, c_target_search_v, 4);
                 put<uint32_t>(q, c_space_h, w.params.hspace);
                 put<uint32_t>(q, c_space_v, w.params.vspace);
@@ -151,6 +171,7 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
                     return;
                 }
                 g_queue.created(token, id);
+                if (!id && (w.params.flags & KILN_PATH_CREATE_ONCE)) g_queue.refused(token,KQ_REFUSED,"CommandBufferFull");
                 break;
             }
             case PathQueue::Op::Poll: {
@@ -169,11 +190,21 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
                 // copied and checked now, before the destroy: the array is the game's and goes with its query
                 std::vector<RawPoint> copy;
                 bool copied = false;
-                if (result == 1 && count >= 1 && count <= KILN_QUERY_PATH_MAX_POINTS && points) {
+                if (result == 1 && count >= 1 && count <= UINT32_MAX && points) {
                     copy.resize(static_cast<size_t>(count));
                     copied = seh_copy(points, copy.data(), copy.size() * sizeof(RawPoint));
                 }
-                g_queue.answered(token, result, classify(result, count, copied, copy, w.params.target));
+                auto outcome = classify(result, count, copied, copy, w.params.target, w.params.extended);
+                if (w.params.extended && copied) {
+                    uintptr_t doors = 0; uint64_t n = 0;
+                    std::memcpy(&doors, out + 0x10, 8); std::memcpy(&n, out + 0x18, 8);
+                    if (doors && n == count) {
+                        outcome.doors.resize(copy.size());
+                        if (!seh_copy(doors, outcome.doors.data(), outcome.doors.size() * 4)) outcome.doors.clear();
+                        for (size_t i=0; i<outcome.doors.size(); ++i) if (copy[i].move != 5) outcome.doors[i] = 0;
+                    }
+                }
+                g_queue.answered(token, result, std::move(outcome));
                 [[fallthrough]];
             }
             case PathQueue::Op::Destroy: {
@@ -287,8 +318,8 @@ void path_ready() {
     h_stamp = g_world->component_hash(others[1]);
     KilnHandle h = 0;
     if (g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_pre, nullptr, &h) != KILN_OK) return off("no Pre tick");
-    logf(KILN_LOG_INFO, "queries: paths on: program kiln_queries_path accepted (slots: transform %d, stamp %d, grid %d); %u open, %u per owner, %u creates a step",
-         s_transform, s_stamp, s_grid, kPathGlobalSlots, kPathOwnerSlots, kPathCreatesPerUpdate);
+    logf(KILN_LOG_INFO, "queries: paths on: program kiln_queries_path accepted (slots: transform %d, stamp %d, grid %d); no native request quotas",
+         s_transform, s_stamp, s_grid);
 }
 
 void path_world_closed(uint32_t session) {
@@ -298,14 +329,8 @@ void path_world_closed(uint32_t session) {
 
 // ---- the table ---------------------------------------------------------------------------------------------------------
 
-KilnResult KILN_CALL t_path_submit(KilnOwner owner, const KilnQueryPathRequest* request, KilnQueryPathAdmission* out) {
-    if (!out || out->size < sizeof(KilnQueryPathAdmission)) return KILN_ERR_INVALID_ARGUMENT;
-    const uint32_t size = out->size;
-    std::memset(out, 0, sizeof(KilnQueryPathAdmission));
-    out->size = size;
-    out->reason = KilnStr{"", 0};
-    PathParams p;
-    if (!owner || !request || request->size < sizeof(KilnQueryPathRequest) || !path_params(*request, &p)) return KILN_ERR_INVALID_ARGUMENT;
+static KilnResult submit_params(KilnOwner owner, const KilnQueryPathRequest* request, KilnQueryPathAdmission* out, PathParams p) {
+    if (!owner || !request) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     // It reads realm 0's voxel grid box and the anchor's components below: not while the world is mid-step inside a
     // program's update, a wrap stage or a system hook callback (internal.h), where kiln.world would also answer a
@@ -341,8 +366,9 @@ KilnResult KILN_CALL t_path_submit(KilnOwner owner, const KilnQueryPathRequest* 
     uint32_t n = 0;
     if (!g_world->exists(p.anchor) || !g_world->component(p.anchor, h_transform, &n)) return refuse(KQ_OWNER_GONE, "OwnerGone");
     const void* stamp = g_world->component(p.anchor, h_stamp, &n);
-    if (!stamp || n != sizeof p.stamp) return refuse(KQ_IDENTITY_UNAVAILABLE, "OwnerIdentityUnavailable");
-    std::memcpy(&p.stamp, stamp, sizeof p.stamp);
+    if (!stamp || n != sizeof p.stamp) {
+        if (!p.identity_optional) return refuse(KQ_IDENTITY_UNAVAILABLE, "OwnerIdentityUnavailable");
+    } else { std::memcpy(&p.stamp, stamp, sizeof p.stamp); p.identity_optional = false; }
     uint64_t token = 0;
     switch (g_queue.submit(owner, p, c.session, c.step, now_ns(), &token)) {
         case KQ_PENDING: break;
@@ -353,6 +379,48 @@ KilnResult KILN_CALL t_path_submit(KilnOwner owner, const KilnQueryPathRequest* 
     out->request = token;
     out->status = KQ_PENDING;
     return KILN_OK;
+}
+
+KilnResult KILN_CALL t_path_submit(KilnOwner owner, const KilnQueryPathRequest* request, KilnQueryPathAdmission* out) {
+    if (!out || out->size < sizeof(KilnQueryPathAdmission)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof(KilnQueryPathAdmission));
+    out->size = size;
+    out->reason = KilnStr{"", 0};
+    PathParams p;
+    if (!request || request->size < sizeof *request || !path_params(*request, &p)) return KILN_ERR_INVALID_ARGUMENT;
+    return submit_params(owner, request, out, p);
+}
+KilnResult KILN_CALL t_path_submit_ex(KilnOwner owner, const KilnQueryPathRequestEx* request, KilnQueryPathAdmissionEx* output) {
+    if (!output || output->size < sizeof *output) return KILN_ERR_INVALID_ARGUMENT;
+    const auto size=output->size; *output={}; output->size=size;
+    auto* out=&output->admission; out->size=sizeof *out;
+    if (!owner || !request || request->size < sizeof *request || request->path.size < sizeof request->path ||
+        (request->flags & ~(KILN_PATH_EXCLUDE_CLOSED_DOORS | KILN_PATH_ANCHOR_EXISTENCE | KILN_PATH_CREATE_ONCE)) || request->moves > UINT16_MAX)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread() || in_program()) return KILN_ERR_WRONG_THREAD;
+    PathParams p;
+    if (!path_params(request->path, &p)) return KILN_ERR_INVALID_ARGUMENT;
+    p.extended = true; p.flags = request->flags; p.identity_optional = (p.flags & KILN_PATH_ANCHOR_EXISTENCE) != 0;
+    p.timeout_ns = static_cast<uint64_t>(request->timeout_ms) * 1000000; p.timeout_steps = 0;
+    kiln::movement::Fields f(g_api, g_world, [](const void* p, void* out, size_t n) { return seh_copy(reinterpret_cast<uintptr_t>(p), out, n); });
+    if (!path_profile(f, *request, p.profile, p.plan)) {
+        const uint32_t size = out->size; *out = {}; out->size = size;
+        // Intern refusals for process lifetime: callers may retain the borrowed KilnStr.
+        static std::mutex mu; static std::set<std::string> reasons;
+        std::lock_guard lock(mu); const auto& why=*reasons.insert(f.why.empty() ? "Path profile unavailable" : f.why).first;
+        out->status = KQ_REFUSED; out->reason = {why.data(), why.size()};
+        return KILN_ERR_UNAVAILABLE;
+    }
+    output->plan = p.plan;
+    p.hspace = static_cast<uint32_t>(p.plan.horizontal_space * 2); p.vspace = static_cast<uint32_t>(p.plan.vertical_space * 2);
+    return submit_params(owner, &request->path, out, p);
+}
+KilnResult KILN_CALL t_path_poll_ex(KilnOwner owner, KilnQueryPathUpdate* update, KilnQueryPathPlan* plan,
+                                  KilnQueryPathStep* points, uint32_t capacity, uint32_t* needed) {
+    if (!owner || !update || update->size < sizeof *update || !plan || plan->size < sizeof *plan || !needed)
+        return KILN_ERR_INVALID_ARGUMENT;
+    return g_queue.poll_ex(owner, update, plan, points, capacity, needed);
 }
 
 KilnResult KILN_CALL t_path_cancel(KilnOwner owner, uint64_t request) {

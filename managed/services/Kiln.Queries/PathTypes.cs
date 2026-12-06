@@ -26,7 +26,8 @@ public enum QueryPathStatus
     Cancelled = 9,
     /// <summary>The anchor went, or its id came to name another entity.</summary>
     OwnerGone = 10,
-    /// <summary>No answer came before both 10 seconds and 150 server steps had passed.</summary>
+    /// <summary>No answer before the native runtime's deadline; older runtimes require both 10 seconds and 150 steps.
+    /// Current legacy polling has no implicit deadline.</summary>
     TimedOut = 11,
     /// <summary>More than 4096 points: none are given.</summary>
     Truncated = 12,
@@ -36,7 +37,7 @@ public enum QueryPathStatus
     UnsupportedTraversal = 14,
     /// <summary>The game's route could not be read as one: a found route with no points, or a point or length that is not a finite number.</summary>
     MalformedResult = 15,
-    /// <summary>32 requests are open in all, or 8 of this mod's, counting results not yet delivered.</summary>
+    /// <summary>An older native runtime's queue policy refused admission. Current native queues impose no request-count quota.</summary>
     QueueFull = 16,
     /// <summary>The anchor has no SpawnTime marker: Kiln could not tell it from a later entity with the same id.</summary>
     OwnerIdentityUnavailable = 17,
