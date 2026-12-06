@@ -238,12 +238,19 @@ public:
         if (it != leases_.end() && it->second.retired) return KILN_ERR_REVOKED;
         if (it == leases_.end() || it->second.fifo.empty()) return KILN_ERR_NOT_FOUND;
         Update& u = it->second.fifo.front();
-        const uint32_t n = static_cast<uint32_t>(u.points.size());
+        // Existing managed/native consumers treat more than 4096 legacy points as a broken service protocol.
+        // Preserve their old TRUNCATED answer at this projection only; the queue and Ex poll retain the whole route.
+        const bool legacy_truncated = u.head.terminal && u.points.size() > KILN_QUERY_PATH_MAX_POINTS;
+        const uint32_t n = legacy_truncated ? 0 : static_cast<uint32_t>(u.points.size());
         *needed = n;
         if (n > capacity || (n && !points)) return KILN_ERR_BUFFER_TOO_SMALL;
         const uint32_t size = out->size;
         *out = u.head;
         out->size = size;
+        if (legacy_truncated) {
+            out->status=KQ_TRUNCATED; out->ok=0; out->point_count=0; out->reaches_target=0; out->length=0;
+            out->reason=kstr_of("LegacyPointBufferLimitUseExtendedPoll");
+        }
         for (uint32_t i = 0; i < n; ++i) points[i] = u.points[i];
         const uint64_t token = u.head.request;
         const bool terminal = u.head.terminal != 0;

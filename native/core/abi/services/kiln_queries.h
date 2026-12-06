@@ -106,6 +106,8 @@ typedef struct KilnQueryEntityResult {
  * path_poll    any thread, one consumer per owner. Copies the oldest update and, for a terminal one, its points, and
  *              takes it out of the queue. KILN_ERR_NOT_FOUND: the queue is empty (*needed = 0).
  *              KILN_ERR_BUFFER_TOO_SMALL: *needed = the head's point count; nothing is taken. Works with no world.
+ *              Legacy consumers retain their 4096-point contract: longer routes end TRUNCATED without points.
+ *              path_poll_ex has no such fixed limit and can read the full result of either submission slot.
  * path_retire  any thread, no game call. The owner's queue is dropped and its requests end without a result; the
  *              game's queries are still destroyed by the service. Every later call for the owner is KILN_ERR_REVOKED.
  *
@@ -126,7 +128,7 @@ typedef enum KilnQueryPathStage {
     KQS_CREATED = 0, KQS_QUEUED = 1, KQS_SEARCHING = 2, KQS_COMPLETED = 3, KQS_CANCELLED = 4, KQS_TIMED_OUT = 5
 } KilnQueryPathStage;
 
-#define KILN_QUERY_PATH_MAX_POINTS 4096u /* legacy constant; no longer enforced */
+#define KILN_QUERY_PATH_MAX_POINTS 4096u /* legacy poll contract only; Ex has no fixed point limit */
 #define KILN_QUERY_PATH_MAX_DISTANCE 200.0 /* legacy constant; no longer enforced */
 #define KILN_QUERY_PATH_NO_GAME_RESULT 0xffffffffu
 

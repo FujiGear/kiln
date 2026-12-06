@@ -168,7 +168,8 @@ both defaults and one warning in `kiln.log`; the chosen limits are logged at sta
 `Queries.RequestPath`, `FindPath` and `CanReach` ask the game's own path search (the one its creatures use) for a
 **walking** route between two points at most 200 m apart. Nothing is moved: the answer is a copy of the route's points
 as they were at the step the game answered. It arrives some server steps later (four to six observed for a short walk).
-A pending request times out once both 10 seconds and 150 server steps have passed.
+The native queue no longer imposes an implicit deadline (upcoming 0.2.47); cancel managed requests when their
+answer is no longer needed. Older native runtimes time out after both 10 seconds and 150 server steps.
 
 Since 0.2.0-dev.32.16, `QueryPathPoint.Move` translates `RawMove` by the running game's `keen::ecs::PathMoveType` name, cached once. Kiln's public `QueryPathMove` numbers stay stable (`Walk` names the game's `Move`, `JumpAcross` its `JumpHorizontal`, and `WalkUnderWater` its `MoveOnWaterGround`). A missing or ambiguous name gives null for that point's `Move`, without holding other moves or path queries. `RawMove` is unchanged.
 
@@ -212,8 +213,10 @@ while the request waits, the request ends `OwnerGone`.
 `CanReach` is `Ok` with `Reachable = true` for `Found`, `Ok` with `Reachable = false` for `Partial` and `NoPath`, and
 not `Ok` for everything else: "not known" is not "no".
 
-**Limits.** 8 requests open per mod and 32 in all, counting results that were not delivered yet; the game is asked for
-at most 8 new searches a step. The space a route needs is `HorizontalSpace` and `VerticalSpace`, in metres as the game's
+**Limits.** The native 8-per-owner/32-global and 8-creates-per-step policies are removed (upcoming 0.2.47).
+The unchanged managed wrapper still normalizes requests to 200 m, 16 m clearance and 65535 iterations. Its legacy
+polling contract retains a 4096-point TRUNCATED answer, rather than treating a long result as a broken service;
+extended native consumers can read the whole route. The space a route needs is `HorizontalSpace` and `VerticalSpace`, in metres as the game's
 query takes them (0.5 and 2 by default). `PathQueryChangedEvent` follows each request (`Created -> Queued`,
 `Queued -> Searching`, its end); the event of the end is posted before the task completes. World close completes tasks
 immediately and defers its event to a later tick; retiring code receives no further events.
@@ -410,7 +413,9 @@ Guard needs an enemy template; absent/mismatched reflection refuses with a reaso
 ordinary walker. Profiles use runtime-reflected PathWalker, PathFinder and behavior fields, not public game layouts.
 
 The native queue no longer imposes the former 200 m distance, 16 m clearance, 4096-point, 32-global/8-owner,
-8-creates-per-step or implicit-deadline policies, including on the old slots. Engine coordinate/record formats,
+8-creates-per-step or implicit-deadline policies. The old poll slot alone retains its existing 4096-point
+TRUNCATED projection for legacy consumers; `path_poll_ex` reads the unrestricted stored route, including a route
+submitted through the old slot. Engine coordinate/record formats,
 available memory, loaded grid and the caller's iteration bound still apply. The old constants remain for source
 compatibility. The existing managed `Queries` wrapper is unchanged; its own normalization still applies.
 `ANCHOR_EXISTENCE` explicitly opts into entity-ID existence when SpawnTime is absent (ID reuse cannot then be

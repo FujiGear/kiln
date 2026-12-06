@@ -813,6 +813,29 @@ static KilnResult take(PathQueue& q, KilnOwner owner, KilnQueryPathUpdate* u, st
     return rc;
 }
 
+static void test_legacy_poll_point_contract() {
+    for (bool extended_consumer : {false,true}) {
+        PathQueue q;uint64_t token=0;auto p=params();
+        CHECK(q.submit(7,p,1,0,0,&token)==KQ_PENDING);
+        uint32_t creates=0;q.next(token,1,&creates);q.created(token,99);
+        PathOutcome answer;answer.status=KQ_FOUND;answer.ok=true;answer.reaches=true;answer.points.resize(5000);
+        q.answered(token,1,answer);
+        KilnQueryPathUpdate update{};update.size=sizeof update;uint32_t needed=0;
+        KilnQueryPathPlan plan{};plan.size=sizeof plan;
+        // Same admitted request: legacy clients keep their 4096-point contract; Ex can receive the whole route.
+        if (!extended_consumer) {
+            while(q.poll(7,&update,nullptr,0,&needed)==KILN_OK && !update.terminal) {}
+            CHECK(update.terminal && update.status==KQ_TRUNCATED && !update.ok && !needed && !update.point_count && update.reason.len);
+        } else {
+            while(q.poll_ex(7,&update,&plan,nullptr,0,&needed)==KILN_OK && !update.terminal) {}
+            CHECK(needed==5000);
+            std::vector<KilnQueryPathStep> steps(needed);
+            CHECK(q.poll_ex(7,&update,&plan,steps.data(),steps.size(),&needed)==KILN_OK);
+            CHECK(update.terminal && update.ok && update.point_count==5000 && needed==5000);
+        }
+    }
+}
+
 static void test_path_queue() {
     const double target[3] = {3, 0, 0};
     PathQueue q;
@@ -1421,6 +1444,7 @@ int main() {
     test_path_params();
     test_path_layout_refusal();
     test_path_queue();
+    test_legacy_poll_point_contract();
     test_water();
     test_water_writes();
     std::printf("queries-test: PASS (%d checks)\n", g_checks);
