@@ -28,7 +28,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../inc
 "$out/v26_model_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
-    "$here/glue_test.cpp" "$here/../src/api_windows.cpp" "$here/../src/api_wheel.cpp" "$here/../src/api_attributes.cpp" "$here/../src/api_level.cpp" "$here/../src/api_components.cpp" "$here/../src/api_events.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_paths.cpp" "$here/../src/api_terrain.cpp" "$here/../src/v26_model.cpp" \
+    "$here/glue_test.cpp" "$here/../src/api_windows.cpp" "$here/../src/api_wheel.cpp" "$here/../src/api_attributes.cpp" "$here/../src/api_level.cpp" "$here/../src/api_components.cpp" "$here/../src/api_events.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_paths.cpp" "$here/../src/api_villagers.cpp" "$here/../src/villager_model.cpp" "$here/../src/api_terrain.cpp" "$here/../src/v26_model.cpp" \
     -o "$out/glue_test"
 "$out/glue_test" "$out"
 "$out/glue_test" "$out" no-render
@@ -120,3 +120,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/mod_cost_test.cpp" -o "$out/mod_cost_test"
 "$out/mod_cost_test"
+
+# v46 typed villager movement and HOLD rules, production adapter/model.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/villagers_test.cpp" "$here/../src/api_villagers.cpp" "$here/../src/villager_model.cpp" -o "$out/villagers_test"
+"$out/villagers_test"

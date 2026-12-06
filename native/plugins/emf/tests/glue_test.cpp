@@ -906,6 +906,7 @@ static void test_v40(KilnApi &api) {
     EmfApi t{};
     fill_v40(&t);
     fill_paths(&t);
+    fill_villagers(&t);
     {
         // world_to_screen is an any-thread function: first calls that race see one lookup and all get the answer
         std::atomic<int> good{0};
@@ -1009,13 +1010,15 @@ static int v46_callbacks = 0;
 static void test_v46() {
     EmfApi t{};
     fill_v40(&t);
+    fill_villagers(&t);
+    ContextScope scope(&mod, reinterpret_cast<EmfWorld*>(worlds[0]), true);
     CHECK(t.player_permissions && t.break_blocks && t.block_at && t.find_wall && t.villager_move && t.villager_move_cancel &&
           t.villager_moving);
     auto *w = reinterpret_cast<EmfWorld *>(worlds[0]);
     const int before = unsupported_calls, refused_before = refusals;
     auto break_cb = [](EmfWorld *, uint32_t, const EmfBreakResult *, void *) { ++v46_callbacks; };
     auto move_cb = [](EmfWorld *, uint32_t, uint32_t, void *) { ++v46_callbacks; };
-    const std::string not_yet = "not available on Kiln yet";
+    const std::string not_yet = "villager moves are off (typed motion service unavailable)";
 
     // v43 is carried since 0.2.0-dev.32.17 (tests/permissions_test.cpp); without kiln.players (none here) it answers
     // false and *perms = 0 and reports itself, as below
@@ -1068,13 +1071,12 @@ static void test_v46() {
     CHECK(t.villager_move(w, &mo, nullptr, nullptr) == 0 && mo.why == not_yet);
     CHECK(!t.villager_move_cancel(1) && t.villager_moving(w, 9) == 0);
     // enemy_move with EMF_MOVE_HOLD ("EMF_MOVE_HOLD is for villager_move"): tests/orders_test.cpp
-    CHECK(v46_callbacks == 0 && refusals == refused_before);
-    // each of the seven reported itself (one kiln.log line per mod and function, state/emf.json "unsupported")
-    for (const char *fn : {"player_permissions", "break_blocks", "block_at", "find_wall", "villager_move",
-                           "villager_move_cancel", "villager_moving"})
+    CHECK(v46_callbacks == 0 && refusals == refused_before + 4);
+    // each unavailable service family reports itself (cancel/moving simply have no pending IDs)
+    for (const char *fn : {"player_permissions", "break_blocks", "block_at", "find_wall", "villager_move"})
         CHECK(unsupported_fns.count(fn) == 1);
     const int counted = unsupported_calls - before;
-    CHECK(counted >= 7);
+    CHECK(counted >= 5);
 
     // a request whose size is below EMF's minimum is refused untouched (no `why`), as EMF refuses it
     bb = {};
@@ -1086,7 +1088,7 @@ static void test_v46() {
     mo.flags = EMF_MOVE_HOLD;
     CHECK(t.villager_move(w, &mo, move_cb, nullptr) == 0 && mo.why[0] == 0);
     CHECK(t.villager_move(w, nullptr, move_cb, nullptr) == 0);
-    CHECK(refusals == refused_before + 4 && unsupported_calls - before == counted && v46_callbacks == 0);
+    CHECK(refusals == refused_before + 8 && unsupported_calls - before == counted && v46_callbacks == 0);
 }
 
 // A missing kiln.build keeps its documented unavailable answers (marker bars: tests/markers_test.cpp).

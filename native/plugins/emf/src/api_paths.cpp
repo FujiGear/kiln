@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// EMF v37 walking paths on kiln.queries. The native queue owns engine calls, identity and its existing limits.
-// Creature profiles and non-walking moves cannot be expressed by that table: refuse, never downgrade them.
+// EMF v37-v49 paths on kiln.queries: profiles, traversal/door results and used plans use the appended Ex slots.
+// The native queue owns engine calls and identity; old tables explicitly refuse extended options.
 #include <intrin.h>
 
 #include <algorithm>
@@ -27,6 +27,7 @@ struct Request {
     Mod* mod = nullptr;
     KilnOwner owner = 0;
     uint64_t token = 0;
+    KilnQueryPathPlan plan{};
     EmfPathCallback cb = nullptr;
     void* user = nullptr;
     bool cancelled = false;
@@ -35,6 +36,7 @@ struct Done {
     Request request;
     EmfPathResult result{};
     std::vector<EmfPathPoint> points;
+    std::vector<uint32_t> doors;
 };
 std::mutex mutex;
 std::map<uint32_t, Request> pending;
@@ -58,8 +60,7 @@ std::string check(const EmfPathQuery& q) {
     if (q.max_nodes > 20000) return "max_nodes over 20000";
     if (q.as_state != EMF_PATH_AS_CALM && q.as_state != EMF_PATH_AS_GUARD) return "unknown as_state (EMF_PATH_AS_*)";
     if (q.as_state && !q.as_entity) return "as_state needs as_entity (the creature whose state it plans in)";
-    if (q.as_entity) return "as_entity/as_state planning is not available: kiln.queries has no creature path profile";
-    if (q.moves & ~EMF_PATH_WALK) return "kiln.queries supports walking paths only (no jump, door or swim planning)";
+
     return {};
 }
 uint32_t default_anchor() {
@@ -92,18 +93,30 @@ std::string submit(Request& r, const KilnQueriesApi* q) {
     in.closest_fallback = r.query.closest != 0;
     KilnQueryPathAdmission out{};
     out.size = sizeof out;
-    const auto rc = q->path_submit(r.owner, &in, &out);
+    KilnResult rc;
+    if (q->header.size >= offsetof(KilnQueriesApi,path_poll_ex)+sizeof(void*) && q->path_submit_ex && q->path_poll_ex) {
+        KilnQueryPathRequestEx ex{}; ex.size=sizeof ex; ex.path=in;
+        ex.flags=KILN_PATH_EXCLUDE_CLOSED_DOORS | KILN_PATH_ANCHOR_EXISTENCE | KILN_PATH_CREATE_ONCE;
+        ex.as_entity=r.query.as_entity; ex.as_state=r.query.as_state; ex.moves=r.query.moves;
+        ex.jump_up=r.query.max_jump_up; ex.jump_down=r.query.max_jump_down; ex.timeout_ms=10000;
+        KilnQueryPathAdmissionEx admitted{}; admitted.size=sizeof admitted;
+        rc=q->path_submit_ex(r.owner,&ex,&admitted); out=admitted.admission; r.plan=admitted.plan;
+    } else {
+        if (r.query.as_entity || r.query.as_state || (r.query.moves & ~EMF_PATH_WALK))
+            return "extended path planning is not available in this kiln.queries";
+        rc=q->path_submit(r.owner,&in,&out);
+    }
     if (rc != KILN_OK || !out.ok || !out.request) {
         std::string why = text(out.reason);
         if (why.empty()) {
             if (rc == KILN_ERR_INVALID_ARGUMENT)
-                why = "native path parameters refused (existing 200 m distance / 16 m clearance limits)";
+                why = "native path parameters refused (numbers do not fit this runtime's query)";
             else if (rc == KILN_ERR_UNAVAILABLE) why = "path service is off on this game build or the world is not ready";
             else if (rc == KILN_ERR_WRONG_THREAD) why = "not between server steps (InsideProgram)";
             else if (rc == KILN_ERR_REVOKED) why = "query owner retired";
             else why = "native admission refused (status " + std::to_string(out.status) + ", result " + std::to_string(rc) + ")";
         }
-        if (out.status == KQ_QUEUE_FULL) why += " (native queue: 32 total / 8 per owner, including unpolled results)";
+        if (out.status == KQ_QUEUE_FULL) why += " (this native runtime refused admission)";
         if (out.status == KQ_IDENTITY_UNAVAILABLE) why += " (the anchor needs CurrentTransform and SpawnTime)";
         return "kiln.queries: " + why;
     }
@@ -123,6 +136,10 @@ Done result(const Request& r, uint32_t status, const std::vector<KilnQueryPathPo
     out.jump_down = r.query.max_jump_down;
     out.width = std::ceil(r.query.width * 2.0f) * 0.5f;
     out.height = std::ceil(r.query.height * 2.0f) * 0.5f;
+    if (r.plan.size) {
+        out.moves=static_cast<uint16_t>(r.plan.moves); out.jump_up=r.plan.jump_up; out.jump_down=r.plan.jump_down;
+        out.width=static_cast<float>(r.plan.horizontal_space); out.height=static_cast<float>(r.plan.vertical_space);
+    }
     if (status != EMF_PATH_FOUND || points.empty()) return d;
     const auto& last = points.back().position;  // EMF checks the unabridged route, even when it keeps only 512 points
     const double dx = last.x - r.query.to[0], dz = last.z - r.query.to[2];
@@ -130,11 +147,11 @@ Done result(const Request& r, uint32_t status, const std::vector<KilnQueryPathPo
     float at[3] = {r.query.from[0], r.query.from[1], r.query.from[2]};
     for (size_t i = 0; i < std::min(points.size(), size_t{512}); ++i) {  // EMF's result format, not a new queue cap
         const auto& p = points[i].position;
-        EmfPathPoint v{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z), 0};
+        EmfPathPoint v{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z), points[i].raw_move};
         const float x = v.x - at[0], y = v.y - at[1], z = v.z - at[2];
         out.length += std::sqrt(x * x + y * y + z * z);
         at[0] = v.x; at[1] = v.y; at[2] = v.z;
-        d.points.push_back(v);
+        d.points.push_back(v); d.doors.push_back(points[i].reserved);
     }
     out.count = static_cast<uint32_t>(d.points.size());
     return d;
@@ -163,6 +180,7 @@ void deliver(std::vector<Done>& done, EmfWorld* world) {
         guarded(r.mod, "a path_find callback", [](void* raw) {
             auto& c = *static_cast<Call*>(raw);
             auto& d = *c.d;
+            d.result.doors = std::any_of(d.doors.begin(),d.doors.end(),[](auto id) { return id != 0; }) ? d.doors.data() : nullptr;
             d.request.cb(c.world, d.request.id, &d.result, d.points.empty() ? nullptr : d.points.data(), d.request.user);
         }, &c);
     }
@@ -181,8 +199,10 @@ uint32_t api_path_find(EmfWorld* w, const EmfPathQuery* input, EmfPathCallback c
     // EMF zero-initializes the current struct, then copies exactly the supplied prefix (including partial tails).
     std::memcpy(&r.query, input, std::min(static_cast<size_t>(input->size), sizeof r.query));
     if (const auto why = check(r.query); !why.empty()) return no(why);
+    if (r.query.as_entity && (!t_ctx.world_cb || t_ctx.world != w || !g_api->on_tick_thread()))
+        return no("as_entity: call it from a world callback (on_tick, run_on_world, on_event) on the server world passed to it");
     // Both snapshot services are any-thread. Keep the owner chosen now, even if native submission waits for Post.
-    if (!r.query.owner) r.query.owner = default_anchor();
+    if (!r.query.owner) r.query.owner = r.query.as_entity ? r.query.as_entity : default_anchor();
     if (!r.query.owner) return no("no owner entity (the game ties a query to one; pass owner, or have a player in the world)");
     r.mod = m;
     r.owner = m && m->owner ? m->owner : g_owner;
@@ -235,10 +255,21 @@ void paths_after_step(EmfWorld* w, uint8_t kind) {
                 u.size = sizeof u;
                 uint32_t needed = 0;
                 std::vector<KilnQueryPathPoint> points;
-                auto rc = q->path_poll(owner, &u, nullptr, 0, &needed);
-                if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
-                    points.resize(needed);  // the service's exact result size; never a new adapter limit
-                    rc = q->path_poll(owner, &u, points.data(), needed, &needed);
+                KilnResult rc;
+                if (q->header.size >= offsetof(KilnQueriesApi,path_poll_ex)+sizeof(void*) && q->path_poll_ex) {
+                    KilnQueryPathPlan plan{}; plan.size=sizeof plan;
+                    rc=q->path_poll_ex(owner,&u,&plan,nullptr,0,&needed);
+                    if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
+                        std::vector<KilnQueryPathStep> steps(needed);
+                        rc=q->path_poll_ex(owner,&u,&plan,steps.data(),needed,&needed);
+                        if (rc == KILN_OK) for (const auto& step : steps) points.push_back({step.position,step.move,step.door});
+                    }
+                } else {
+                    rc = q->path_poll(owner, &u, nullptr, 0, &needed);
+                    if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
+                        points.resize(needed);
+                        rc = q->path_poll(owner, &u, points.data(), needed, &needed);
+                    }
                 }
                 if (rc != KILN_OK) break;
                 if (!u.terminal) continue;

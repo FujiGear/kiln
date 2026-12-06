@@ -750,6 +750,8 @@ static void test_server() {
             i != offsetof(EmfApi, game_language) / sizeof(void*) &&
             // fill_paths (tests/path_walk_test.cpp) fills these; the path adapter is not linked into this buff fixture.
             i != offsetof(EmfApi, path_find) / sizeof(void*) && i != offsetof(EmfApi, path_cancel) / sizeof(void*) &&
+            i != offsetof(EmfApi,villager_move) / sizeof(void*) && i != offsetof(EmfApi,villager_move_cancel) / sizeof(void*) &&
+            i != offsetof(EmfApi,villager_moving) / sizeof(void*) &&
             // fill_markers (tests/markers_test.cpp) and fill_orders (tests/orders_test.cpp) fill these, not linked here
             !(i >= offsetof(EmfApi, marker_set) / sizeof(void*) && i <= offsetof(EmfApi, marker_types) / sizeof(void*)) &&
             i != offsetof(EmfApi, marker_send) / sizeof(void*) && i != offsetof(EmfApi, marker_unsend) / sizeof(void*) &&

@@ -60,8 +60,8 @@ is at 1000, `enemy_move` at 1064 and the last slot, `spawn_facing`, at 1152. No 
 
 | Type/member | Exact type, x64 size/alignment and offsets | Contract and adapter behavior |
 |---|---|---|
-| `EmfPathQuery` | alignment 4; v37/v47 size 52, v48 size 56, v49 size 60; `moves` is `uint16_t` at 32; `max_nodes` is `uint32_t` at 48; `as_entity` is `uint32_t` at 52; appended `as_state` is `uint32_t` at 56 | `EMF_PATH_AS_CALM = 0`, `EMF_PATH_AS_GUARD = 1`. Guard needs an enemy `as_entity`, its extended move bits and roaming costs, in a server-world callback. Unknown states are refused upstream. Kiln now copies old/new query prefixes within `size` and carries ordinary walking searches; nonzero `as_entity` is refused because the native request has no profile/state inputs. Unknown states and Guard without an entity are refused without a fallback. |
-| `EmfPathResult` | unchanged from v48: size 48, alignment 8; `const uint32_t* doors` at 24, `uint16_t moves` at 32, `uint8_t jump_up/jump_down` at 34/35, `float width/height` at 36/40; field end 44, padded size 48 | The adapter delivers 48-byte walking results with used fields; doors NULL. The result is callback-owned, so older mods read only their known prefix. |
+| `EmfPathQuery` | alignment 4; v37/v47 size 52, v48 size 56, v49 size 60; `moves` is `uint16_t` at 32; `max_nodes` is `uint32_t` at 48; `as_entity` is `uint32_t` at 52; appended `as_state` is `uint32_t` at 56 | `EMF_PATH_AS_CALM = 0`, `EMF_PATH_AS_GUARD = 1`. Guard needs an enemy `as_entity`, its extended move bits and roaming costs, in a server-world callback. Unknown states are refused upstream. Kiln copies old/new prefixes within `size` and carries creature calm/Guard profiles, moves/jumps and doors through native Ex requests. Unknown states and Guard without an entity are refused without a fallback. |
+| `EmfPathResult` | unchanged from v48: size 48, alignment 8; `const uint32_t* doors` at 24, `uint16_t moves` at 32, `uint8_t jump_up/jump_down` at 34/35, `float width/height` at 36/40; field end 44, padded size 48 | The adapter delivers 48-byte results with the native used plan and callback-owned per-point door IDs. The result is callback-owned, so older mods read only their known prefix. |
 | `EmfMoveOrder` | unchanged size 136, alignment 8; `uint32_t flags` at 8; `const EmfPathPoint* points` at 16; `char why[96]` at 32; `float stuck_seconds` at 128 and `float hold_seconds` at 132; v40 minimum prefix 128 | New `EMF_MOVE_CLEAR = 0x10`, enemy moves only: an arrival point requires a building-block-clear line 1 m above both feet positions; not terrain line-of-sight. Upstream refuses unknown flags and CLEAR if wall checks are unavailable. Since 0.2.0-dev.31.13 Kiln carries `enemy_move` (api_orders.cpp) and now carries CLEAR through `kiln.build.find_wall` (building-only, feet + 1 m; unreadable is not clear); a missing wall-query service is refused before points; unknown flags do not become a supported move. Undersized requests are refused untouched. |
 | `EmfOffer` | unchanged size 24, alignment 8; `uint32_t sequence` at 16; `uint8_t range_m` at 20 | New named constant `EMF_SEQUENCE_CHEST = 0x3E49C160` uses the entity's own `InventorySetup`; an offer does not create inventory. Existing offer translation preserves the hash in `InteractionOfferRuntime` bytes at 8. Host tests prove byte forwarding, not a storage-screen or inventory gameplay check. |
 
@@ -76,7 +76,7 @@ is at 1000, `enemy_move` at 1064 and the last slot, `spawn_facing`, at 1152. No 
 - Lua 1.42 (`src/lua_host/bindings.cpp`) accepts only named offer sequences `touch`, `button`, `chest`; arbitrary
   sequence options remain errors in the Lua host. The C API already forwards sequence hashes and is not narrowed.
 - Lua 1.43 `path_bindings.cpp` accepts only `state = "calm"` or `"guard"`, requires `as`, and errors below version
-  49 if `state` is explicitly supplied. A creature-profile query on Kiln still returns `nil` without a callback; ordinary walking queries can answer. Its
+  49 if `state` is explicitly supplied. Creature-profile calm/Guard queries now reach the C Ex adapter; a missing profile is refused, never downgraded to walking. Its
   `move_bindings.cpp` accepts boolean `clear` and ORs CLEAR into the existing flags; a valid move on Kiln now
   uses the carried building-only wall-clear arrival check. These Lua outcomes are traced from source, not executed here.
 - `keys` and key-setting `"shared": true` are upstream console/app conflict diagnostics (`src/core/key_list.*`,
@@ -461,3 +461,16 @@ The step rate is within the host's noise; other labs ran at the same time. The P
   - `for_each_entity`, programs and `on_event` on client worlds.
 - **Client side** (HUD via `kiln.ui`, notes, client and prediction ticks) is built but not yet run in game.
 - `NOTIFY_READY`, the HUD layout (positions are estimates of EMF's corners) and `notify` styling are approximations.
+
+
+### Native movement services, part 2 (0.2.0-dev.32.23 target)
+
+`api_paths.cpp` now forwards extended movement/profile requests to kiln.queries, preserving used values and copied
+per-point doors. Native creation is deferred to its command program (an explicit remaining timing difference).
+`api_villagers.cpp` supplies the ported MIT EMF 0.6.22 villager rules with canonical typed views from kiln.creatures;
+no game component layout is compiled into that adapter. Native replace/drop commands withdraw pending destinations
+on cancel/replacement/world stop/shutdown. HOLD keeps one arrival callback and then ends quietly; paused sleep,
+water, social/talk and distance clocks are upstream rules. `api_orders.cpp` supplies synchronous native calm for
+peaceful player/all-target moves under active broker control. It does not implement enemy_order damage: integration
+uses emf-world's before-hit service. Evidence is the production host fixtures (`path_walk_test`, `villagers_test`,
+`orders_test`) plus native profile/motion/lifecycle suites, not a Windows game or upstream Lua DLL run.

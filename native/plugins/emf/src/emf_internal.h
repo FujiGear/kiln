@@ -302,6 +302,10 @@ void fill_v40(EmfApi* t);  // api_v40.cpp (v28-v48, without the two chat functio
 void fill_orders(EmfApi* t);
 // v37 walking paths through kiln.queries; no creature profile or non-walking request is downgraded.
 void fill_paths(EmfApi* t);
+void fill_villagers(EmfApi* t);
+void villagers_after_step(EmfWorld*, uint8_t);
+void villagers_world_stopping();
+void villagers_shutdown();
 void paths_after_step(EmfWorld* w, uint8_t kind);
 void paths_world_stopping();
 void paths_world_started();

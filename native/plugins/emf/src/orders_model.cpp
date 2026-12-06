@@ -186,9 +186,7 @@ std::string Orders::check_flags(uint32_t flags) {
     if (flags & EMF_MOVE_HOLD) return "EMF_MOVE_HOLD is for villager_move";
     if (flags & ~static_cast<uint32_t>(EMF_MOVE_ALLIES | EMF_MOVE_PEACEFUL | EMF_MOVE_PEACEFUL_ALL | EMF_MOVE_CLEAR))
         return "unknown flags (a newer mod?)";
-    if (flags & EMF_MOVE_PEACEFUL) return "EMF_MOVE_PEACEFUL is not available on Kiln yet (no fight is cleared on the way)";
-    if (flags & EMF_MOVE_PEACEFUL_ALL)
-        return "EMF_MOVE_PEACEFUL_ALL is not available on Kiln yet (no fight is cleared on the way)";
+
     return {};
 }
 
@@ -350,6 +348,10 @@ int Orders::tick_move(Move& m, uint64_t now) {
         }
     }
     if (m.until && now >= m.until) return EMF_MOVE_TIMEOUT;
+    if (m.flags & (EMF_MOVE_PEACEFUL | EMF_MOVE_PEACEFUL_ALL)) {
+        if (!d_.calm || !d_.calm(m.enemy,(m.flags & EMF_MOVE_PEACEFUL_ALL) != 0,m.tag)) return EMF_MOVE_STUCK;
+        if (!d_.creature(m.enemy,&c)) return EMF_MOVE_GONE;
+    }
     const double dist = distance(m.enemy, m.points[m.next]);
     // its waypoint went (destroyed, or its id is another entity's now): a new one, at most kReplaceMax times
     if (!waypoint_alive(m)) {

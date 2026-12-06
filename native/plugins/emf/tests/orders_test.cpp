@@ -311,6 +311,13 @@ static uintptr_t server_ptr = 0x1000, client_ptr = 0x2000;
 static uintptr_t KILN_CALL api_world(uint32_t k) { return k == KILN_WORLD_SERVER ? server_ptr : k == KILN_WORLD_CLIENT ? client_ptr : 0; }
 static bool KILN_CALL api_tick() { return tick_thread; }
 static KilnCreaturesApi creatures_api{};
+static int calm_calls=0;static KilnOwner calm_owner=0;static uint32_t calm_scope=0;static KilnResult calm_rc=KILN_OK,calm_ready_rc=KILN_OK;
+static KilnResult KILN_CALL cr_calm_ready(KilnStr* why){*why={"fixture refusal",15};return calm_ready_rc;}
+static KilnResult KILN_CALL cr_calm(KilnOwner owner,KilnEntity e,uint32_t scope,KilnCreatureCalmResult* out){
+    CHECK(out->size==sizeof *out);calm_owner=owner;++calm_calls;calm_scope=scope;
+    if(calm_rc!=KILN_OK)return calm_rc;
+    ents[e].target=0;ents[e].state=ST_IDLE;return KILN_OK;
+}
 static KilnCreatureControlApi control_api{};
 static bool control_published = true;
 static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
@@ -1007,6 +1014,24 @@ int main(int argc, char** argv) {
         S.build = nullptr;
     }
 
+    // Peaceful flags use synchronous typed calm only while this move owns active control.
+    creatures_api.calm=&cr_calm;creatures_api.calm_ready=&cr_calm_ready;
+    calling->owner=501;
+    for(uint32_t flag:{uint32_t(EMF_MOVE_PEACEFUL),uint32_t(EMF_MOVE_PEACEFUL_ALL)}) {
+        const uint32_t mover=creature(100,100);ents[mover].target=dummy;ents[mover].state=ST_COMBAT;
+        pts[0]={125,10,100,0};auto req=move_req(mover,1,0,0,flag);done.clear();const auto before=calm_calls;
+        const uint32_t id=t.enemy_move(W(),&req,&move_cb,nullptr);CHECK(id && calm_calls==before);
+        step();CHECK(calm_owner==501);
+        CHECK(calm_calls>before && !ents[mover].target && ents[mover].state==ST_IDLE && done.empty());
+        CHECK(calm_scope==(flag==EMF_MOVE_PEACEFUL_ALL?KILN_CREATURE_CALM_ALL:KILN_CREATURE_CALM_PLAYERS));
+        CHECK(t.enemy_move_cancel(id));
+    }
+    {
+        const uint32_t mover=creature(100,100);pts[0]={125,10,100,0};auto req=move_req(mover,1,0,0,EMF_MOVE_PEACEFUL);
+        calm_ready_rc=KILN_ERR_UNAVAILABLE;CHECK(!t.enemy_move(W(),&req,&move_cb,nullptr) && std::string(req.why).find("fixture refusal")!=std::string::npos);
+        calm_ready_rc=KILN_OK;const uint32_t id=t.enemy_move(W(),&req,&move_cb,nullptr);CHECK(id);
+        calm_rc=KILN_ERR_UNAVAILABLE;done.clear();step();CHECK(done.size()==1 && done[0].id==id && done[0].status==EMF_MOVE_STUCK);calm_rc=KILN_OK;
+    }
     // ------------------------------------------------------------------------------- the world closes -------------
     done.clear();
     o = order_req(boar3, dummy);

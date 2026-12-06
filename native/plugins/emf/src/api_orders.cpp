@@ -274,6 +274,12 @@ orders::Orders& model() {
             svc().creatures->set(0, e, KILN_CF_HOME, 0, &v);  // no layer: it lives there, as on EMF
         };
         d.guard_target_distance = &guard_target_distance;
+        d.calm = [](uint32_t e,bool all,const void* tag) {
+            const auto* mod=static_cast<const Mod*>(tag);
+            const KilnOwner owner=mod && mod->owner ? mod->owner : g_owner;
+            KilnCreatureCalmResult r{}; r.size=sizeof r;
+            return svc().creatures->calm(owner,e,all ? KILN_CREATURE_CALM_ALL : KILN_CREATURE_CALM_PLAYERS,&r) == KILN_OK;
+        };
         d.clear_line = [](const orders::Vec& from, const orders::Vec& to) {
             if (!S.build || S.build->header.size < offsetof(KilnBuildApi, find_wall) + sizeof(void*) || !S.build->find_wall)
                 return false;
@@ -402,6 +408,14 @@ uint32_t api_enemy_move(EmfWorld* w, EmfMoveOrder* req, EmfMoveCallback cb, void
     r.tag = m;
     // the flags first (as EMF checks them), then the points: copied under a guard, never read in place
     if (std::string bad = orders::Orders::check_flags(r.flags); !bad.empty()) return no(bad);
+    if (r.flags & (EMF_MOVE_PEACEFUL | EMF_MOVE_PEACEFUL_ALL)) {
+        const auto* c=svc().creatures;
+        if (c->header.size < offsetof(KilnCreaturesApi,calm_ready)+sizeof(void*) || !c->calm || !c->calm_ready)
+            return no(r.flags & EMF_MOVE_PEACEFUL ? "EMF_MOVE_PEACEFUL is not available on Kiln yet (no fight is cleared on the way)" :
+                                                    "EMF_MOVE_PEACEFUL_ALL is not available on Kiln yet (no fight is cleared on the way)");
+        KilnStr why{};
+        if (c->calm_ready(&why) != KILN_OK) return no("peaceful move unavailable: " + std::string(why.ptr ? why.ptr : "",why.ptr ? why.len : 0));
+    }
     if ((r.flags & EMF_MOVE_CLEAR) &&
         (!S.build || S.build->header.size < offsetof(KilnBuildApi, find_wall) + sizeof(void*) || !S.build->find_wall))
         return no("EMF_MOVE_CLEAR: EMF cannot look for walls on this game build");

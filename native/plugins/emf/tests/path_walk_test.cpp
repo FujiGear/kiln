@@ -102,13 +102,32 @@ static KilnResult KILN_CALL poll(KilnOwner owner, KilnQueryPathUpdate* out, Kiln
     q.pop_front();
     return KILN_OK;
 }
+static KilnQueryPathRequestEx last_ex{};
+static std::map<uint64_t,KilnQueryPathPlan> plans;
+static KilnResult KILN_CALL submit_ex(KilnOwner owner,const KilnQueryPathRequestEx* in,KilnQueryPathAdmissionEx* out) {
+    CHECK(in->size==sizeof *in && out->size==sizeof *out);
+    last_ex=*in;out->admission.size=sizeof out->admission;
+    auto rc=submit(owner,&in->path,&out->admission);
+    out->plan.size=sizeof out->plan;out->plan.entity=in->as_entity;out->plan.state=in->as_state;
+    out->plan.moves=in->moves|KILN_PATH_WALK|(in->as_entity?KILN_PATH_DOOR:0);
+    out->plan.jump_up=in->jump_up;out->plan.jump_down=in->jump_down;
+    out->plan.horizontal_space=in->as_entity?1.5:in->path.horizontal_space;out->plan.vertical_space=in->as_entity?3:in->path.vertical_space;
+    plans[out->admission.request]=out->plan;return rc;
+}
+static KilnResult KILN_CALL poll_ex(KilnOwner owner,KilnQueryPathUpdate* out,KilnQueryPathPlan* plan,KilnQueryPathStep* steps,uint32_t cap,uint32_t* needed) {
+    std::vector<KilnQueryPathPoint> points(cap);
+    const auto rc=poll(owner,out,points.data(),cap,needed);if(rc!=KILN_OK)return rc;
+    *plan=plans[out->request];for(uint32_t i=0;i<*needed;++i){steps[i]={};steps[i].position=points[i].position;steps[i].move=points[i].raw_move;steps[i].door=points[i].raw_move==5?888:0;}
+    return rc;
+}
 static KilnResult KILN_CALL retire(KilnOwner) { ++retired; return KILN_OK; }
-struct Result { EmfWorld* world; uint32_t id; EmfPathResult result; std::vector<EmfPathPoint> points; };
+struct Result { EmfWorld* world; uint32_t id; EmfPathResult result; std::vector<EmfPathPoint> points; std::vector<uint32_t> doors; };
 static std::vector<Result> results;
 static void done(EmfWorld* w, uint32_t id, const EmfPathResult* r, const EmfPathPoint* pts, void* user) {
     CHECK(user == &results && t_ctx.world == w && t_ctx.world_cb == (w != nullptr));
-    Result copy{w, id, *r, {}};
+    Result copy{w, id, *r, {}, {}};
     if (r->count) copy.points.assign(pts, pts + r->count);
+    if (r->doors) copy.doors.assign(r->doors,r->doors+r->count);
     results.push_back(std::move(copy));
 }
 static EmfPathQuery query() {
@@ -363,6 +382,32 @@ int main() {
         paths_after_step(W(), EMF_WORLD_SERVER);
         CHECK(first != 0 && restart.next != 0 && restart.next != first && t.path_cancel(restart.next));
         paths_after_step(W(), EMF_WORLD_SERVER);
+    }
+    // Extended native planning: profiles, Guard, all traversal kinds and per-point door lifetimes.
+    queries.path_submit_ex=&submit_ex;queries.path_poll_ex=&poll_ex;
+    {
+        auto q=query();q.as_entity=909;
+        CHECK(!t.path_find(W(),&q,&done,&results)); // profiles require a server world callback
+        ContextScope context(&mod,W(),true);
+        for(uint32_t size:{52u,56u,60u}) {
+            q=query();q.size=size;q.owner=0;q.as_entity=909;q.as_state=size==60?EMF_PATH_AS_GUARD:0;
+            q.moves=EMF_PATH_JUMP_UP|EMF_PATH_JUMP_DOWN|EMF_PATH_JUMP_ACROSS|EMF_PATH_OPEN_DOOR|EMF_PATH_SWIM;
+            q.max_jump_up=3;q.max_jump_down=7;
+            auto bytes=std::make_unique<uint8_t[]>(size);std::memcpy(bytes.get(),&q,size);
+            const uint32_t id=t.path_find(W(),reinterpret_cast<EmfPathQuery*>(bytes.get()),&done,&results);
+            CHECK(id && last_ex.as_entity==(size>=56?909u:0u) && last_ex.as_state==(size==60?1u:0u));
+            CHECK(last_ex.path.anchor==(size>=56?909u:42u) && last_ex.timeout_ms==10000 && (last_ex.flags&KILN_PATH_EXCLUDE_CLOSED_DOORS));
+            std::vector<KilnQueryPathPoint> route;for(uint32_t move:{0u,2u,3u,4u,5u,6u}){auto p=point(11);p.raw_move=move;route.push_back(p);}
+            answer(next_token,KQ_FOUND,std::move(route));paths_after_step(W(),EMF_WORLD_SERVER);
+            const auto& r=results.back();CHECK(r.id==id && r.result.count==6 && r.result.reaches);
+            CHECK(r.points[1].move==2 && r.points[4].move==5 && r.points[5].move==6);
+            CHECK(r.doors==std::vector<uint32_t>({0,0,0,0,888,0}));
+            CHECK(r.result.moves==(q.moves|EMF_PATH_WALK) && r.result.jump_up==3 && r.result.jump_down==7);
+            if(size>=56)CHECK(r.result.width==1.5 && r.result.height==3);
+        }
+        q=query();q.as_entity=909;const auto id=t.path_find(W(),&q,&done,&results);
+        CHECK(id && t.path_cancel(id));paths_after_step(W(),EMF_WORLD_SERVER);
+        CHECK(results.back().result.status==EMF_PATH_CANCELLED && results.back().result.width==1.5 && results.back().result.moves==(EMF_PATH_WALK|EMF_PATH_OPEN_DOOR));
     }
     // Teardown answers once with a null world; stopped mods and shutdown receive nothing.
     {
