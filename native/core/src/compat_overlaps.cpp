@@ -184,7 +184,7 @@ size_t mark_known(ojson& overlaps, const std::vector<const Rule*>& fired) {
             if (!r || r->action != "known" || r->subject.kind != Matcher::Kind::Module || !glob_match(r->subject.value, module)) continue;
             // what happened stays (who hooked what, Kiln chained over it); the advice gives way to the rule's words
             std::string msg = json_text(o, "message");
-            for (const char* end : {" chained over it.", " stays armed behind their jump;"}) {
+            for (const char* end : {" chained over it.", " cannot tell if its hook still runs."}) {
                 const size_t at = msg.find(end);
                 if (at != std::string::npos) {
                     msg.resize(at + std::string_view(end).size());
@@ -278,8 +278,7 @@ ojson compute_overlaps(const ojson& map, const std::vector<ChainRow>& chain, con
                 else
                     msg += why_not_late(row, module) + " Add a rule to compat-rules.json or switch one side off.";
             } else {
-                msg = module_at(f) + " hooked over Kiln's " + hooks + ". Kiln's detour stays armed behind their jump; "
-                      "nothing to fix unless a feature misbehaves.";
+                msg = module_at(f) + " hooked over Kiln's " + hooks + ". Kiln cannot tell if its hook still runs.";
             }
             o["message"] = msg;
             out.push_back(std::move(o));
