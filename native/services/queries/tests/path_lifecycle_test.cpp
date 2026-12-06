@@ -219,6 +219,14 @@ int main(int argc, char** argv) {
     if (scenario == "result-layout") build = Build::Bad;
     if (scenario == "result-missing") result_constants = false;
     setup();
+    if (scenario == "lost-stamp") {
+        KilnQueryPathRequestEx r{}; r.size=sizeof r; r.path=request(); r.flags=KILN_PATH_ANCHOR_EXISTENCE;
+        KilnQueryPathAdmissionEx a{}; a.size=sizeof a;
+        CHECK(t_path_submit_ex(owner,&r,&a)==KILN_OK && a.admission.ok);
+        poll(KQ_PENDING,false); stamped=false; step();
+        CHECK(create_calls==0); poll(KQ_OWNER_GONE,true); empty();
+        std::printf("queries lost stamp: PASS (%d checks)\n",checks); return 0;
+    }
     if (scenario == "extended") {
         extended=true; stamped=false;
         KilnQueryPathRequestEx r{}; r.size=sizeof r; r.path=request();

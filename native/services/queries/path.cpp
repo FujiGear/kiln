@@ -77,9 +77,10 @@ void put(unsigned char* q, int64_t at, T v) { std::memcpy(q + at, &v, sizeof v);
 bool same_anchor(KilnProgramCtx* ctx, uint64_t* iter, const PathParams& p) {
     uint32_t n = 0;
     if (!g_world->read_other(ctx, iter[s_transform], p.anchor, &n)) return false;
+    if (p.identity_optional) return true; // no stamp was available at admission
     const void* stamp = g_world->read_other(ctx, iter[s_stamp], p.anchor, &n);
     uint64_t bits = 0;
-    if (!stamp || n != sizeof bits) return p.identity_optional;
+    if (!stamp || n != sizeof bits) return false;
     std::memcpy(&bits, stamp, sizeof bits);
     return bits == p.stamp;
 }
@@ -372,7 +373,7 @@ static KilnResult submit_params(KilnOwner owner, const KilnQueryPathRequest* req
     const void* stamp = g_world->component(p.anchor, h_stamp, &n);
     if (!stamp || n != sizeof p.stamp) {
         if (!p.identity_optional) return refuse(KQ_IDENTITY_UNAVAILABLE, "OwnerIdentityUnavailable");
-    } else std::memcpy(&p.stamp, stamp, sizeof p.stamp);
+    } else { std::memcpy(&p.stamp, stamp, sizeof p.stamp); p.identity_optional = false; }
     uint64_t token = 0;
     switch (g_queue.submit(owner, p, c.session, c.step, now_ns(), &token)) {
         case KQ_PENDING: break;
