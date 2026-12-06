@@ -3,6 +3,7 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub type KilnCombatListenerFn = Option<unsafe extern "C" fn(*mut KilnCombatEvent, u32, *mut core::ffi::c_void) -> u32>;
+pub type KilnInlineHitFn = Option<unsafe extern "C" fn(*const KilnInlineHit, *mut KilnInlineHitChange, *mut core::ffi::c_void)>;
 pub const KILN_ATTR_BODY_HEAT: i32 = 4;
 pub const KILN_ATTR_HEALTH: i32 = 1;
 pub const KILN_ATTR_MANA: i32 = 3;
@@ -206,6 +207,45 @@ pub struct KilnMaxHealth {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnInlineHit {
+    pub size: u32,
+    pub attacker: KilnEntity,
+    pub source: KilnEntity,
+    pub target: KilnEntity,
+    pub part: KilnEntity,
+    pub amount: i32,
+    pub stamina: i32,
+    pub health_before: i32,
+    pub flags: u32,
+    pub weapon_category: u32,
+    pub weapon_item: u32,
+    pub program: u32,
+    pub impact: u32,
+    pub damage_types: u16,
+    pub reaction: u16,
+    pub attacks: u8,
+    pub target_faction: u8,
+    pub from_mod: u8,
+    pub attacker_class: u8,
+    pub target_class: u8,
+    pub reserved: [u8; 3],
+    pub position: KilnVec3,
+    pub display_name: [core::ffi::c_char; 32],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnInlineHitChange {
+    pub size: u32,
+    pub amount: i32,
+    pub stamina: i32,
+    pub reaction: u16,
+    pub cancel: u8,
+    pub reserved: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCombatApi {
     pub header: KilnServiceHeader,
     pub health: Option<unsafe extern "C" fn(KilnEntity, *mut KilnHealth) -> KilnResult>,
@@ -230,4 +270,6 @@ pub struct KilnCombatApi {
     pub max_health_raise: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, i32, *mut KilnMaxHealth) -> KilnResult>,
     pub max_health_release: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnMaxHealth) -> KilnResult>,
     pub max_health_get: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnMaxHealth) -> KilnResult>,
+    pub hit_subscribe: Option<unsafe extern "C" fn(KilnOwner, KilnInlineHitFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub hit_unsubscribe: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
 }

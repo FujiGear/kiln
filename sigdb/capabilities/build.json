@@ -4,36 +4,99 @@
   "capabilities": {
     "build.water": {
       "kind": "managed-row",
-      "sides": ["client", "server"],
+      "sides": [
+        "client",
+        "server"
+      ],
       "producer": "Kiln.Build",
       "class": 3,
-      "inputs": { "capabilities": ["kiln.build", "build.read", "queries.water", "queries.water_write"] },
-      "writes": [{ "what": "simulated water through the internal Queries water writes; save regions through Build.Keep; sampled volume history through K2", "at": "managed/services/Kiln.Build/WaterWorld.cs:94" }],
-      "api": ["Water.Available", "Water.Pour", "Water.Draw", "Water.Fill", "Water.Clear", "Water.Column"],
-      "evidence": ["managed/services/Kiln.Build/Water.cs:12-17", "managed/services/Kiln.Build/Water.cs:172-180", "managed/services/Kiln.Build/WaterWorld.cs:91-109", "managed/services/Kiln.Build/Journal.cs:418-484"],
+      "inputs": {
+        "capabilities": [
+          "kiln.build",
+          "build.read",
+          "queries.water",
+          "queries.water_write"
+        ]
+      },
+      "writes": [
+        {
+          "what": "simulated water through the internal Queries water writes; save regions through Build.Keep; sampled volume history through K2",
+          "at": "managed/services/Kiln.Build/WaterWorld.cs:94"
+        }
+      ],
+      "api": [
+        "Water.Available",
+        "Water.Pour",
+        "Water.Draw",
+        "Water.Fill",
+        "Water.Clear",
+        "Water.Column"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Water.cs:12-17",
+        "managed/services/Kiln.Build/Water.cs:172-180",
+        "managed/services/Kiln.Build/WaterWorld.cs:91-109",
+        "managed/services/Kiln.Build/Journal.cs:418-484"
+      ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.17. Requested base/zone/persistence rules are checked per operation, and again before every undo, redo or rollback water write. WaterBehaviour is read from reflected data by name. No managed game offsets, material-id tables or new native hook. Runtime behavior remains unverified in a game."
     },
     "build.surface": {
       "kind": "managed-row",
-      "sides": ["client", "server"],
+      "sides": [
+        "client",
+        "server"
+      ],
       "producer": "Kiln.Build",
       "class": 1,
-      "inputs": { "capabilities": ["kiln.build", "build.read"] },
-      "api": ["Build.SurfaceAvailable", "Build.Surface", "Build.SurfaceAsync"],
-      "evidence": ["managed/services/Kiln.Build/Surface.cs:212-226", "managed/services/Kiln.Build/Build.cs:67-68"],
+      "inputs": {
+        "capabilities": [
+          "kiln.build",
+          "build.read"
+        ]
+      },
+      "api": [
+        "Build.SurfaceAvailable",
+        "Build.Surface",
+        "Build.SurfaceAsync"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Surface.cs:212-226",
+        "managed/services/Kiln.Build/Build.cs:67-68"
+      ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16; server-authoritative read-only cell-cube extraction using Build.Read and Build.Load, no new symbols or writes; hosted clients use the same server reader"
     },
     "build.patches": {
       "kind": "managed-row",
-      "sides": ["client", "server"],
+      "sides": [
+        "client",
+        "server"
+      ],
       "producer": "Kiln.Build",
       "class": 3,
-      "inputs": { "capabilities": ["kiln.build"] },
-      "writes": [{ "what": "prepared whole commit blocks through kiln.build's write_blocks: per block the cells read, set (compare-and-write per cell), committed once with the same store commit build.write uses, and read back", "at": "native/services/build/write_blocks.cpp:194" }],
-      "api": ["Build.PatchesAvailable", "Build.ApplyPatches", "Build.StartPatchJob"],
-      "evidence": ["managed/services/Kiln.Build/Build.cs:69-71", "managed/services/Kiln.Build/Patches.cs:529-538", "managed/services/Kiln.Build/Patches.cs:709", "native/services/build/build.cpp:238-246"],
+      "inputs": {
+        "capabilities": [
+          "kiln.build"
+        ]
+      },
+      "writes": [
+        {
+          "what": "prepared whole commit blocks through kiln.build's write_blocks: per block the cells read, set (compare-and-write per cell), committed once with the same store commit build.write uses, and read back",
+          "at": "native/services/build/write_blocks.cpp:194"
+        }
+      ],
+      "api": [
+        "Build.PatchesAvailable",
+        "Build.ApplyPatches",
+        "Build.StartPatchJob"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Build.cs:69-71",
+        "managed/services/Kiln.Build/Patches.cs:529-538",
+        "managed/services/Kiln.Build/Patches.cs:709",
+        "native/services/build/build.cpp:240-248"
+      ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.18; on when the kiln.build table has write_blocks (240 bytes). Build.PatchesAvailable and the calls also need build.read and build.write, read when asked. No new symbols, layouts or game values: write_blocks commits through vox_commit_block, build.write's path."
     },
@@ -83,14 +146,14 @@
           "via": [
             "build/VoxelDamageAdd"
           ],
-          "at": "native/services/build/block_engine_win.cpp:68"
+          "at": "native/services/build/block_engine_win.cpp:69"
         }
       ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:180-181",
-        "native/services/build/block_runtime.cpp:85-96",
-        "native/services/build/block_runtime.cpp:112-122",
-        "native/services/build/block_engine_win.cpp:57-69"
+        "native/services/build/block_runtime.cpp:224-225",
+        "native/services/build/block_runtime.cpp:128-139",
+        "native/services/build/block_runtime.cpp:156-166",
+        "native/services/build/block_engine_win.cpp:58-70"
       ],
       "confidence": "checked",
       "note": "build/BlockKernel (declared) is not called by Kiln; VoxelDamageGet only reads. The store is the ServerVoxelDamageSystem singleton by name; the add path also needs kiln.settings' miningDamageFactor"
@@ -125,23 +188,23 @@
             "build/base_column.data"
           ],
           "literals": [
-            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
-            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
-            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
-            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+            "native/services/build/block_engine_win.cpp:16 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:23 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:50 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:44-53"
+          "at": "native/services/build/block_engine_win.cpp:45-54"
         }
       ],
       "api": [
         "Build.BlockAt"
       ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:202",
-        "native/services/build/block_runtime.cpp:97-125",
-        "native/services/build/block_runtime.cpp:211-217",
+        "native/services/build/block_runtime.cpp:248",
+        "native/services/build/block_runtime.cpp:140-168",
+        "native/services/build/block_runtime.cpp:257-263",
         "native/services/build/block_ops.cpp:42-48",
-        "managed/services/Kiln.Build/Blocks.cs:251-252"
+        "managed/services/Kiln.Build/Blocks.cs:254-255"
       ],
       "confidence": "checked",
       "note": "the row is on with build.read alone (a read); class 4 because block_at also fills provenance through build.block_provenance when that is on, and that path releases a game lock through compiled offsets"
@@ -156,7 +219,7 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/build/block_runtime.cpp:170 block_config.hardness == 0x14 and block_config.health == 0x1c",
+          "native/services/build/block_runtime.cpp:214 block_config.hardness == 0x14 and block_config.health == 0x1c",
           "native/services/build/block_engine_win.cpp:72 hardness read at +0x14 (u8), health at +0x1c (i32)"
         ]
       },
@@ -172,19 +235,19 @@
             "build/block_config.health"
           ],
           "literals": [
-            "native/services/build/block_runtime.cpp:170 block_config.hardness == 0x14 and block_config.health == 0x1c",
+            "native/services/build/block_runtime.cpp:214 block_config.hardness == 0x14 and block_config.health == 0x1c",
             "native/services/build/block_engine_win.cpp:72 hardness read at +0x14 (u8), health at +0x1c (i32)"
           ],
-          "at": "native/services/build/block_ops.cpp:203"
+          "at": "native/services/build/block_ops.cpp:206"
         }
       ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:168-170",
-        "native/services/build/block_runtime.cpp:72-76",
-        "native/services/build/block_runtime.cpp:204",
-        "native/services/build/block_engine_win.cpp:70-82",
-        "native/services/build/block_ops.cpp:175",
-        "native/services/build/block_ops.cpp:203"
+        "native/services/build/block_runtime.cpp:212-214",
+        "native/services/build/block_runtime.cpp:94-98",
+        "native/services/build/block_runtime.cpp:250",
+        "native/services/build/block_engine_win.cpp:81-93",
+        "native/services/build/block_ops.cpp:178",
+        "native/services/build/block_ops.cpp:206"
       ],
       "confidence": "checked",
       "note": "the lookups only read (TerraformingEfficiencyRegistry singleton by name); block_config.item and loot_rate are declared but not read"
@@ -215,12 +278,12 @@
             "build/base_column.data"
           ],
           "literals": [
-            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
-            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
-            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
-            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+            "native/services/build/block_engine_win.cpp:16 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:23 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:50 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:44-53"
+          "at": "native/services/build/block_engine_win.cpp:45-54"
         },
         {
           "what": "baked-world provenance decides which terrain cells break_box may remove (player-placed vs generated)",
@@ -240,16 +303,16 @@
             "build/base_column.seek"
           ],
           "literals": [
-            "native/services/build/block_engine_win.cpp:24 ready at +0x90, data at +0x20; uniform +0x80, material +0x68, fill +0x70, compressed +0x50, end +0x60, size +0x88 (block_engine_win.cpp:27-32)"
+            "native/services/build/block_engine_win.cpp:25 ready at +0x90, data at +0x20; uniform +0x80, material +0x68, fill +0x70, compressed +0x50, end +0x60, size +0x88 (block_engine_win.cpp:27-32)"
           ],
-          "at": "native/services/build/block_ops.cpp:207"
+          "at": "native/services/build/block_ops.cpp:210"
         }
       ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:171-179",
-        "native/services/build/block_runtime.cpp:29-49",
-        "native/services/build/block_runtime.cpp:205",
-        "native/services/build/block_engine_win.cpp:12-56"
+        "native/services/build/block_runtime.cpp:215-223",
+        "native/services/build/block_runtime.cpp:51-71",
+        "native/services/build/block_runtime.cpp:251",
+        "native/services/build/block_engine_win.cpp:13-57"
       ],
       "confidence": "checked",
       "note": "the code uses the compiled offsets directly; the sigdb constants only gate it (each must equal the compiled value)"
@@ -283,7 +346,7 @@
           "build.zones"
         ],
         "literals": [
-          "native/services/build/block_runtime.cpp:170 block_config.hardness == 0x14 and block_config.health == 0x1c",
+          "native/services/build/block_runtime.cpp:214 block_config.hardness == 0x14 and block_config.health == 0x1c",
           "native/services/build/block_engine_win.cpp:72 hardness read at +0x14 (u8), health at +0x1c (i32)"
         ]
       },
@@ -300,11 +363,11 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:582 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:584 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:96 kBlock = 8 (commit granularity)"
           ],
-          "at": "native/services/build/block_ops.cpp:250"
+          "at": "native/services/build/block_ops.cpp:259"
         },
         {
           "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
@@ -323,23 +386,23 @@
             "build/base_column.data"
           ],
           "literals": [
-            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
-            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
-            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
-            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+            "native/services/build/block_engine_win.cpp:16 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:23 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:50 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:44-53"
+          "at": "native/services/build/block_engine_win.cpp:45-54"
         }
       ],
       "api": [
         "Build.BreakBox"
       ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:206",
-        "native/services/build/block_runtime.cpp:225-235",
+        "native/services/build/block_runtime.cpp:252",
+        "native/services/build/block_runtime.cpp:271-281",
         "native/services/build/block_ops.cpp:123-128",
-        "native/services/build/block_ops.cpp:250",
-        "managed/services/Kiln.Build/Blocks.cs:289-290"
+        "native/services/build/block_ops.cpp:259",
+        "managed/services/Kiln.Build/Blocks.cs:292-293"
       ],
       "confidence": "checked",
       "note": "the provenance lock write applies when build.block_provenance is on (break_box needs it unless BREAK_WORLD without TERRAIN)"
@@ -364,17 +427,17 @@
           "via": [
             "build/VoxelDamageAdd"
           ],
-          "at": "native/services/build/block_ops.cpp:239"
+          "at": "native/services/build/block_ops.cpp:248"
         }
       ],
       "api": [
         "Build.BreakBox"
       ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:207",
-        "native/services/build/block_runtime.cpp:112-122",
-        "native/services/build/block_engine_win.cpp:63-69",
-        "native/services/build/block_ops.cpp:239"
+        "native/services/build/block_runtime.cpp:253",
+        "native/services/build/block_runtime.cpp:156-166",
+        "native/services/build/block_engine_win.cpp:64-70",
+        "native/services/build/block_ops.cpp:248"
       ],
       "confidence": "checked"
     },
@@ -400,14 +463,17 @@
             "build/BuildingConfigFind",
             "tools/TerrainConfigLookup"
           ],
-          "at": "native/services/build/block_runtime.cpp:98-117"
+          "at": "native/services/build/block_runtime.cpp:98-117",
+          "literals": [
+            "native/services/build/drop_fields.h:21 reflected loot GUID and integer exchange-rate fields checked by name and width"
+          ]
         }
       ],
       "evidence": [
         "native/services/build/drop_fields.h:21-48",
         "native/services/build/block_engine_win.cpp:71-79",
         "native/services/build/block_ops.cpp:285-304",
-        "native/services/build/tests/block_drops_test.cpp"
+        "native/services/build/tests/block_drops_test.cpp:1"
       ],
       "confidence": "checked",
       "note": "requires qualified material lookup functions, reflected 16-byte loot references and i32 exchange rates, catalog validation and rarity-aware owned pickups; fractional yield is per owner/server session; partial delivery reports DropFailed without disabling future edits"
@@ -428,7 +494,7 @@
           "build.zones"
         ],
         "literals": [
-          "native/services/build/block_runtime.cpp:170 block_config.hardness == 0x14 and block_config.health == 0x1c",
+          "native/services/build/block_runtime.cpp:214 block_config.hardness == 0x14 and block_config.health == 0x1c",
           "native/services/build/block_engine_win.cpp:72 hardness read at +0x14 (u8), health at +0x1c (i32)"
         ]
       },
@@ -445,11 +511,11 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:582 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:584 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:96 kBlock = 8 (commit granularity)"
           ],
-          "at": "native/services/build/block_ops.cpp:250"
+          "at": "native/services/build/block_ops.cpp:259"
         },
         {
           "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
@@ -468,21 +534,21 @@
             "build/base_column.data"
           ],
           "literals": [
-            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
-            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
-            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
-            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+            "native/services/build/block_engine_win.cpp:16 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:23 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:50 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:44-53"
+          "at": "native/services/build/block_engine_win.cpp:45-54"
         }
       ],
       "api": [
         "Build.BreakBox"
       ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:209",
+        "native/services/build/block_runtime.cpp:255",
         "native/services/build/block_ops.cpp:124-128",
-        "native/services/build/block_ops.cpp:207",
+        "native/services/build/block_ops.cpp:210",
         "native/plugins/emf/src/api_terrain.cpp:58"
       ],
       "confidence": "checked"
@@ -517,23 +583,23 @@
             "build/base_column.data"
           ],
           "literals": [
-            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
-            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
-            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
-            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+            "native/services/build/block_engine_win.cpp:16 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:23 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:50 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:44-53"
+          "at": "native/services/build/block_engine_win.cpp:45-54"
         }
       ],
       "api": [
         "Build.FindWall"
       ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:203",
-        "native/services/build/block_runtime.cpp:218-224",
+        "native/services/build/block_runtime.cpp:249",
+        "native/services/build/block_runtime.cpp:264-270",
         "native/services/build/block_ops.cpp:68",
         "native/services/build/block_ops.cpp:86",
-        "managed/services/Kiln.Build/Blocks.cs:265-266"
+        "managed/services/Kiln.Build/Blocks.cs:268-269"
       ],
       "confidence": "checked",
       "note": "a voxel ray read; class 4 only for the provenance lock release, taken with FIND_PLAYER_TERRAIN when build.block_provenance is on"
@@ -548,11 +614,11 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/build/build.cpp:600 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
+          "native/services/build/build.cpp:602 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:597-602",
+        "native/services/build/build.cpp:599-604",
         "native/services/build/props.cpp:184-195",
         "native/services/build/seh.cpp:52-60"
       ],
@@ -573,7 +639,7 @@
           "world.lifecycle"
         ],
         "literals": [
-          "native/services/build/build.cpp:620 build/region.size == 0x30"
+          "native/services/build/build.cpp:622 build/region.size == 0x30"
         ]
       },
       "hooks": [
@@ -613,7 +679,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:618-621",
+        "native/services/build/build.cpp:620-623",
         "native/services/build/regions.cpp:889-910",
         "native/services/build/regions.cpp:953-998",
         "native/services/build/regions.cpp:622-655",
@@ -730,13 +796,13 @@
           "build/world.resources"
         ],
         "literals": [
-          "native/services/build/build.cpp:582 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
+          "native/services/build/build.cpp:584 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
           "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7]: wrapper [0], read [1], ready [3]",
           "native/services/build/voxel.cpp:76 level entry read as uint32_t[4] {tile x, tile z, tiles x, tiles z}"
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:568-585",
+        "native/services/build/build.cpp:570-587",
         "native/services/build/voxel.cpp:40-95"
       ],
       "confidence": "checked",
@@ -825,7 +891,7 @@
         "kiln.build grid_for_session"
       ],
       "evidence": [
-        "native/services/build/build.cpp:446-478",
+        "native/services/build/build.cpp:448-480",
         "native/services/build/voxel_tasks.cpp:41-56",
         "native/services/build/voxel_tasks.cpp:110-134"
       ],
@@ -858,7 +924,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:582 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:584 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:96 kBlock = 8 (commit granularity)"
           ],
@@ -866,7 +932,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:587-596",
+        "native/services/build/build.cpp:589-598",
         "native/services/build/voxel.cpp:242-409",
         "native/services/build/voxel.cpp:412-420",
         "native/services/build/seh.cpp:33-41"
@@ -887,7 +953,7 @@
           "build/zone.abandoned"
         ],
         "literals": [
-          "native/services/build/build.cpp:605 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
+          "native/services/build/build.cpp:607 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
         ]
       },
       "writes": [
@@ -905,7 +971,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:603-606",
+        "native/services/build/build.cpp:605-608",
         "native/services/build/policy.cpp:23-48"
       ],
       "confidence": "checked",
@@ -929,7 +995,7 @@
           "native/services/build/placement.cpp:30 the no-build box is f32 {min xyz, pad, max xyz, pad}, 16-byte aligned",
           "native/services/build/placement.cpp:40 the playable-area test takes an i64[3] 32.32 position (m_to_fixed)",
           "native/services/build/seh.cpp:76 NoBuildZoneQuery(out, bzs, box, kinds, exclude 0)",
-          "native/services/build/build.cpp:610 each answer bit must be one bit and the kinds a byte"
+          "native/services/build/build.cpp:612 each answer bit must be one bit and the kinds a byte"
         ]
       },
       "api": [
@@ -938,7 +1004,7 @@
         "Build.CheckPlacement"
       ],
       "evidence": [
-        "native/services/build/build.cpp:607-616",
+        "native/services/build/build.cpp:609-618",
         "native/services/build/placement.cpp:16-55",
         "native/services/build/seh.cpp:72-93"
       ],
@@ -978,7 +1044,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:582 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:584 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:96 kBlock = 8 (commit granularity)"
           ],
@@ -1017,20 +1083,20 @@
             "build/base_column.data"
           ],
           "literals": [
-            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
-            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
-            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
-            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+            "native/services/build/block_engine_win.cpp:16 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:23 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:50 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:44-53"
+          "at": "native/services/build/block_engine_win.cpp:45-54"
         }
       ],
       "api": [
         "Build"
       ],
       "evidence": [
-        "native/services/build/build.cpp:509-538",
-        "native/services/build/build.cpp:647-668",
+        "native/services/build/build.cpp:511-540",
+        "native/services/build/build.cpp:649-670",
         "native/services/build/props.cpp:206-317",
         "native/core/abi/services/kiln_build.h:48"
       ],

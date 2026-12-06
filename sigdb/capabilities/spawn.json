@@ -115,7 +115,7 @@
           ],
           "literals": [
             "native/services/spawn/game.cpp:127 DestroyEntity(storage, id, mode 1, skip_culled 0)",
-            "native/services/spawn/spawn.cpp:914 ids 1..1023 refused as reserved"
+            "native/services/spawn/spawn.cpp:919 ids 1..1023 refused as reserved"
           ],
           "at": "native/services/spawn/game.cpp:124-131"
         }
@@ -138,7 +138,7 @@
         "native/services/spawn/spawn.cpp:373-443",
         "native/services/spawn/spawn.cpp:881-927",
         "native/services/spawn/pickup.h:95-108",
-        "native/services/spawn/spawn.cpp:1077-1119"
+        "native/services/spawn/spawn.cpp:1082-1124"
       ],
       "confidence": "checked",
       "note": "The pickup component comes from reflection only (pickup.h): keen::ecs::PickupItem lost itemId on 27054986 and the engine refuses it as a spawn component there; DynamicRuntimePickupItem { PickupItemData data } is taken first. Kiln's own components' sizes are compiled in (no reflection check). The SimStep hook exists only with an old core without server_world. kiln.types is only needed for item pickups."
@@ -172,7 +172,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Spawn/SpawnCapabilities.cs:48-49",
-        "native/services/spawn/spawn.cpp:1526",
+        "native/services/spawn/spawn.cpp:1547",
         "native/services/spawn/spawn.cpp:380-386"
       ],
       "confidence": "checked",

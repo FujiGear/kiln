@@ -32,8 +32,8 @@
     "native/services/spawn/spawn.cpp:641": "if (sv(text).find(\"Switching",
     "native/services/spawn/spawn.cpp:881-909": "KilnResult i_spawn_item",
     "native/services/spawn/spawn.cpp:881-927": "KilnResult i_spawn_item",
-    "native/services/spawn/spawn.cpp:914": "if (entity >= 1 && entity",
-    "native/services/spawn/spawn.cpp:1077-1119": "KilnResult i_cleanup",
-    "native/services/spawn/spawn.cpp:1526": "\nconst KilnSpawnApi kTable = {"
+    "native/services/spawn/spawn.cpp:919": "if (entity >= 1 && entity",
+    "native/services/spawn/spawn.cpp:1082-1124": "KilnResult i_cleanup",
+    "native/services/spawn/spawn.cpp:1547": "\nconst KilnSpawnApi kTable = {"
   }
 }
