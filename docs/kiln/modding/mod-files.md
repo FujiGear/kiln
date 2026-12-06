@@ -28,3 +28,7 @@ folder and a package declare the same id, the folder wins; the log and Mods page
 files in the mods directory and enabled profile locations. Accepted updates use a memory snapshot and release the source
 file for replacement; replacing it again cannot change a reload already in progress. Invalid replacements retain the
 running instance and report a reason. Boot content and side changes still obey their existing restart requirements.
+
+Kiln prepares package content in a file-only CLR preflight before native services initialize, including on starts with
+no `OnBoot` mods. This preflight does not run mod code; normal `OnBoot`/`OnLoad` timing stays intact. A package whose
+manifest opts into boot participates in the same native boot decision as a folder with that manifest.

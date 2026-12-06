@@ -5,6 +5,8 @@ namespace Kiln.Host;
 
 internal sealed partial class ModManager
 {
+    internal void PreparePackageFiles() => PublishContentSources();
+
     private readonly Dictionary<string, ModFiles> _contentFiles = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ModCandidate> _cacheSources = new(StringComparer.Ordinal);
 

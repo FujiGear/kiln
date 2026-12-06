@@ -2,6 +2,8 @@
 #include "clr.h"
 
 #include "api.h"
+#include "profile.h"
+#include "kiln_mod_files.hpp"
 #include "log.h"
 #include "tasks_host.h"
 
@@ -39,6 +41,8 @@ const wchar_t* const kUnmanagedCallersOnly = reinterpret_cast<const wchar_t*>(-1
 using HostInitFn = int(__cdecl*)(const KilnApi* api);
 
 bool g_running = false;
+HostInitFn g_host_init = nullptr, g_prepare_files = nullptr;
+double g_load_ms = 0;
 
 void __cdecl error_writer(const wchar_t* message) {
     log::write(KILN_LOG_ERROR, "hostfxr", to_utf8(message ? message : L"(null)"));
@@ -59,7 +63,8 @@ std::filesystem::path find_hostfxr(const std::filesystem::path& root) {
 
 bool running() { return g_running; }
 
-bool boot(const KilnApi* api) {
+static bool load_host() {
+    if (g_host_init) return true;
     const auto root = paths().kiln / L"dotnet";
     const auto host_dir = paths().kiln / L"host";
     const auto fxr = find_hostfxr(root);
@@ -107,7 +112,7 @@ bool boot(const KilnApi* api) {
     get_delegate(ctx, kHdtGetFunctionPointer, reinterpret_cast<void**>(&get_fn));
     get_delegate(ctx, kHdtLoadAssemblyAndGetFunctionPointer, reinterpret_cast<void**>(&load_isolated));
     close(ctx);
-    HostInitFn host_init = nullptr;
+    auto& host_init = g_host_init;
     const char* mode = "default context";
     if (load && get_fn) {
         for (const wchar_t* name : {L"Kiln.Api.dll", L"Kiln.Host.dll"}) {
@@ -119,31 +124,57 @@ bool boot(const KilnApi* api) {
                 break;
             }
         }
-        if (rc == 0)
+        if (rc == 0) {
             rc = get_fn(L"Kiln.Host.Entry, Kiln.Host", L"Init", kUnmanagedCallersOnly, nullptr, nullptr,
                         reinterpret_cast<void**>(&host_init));
+            if (host_init) get_fn(L"Kiln.Host.Entry, Kiln.Host", L"PrepareModFiles", kUnmanagedCallersOnly, nullptr, nullptr,
+                                 reinterpret_cast<void**>(&g_prepare_files));
+        }
     }
     if (!host_init && load_isolated) {
         mode = "isolated context";
         const auto assembly = host_dir / L"Kiln.Host.dll";
         rc = load_isolated(assembly.c_str(), L"Kiln.Host.Entry, Kiln.Host", L"Init", kUnmanagedCallersOnly, nullptr,
                            reinterpret_cast<void**>(&host_init));
+        if (host_init) load_isolated(assembly.c_str(), L"Kiln.Host.Entry, Kiln.Host", L"PrepareModFiles", kUnmanagedCallersOnly, nullptr,
+                                    reinterpret_cast<void**>(&g_prepare_files));
     }
     if (!host_init) {
         KLOG_E("clr: loading Kiln.Host.Entry.Init failed (0x%08x)", rc);
         return false;
     }
     KLOG_I("clr: Kiln.Host loaded (%s)", mode);
+    g_load_ms = now_ms() - t0;
+    return true;
+}
+
+bool packages_present() {
+    const auto& state = profile::state();
+    if (state.mode == KILN_PROFILE_NO_MODS || state.mode == KILN_PROFILE_INVALID) return false;
+    std::vector<std::filesystem::path> sources;
+    for (const auto& entry : state.mods[KILN_PROFILE_KIND_KILN]) if (entry.enabled) sources.emplace_back(to_wide(entry.path));
+    return mod_files::has_packages(sources, paths().mods, profile::dropins(KILN_PROFILE_KIND_KILN));
+}
+
+bool prepare_mod_files(const KilnApi* api) {
+    if (!load_host() || !g_prepare_files) { KLOG_E("clr: package file preflight is unavailable; packages need a matching Kiln.Host"); return false; }
+    const int rc = g_prepare_files(api);
+    if (rc != 0) KLOG_E("clr: package file preflight returned %d", rc);
+    return rc == 0;
+}
+
+bool boot(const KilnApi* api) {
+    if (!load_host()) return false;
     const double t1 = now_ms();
     // the managed host's KilnApi view: for the core's own public KilnApi (boot.cpp passes api()), the same table plus
     // the core's kiln.internal.tasks.host lease table; any other table is handed over as it is
-    rc = host_init(api == kiln::api() ? api_for_managed_host() : api);
+    const int rc = g_host_init(api == kiln::api() ? api_for_managed_host() : api);
     if (rc != 0) {
         KLOG_E("clr: Kiln.Host.Init returned %d", rc);
         return false;
     }
     g_running = true;
-    KLOG_I("clr: .NET up in %.0f ms, Kiln.Host initialised in %.0f ms", t1 - t0, now_ms() - t1);
+    KLOG_I("clr: .NET up in %.0f ms, Kiln.Host initialised in %.0f ms", g_load_ms, now_ms() - t1);
     return true;
 }
 

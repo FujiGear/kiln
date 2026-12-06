@@ -76,6 +76,20 @@ int main(int argc, char** argv) try {
     assert(argc >= 3);
     kiln::g_test_root = argv[1];
     std::filesystem::create_directories(kiln::g_test_root);
+    { // Managed package entries are files, not folders; Crucible modpacks are not managed mods.
+        auto package = profile();
+        const auto file = kiln::g_test_root / "packed.kiln";
+        std::ofstream(file) << "package bytes are validated by the managed preflight";
+        package["mods"]["kiln"] = {{{"id", "packed"}, {"path", "packed.kiln"}}};
+        g_state = State{}; parse(package.dump());
+        assert(g_state.mods[KILN_PROFILE_KIND_KILN].size() == 1 && g_state.missing.empty());
+        const auto modpack = kiln::g_test_root / "pack.kilnpack";
+        std::ofstream(modpack) << "not a mod";
+        package["mods"]["kiln"][0]["path"] = "pack.kilnpack";
+        g_state = State{}; parse(package.dump());
+        assert(g_state.mods[KILN_PROFILE_KIND_KILN].empty() && g_state.missing.size() == 1);
+    }
+
     for (const char* kind : kEngineKinds) {
         auto p = profile();
         p["mods"][kind] = {{{"id", "safe"}, {"path", "mods/safe"}, {"version", "../escape"}}};

@@ -24,6 +24,21 @@ public sealed class PackageCacheTests : ModsFixture
     }
 
     [Fact]
+    public void Preflight_prepares_native_files_without_loading_any_mod_code()
+    {
+        var folder = InstallHello();
+        ZipFile.CreateFromDirectory(folder, folder + ".kiln");
+        Directory.Delete(folder, true);
+        var host = new FakeHost();
+        PackageContentBootstrap.Prepare(host, ModsDir, DataDir, HostProfile.Legacy);
+        Assert.Empty(host.OwnerIds);
+        Assert.False(host.Has("Hello"));
+        using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "state", "mod-files.json")));
+        var row = Assert.Single(index.RootElement.GetProperty("mods").EnumerateArray());
+        Assert.True(File.Exists(Path.Combine(row.GetProperty("directory").GetString()!, "Hello.dll")));
+    }
+
+    [Fact]
     public void Folder_locales_keep_existing_linked_file_support()
     {
         if (OperatingSystem.IsWindows()) return; // making a link requires a privilege on Windows

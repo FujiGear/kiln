@@ -14,6 +14,19 @@
 #endif
 
 namespace kiln::mod_files {
+inline bool package_path(const std::filesystem::path& path) {
+    auto ext = path.extension().u8string();
+    for (auto& c : ext) if (c >= u8'A' && c <= u8'Z') c += u8'a' - u8'A';
+    return ext == u8".kiln";
+}
+inline bool has_packages(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& mods, bool dropins) {
+    std::error_code error;
+    for (const auto& path : sources) if (package_path(path) && std::filesystem::is_regular_file(path, error)) return true;
+    if (dropins)
+        for (auto it = std::filesystem::directory_iterator(mods, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
+            if (package_path(it->path()) && it->is_regular_file(error)) return true;
+    return false;
+}
 inline int process_id() {
 #ifdef _WIN32
     return static_cast<int>(GetCurrentProcessId());

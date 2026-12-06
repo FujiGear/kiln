@@ -8,6 +8,18 @@ int main(int argc, char** argv) {
     const std::filesystem::path state = argv[1];
     std::filesystem::create_directories(state);
     const auto file = state / "mod-files.json";
+    const auto modpack = state / "pack.kilnpack";
+    std::ofstream(modpack) << "not a mod";
+    assert(!kiln::mod_files::has_packages({}, state, true));
+    const auto package = state / "mod.KILN";
+    std::ofstream(package) << "preflight validates these bytes";
+    assert(kiln::mod_files::has_packages({}, state, true));
+    assert(!kiln::mod_files::has_packages({}, state, false));
+    assert(kiln::mod_files::has_packages({package}, state, false));
+    std::filesystem::remove(package);
+    std::filesystem::create_directory(state / "folder.kiln");
+    assert(!kiln::mod_files::has_packages({}, state, true));
+
     std::vector<std::filesystem::path> dirs{"unchanged"};
     assert(!kiln::mod_files::read(state, dirs, 42));
     auto write = [&](const nlohmann::json& j) { std::ofstream(file) << j.dump(); };
@@ -23,5 +35,5 @@ int main(int argc, char** argv) {
     write({{"format", 1}, {"pid", 42}, {"mods", {{{"directory", 12}}}}});
     assert(!kiln::mod_files::read(state, dirs, 42));
     std::filesystem::remove_all(state);
-    std::cout << "mod file index: 7 checks passed\n";
+    std::cout << "mod file index and preflight selection: 12 checks passed\n";
 }

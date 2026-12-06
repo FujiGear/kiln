@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Reads the boot profile (profile.h). Validation follows schema/profile.schema.json; any violation makes the whole
 // profile INVALID (no mods), so a half-written or hand-broken file never loads a surprising mod set.
+#include "kiln_mod_files.hpp"
 #include "profile.h"
 
 #include <algorithm>
@@ -229,7 +230,8 @@ void parse(const std::string& text) {
             e.path = u8(p);
             // a Shroudtopia entry may name the mod DLL itself
             const bool present = k == KILN_PROFILE_KIND_PLUGIN ? fs::is_regular_file(p, ec)
-                                 : fs::is_directory(p, ec) || (std::string_view(kind_name(k)) == "shroudtopia" && fs::is_regular_file(p, ec));
+                                 : fs::is_directory(p, ec) || (((k == KILN_PROFILE_KIND_KILN && kiln::mod_files::package_path(p)) ||
+                                        std::string_view(kind_name(k)) == "shroudtopia") && fs::is_regular_file(p, ec));
             if (!present) {
                 // A mod that is off needs no folder, and its game-folder copy is gone by design (the launcher removes a
                 // switched-off mod's copy, so its own loader cannot run it): nothing to warn about, nothing missing.
