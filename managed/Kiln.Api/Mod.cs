@@ -139,6 +139,7 @@ public sealed class ModContext
         Info = info;
         Log = log;
         DataDirectory = dataDirectory;
+        Files = new ModFiles(info.Directory, info.Name);
         Tick = new TickEvents();
         GameLog = new GameLogEvents();
         Scheduler = new Scheduler(this);
@@ -166,6 +167,9 @@ public sealed class ModContext
     /// <summary>Run heavy work off the tick, on Kiln's own worker threads, attributed to this mod
     /// (<see cref="KilnTasks"/>).</summary>
     public KilnTasks Tasks { get; }
+
+    /// <summary>Read-only mod-relative files, for folder and package installs alike.</summary>
+    public ModFiles Files { get; internal set; }
 
     /// <summary>Per-mod persistent directory (<c>kiln/data/&lt;id&gt;</c>), created on first use.</summary>
     public string DataDirectory { get; }

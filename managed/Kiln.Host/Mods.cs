@@ -640,6 +640,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 instance = (Kiln.Mod)Activator.CreateInstance(type)!;
             }
             var context = HostAccess.CreateContext(Info(manifest, directory), owner, System.IO.Path.Combine(_dataDirectory, manifest.Id));
+            if (candidate.Package is { } package) context.Files = package.CreateFiles(directory, manifest.Name);
             // the Gate's generation the start composes this mod in (G11b): ModContext's one source for the services' front-ends
             context.GateGeneration = _startGenerations.TryGetValue(manifest.Id, out var startGeneration) ? startGeneration : GateGeneration.Of(manifest);
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)

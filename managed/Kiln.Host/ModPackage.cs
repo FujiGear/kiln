@@ -21,6 +21,8 @@ internal sealed class ModPackage
         return package;
     }
 
+    public ModFiles CreateFiles(string path, string name) => new(path, name, Open, Exists, () => Names);
+
     public bool Exists(string path) => _entries.ContainsKey(path);
     public Stream Open(string path)
     {
