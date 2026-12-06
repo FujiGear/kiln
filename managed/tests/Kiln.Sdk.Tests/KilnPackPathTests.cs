@@ -22,6 +22,12 @@ public sealed class KilnPackPathTests
         Directory.CreateDirectory(Path.Combine(mod, "bin", "Release", "net10.0"));
         Directory.CreateDirectory(elsewhere);
         File.WriteAllText(Path.Combine(mod, "bin", "Release", "net10.0", "PackStub.dll"), "stub");
+        var output = Path.Combine(mod, "bin", "Release", "net10.0");
+        File.WriteAllText(Path.Combine(output, "kiln.mod.json"), "{}");
+        Directory.CreateDirectory(Path.Combine(output, "blocks", "generated"));
+        File.WriteAllText(Path.Combine(output, "blocks", "generated", "pack-stub.json"), "baked");
+        Directory.CreateDirectory(Path.Combine(output, "assets", "cooked"));
+        File.WriteAllText(Path.Combine(output, "assets", "cooked", "private.bin"), "local game data");
         File.WriteAllText(Path.Combine(mod, "stub.proj"), $"""
             <Project>
               <PropertyGroup>
@@ -45,7 +51,7 @@ public sealed class KilnPackPathTests
             </Project>
             """);
         var (code, text) = StubMsBuild.RunIn(elsewhere, Path.Combine(mod, "stub.proj"), ["-t:KilnPack", .. args]);
-        return (code, text, mod, elsewhere, Directory.GetFiles(root, "*.zip", SearchOption.AllDirectories).Select(Path.GetFullPath).ToArray());
+        return (code, text, mod, elsewhere, Directory.GetFiles(root, "*.kiln", SearchOption.AllDirectories).Select(Path.GetFullPath).ToArray());
     }
 
     private static void InRoot(Action<string> body)
@@ -68,17 +74,26 @@ public sealed class KilnPackPathTests
         {
             var (code, output, mod, _, zips) = Pack(root);
             Assert.True(code == 0, output);
-            var expected = Path.GetFullPath(Path.Combine(mod, "bin", "Release", "pack-stub-1.2.3.zip"));
+            var expected = Path.GetFullPath(Path.Combine(mod, "bin", "Release", "pack-stub-1.2.3.kiln"));
             Assert.Equal([expected], zips);  // nothing under the shell's folder
             using var zip = ZipFile.OpenRead(expected);
-            Assert.Contains(zip.Entries, e => e.FullName.Replace('\\', '/') == "pack-stub/PackStub.dll");
+            Assert.Contains(zip.Entries, e => e.FullName.Replace('\\', '/') == "PackStub.dll");
+            Assert.Contains(zip.Entries, e => e.FullName == "kiln.mod.json");
+            Assert.Contains(zip.Entries, e => e.FullName == "blocks/generated/pack-stub.json");
+            Assert.DoesNotContain(zip.Entries, e => e.FullName.StartsWith("assets/cooked/", StringComparison.Ordinal));
+            using var release = ZipFile.OpenRead(Path.ChangeExtension(expected, ".zip"));
+            var package = Assert.Single(release.Entries);
+            Assert.Equal(Path.GetFileName(expected), package.FullName);
+            using var contents = new MemoryStream();
+            using (var input = package.Open()) input.CopyTo(contents);
+            Assert.Equal(File.ReadAllBytes(expected), contents.ToArray());
             Assert.Contains(expected, output);  // the build's last line names where it went
 
             // kiln pack queries this evaluated property, then appends <id>-<version>.zip (kiln-cli/src/build.rs).
             var (propCode, propOutput) = StubMsBuild.RunIn(Path.Combine(root, "elsewhere"), Path.Combine(mod, "stub.proj"),
                 "-getProperty:KilnPackageOutputPath");
             Assert.True(propCode == 0, propOutput);
-            Assert.Equal(expected, Path.GetFullPath(Path.Combine(propOutput.Trim(), "pack-stub-1.2.3.zip")));
+            Assert.Equal(expected, Path.GetFullPath(Path.Combine(propOutput.Trim(), "pack-stub-1.2.3.kiln")));
         });
     }
 
@@ -90,7 +105,7 @@ public sealed class KilnPackPathTests
             var outDir = Path.Combine(root, "mod", "bin", "Release", "net10.0") + Path.DirectorySeparatorChar;
             var (code, output, mod, _, zips) = Pack(root, $"-p:OutDir={outDir}");
             Assert.True(code == 0, output);
-            Assert.Equal([Path.GetFullPath(Path.Combine(mod, "bin", "Release", "pack-stub-1.2.3.zip"))], zips);
+            Assert.Equal([Path.GetFullPath(Path.Combine(mod, "bin", "Release", "pack-stub-1.2.3.kiln"))], zips);
         });
     }
 
@@ -105,7 +120,7 @@ public sealed class KilnPackPathTests
         {
             var (code, output, mod, _, zips) = Pack(root, $"-p:KilnPackageOutputPath={path}");
             Assert.True(code == 0, output);
-            Assert.Equal([Path.GetFullPath(Path.Combine(mod, "dist", "pack-stub-1.2.3.zip"))], zips);
+            Assert.Equal([Path.GetFullPath(Path.Combine(mod, "dist", "pack-stub-1.2.3.kiln"))], zips);
         });
     }
 
@@ -120,7 +135,7 @@ public sealed class KilnPackPathTests
             var target = Path.Combine(root, "packages with spaces");
             var (code, output, _, _, zips) = Pack(root, $"-p:KilnPackageOutputPath={target}{suffix}");
             Assert.True(code == 0, output);
-            Assert.Equal([Path.GetFullPath(Path.Combine(target, "pack-stub-1.2.3.zip"))], zips);
+            Assert.Equal([Path.GetFullPath(Path.Combine(target, "pack-stub-1.2.3.kiln"))], zips);
         });
     }
 }

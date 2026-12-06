@@ -163,6 +163,7 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
     }
     let ok = tools::run_passthrough(&mut cmd, json)?.success();
     let mut zip = Value::Null;
+    let mut package = Value::Null;
     if ok {
         let props = p.properties(&["KilnModId", "Version", "KilnPackageOutputPath"], a.config.as_deref())?;
         let s = |k: &str| props.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -172,11 +173,15 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
         if f.is_file() {
             zip = Value::String(f.display().to_string());
         }
+        let f = f.with_extension("kiln");
+        if f.is_file() {
+            package = Value::String(f.display().to_string());
+        }
     }
     if json {
-        out::print_json(&json!({"ok": ok, "zip": zip}));
-    } else if let Some(z) = zip.as_str() {
-        println!("{z}");
+        out::print_json(&json!({"ok": ok, "zip": zip, "package": package}));
+    } else if let Some(p) = package.as_str() {
+        println!("{p}");
     }
     Ok(if ok { 0 } else { 1 })
 }
