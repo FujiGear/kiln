@@ -2550,3 +2550,23 @@ fn package_profiles_pass_the_native_cores_own_parser() {
     assert_eq!(text.matches("launcher package contract ok").count(), fixtures.len(), "native parser must assert entries and missing, not just profile validity:\n{text}");
     if keep.is_some() { for root in roots { std::mem::forget(root); } } // requested, reusable contract artifacts
 }
+
+#[test]
+fn z_mode_distinguishes_a_missing_entry_from_an_unidentified_wrapper() {
+    let t = tmp("z-package-record");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game_with_z(&t.0);
+    let source = t.0.join("src");
+    put(&source, "kiln.mod.json", br#"{"id":"pack-test","name":"Package","version":"1.0.0","apiVersion":"0.2"}"#);
+    let package = t.0.join("pack-test.kiln");
+    zip_of(&source, &package);
+    let r = library::import(&dirs, &[package], &mut NoProgress).unwrap().imported.remove(0);
+    let mut p = profile::create(&dirs, "Package", None).unwrap();
+    p.mods.kiln.push(profile::ProfileMod { id:r.id.clone(), version:r.version.clone(), hash:r.hash.clone(), enabled:true });
+    let folder = library::path_of(&dirs, &r).unwrap();
+    std::fs::remove_file(kiln_manage::util::with_suffix(&folder, ".json")).unwrap();
+    assert!(profile::render(&dirs, &p, &g, PathMode::Z).is_err(), "do not run an unidentified metadata folder");
+    std::fs::remove_dir_all(&folder).unwrap();
+    let file = profile::render(&dirs, &p, &g, PathMode::Z).unwrap();
+    assert_eq!(file.mods.kiln[0].path, kiln_manage::winpath::unix_to_z(&folder).unwrap());
+}

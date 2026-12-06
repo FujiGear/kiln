@@ -1415,7 +1415,7 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
             let rec = if k == ModKind::Kiln {
                 match crate::library::record(dirs, &lref(k, m)) {
                     Ok(rec) => Some(rec),
-                    Err(e) if e.code == ErrorCode::NotFound => None,
+                    Err(e) if e.code == ErrorCode::NotFound && !folder.try_exists()? => None,
                     Err(e) => return Err(e),
                 }
             } else { None };
