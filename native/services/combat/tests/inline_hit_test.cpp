@@ -147,12 +147,14 @@ int main() {
     destructibles[4000] = std::vector<uint8_t>(16);
     uint16_t prop_health=250;
     std::memcpy(destructibles[4000].data()+l.destructible_health,&prop_health,2);
+    check(inline_class(42)==1 && inline_class(0x3fe)==1 && inline_class(0x3ff)!=1,
+          "EMF player class uses reserved player ids even without PlayerInput");
     check(inline_class(4000)==3, "template-only Destructible classifies as an object");
     check(inline_health(4000)==250, "unhit object health falls back to its template maximum");
     std::array<uint8_t, 336> bytes{};
     game_record = bytes.data();
     auto put = [&]<class T>(Field f, T v) { std::memcpy(bytes.data() + l.at[f], &v, sizeof v); };
-    put(Attacker, uint32_t{9});
+    put(Attacker, uint32_t{2009});
     put(Source, uint32_t{55});
     put(Target, uint32_t{8});
     put(Part, uint32_t{7});
@@ -162,7 +164,7 @@ int main() {
     put(WeaponEntity, uint32_t{55});
     put(Reaction, uint16_t{2});
     health[8] = 80;
-    health[9] = 100;
+    health[2009] = 100;
     kc::environment::Snapshot observation{};
     g_env_fog=true;g_env_fog_size=2;g_env_fog_at=1;g_env_death=7;
     components[{8,fnv1a("keen::ecs::EnvironmentSensor")}]={0,7};
@@ -172,7 +174,7 @@ int main() {
     check(!environment_read(4000,2,&observation),"environment reader never falls back to template Destructible");
 
     components[{8, kPlayerInputHash}] = {1};
-    components[{9, kHealthHash}] = std::vector<uint8_t>(40);
+    components[{2009, kHealthHash}] = std::vector<uint8_t>(40);
     components[{7, fnv1a("keen::ecs::CombatFlags")}] = std::vector<uint8_t>(16, 0);
     auto &item = components[{55, fnv1a("keen::ecs::ItemState")}];
     item.resize(32);
@@ -189,7 +191,7 @@ int main() {
     check(read<int32_t>(bytes.data(), l.at[Amount]) == -20 && read<int32_t>(bytes.data(), l.at[Stamina]) == -5 &&
               read<uint16_t>(bytes.data(), l.at[Reaction]) == 4,
           "only final amount stamina and reaction are written back");
-    check(seen.attacker == 9 && seen.target == 8 && seen.part == 8 && seen.health_before == 80 &&
+    check(seen.attacker == 2009 && seen.target == 8 && seen.part == 8 && seen.health_before == 80 &&
               seen.weapon_item == 123 && seen.from_mod && seen.target_class == 1 && seen.attacker_class == 2 &&
               seen.display_name[0],
           "worker snapshot supplies copied identity health item classes and a readable display name");
@@ -237,6 +239,14 @@ int main() {
               "native multicast has no EMF-sized listener cap");
     callbacks.run(facts, changed, &guarded);
     check(counted == 80, "all native subscribers beyond the EMF callback limit execute");
+    struct Self { Callbacks registry; KilnHandle handle = 0; KilnResult result = KILN_OK; } self;
+    self.registry.add(6, [](const KilnInlineHit *, KilnInlineHitChange *, void *raw) {
+        auto &s = *static_cast<Self *>(raw);
+        s.result = s.registry.remove(6, s.handle);
+    }, &self, &self.handle);
+    self.registry.run(facts, changed, &guarded);
+    check(self.result == KILN_ERR_WRONG_THREAD && self.registry.remove(6, self.handle) == KILN_OK,
+          "callback-thread unsubscribe refuses without deadlock or disabling the handle");
     Callbacks draining;
     Blocking block;
     KilnHandle token = 0;

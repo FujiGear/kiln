@@ -667,7 +667,7 @@ bool pets_denied(const uint8_t* hit) {
 
 uint8_t inline_class(uint32_t entity) {
     if(!entity)return 0;
-    if(component(world(),kPlayerInputHash,entity))return 1;
+    if(entity<=0x3fe)return 1; // EMF reserved player ids; PlayerInput need not be present
     if(kc::inlinehit::template_component(world(),entity))return 3;
     return component(world(),kHealthHash,entity)?2:0;
 }
