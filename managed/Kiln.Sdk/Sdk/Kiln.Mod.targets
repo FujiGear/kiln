@@ -31,6 +31,7 @@
       KilnUpdatesNexusModId, KilnUpdatesNexusFileChainId  the same for one file of a Nexus Mods page
       KilnUpdatesProvider    github | nexus (default: from which of the two is set)
       KilnServer         a server folder (with enshrouded_server.exe) for KilnDeploy, or KilnModsDir (its kiln/mods)
+      KilnDeployPackage  true: deploy <id>.kiln instead of a folder (default false); leaves existing dev folders alone
       KilnReload         true: KilnDeploy also asks the running server to hot-reload the mod (kiln/control); refused (KILN012)
                          while kiln/state/debug/session.json says a debugger is attached (kiln debug writes it)
       KilnPackageOutputPath  where KilnPack writes <id>-<version>.kiln and its Nexus release .zip (default: next to the output folder; a relative path is
@@ -248,7 +249,7 @@
   </Target>
 
   <!-- dotnet build -t:KilnDeploy -p:KilnServer=<server folder> [-p:KilnReload=true] -->
-  <Target Name="KilnDeploy" DependsOnTargets="_KilnReloadDebugGuard;Build;_KilnModFiles">
+  <Target Name="KilnDeploy" DependsOnTargets="_KilnReloadDebugGuard;Build;_KilnModFiles;_KilnDeployPackageBuild">
     <PropertyGroup>
       <_KilnModsDir Condition="'$(KilnModsDir)' != ''">$(KilnModsDir)</_KilnModsDir>
       <_KilnModsDir Condition="'$(KilnModsDir)' == '' and '$(KilnServer)' != ''">$(KilnServer)/kiln/mods</_KilnModsDir>
@@ -260,15 +261,20 @@
            Text="KilnDeploy needs -p:KilnServer=&lt;server folder with enshrouded_server.exe&gt; or -p:KilnModsDir=&lt;its kiln/mods folder&gt;" />
     <Error Condition="'$(KilnServer)' != '' and !Exists('$(KilnServer)/kiln')" Code="KILN011"
            Text="$(KilnServer) has no kiln folder: deploy Kiln to that server first (tools/deploy-server.sh)" />
-    <ItemGroup>
+    <ItemGroup Condition="'$(KilnDeployPackage)' != 'true'">
       <_KilnStale Include="$(_KilnDeployDir)/*.dll;$(_KilnDeployDir)/*.pdb;$(_KilnDeployDir)/kiln.mod.json;$(_KilnDeployDir)/kiln.programs.json;$(_KilnDeployDir)/kiln.gametypes.json" />
     </ItemGroup>
-    <Delete Files="@(_KilnStale)" />
-    <Copy SourceFiles="@(_KilnModFile)" DestinationFiles="@(_KilnModFile->'$(_KilnDeployDir)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Delete Files="@(_KilnStale)" Condition="'$(KilnDeployPackage)' != 'true'" />
+    <Copy Condition="'$(KilnDeployPackage)' != 'true'" SourceFiles="@(_KilnModFile)" DestinationFiles="@(_KilnModFile->'$(_KilnDeployDir)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy Condition="'$(KilnDeployPackage)' == 'true'" SourceFiles="$(_KilnPackFile)" DestinationFiles="$(_KilnModsDir)/$(KilnResolvedModId).kiln" />
+    <Message Condition="'$(KilnDeployPackage)' == 'true' and Exists('$(_KilnDeployDir)/kiln.mod.json')" Importance="high"
+             Text="$(KilnResolvedModId): the folder wins over the package; move the dev folder aside to load the .kiln" />
     <WriteLinesToFile Condition="'$(KilnReload)' == 'true'" File="$(_KilnControl)/deploy-$(KilnResolvedModId).cmd"
                       Lines="reload $(KilnResolvedModId)" Overwrite="true" />
-    <Message Importance="high" Text="$(MSBuildProjectName) -> $(_KilnDeployDir) (mod $(KilnResolvedModId) $(KilnResolvedModVersion))" />
+    <Message Condition="'$(KilnDeployPackage)' != 'true'" Importance="high" Text="$(MSBuildProjectName) -> $(_KilnDeployDir) (mod $(KilnResolvedModId) $(KilnResolvedModVersion))" />
   </Target>
+
+  <Target Name="_KilnDeployPackageBuild" DependsOnTargets="KilnPack" Condition="'$(KilnDeployPackage)' == 'true'" />
 
   <!-- dotnet build -t:KilnPack: a read-only .kiln (zip, manifest at root), plus a Nexus zip holding only that package.
        Build completes its bakes before _KilnModFiles enumerates the output, so generated blocks are packaged too. -->

@@ -56,7 +56,7 @@ enum Cmd {
     Cook(build::CookArgs),
     /// Copy the built mod into a server's (or game's) kiln/mods (native: kiln/native); --reload hot-reloads it.
     Deploy(build::DeployArgs),
-    /// Package the mod: <id>-<version>.zip (never with cooked game files).
+    /// Package the mod: <id>-<version>.kiln and a Nexus release .zip (native mods: folder zip).
     Pack(build::PackArgs),
     /// Release a packed mod at GitHub: a plan to review first (sends nothing), then --apply, --publish-draft.
     Publish(publish::PublishArgs),

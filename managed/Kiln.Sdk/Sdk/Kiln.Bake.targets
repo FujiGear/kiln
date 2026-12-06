@@ -122,7 +122,7 @@
 
   <!-- KilnDeploy copies the output folder over the deployed one: a baked file the output folder no longer has must not stay
        there (the start-up builds would read it). The author's own file at the path is copied again right after. -->
-  <Target Name="_KilnBakeDeployClean" BeforeTargets="KilnDeploy">
+  <Target Name="_KilnBakeDeployClean" BeforeTargets="KilnDeploy" Condition="'$(KilnDeployPackage)' != 'true'">
     <PropertyGroup>
       <_KilnBakeDeployMods Condition="'$(KilnModsDir)' != ''">$(KilnModsDir)</_KilnBakeDeployMods>
       <_KilnBakeDeployMods Condition="'$(KilnModsDir)' == '' and '$(KilnServer)' != ''">$(KilnServer)/kiln/mods</_KilnBakeDeployMods>

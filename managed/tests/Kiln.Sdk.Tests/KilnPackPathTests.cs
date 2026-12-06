@@ -138,4 +138,39 @@ public sealed class KilnPackPathTests
             Assert.Equal([Path.GetFullPath(Path.Combine(target, "pack-stub-1.2.3.kiln"))], zips);
         });
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Deploy_keeps_folders_by_default_and_can_replace_one_package(bool package)
+    {
+        InRoot(root =>
+        {
+            var mods = Directory.CreateDirectory(Path.Combine(root, "server", "kiln", "mods")).FullName;
+            var folder = Directory.CreateDirectory(Path.Combine(mods, "pack-stub")).FullName;
+            File.WriteAllText(Path.Combine(folder, "keep.txt"), "dev folder");
+            File.WriteAllText(Path.Combine(folder, "kiln.mod.json"), "{}");
+            var installed = Path.Combine(mods, "pack-stub.kiln");
+            File.WriteAllText(installed, "previous package");
+            var (code, output, mod, _, _) = Pack(root, "-t:KilnDeploy", $"-p:KilnModsDir={mods}",
+                $"-p:KilnDeployPackage={package.ToString().ToLowerInvariant()}", "-p:KilnReload=true");
+            Assert.True(code == 0, output);
+            Assert.Equal("dev folder", File.ReadAllText(Path.Combine(folder, "keep.txt")));
+            Assert.Equal("reload pack-stub" + Environment.NewLine,
+                File.ReadAllText(Path.Combine(mods, "..", "control", "deploy-pack-stub.cmd")));
+            if (package)
+            {
+                using var zip = ZipFile.OpenRead(installed);
+                Assert.Contains(zip.Entries, e => e.FullName == "kiln.mod.json");
+                Assert.Contains(zip.Entries, e => e.FullName == "blocks/generated/pack-stub.json");
+                Assert.False(File.Exists(Path.Combine(folder, "PackStub.dll")));
+                Assert.Contains("folder wins", output);
+            }
+            else
+            {
+                Assert.True(File.Exists(Path.Combine(folder, "PackStub.dll")));
+                Assert.Equal("previous package", File.ReadAllText(installed));
+            }
+        });
+    }
+
 }
