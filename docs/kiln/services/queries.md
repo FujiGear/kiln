@@ -392,3 +392,33 @@ inside a program; refusals are `KILN_OK` with `ok = 0` and the reasons above.
 Since 0.2.0-dev.32.17 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequest`) and `water_clear_box`
 (`KilnQueryWaterBoxRequest`), each with a `KilnQueryWaterWriteResult`, appended after `water`: use them only when
 `header.size` covers them (104 bytes) ([Water writes](#water-writes-since-020-dev3217)).
+
+
+### Extended native paths (upcoming, mod API 0.2.47)
+
+`KilnQueriesApi.path_submit_ex(owner, request, admission)` and `path_poll_ex(owner, update, plan, steps, capacity,
+needed)` are appended after the water writes (table size 120 bytes). Check `header.size`, initialize every output
+`size`, and use the same owner-scoped `path_cancel`/`path_retire` functions. Submission is on the server tick thread,
+between steps; polling is any-thread, one consumer per owner. `BUFFER_TOO_SMALL` reports the needed step count
+without consuming the head update. Do not mix legacy and extended consumers on one owner's FIFO.
+
+The request adds WALK/JUMP_UP/JUMP_DOWN/JUMP_ACROSS/DOOR/SWIM bits, jump limits, an optional creature `as_entity`
+and calm/Guard `as_state`, a caller-selected `timeout_ms` (zero: none), and explicit closed-door exclusion.
+Admission and updates include the **used** profile (move bits, jumps, half-metre clearance and never-empty display
+name); steps carry the game's traversal kind, per-point door ID where available, and a readable display name.
+Guard needs an enemy template; absent/mismatched reflection refuses with a reason rather than planning as an
+ordinary walker. Profiles use runtime-reflected PathWalker, PathFinder and behavior fields, not public game layouts.
+
+The native queue no longer imposes the former 200 m distance, 16 m clearance, 4096-point, 32-global/8-owner,
+8-creates-per-step or implicit-deadline policies, including on the old slots. Engine coordinate/record formats,
+available memory, loaded grid and the caller's iteration bound still apply. The old constants remain for source
+compatibility. The existing managed `Queries` wrapper is unchanged; its own normalization still applies.
+`ANCHOR_EXISTENCE` explicitly opts into entity-ID existence when SpawnTime is absent (ID reuse cannot then be
+distinguished). `CREATE_ONCE` makes a full game command buffer terminal instead of retrying it. Ordinary requests
+retain stamped-identity checks and command-buffer retry.
+
+This uses the existing `queries.path` sigdb feature and exact recognized query/result schemas. Host tests cover
+both captured result layouts, shifted profile fields, Guard costs/moves, float height differences and door results.
+No Windows/game execution is claimed here; merged-branch realexe/fptool and gameplay checks remain the integration
+checks. A managed counterpart needs PathPump/result ownership and cancellation changes rather than a thin wrapper;
+it is follow-up work, not a newly exposed C# API in this change.

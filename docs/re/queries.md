@@ -83,3 +83,20 @@ The game's own callers on 27054986 clear `word [out+0x20]` and `byte [out+0x22]`
 the distance between the two captures; kiln.queries does not read the counter, but checks that the whole record fits
 its 0x28-byte buffer (`path_core.h` `path_result_layout`). A pair of captures that is no record a strategy stores
 turns only `queries.path` (and `queries.reachability`) off, with the reason.
+
+
+## Extended path schema qualification (emf-move, upcoming 0.2.47)
+
+The new native Ex slots reuse `queries.path`'s build-gated PathQueryDefaults/Create/Get/Destroy functions and
+`path_layout_supported`'s exact 0x110-byte schema. The additional query blocks are the matching EMF 0.6.22 MIT
+`path_service.cpp`/`path_glue.cpp` schema: required/forbidden node masks at +0x5c/+0x60 (target masks +0x64/+0x68),
+20 f32 costs +0x6c, three **f32** height differences +0xbc, flag +0xca, horizontal start search +0xf0 and profile room
++0x108/+0x10c. Move mask/jump bytes use the already captured moves offset. Existing GetPathQueryResult patterns
+include the auxiliary array pointer/count stores +0x10/+0x18; this schema interprets them as per-point door IDs,
+retaining only OpenDoor steps. The two captured counter/result layouts are unchanged (+0x20 u32/+0x24 and
++0x20 u16/+0x22). Unknown captured layouts refuse before engine calls.
+
+Profile and NPC component leaves come from `kiln.types` by name with exact size/bounds checks and guarded copies;
+no generated component record is compiled into these new services. The source-level schema is host-tested with
+fake engine leaves and shifted reflection; these additions have **not** yet been qualified by merged-branch
+realexe/fptool or a live game in this lane. No sigdb entries or build holds were changed here.

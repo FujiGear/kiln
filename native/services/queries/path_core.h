@@ -16,9 +16,11 @@
 #include <vector>
 
 #include "services/kiln_queries.h"
+#include "path_profile.h"
 
 namespace kq {
 
+// Historical defaults retained for callers/tests; not admission quotas or implicit deadlines.
 inline constexpr uint32_t kPathGlobalSlots = 32, kPathOwnerSlots = 8, kPathCreatesPerUpdate = 8;
 inline constexpr uint64_t kPathDeadlineNs = 10'000'000'000ull, kPathDeadlineSteps = 150;
 inline constexpr double kReachXZ = 1.5, kReachY = 3.0;
@@ -32,7 +34,7 @@ inline bool path_layout_supported(const std::array<int64_t, 10>& fields) {
 
 // What GetPathQueryResult writes into the caller's buffer, per build, from the sigdb captures of its own stores
 // (queries/pathresult.*, dev28-02-pathfinding.json): the points pointer +0 (a store without displacement, literal in
-// every strategy), the u64 point count +count, the auxiliary pair +0x10/+0x18 (literal; Kiln does not read them), the
+// every strategy), the u64 point count +count, the auxiliary pair +0x10/+0x18 (literal; Ex reads per-point door ids), the
 // update counter +counter and the PathfindingResult byte +result. Server 26430253 / client 26430625: counter u32 +0x20,
 // result +0x24; server 27054986: counter u16 +0x20, result +0x22. Every strategy stores the result byte right after the
 // counter (a 4-byte store `89 47` or a 2-byte store `66 89 47`, literal in the pattern), so the counter's width is the
@@ -63,14 +65,15 @@ struct PathOutcome {
     const char* reason = "";
     double length = 0;
     std::vector<KilnQueryPathPoint> points;
+    std::vector<uint32_t> doors;
 };
 
 inline KilnStr kstr_of(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
-// What a readable game result means. `points`: the copied array when result is 1 and the count is 1..4096 and the copy
+// What a readable game result means. `points`: the copied array when result is 1 and the count fits uint32_t and the copy
 // worked; `copied` says whether it did. The order is the rule: the raw result, then count, readability and numbers,
-// then move kinds, and only then where the route ends: a route that is not all walking is never FOUND.
-inline PathOutcome classify(uint8_t result, uint64_t count, bool copied, const std::vector<RawPoint>& points, const double target[3]) {
+// then move kinds, and only then where the route ends: legacy requests accept walking only; Ex retains all traversal kinds.
+inline PathOutcome classify(uint8_t result, uint64_t count, bool copied, const std::vector<RawPoint>& points, const double target[3], bool extended = false) {
     PathOutcome o;
     auto fail = [&](uint32_t status, const char* reason) {
         o.status = status;
@@ -91,7 +94,7 @@ inline PathOutcome classify(uint8_t result, uint64_t count, bool copied, const s
         default: return fail(KQ_UNKNOWN, "UnknownGameResult");
     }
     if (count == 0) return fail(KQ_MALFORMED, "EmptyFoundPath");
-    if (count > KILN_QUERY_PATH_MAX_POINTS) return fail(KQ_TRUNCATED, "PointLimitExceeded");
+    if (count > UINT32_MAX) return fail(KQ_TRUNCATED, "PointCountDoesNotFitFormat");
     if (!copied || points.size() != count) return fail(KQ_MALFORMED, "MalformedPoints");
     double length = 0;
     bool walk = true;
@@ -108,7 +111,7 @@ inline PathOutcome classify(uint8_t result, uint64_t count, bool copied, const s
         out.push_back(KilnQueryPathPoint{KilnVec3{p.x, p.y, p.z}, p.move, 0});
     }
     if (!std::isfinite(length)) return fail(KQ_MALFORMED, "MalformedPoints");
-    if (!walk) {
+    if (!walk && !extended) {
         o.status = KQ_UNSUPPORTED;
         o.reason = "UnsupportedTraversal";
         o.points = std::move(out);  // kept for diagnosis; not a route
@@ -132,6 +135,11 @@ struct PathParams {
     uint32_t hspace = 0, vspace = 0;  // half metres
     uint32_t max_iterations = 2000;
     bool fallback = false;
+    bool extended = false, identity_optional = false;
+    uint32_t flags = 0;
+    uint64_t timeout_ns = 0, timeout_steps = 0;
+    KilnQueryPathPlan plan{};
+    CreatureProfile profile;
 };
 
 // False: numbers that are no request. Path endpoints may coincide (the game answers a same-start route).
@@ -147,14 +155,18 @@ inline bool path_params(const KilnQueryPathRequest& r, PathParams* out) {
         sum += (t[i] - f[i]) * (t[i] - f[i]);
     }
     const float dx = out->to[0] - out->from[0], dy = out->to[1] - out->from[1], dz = out->to[2] - out->from[2];
-    if (!(std::sqrt(sum) <= KILN_QUERY_PATH_MAX_DISTANCE) || !(std::sqrt(dx * dx + dy * dy + dz * dz) <= static_cast<float>(KILN_QUERY_PATH_MAX_DISTANCE))) return false;
+    if (!std::isfinite(sum) || !std::isfinite(dx) || !std::isfinite(dy) || !std::isfinite(dz)) return false;
     auto half = [](double metres, uint32_t* to) {
-        if (!std::isfinite(metres) || metres < 0 || metres > 16) return false;
+        if (!std::isfinite(metres) || metres < 0 || metres * 2 > UINT32_MAX) return false;
         *to = static_cast<uint32_t>(std::ceil(metres * 2 - 1e-9));
         return true;
     };
     if (!half(r.horizontal_space, &out->hspace) || !half(r.vertical_space, &out->vspace)) return false;
-    if (r.max_iterations < 1 || r.max_iterations > 65535 || r.closest_fallback > 1 || r.anchor == 0) return false;
+    if (r.max_iterations < 1 || r.closest_fallback > 1 || r.anchor == 0) return false;
+    out->plan.size = sizeof out->plan;
+    out->plan.moves = KILN_PATH_WALK;
+    out->plan.horizontal_space = out->hspace * .5; out->plan.vertical_space = out->vspace * .5;
+    std::snprintf(out->plan.display_name, sizeof out->plan.display_name, "Default walker");
     out->anchor = r.anchor;
     out->max_iterations = r.max_iterations;
     out->fallback = r.closest_fallback != 0;
@@ -166,6 +178,8 @@ public:
     struct Update {
         KilnQueryPathUpdate head{};
         std::vector<KilnQueryPathPoint> points;
+        std::vector<uint32_t> doors;
+        KilnQueryPathPlan plan{};
     };
 
     enum class Op { None, Create, Poll, Destroy };
@@ -183,7 +197,7 @@ public:
         std::lock_guard lk(m_);
         Lease& lease = leases_[owner];
         if (lease.retired) return KQ_OWNER_RETIRED;
-        if (requests_.size() >= kPathGlobalSlots || lease.slots >= kPathOwnerSlots) return KQ_QUEUE_FULL;
+        // No native request quota: the caller and the engine decide how much work to ask for.
         auto r = std::make_shared<Request>();
         r->token = ++tokens_;
         r->owner = owner;
@@ -241,6 +255,30 @@ public:
                 release_if_done(r);
             }
         }
+        return KILN_OK;
+    }
+
+    KilnResult poll_ex(KilnOwner owner, KilnQueryPathUpdate* out, KilnQueryPathPlan* plan,
+                       KilnQueryPathStep* points, uint32_t capacity, uint32_t* needed) {
+        std::lock_guard lk(m_);
+        *needed = 0;
+        auto it = leases_.find(owner);
+        if (it != leases_.end() && it->second.retired) return KILN_ERR_REVOKED;
+        if (it == leases_.end() || it->second.fifo.empty()) return KILN_ERR_NOT_FOUND;
+        const auto& u = it->second.fifo.front();
+        *needed = static_cast<uint32_t>(u.points.size());
+        if (*needed > capacity || (*needed && !points)) return KILN_ERR_BUFFER_TOO_SMALL;
+        const uint32_t size = out->size, psize = plan->size;
+        *out = u.head; out->size = size; *plan = u.plan; plan->size = psize;
+        const char* names[] = {"Walk", "Fly", "Jump up", "Jump down", "Jump across", "Door", "Swim", "Dive", "Walk underwater", "Fly through water"};
+        for (size_t i=0; i<u.points.size(); ++i) {
+            points[i] = {}; points[i].position = u.points[i].position; points[i].move = u.points[i].raw_move;
+            points[i].door = i < u.doors.size() && points[i].move == 5 ? u.doors[i] : 0;
+            std::snprintf(points[i].display_name, sizeof points[i].display_name, "%s", points[i].move < 10 ? names[points[i].move] : "Traversal");
+        }
+        const auto token = u.head.request; const bool terminal = u.head.terminal;
+        it->second.fifo.pop_front();
+        if (terminal) { auto r = requests_.find(token); if (r != requests_.end()) { r->second->consumed = true; release_if_done(r); } }
         return KILN_OK;
     }
 
@@ -318,7 +356,7 @@ public:
     void deadlines(uint32_t session, uint64_t step, uint64_t now_ns) {
         std::lock_guard lk(m_);
         for (auto& [token, r] : requests_)
-            if (!r->terminal && r->session == session && step >= r->admitted_step + kPathDeadlineSteps && now_ns >= r->admitted_ns + kPathDeadlineNs)
+            if (!r->terminal && r->session == session && r->params.timeout_ns && step >= r->admitted_step + r->params.timeout_steps && now_ns >= r->admitted_ns + r->params.timeout_ns)
                 finish(*r, KQS_TIMED_OUT, simple(KQ_TIMED_OUT, "TimedOut"), KILN_QUERY_PATH_NO_GAME_RESULT);
     }
 
@@ -349,7 +387,7 @@ public:
         ++r.steps;
         w.check_identity = true;
         if (r.game_id) w.op = Op::Poll;
-        else if (*creates < kPathCreatesPerUpdate) {
+        else {
             ++*creates;
             r.creating = true;  // retirement/poll must not erase the record while Create runs without the lock
             w.op = Op::Create;
@@ -439,11 +477,13 @@ private:
         u.head.length = o.ok ? o.length : 0;
         u.head.reason = o.ok ? KilnStr{"", 0} : kstr_of(o.reason);
         u.points = o.points;
+        u.doors = o.doors;
         u.head.point_count = static_cast<uint32_t>(u.points.size());
     }
 
     void push(Lease& lease, const Request& r, uint32_t before, uint32_t after, const PathOutcome* terminal, uint32_t game_result = KILN_QUERY_PATH_NO_GAME_RESULT) {
         Update u;
+        u.plan = r.params.plan;
         u.head.size = sizeof(KilnQueryPathUpdate);
         u.head.before = before;
         u.head.after = after;
