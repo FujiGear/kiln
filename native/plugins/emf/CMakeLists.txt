@@ -30,7 +30,11 @@ kiln_plugin(emf
     src/villager_model.cpp
     src/orders_model.cpp
     src/api_markers.cpp
+    src/api_environment_hits.cpp
     src/api_hits.cpp
+    src/api_doors.cpp
+    src/api_hit_rules.cpp
+    src/hit_rules_model.cpp
     src/hits_model.cpp
     src/api_players.cpp
     src/players_model.cpp

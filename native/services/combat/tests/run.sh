@@ -10,6 +10,23 @@ repo=$(cd "$here/../../../.." && pwd)
 : "${KILN_OUT:=/tmp/kiln-combat-tests}"
 out=$KILN_OUT/combat-tests
 mkdir -p "$out"
+# Inline before-hit subscriptions: actual worker snapshot/mutation and native entry points over fake leaves.
+python3 -I - "$here/../combat.cpp" "$out/inline_hit_globals.h" "$out/inline_hit_under_test.h" <<'PYCODE'
+from pathlib import Path
+import sys
+s=Path(sys.argv[1]).read_text()
+a=s.index("kc::inlinehit::Callbacks g_inline_callbacks;")
+b=s.index("void __fastcall hk_conclusion",a)
+Path(sys.argv[2]).write_text(s[a:b])
+a=s.index("uint8_t inline_class(")
+b=s.index("void __fastcall hk_apply_hit",a)
+c=s.index("KilnResult KILN_CALL t_hit_subscribe(")
+d=s.index("const KilnCombatApi kTable = {",c)
+Path(sys.argv[3]).write_text(s[a:b]+s[c:d])
+PYCODE
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fastcall= \
+    -I"$here/../../../core/abi" -I"$out" "$here/inline_hit_test.cpp" -o "$out/inline-hit-test"
+"$out/inline-hit-test"
 if [[ -z ${KILN_ATTR_RESOURCE:-} && -n ${KILN_GAME_DIR:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   # AttributeContainerResource, the game's only one (listed by type; the GUID is not baked into the test)
   guid=$(cd "$out" && KILN_OUT="$out" python3 "$repo/tools/kfc/kfc.py" --game "$KILN_GAME_DIR" --exe "$KILN_SERVER_EXE" \
@@ -87,3 +104,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/shelter_te
 # what it may change (eax, the crit byte) and what is never touched; ASan/UBSan
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/damage_test.cpp" -o "$out/damage-test"
 "$out/damage-test"
+
+# Read-only environment observations: real slice-wrap coordinator and owner-draining subscriptions.
+sed -n '/^void KILN_CALL on_world_event(/,/^}/p' "$here/../combat.cpp" > "$out/environment_world_event.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$out" "$here/environment_damage_test.cpp" -o "$out/environment-damage-test"
+"$out/environment-damage-test"

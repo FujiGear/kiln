@@ -158,6 +158,7 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
         g_stopped_session.store(e->session, std::memory_order_release);
         kq::path_world_closed(e->session);
         kq::water_world_closed();
+        kq::doors_closed();
         return;
     }
     if (e->event != KILN_WORLD_STARTED) return;
@@ -365,10 +366,15 @@ KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest
 
 const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &t_ray_voxels, &t_entities, &kq::t_path_submit, &kq::t_path_cancel, &kq::t_path_poll, &kq::t_path_retire,
                                &t_ray_voxels_by, &t_entities_by, &kq::t_water, &kq::t_water_add, &kq::t_water_remove,
-                               &kq::t_water_clear_box, &kq::t_path_submit_ex, &kq::t_path_poll_ex};
-static_assert(sizeof(KilnQueriesApi) == 120 && offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
-                  offsetof(KilnQueriesApi, water_clear_box) == 96,
-              "kiln.queries v1 is 120 bytes (ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.14; "
+                               &kq::t_water_clear_box, &kq::t_path_submit_ex, &kq::t_path_poll_ex,
+                               &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner};
+static_assert(sizeof(KilnQueriesApi) == 160 && offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
+                  offsetof(KilnQueriesApi, water_clear_box) == 96 && offsetof(KilnQueriesApi, path_submit_ex) == 104 &&
+                  offsetof(KilnQueriesApi, path_poll_ex) == 112 && offsetof(KilnQueriesApi, door_bind) == 120 &&
+                  offsetof(KilnQueriesApi, door_state) == 128 && offsetof(KilnQueriesApi, door_set) == 136 &&
+                  offsetof(KilnQueriesApi, door_lock) == 144 && offsetof(KilnQueriesApi, door_release_owner) == 152,
+              "kiln.queries v1 is 160 bytes (extended paths and doors appended in 0.2.47; previous prefix 104 bytes; "
+              "ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.14; "
               "water_add, water_remove, water_clear_box in 0.2.0-dev.32.17)");
 
 // ---- start -------------------------------------------------------------------------------------------------------------
@@ -413,6 +419,7 @@ void KILN_CALL on_ready(void*) {
     }
     kq::path_ready();
     kq::water_ready();
+    kq::doors_ready();
 }
 
 }  // namespace
@@ -424,6 +431,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KQ_STR(KILN_QUERIES_SERVICE);
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
+    info->on_unload = [](void*) { kq::doors_shutdown(); };
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
     g_qpc_ns = 1e9 / static_cast<double>(f.QuadPart);

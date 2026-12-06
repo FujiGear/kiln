@@ -597,7 +597,7 @@ static void test_service() {
 
 int main() {
     static_assert(sizeof(KilnItemUse) == 48 && offsetof(KilnItemUse, trigger_time) == 40);
-    static_assert(offsetof(KilnAbilitiesApi, item_use) == 312 && sizeof(KilnAbilitiesApi) == 320);
+    static_assert(offsetof(KilnAbilitiesApi, item_use) == 312 && offsetof(KilnAbilitiesApi, buff_apply_item) == 320);
     build_types();
     test_resolve();
     test_verdict();

@@ -202,6 +202,13 @@ typedef struct KilnPlayersApi {
     /* Diagnostics, tick thread: the position path used for players (GetEntityTransform on the captured server world)
      * applied to any entity, so it can be checked on a server with no players. KILN_ERR_NOT_FOUND: no such entity. */
     KilnResult(KILN_CALL* probe_position)(KilnEntity entity, KilnVec3* out);
+    /* Appended for mod API 0.2.47. The custom character display text sent by the player's game, never their
+     * platform name. Server-world tick thread, read at the call (not the roster snapshot). Uses kiln.items'
+     * qualified CustomPlayerStringsSystem reader (items.names); no raw pointer escapes. UTF-8 is validated,
+     * controls/bidi controls refused, and truncation keeps whole characters. out_len gets the whole byte length.
+     * NOT_FOUND: no known valid name. BUFFER_TOO_SMALL: known but cut (capacity 0 may count with buf NULL).
+     * UNAVAILABLE: no server world or items.names is off. A supplied buffer is always NUL-terminated, even on refusal. */
+    KilnResult(KILN_CALL* character_name)(KilnEntity entity, char* buf, uint32_t capacity, uint32_t* out_len);
 } KilnPlayersApi;
 
 #ifdef __cplusplus

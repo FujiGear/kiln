@@ -5,6 +5,7 @@ use crate::*;
 pub const KILN_SPAWN_ALLOW_UNKNOWN: i32 = 4;
 pub const KILN_SPAWN_CAP_COMPONENTS: i32 = 1;
 pub const KILN_SPAWN_CAP_ORIGIN: i32 = 2;
+pub const KILN_SPAWN_CAP_PICKUP_RARITY: i32 = 4;
 pub const KILN_SPAWN_MAX_COMPONENTS: u32 = 64;
 pub const KILN_SPAWN_NO_TRACK: i32 = 1;
 pub const KILN_SPAWN_ORIGIN_GONE: i32 = 2;
@@ -156,4 +157,5 @@ pub struct KilnSpawnApi {
     pub spawn_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnSpawnRequest, *mut KilnEntity) -> KilnResult>,
     pub destroy_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
     pub origin: Option<unsafe extern "C" fn(KilnEntity, *mut KilnSpawnOrigin) -> KilnResult>,
+    pub spawn_item_ex: Option<unsafe extern "C" fn(KilnOwner, u32, u32, KilnVec3, i32, u32, u32, KilnStr, KilnStr, *mut KilnEntity) -> KilnResult>,
 }

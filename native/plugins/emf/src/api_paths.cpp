@@ -17,7 +17,7 @@ namespace {
 const KilnQueriesApi* queries() {
     if (!g_api || !g_api->service) return nullptr;
     const auto* q = static_cast<const KilnQueriesApi*>(g_api->service(kstr(KILN_QUERIES_SERVICE), 1));
-    return q && q->header.size >= offsetof(KilnQueriesApi, path_retire) + sizeof(void*) &&
+    return q && q->header.size >= offsetof(KilnQueriesApi, path_retire) + sizeof(q->path_retire) &&
                    q->path_submit && q->path_cancel && q->path_poll && q->path_retire ? q : nullptr;
 }
 EmfWorld* server_world() { return g_api && g_api->world ? reinterpret_cast<EmfWorld*>(g_api->world(KILN_WORLD_SERVER)) : nullptr; }
@@ -79,7 +79,7 @@ uint32_t default_anchor() {
     return 0;
 }
 bool supports_ex(const KilnQueriesApi* q) {
-    return q->header.size >= offsetof(KilnQueriesApi,path_poll_ex)+sizeof(void*) && q->path_submit_ex && q->path_poll_ex;
+    return q->header.size >= offsetof(KilnQueriesApi, path_poll_ex) + sizeof(q->path_poll_ex) && q->path_submit_ex && q->path_poll_ex;
 }
 bool needs_ex(const EmfPathQuery& q) { return q.as_entity || q.as_state || (q.moves & ~EMF_PATH_WALK); }
 constexpr char kNoEx[] = "extended path planning is not available in this kiln.queries";
@@ -261,7 +261,7 @@ void paths_after_step(EmfWorld* w, uint8_t kind) {
                 uint32_t needed = 0;
                 std::vector<KilnQueryPathPoint> points;
                 KilnResult rc;
-                if (q->header.size >= offsetof(KilnQueriesApi,path_poll_ex)+sizeof(void*) && q->path_poll_ex) {
+                if (q->header.size >= offsetof(KilnQueriesApi, path_poll_ex) + sizeof(q->path_poll_ex) && q->path_poll_ex) {
                     KilnQueryPathPlan plan{}; plan.size=sizeof plan;
                     rc=q->path_poll_ex(owner,&u,&plan,nullptr,0,&needed);
                     if (rc == KILN_ERR_BUFFER_TOO_SMALL) {

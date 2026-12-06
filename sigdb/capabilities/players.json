@@ -126,7 +126,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_players.h:35",
-        "native/services/players/players.cpp:902-929"
+        "native/services/players/players.cpp:908-935"
       ],
       "confidence": "guess",
       "note": "the table reads records, positions and the admin bit; kick and ban go through Kiln.Network (players.bans), not this table, as far as players.cpp shows"
@@ -251,8 +251,8 @@
         "Player.IsAdmin"
       ],
       "evidence": [
-        "native/services/players/players.cpp:918-921",
-        "native/services/players/players.cpp:348"
+        "native/services/players/players.cpp:924-927",
+        "native/services/players/players.cpp:349"
       ],
       "confidence": "checked",
       "note": "the admin bit read from BasicPlayerInfos (info.stride must be 0xA0, a compiled-in check); players/IsAdmin is only the pattern its constants are captured from (never called or hooked). Split 12-01 (owner: read vs write): this row only reads and reports the bit (Player.IsAdmin, Kiln.Admin's player list). A write the bit chooses waits for a write row that lists players.admin: players.admin_rights (class 3) for EMF's admin commands and mod messages and Kiln.Skills' /talents grant, which check it in code; kiln.gameplay and kiln.gameplay.protect for zones and protected objects that let admins in. Kick and ban are players.kick and players.bans (class 3) and do not read the bit."
@@ -283,8 +283,8 @@
             "players/info.max_index"
           ],
           "literals": [
-            "native/services/players/players.cpp:343 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
-            "native/services/players/players.cpp:347 the entry names its entity at +0 (not info.handle)"
+            "native/services/players/players.cpp:344 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
+            "native/services/players/players.cpp:348 the entry names its entity at +0 (not info.handle)"
           ],
           "at": "native/plugins/emf/src/commands.cpp:241"
         },
@@ -297,8 +297,8 @@
             "players/info.max_index"
           ],
           "literals": [
-            "native/services/players/players.cpp:343 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
-            "native/services/players/players.cpp:347 the entry names its entity at +0 (not info.handle)"
+            "native/services/players/players.cpp:344 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
+            "native/services/players/players.cpp:348 the entry names its entity at +0 (not info.handle)"
           ],
           "at": "managed/services/Kiln.Skills/TreeNet.cs:269"
         }
@@ -310,8 +310,8 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:975",
-        "native/services/players/players.cpp:1038",
+        "native/services/players/players.cpp:993",
+        "native/services/players/players.cpp:1056",
         "native/plugins/emf/src/commands.cpp:234",
         "native/plugins/emf/src/commands.cpp:413",
         "native/plugins/emf/src/commands.cpp:554",
@@ -345,6 +345,34 @@
       "confidence": "guess",
       "note": "reads a player's aim through kiln.playerstate's registry binding; the binding's reads were not walked"
     },
+    "players.character_name": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.players",
+          "kiln.items"
+        ],
+        "features": [
+          "items.names"
+        ]
+      },
+      "api": [
+        "Players.CharacterName",
+        "KilnPlayersApi.character_name"
+      ],
+      "evidence": [
+        "native/services/players/character_name.h:1",
+        "native/services/items/names.cpp:64-135"
+      ],
+      "confidence": "checked",
+      "note": "server-tick custom character text through the existing qualified string-table read; validates display UTF-8 and truncates only between characters; no game-memory writes"
+    },
     "players.gameplay": {
       "kind": "service-row",
       "sides": [
@@ -372,8 +400,8 @@
         "KILN_PLAYER_IN_GAMEPLAY"
       ],
       "evidence": [
-        "native/services/players/players.cpp:363-375",
-        "native/services/players/players.cpp:523-524",
+        "native/services/players/players.cpp:364-376",
+        "native/services/players/players.cpp:524-525",
         "native/services/players/playerstate.cpp:491-496",
         "native/services/players/playerstate.cpp:575-583"
       ],
@@ -632,8 +660,8 @@
         "Players.Get"
       ],
       "evidence": [
-        "native/services/players/players.cpp:902-917",
-        "native/services/players/players.cpp:217-221"
+        "native/services/players/players.cpp:908-923",
+        "native/services/players/players.cpp:218-222"
       ],
       "confidence": "checked",
       "note": "reads the server's player records (copied, every read offset checked inside the copy and the stride); players/RegisterSingleton is detoured only to note the singleton (calls on, result unchanged: see players.singleton_map)"
@@ -685,16 +713,16 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1031"
+          "at": "native/services/players/players.cpp:1049"
         }
       ],
       "api": [
         "Players"
       ],
       "evidence": [
-        "native/services/players/players.cpp:217-221",
-        "native/services/players/players.cpp:922-926",
-        "native/services/players/players.cpp:1029-1033"
+        "native/services/players/players.cpp:218-222",
+        "native/services/players/players.cpp:928-932",
+        "native/services/players/players.cpp:1047-1051"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"

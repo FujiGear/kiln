@@ -392,7 +392,18 @@ bool events_relay_registered(const char* name);
 // v31 on_hit (api_hits.cpp): after load_mods and before events_on_ready, then right after events_on_ready
 void hits_on_ready(bool any_mod_loaded);
 void hits_after_ready();
-void fill_hits(EmfApi* t);  // after fill_v40: on_hit (on_hit_before and the hit rules stay in api_v40.cpp)
+void hits_deliver(EmfWorld*,const EmfHit&);
+bool hits_observing();
+void environment_hits_bind();
+void environment_hits_after_step(EmfWorld*,uint8_t);
+void environment_hits_world_stopping();
+void environment_hits_shutdown();
+void fill_hits(EmfApi* t);  // after fill_v40: on_hit plus native-backed before-hit callbacks and rules
+void fill_hit_rules(EmfApi* t);  // api_hit_rules.cpp: inline entity hits; no tick-only game reads
+void hit_rules_shutdown();  // drain the native worker subscription before plugin code can unload
+void fill_doors(EmfApi* t);
+void doors_on_ready();
+void doors_shutdown();
 // v28 on_player (api_players.cpp, players_model.*; since 0.2.0-dev.32.17): fill_players after fill_v40; players_on_ready
 // before events_on_ready (the EntityDiedEvent and HitEvent relays), players_after_ready right after it
 void fill_players(EmfApi* t);

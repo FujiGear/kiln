@@ -168,7 +168,7 @@ both defaults and one warning in `kiln.log`; the chosen limits are logged at sta
 `Queries.RequestPath`, `FindPath` and `CanReach` ask the game's own path search (the one its creatures use) for a
 **walking** route between two points at most 200 m apart. Nothing is moved: the answer is a copy of the route's points
 as they were at the step the game answered. It arrives some server steps later (four to six observed for a short walk).
-The native queue no longer imposes an implicit deadline (upcoming 0.2.47); cancel managed requests when their
+The native queue no longer imposes an implicit deadline (0.2.0-dev.32.23, mod API 0.2.47); cancel managed requests when their
 answer is no longer needed. Older native runtimes time out after both 10 seconds and 150 server steps.
 
 Since 0.2.0-dev.32.16, `QueryPathPoint.Move` translates `RawMove` by the running game's `keen::ecs::PathMoveType` name, cached once. Kiln's public `QueryPathMove` numbers stay stable (`Walk` names the game's `Move`, `JumpAcross` its `JumpHorizontal`, and `WalkUnderWater` its `MoveOnWaterGround`). A missing or ambiguous name gives null for that point's `Move`, without holding other moves or path queries. `RawMove` is unchanged.
@@ -213,7 +213,7 @@ while the request waits, the request ends `OwnerGone`.
 `CanReach` is `Ok` with `Reachable = true` for `Found`, `Ok` with `Reachable = false` for `Partial` and `NoPath`, and
 not `Ok` for everything else: "not known" is not "no".
 
-**Limits.** The native 8-per-owner/32-global and 8-creates-per-step policies are removed (upcoming 0.2.47).
+**Limits.** The native 8-per-owner/32-global and 8-creates-per-step policies are removed (0.2.0-dev.32.23, mod API 0.2.47).
 The unchanged managed wrapper still normalizes requests to 200 m, 16 m clearance and 65535 iterations. Its legacy
 polling contract retains a 4096-point TRUNCATED answer, rather than treating a long result as a broken service;
 extended native consumers can read the whole route. The space a route needs is `HorizontalSpace` and `VerticalSpace`, in metres as the game's
@@ -397,10 +397,11 @@ Since 0.2.0-dev.32.17 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequ
 `header.size` covers them (104 bytes) ([Water writes](#water-writes-since-020-dev3217)).
 
 
-### Extended native paths (upcoming, mod API 0.2.47)
+### Extended native paths (0.2.0-dev.32.23, mod API 0.2.47)
 
 `KilnQueriesApi.path_submit_ex(owner, request, admission)` and `path_poll_ex(owner, update, plan, steps, capacity,
-needed)` are appended after the water writes (table size 120 bytes). Check `header.size`, initialize every output
+needed)` are appended after the water writes, before the door slots (table size 160 bytes). Check `header.size` against
+`offsetof(KilnQueriesApi, path_poll_ex) + sizeof(api->path_poll_ex)`, initialize every output
 `size`, and use the same owner-scoped `path_cancel`/`path_retire` functions. Submission is on the server tick thread,
 between steps; polling is any-thread, one consumer per owner. `BUFFER_TOO_SMALL` reports the needed step count
 without consuming the head update. Do not mix legacy and extended consumers on one owner's FIFO.
@@ -427,3 +428,39 @@ both captured result layouts, shifted profile fields, Guard costs/moves, float h
 No Windows/game execution is claimed here; merged-branch realexe/fptool and gameplay checks remain the integration
 checks. A managed counterpart needs PathPump/result ownership and cancellation changes rather than a thin wrapper;
 it is follow-up work, not a newly exposed C# API in this change.
+
+## Native directional door control (0.2.0-dev.32.23, mod API 0.2.47)
+
+The native table appends `door_bind`, `door_state`, `door_set`, `door_lock` and `door_release_owner` after the existing
+extended path slots (120-byte prefix, new total 160 bytes). Check `header.size` against
+`offsetof(KilnQueriesApi, door_release_owner) + sizeof(api->door_release_owner)` before using the full door family.
+`door_state` returns current OPEN/CLOSED, swing side, logic/held flags, place
+and a never-empty display name, through reflected fields. `door_set` queues an open/close for the next door program;
+side 0 defaults to back, 1 front, 2 back. Logic-driven and already-so requests refuse. No synthetic engine event or sound.
+
+State/set/lock are server tick-thread only, outside programs. Bind/release are any-thread bookkeeping. Bind a stable,
+control-free UTF-8 namespace to the live owner at load; another live owner cannot take it. A lock holds the state and
+disables the E prompt, reasserted through declared tracked write slots in `kiln_queries_doors`. A set updates held state.
+Multiple owners compose: unlocking removes only the caller's hold and the original prompt value is restored after the
+last active holder ends. Releasing/revoking an owner prevents new writes and restores its prompt holds on the next pass.
+It retains the saved namespace's locks so binding that namespace on a later load restores them. There is no listener,
+owner, order or lock-count cap. World closure discards queued mutations; entity-id reuse at another place never inherits one.
+
+Capability `queries.door_control` requires the reflected ServerToggleState.state/lastChange, DirectionalInteraction.state,
+InteractionOfferRuntime.isDisabled, LogicGraphNodeConnected.writerGraphId and qualified CurrentTransform position.
+A refused/faulted native program disables the capability. `queries.door_persistence` also needs the saves world GUID
+and a readable/writable sidecar. The first asynchronous load must finish before mutations; callers may retry UNAVAILABLE.
+Disk I/O is serialized on a service-owned worker; it never reads game memory. Results carry the server-session stamp,
+so an old load cannot arm the next session and a failed read or write cannot disable locks in another world.
+The worker drains at service shutdown.
+
+Locks persist by namespace, world GUID and place in `<config>/kiln.doors/<GUID>.txt` (UTF-8, versioned, staged replacement
+with a backup), rather than by transient entity id. Live operations use the bound door id; only an unbound place picks the first
+eligible door within 0.5 m. Streamed-out or
+broken places remain pending; a replacement at that place inherits the lock. Existing EMF slot-sidecar files are not
+imported. These are explicit differences from EMF's nearest matching and near-player broken-door forgetting.
+
+Host fixtures cover tracked writes, queued-state refusal, holds, composition, logic refusal/unlock, streaming, namespace
+isolation, neighboring live doors, sidecar reload and failed/stale session isolation (52 native / 23 EMF checks). Game collision/path changes, real
+save timing and multiplayer remain unverified. Existing managed read-only `Doors.State` is unchanged; the new mutable
+managed counterpart needs owner/namespace lifecycle integration and remains follow-up.

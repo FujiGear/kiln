@@ -19,8 +19,8 @@
 // v49 (0.6.22) adds no slots: creature calm/Guard planning uses native Ex slots, while enemy_move
 // CLEAR uses kiln.build's building-only wall check. Unknown states/flags are never downgraded.
 //
-// Carried: chat_tell_ex and chat_broadcast_ex (api_game.cpp: kiln.chat's server lines are already lines without a
-// speaker), world_to_screen (kiln.render's camera, below), on_hit (api_hits.cpp, fill_hits; since 0.2.0-dev.30.3),
+// Carried: chat_tell_ex and chat_broadcast_ex (api_game.cpp: kiln.chat's typed lines for flags 0, notices for SYSTEM,
+// kiln.ui notes for the local host), world_to_screen (kiln.render's camera, below), on_hit (api_hits.cpp, fill_hits; since 0.2.0-dev.30.3),
 // and since 0.2.0-dev.31.13: the seven v32 buff functions (api_buffs.cpp, fill_buffs), v35 player_view (api_view.cpp,
 // fill_view), the six v33 marker functions (api_markers.cpp, fill_markers) and the six v39/v40 order functions
 // (api_orders.cpp, fill_orders). fill_map (api_map.cpp) replaces the cursor/click and fog/map snapshot fallbacks;
@@ -62,9 +62,22 @@ void say_why(char (&why)[N], const char* text = kNotYet) {
 
 // v28 on_player: api_players.cpp; v29 item_name and game_language: api_text.cpp (since 0.2.0-dev.32.17)
 // ---------------------------------------------------------------------------------------------- v30 -------------
-bool api_player_character_name(EmfWorld*, uint32_t, char* buf, uint32_t size) {
-    KEMF_NOT_YET("player_character_name");
+bool api_player_character_name(EmfWorld* w, uint32_t player, char* buf, uint32_t size) {
     clear(buf, size);
+    if (!w || !player || !buf || size < 2 || !g_api || !g_api->world || !g_api->on_world_thread ||
+        reinterpret_cast<uintptr_t>(w) != g_api->world(KILN_WORLD_SERVER) || !g_api->on_world_thread(KILN_WORLD_SERVER)) return false;
+    note_call("player_character_name");
+    if (!S.players || S.players->header.size < offsetof(KilnPlayersApi, character_name) + sizeof(S.players->character_name) ||
+        !S.players->character_name) {
+        unsupported(caller_mod(_ReturnAddress()), "player_character_name", "kiln.players character names are not available");
+        return false;
+    }
+    uint32_t length = 0;
+    const auto rc = S.players->character_name(player, buf, size, &length);
+    if (rc == KILN_OK || rc == KILN_ERR_BUFFER_TOO_SMALL) return true;
+    clear(buf, size);
+    if (rc == KILN_ERR_UNAVAILABLE)
+        unsupported(caller_mod(_ReturnAddress()), "player_character_name", "the game custom-string reader is unavailable");
     return false;  // "false (buf = "") when it is not known"
 }
 
@@ -146,17 +159,7 @@ bool api_ground_at(EmfWorld*, double, double, EmfGroundCallback, void*) {
 // v35 player_view, fog_at, map_markers, canvas_set, canvas_draw: api_view.cpp (fill_view, since 0.2.0-dev.31.13)
 
 // ---------------------------------------------------------------------------------------------- v36 -------------
-bool api_remove_building(EmfWorld*, EmfRemoveBuilding* req) {
-    Mod* m = caller_mod(_ReturnAddress());
-    if (!req || req->size < v26::kRemoveBuildingV36Size) {
-        refuse(m, "remove_building", "no request, or its size field is not sizeof(EmfRemoveBuilding)", true);
-        return false;
-    }
-    unsupported(m, "remove_building", kNotYet);
-    req->refunded = 0;
-    say_why(req->why);
-    return false;
-}
+// remove_building: api_game.cpp (kiln.build + items/content, rarity-aware kiln.spawn pickups).
 
 // v37-v49 paths: api_paths.cpp (fill_paths), through kiln.queries.
 
@@ -240,7 +243,7 @@ void fill_v40(EmfApi* t) {
     t->map_action = &api_map_action;
     t->ground_at = &api_ground_at;
     // v35: fill_view (api_view.cpp), called after this
-    t->remove_building = &api_remove_building;
+    // remove_building is filled by fill_game (api_game.cpp).
     // path_find, path_cancel: fill_paths (api_paths.cpp)
     t->door_state = &api_door_state;
     t->door_set = &api_door_set;

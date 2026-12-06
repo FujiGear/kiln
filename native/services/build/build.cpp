@@ -211,10 +211,12 @@ KilnResult remove_for(KilnOwner owner, KilnEntity e, const char* source) {
     return rc;
 }
 KilnResult break_for(KilnOwner owner, const KilnBuildBreak* q, KilnBuildBreakResult* r, const char* source) {
-    const KilnResult rc = break_box(q, r);
-    if (rc == KILN_OK && q && r)
+    const KilnResult rc = break_box_owned(owner, q, r);
+    if (q && q->size >= sizeof *q && r && r->size >= sizeof *r && !(q->build_flags & KILN_BUILD_F_DRY_RUN) &&
+        (rc == KILN_OK || (r->flags & KILN_BUILD_BREAK_R_MAY_HAVE_CHANGED)))
         noted(owner, g_ws_terrain, {{"break", cells(q->origin, q->dims)}},
-              {{"removed", r->removed}, {"damaged", r->damaged}, {"cellsChanged", r->write.cells_changed}}, source);
+              {{"removed", r->removed}, {"damaged", r->damaged}, {"dropped", r->dropped},
+               {"refusal", r->refusal}, {"cellsChanged", r->write.cells_changed}}, source);
     return rc;
 }
 

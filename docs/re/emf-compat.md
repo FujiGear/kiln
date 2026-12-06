@@ -203,6 +203,22 @@ point.
     (except villagers)".
   - `give_item` = `kiln.spawn.spawn_item` 1 m above the player.
   - `destroy` refuses ids 1..1023.
+  - 0.2.0-dev.32.23 native-service pass: `remove_building` is a checked static-prop pickup, not an alias of destroy.
+    `api_game.cpp` combines `kiln.build.prop_info/prop_remove_by`, qualified component presence, `kiln.items.read`
+    (linked/virtual inventories), `kiln.content`'s reflected `placementConsume` and the appended
+    `kiln.spawn.spawn_item_ex`. All refusals precede deletion; the same entity cannot refund twice in one step.
+    The native pickup payload uses its reflected rarity byte on both supported pickup layouts, owned in the Gate
+    and origin records. Force splits contents at 65535 per pickup, with gear level/rarity; a player refund queues
+    native give and drops at the original position +0.5 m if nothing fit, never into a later session.
+    Host fixtures: `tests/remove_building_test.cpp`, `native/services/spawn/tests/gate_spawn_test.cpp`; native
+    static-prop restrictions and offer-registry invalidation timing keep removal partial. No game/save check.
+- **Blocks:**
+  - The 0.2.0-dev.32.23 native-service pass enables `EMF_BREAK_DROPS` through `kiln.build.break_box_by`: reflected material
+    loot references and exchange rates, catalog validation, and owned `spawn_item_ex` pickups. Fractional yield is per
+    package/server session; buildings contribute one, terrain fill/255. Only exact verified removals yield loot. Pickup
+    failures preserve actual counts and fail only the request, without a voxel-fault latch. Drops appear at each sphere
+    centre rather than a column's request midpoint; Kiln still clears exact cells, without isolated-terrain cleanup.
+    Production host fixtures cover the policy, reflection, runtime and EMF adapter; no game/save/replication check.
 - **Combat:**
   - `attribute_get` / `attribute_add` (api_attributes.cpp) = `kiln.combat` v2 `attribute_get` / `attribute_add` for health,
     stamina, mana (and body heat, oxygen). EMF's ids are the game's: kiln.combat resolves the same numbers at run time
@@ -222,9 +238,22 @@ point.
     entities. Kiln cannot yet see when a player's game is ready.
   - Probe: villager 1160 moved 2 m (1.07 m off after the ground search) and back.
 - **Chat:**
-  - `chat_tell` / `chat_broadcast` = `kiln.chat.send(to, line)`, applying EMF's line rules (10 lines, then "...";
-    1024 bytes; control characters become '?'; 30 lines per mod in 10 s). Off the tick thread the send is posted.
+  - `chat_tell` / `chat_broadcast`, and flags 0 of the v30 `_ex` variants, use `kiln.chat.say_by(owner, recipient,
+    line, recipient)`: every recipient gets their own speaker/account, not one speaker broadcast to everyone.
+    `EMF_CHAT_SYSTEM` uses `send_by`, a nameless notice. Older service tables use `say` / `send` instead. The local
+    host gets the existing `kiln.ui` note for either mode (EMF's host does not display the server chat echo).
+    Off the tick thread, the send is posted with its owner and mode and refused if its world/session changed.
+    Host tests: `native/plugins/emf/tests/chat_test.cpp`, ASan/UBSan; live display and upstream Lua not checked.
+    Splitting/cleaning keeps 10 nonempty lines, then "..."; 1024 bytes; controls become '?'; empty lines (including
+    a trailing newline) are now skipped, as on EMF. Rate policy is unchanged: 30 lines per mod in a rolling 10 s.
+    Failed-send budgeting, the Lua host's higher upstream budget
+    and connections without spawned entities remain differences ([parity](../kiln/emf-parity.md#c-api)).
   - `player_name` comes from `kiln.chat.find_player`, else `kiln.players`.
+  - Upcoming `player_character_name` uses the appended `kiln.players.character_name` at the call on the server's
+    thread, not the platform-name snapshot. Native players reuses kiln.items' existing qualified
+    CustomPlayerStringsSystem read (`names.cpp`: key/hash and record checks), then validates display UTF-8 and
+    cuts only between characters. Native/adapter fixtures cover this path without new raw game-layout reads;
+    actual joined-player character text is still a merged-build check.
 - **Commands:**
   - A `kiln.chat` subscriber (Pre) consumes `/<registered EMF command>` and runs it after the step.
   - Admin = the game's admin bit (`kiln.players`), or `[chat] admins` / `everyone`. `deny` and the rate limit are
@@ -352,6 +381,13 @@ added: every engine access goes through an existing Kiln service or reads static
   fixes the remove order), `GSTORE` the apply result into a bool and set a bool Done; both pass kiln.abilities'
   verifier in the host test. The impact entity is the game's generic impact template `a4207ae9-...` with Impact,
   ImpactHierarchy and Faction components (sizes 24, 16, 1 from sigdb/types), as Kiln.Abilities' RunProgram spawns it.
+- **Item-aware gives (0.2.0-dev.32.23):** appended native `kiln.abilities.buff_apply_item` connects the existing game's
+  `applyBuff` argument 3 (`ItemId`, not a slot or GUID; `tools/impact/data/natives.json`, static trace in abilities
+  notes section 13). The service validates the item/catalog, builds a verifier-checked program, creates an owned
+  transient impact and sets buff/target/duration/item overrides. No invented inventory-use or consume event. EMF
+  retains its queued Post callback and existing readback; its native result variables remain Applied 3 / Done 4.
+  Source stats still reach the buff through the impact root, not copied into EMF's own context, so giving stays
+  partial. Host tests cover the producer and adapter; actual food effects/time/save/replication remain unverified.
 - **player_view:** `keen::ecs::CurrentTransform` = `WorldTransform {WorldPosition position (3 x s64, 32.32 fixed) +0,
   Quaternion orientation +24, float3 scale +40}` (56 B, sigdb/types, both sides). Camera: `kiln.render` camera(),
   whose rotation is camera space to world (docs/re/client-render.md "The camera"). Headings: forward = q · (0, 0, 1),
@@ -467,7 +503,7 @@ The step rate is within the host's noise; other labs ran at the same time. The P
 - `NOTIFY_READY`, the HUD layout (positions are estimates of EMF's corners) and `notify` styling are approximations.
 
 
-### Native movement services, part 2 (upcoming mod API 0.2.47)
+### Native movement services, part 2 (0.2.0-dev.32.23, mod API 0.2.47)
 
 `api_paths.cpp` now forwards extended movement/profile requests to kiln.queries, preserving used values and copied
 per-point doors. Upstream also creates in `PathService::step`, not in `request`. Unlike upstream, native admission checks realm-0 bounds and imposes no request-count or per-step create limit.
@@ -478,3 +514,17 @@ water, social/talk and distance clocks are upstream rules. `api_orders.cpp` supp
 peaceful player/all-target moves under active broker control. It does not implement enemy_order damage: integration
 uses emf-world's before-hit service. Evidence is the production host fixtures (`path_walk_test`, `villagers_test`,
 `orders_test`) plus native profile/motion/lifecycle suites, not a Windows game or upstream Lua DLL run.
+
+## Native environment observations (0.2.0-dev.32.23, mod API 0.2.47)
+
+The four program names and before/after net-decrease semantics are traced to MIT upstream `src/core/core.cpp`
+(environment hook registration) and `env_damage.cpp`. Kiln does not copy their raw slice offsets: `kiln.world` supplies
+qualified `KilnGameSlice` ids, context and step. Combat's existing sigdb-qualified Health reader runs inside those
+workers; EnvironmentSensor.fogType and FogType.Death are resolved by reflection, not compiled enum numbers.
+The native coordinator is `native/services/combat/environment_damage.cpp`, with owner-draining multicast callbacks.
+The EMF adapter (`api_environment_hits.cpp`) queues immutable records, rejects stale sessions and delivers the same
+guarded observer callbacks after the server step. It never restores health and never replaces the managed listener.
+
+Host tests execute production coordinator/adapter code over fake leaves, plus combat's extracted production worker
+reader. They are not game evidence. Existing world-wrap policy/budget failures omit their kinds; a managed-held fall
+released later outside the program is not included. Those limits are retained in the parity row.

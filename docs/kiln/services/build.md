@@ -274,7 +274,9 @@ clients is unknown), and the wait for an inactive water chunk: the dedicated ser
 
 Since 0.2.0-dev.30.6: `Build.BlockAt`, `Build.FindWall` and `Build.BreakBox` expose loaded cell facts, typed
 shipped-world provenance, cell-stepped wall hits and guarded, selective breaking. See [the block API](build-blocks.md)
-for capabilities, refusal reasons, damage/drop availability and partial-commit semantics.
+for capabilities, refusal reasons, damage/drop availability and partial-commit semantics. The upcoming native-service
+pass enables `Drops` through reflected material yields and owned item pickups, with fractional volume per caller/server
+session. `BlockRefusal.DropFailed` preserves verified removals and actual delivered items; do not retry that edit.
 
 ## Using it from a mod
 Reference `Kiln.Build` (`Private="false" ExcludeAssets="runtime"`). Everything runs on the tick thread (handlers,

@@ -30,7 +30,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_enters` @120 `0.2.30` — 1: the served villager graph enters a state on this state-input id (the FNV-1a-32 of the state GUID a...
 
 ## services/kiln_players.h — service `kiln.players`
-### KilnPlayersApi — 112 bytes
+### KilnPlayersApi — 120 bytes
 - kiln_players.h `KilnPlayersApi.status` @8
 - kiln_players.h `KilnPlayersApi.list` @16 — Players of the last scan, in slot order. *out_count = how many there are; when that is more than capacity...
 - kiln_players.h `KilnPlayersApi.get` @24 — By player entity id (any state).
@@ -44,6 +44,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_players.h `KilnPlayersApi.raw_slot` @88 — Tick thread: one record + BasicPlayerInfos entry, raw.
 - kiln_players.h `KilnPlayersApi.replay_log` @96 — Testing: runs a fresh log tracker (the same code the service uses on the live log) over 'lines' (one game...
 - kiln_players.h `KilnPlayersApi.probe_position` @104 — Diagnostics, tick thread: the position path used for players (GetEntityTransform on the captured server...
+- kiln_players.h `KilnPlayersApi.character_name` @112 `upcoming` — Appended for mod API 0.2.47.
 
 ## services/kiln_playerstate.h — service `kiln.playerstate`
 ### KilnPlayerStateApi — 176 bytes
@@ -100,7 +101,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 120 bytes
+### KilnQueriesApi — 160 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -115,6 +116,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.water_clear_box` @96 `0.2.45`
 - kiln_queries.h `KilnQueriesApi.path_submit_ex` @104 `upcoming` — Tick thread, between steps.
 - kiln_queries.h `KilnQueriesApi.path_poll_ex` @112 `upcoming` — Any thread, one consumer per owner.
+- kiln_queries.h `KilnQueriesApi.door_bind` @120 `upcoming` — Door state/set/lock: server tick thread, outside programs.
+- kiln_queries.h `KilnQueriesApi.door_state` @128 `upcoming`
+- kiln_queries.h `KilnQueriesApi.door_set` @136 `upcoming`
+- kiln_queries.h `KilnQueriesApi.door_lock` @144 `upcoming`
+- kiln_queries.h `KilnQueriesApi.door_release_owner` @152 `upcoming`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -318,7 +324,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
 
 ## services/kiln_spawn.h — service `kiln.spawn`
-### KilnSpawnApi — 160 bytes
+### KilnSpawnApi — 168 bytes
 - kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
 - kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
 - kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
@@ -338,6 +344,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.33` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
 - kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.33`
 - kiln_spawn.h `KilnSpawnApi.origin` @152 `0.2.40` — since 0.2.0-dev.32.12 (check header.size).
+- kiln_spawn.h `KilnSpawnApi.spawn_item_ex` @160 `upcoming` — Appended for mod API 0.2.47.
 
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes

@@ -582,10 +582,29 @@ without paying its mana, as before; kiln.log says so once.
   `mods/tests/playerstate-test` (lab: `NotReady` before the character is ready, then a mushroom eaten through
   `UseItem` with the count going down, `Busy` for a second use in the same step and during the use, the food buff, a health potion through the spawn path, `EmptySlot`, `NotConsumable` for a
   sword, `NotOwnSlot`). Lab-tested on 2026-11-21 (playerstate-test 146 PASS: the mushroom taken at the consume event, Busy on a second use, the health potion through the spawn path); the buff numbers and the client's buff bar are still on the client checklist. Since 0.2.0-dev.31.5 the same lab also uses a repair kit (`Started`, 3 to 2 at its PayUsageCost, still 2 after its 4.3 s of repairs), a Prayer of the Flame scroll (taken by its ApplyBuffEvent, mana 100 to 45: its `ManaCost` 55), the scroll again with 5 mana (`Started`, taken, mana 0) and a Fire Bolt spell (`NotConsumable`, nothing taken or played): 155 PASS, 0 FAIL on 2026-11-25. Whether the kit's repairs reach the gear's durability was not read in the lab (no durability read in the test).
-- Not added: `ApplyBuff(target, buff, usedItem)` (the issue's second shape). The game copies the item's values into the
-  buff in `applyBuffCore` from the trigger context's used item on the `actor_apply_buff` path; whether the `applyBuff`
-  native that Kiln's `ApplyBuff` program calls carries an item config into the buff entity was not traced, so a
-  `usedItem` parameter could not be promised to give the item's values, effect lines or time.
+### Applying a buff with a catalog item (upcoming native-service pass)
+
+`Abilities.ApplyBuffWithItem(target, buffGuid, itemId, duration?, source)` and the appended native
+`kiln.abilities.buff_apply_item(owner, target, buffGuid, itemId, durationNs, source, &impact)` connect the game's
+`applyBuff` native's fourth argument (`ItemId`, 4 bytes). This is **not** an inventory use: it neither consumes an
+item nor invents a used-item trigger context. The item must exist in the native catalog. A zero duration uses the
+item/type default; a positive duration overrides it. Source defaults to target and becomes the impact root.
+
+Server tick only, outside programs/native callbacks. Capability `abilities.buff_item` requires the qualified VM
+program/instance/native hooks, reflected ItemId, the registered five-argument native, owned spawn-time components,
+item catalog and a loaded server Impact registry. Missing dependencies publish a reason; a waiting registry is
+Pending. Existing APIs and native table slots are unchanged; this slot appends at byte 320 (table 328 bytes).
+
+Success returns the transient **impact**, not proof a buff applied: the game still checks faction, slots and type.
+Native callers can read instance variables 3 (Applied) and 4 (Done), then inspect the target's buffs. The impact
+keeps those flags readable for 30 steps and self-destructs; the EMF adapter polls and destroys it after reading.
+Unknown items/targets refuse before spawning. Failed overrides destroy the unused impact. Native output is cleared
+on every refusal. No new public game-thing record is introduced.
+
+Host fixtures verify the production request, actual program bytes through the native verifier, the copied ItemId,
+duration and owner/source, refusals and cleanup. The thin managed wrapper compiles and its validation is tested.
+Real food effect lines, duration, saves and replication have **not** been observed in this lane; the VM argument's
+shape is supported by the native catalog and the static native trace in [abilities engine notes, section 13](../../re/abilities.md).
 
 ## Spell combat preview (since 0.2.0-dev.32.1)
 

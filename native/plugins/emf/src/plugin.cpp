@@ -142,6 +142,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
         paths_world_stopping();
         villagers_world_stopping();
         buffs_world_stopping();
+        environment_hits_world_stopping();
         events_world_stopping();
         components_world_stopping();
     }
@@ -213,6 +214,7 @@ void KILN_CALL on_ready(void*) {
     // 5. what the mods registered (components first: its E-prompt listener is an event registration; the on_hit
     // relay only when an EMF mod is loaded, v31)
     components_on_ready();
+    if (loaded > 0) doors_on_ready();
     hits_on_ready(loaded > 0);
     players_on_ready(loaded > 0);  // v28: the EntityDiedEvent / HitEvent relays of on_player
     events_on_ready();
@@ -227,6 +229,9 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    environment_hits_shutdown();
+    doors_shutdown();
+    hit_rules_shutdown();
     terrain_world_stopping();
     orders_shutdown();
     paths_shutdown();

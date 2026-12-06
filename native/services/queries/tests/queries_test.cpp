@@ -438,6 +438,10 @@ static void service_start(uint32_t minimum) {
     service_caps.find = [](KilnStr, KilnCapRow*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     service_caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
         const std::string row(name.ptr, name.len);
+        if (row == "queries.door_control" || row == "queries.door_persistence") {
+            CHECK(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_SERVICE_MISSING);
+            return KILN_OK; // this fixture intentionally has no reflected door fields
+        }
         CHECK(row == "queries.voxel_ray" || row == "queries.ground" || row == "queries.line_of_sight" || row == "queries.path" || row == "queries.reachability" ||
               row == "queries.water" || row == "queries.water_write");
         CHECK(reason == KILN_CAP_REASON_FAULTED);
@@ -765,7 +769,13 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 120);
+          sizeof(KilnQueriesApi) == 160);
+    // appended in 0.2.47: extended paths followed by directional doors
+    CHECK(kTable.header.size == sizeof(KilnQueriesApi) && kTable.header.version == KILN_QUERIES_VERSION);
+    CHECK(kTable.path_submit_ex == &kq::t_path_submit_ex && kTable.path_poll_ex == &kq::t_path_poll_ex);
+    CHECK(kTable.door_bind == &kq::t_door_bind && kTable.door_state == &kq::t_door_state &&
+          kTable.door_set == &kq::t_door_set && kTable.door_lock == &kq::t_door_lock &&
+          kTable.door_release_owner == &kq::t_door_release_owner);
     // appended in 0.2.0-dev.32.14: water
     CHECK(offsetof(KilnQueriesApi, water) == 72 && sizeof(KilnQueryWaterRequest) == 40 && sizeof(KilnQueryWaterResult) == 48);
     // appended in 0.2.0-dev.32.17: the water writes

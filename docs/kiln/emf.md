@@ -2,7 +2,7 @@
 
 Kiln loads unmodified mods for **EMF** (Enshrouded Modding Framework, MIT; API versions through EMF 0.6.22 / v49)
 through the plugin `kiln/plugins/kiln-emf.dll`. It supplies an `EmfApi` v49 table built on Kiln's services:
-of 144 C slots, 97 are full, 31 partial, and 16 (functions EMF added between 0.6.3 and 0.6.19)
+of 144 C slots, 103 are full, 38 partial, and 3
 answer "not available on Kiln yet" ([what that means for a mod](#mods-built-for-emf-063-to-0622)). v41, v42, v45 and
 v48/v49 (EMF 0.6.10, 0.6.11, 0.6.14, 0.6.20 and 0.6.22) added no function. API coverage is not a guarantee for every mod
 pairing or player-facing feature. Every function and its evidence: [emf-parity.md](emf-parity.md). You keep your EMF
@@ -120,7 +120,11 @@ through `kiln.spawn` at creation, not a later teleport. `block_at` returns cell 
 provenance and raw material hardness/health;
 `find_wall_ex(..., EMF_FIND_TERRAIN)` includes only player-placed terrain. Breaks never remove natural/unknown terrain,
 even with `EMF_BREAK_WORLD`. Damage uses native building cracks and caller-configured terrain health ×250 / 20-second
-healing. `EMF_BREAK_DROPS` still refuses the whole request (id 0, the documented unavailable reason, no callback).
+healing. In the 0.2.0-dev.32.23 native-service pass, `EMF_BREAK_DROPS` uses reflected material yields and owned item pickups,
+with fractional volume carried per package/server session. Missing drop prerequisites still refuse the entire request
+before mutation. Pickup failures preserve actual delivery/removal counts and fail only that request, not future breaks.
+Column pickups appear at each sphere centre rather than EMF's request midpoint; this and exact-cell differences keep
+`break_blocks` partial.
 Since 0.2.0-dev.31.13 `EMF_MARKER_BAR` used ten text cells; 0.2.0-dev.32.23 draws a graphical world-label bar (below). Kiln clears exactly selected cells, unlike EMF's possible isolated-terrain
 cleanup just outside the box. Ruin protection still shrinks building spheres as EMF does; terrain keeps the original
 radius and its own natural/unknown-cell protection. Spheres crossing a grid edge skip only the outside cells;
@@ -165,43 +169,58 @@ Exact source/header identities, ABI layouts, loader differences and audit limits
 [pinned v49 audit](../re/emf-compat.md#pinned-emf-0622-v49-audit-issue-141); the [v49 parity section](emf-parity.md#v49-emf-0622)
 distinguishes admission from implemented features.
 
-Kiln does not carry every function EMF added since. Carried: chat lines without a speaker (`chat_tell_ex`,
-`chat_broadcast_ex`; on Kiln every line a mod sends shows without a name, also a plain one), `world_to_screen` and,
+Kiln does not carry every function EMF added since. Carried: plain chat lines under each recipient's own name
+(`chat_tell`, `chat_broadcast`, and flags 0 of `chat_tell_ex` / `chat_broadcast_ex`), and nameless notices with
+`EMF_CHAT_SYSTEM` (Lua `{system = true}`). The local host gets a notification for either mode, as under EMF.
+Queued lines keep their mode, mod owner and world/session. Host tests cover these paths, not live rendering;
+[remaining chat differences](emf-parity.md#c-api) keep all four slots partial. Also carried: `world_to_screen` and,
 since 0.2.0-dev.30.3, hit observers (`on_hit`, Lua `emf.on_hit`: every hit the server applies to a creature, player
-or placed object arrives after the server's step, as on EMF; fall, shroud, cold and drowning damage do not arrive on
-Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
+or placed object arrives after the server's step, as on EMF). The 0.2.0-dev.32.23 native pass adds actual environment-program
+health decreases (fall, shroud, cold, drowning), also delivered after the step. Missing wraps, managed-held falls
+released later outside their program and unknown fog provenance remain explicit [differences](emf-parity.md#hits-on-kiln-v31). Since 0.2.0-dev.31.13 also:
 - buffs (`buff_types`, `buff_type`, `buff_text`, `buffs_of`, `buff_apply`, `buff_remove`, `on_buff`; Lua `emf.buffs`,
   `emf.apply_buff`, `emf.remove_buff` and the rest): giving and removing run the game's own buff natives, so the
-  effect, the HUD icon and saving are the game's; a give with an `item` is refused;
+  effect, the HUD icon and saving are the game's. The 0.2.0-dev.32.23 item-aware native request connects a catalog ItemId
+  without consuming inventory. `buff_apply` remains partial for source-stat-copy differences; real food effects and
+  timing have not been observed in this lane;
 - `player_view` (the local player's position, heading and camera direction);
 - markers (`marker_set` ... `marker_unsend`, Lua `emf.marker` ... `emf.unsend_marker`, and v47's bar) on Kiln's own
   marker service: a world label, Kiln's compass strip for the edge arrow, and the game's map with one of its icons;
   the mapping and what differs are in [emf-parity.md](emf-parity.md#markers-on-kiln-v33-and-v47s-bar);
 - enemy orders and move orders (`enemy_order` ... `enemy_moving`) on `kiln.creature_control` leases: the game's own AI
   attacks or walks; peaceful move flags use synchronous player-only/all-target calm. An order with `damage` remains
-  refused here pending integration with emf-world's before-hit service.
+  refused: the order adapter does not yet install a rule through the shared before-hit service.
 - `path_find`/`path_cancel` on extended `kiln.queries`: creature calm/Guard, jumps/doors/swim, used plan and door IDs;
   results at server Post, with the native admission differences documented in parity. Former
   native request quotas are gone; EMF's output formatting and caller-selected timeout remain.
 - `villager_move`/cancel/moving, including HOLD and quiet hold endings, on typed native NPC motion/GoTo/drop.
   These are host-tested adapters, not a live route, villager or Lua gameplay check.
 
-For the next release after 32.21, map clicks and cursor queries, fog sampling and the game's map-marker list now
+In 0.2.0-dev.32.23, map clicks and cursor queries, fog sampling and the game's map-marker list now
 use Kiln's native services. `marker_types` now lists the types observed in this world, not the entire icon catalog
 (and gives 0 on the dedicated server). Both enumerators use native v3 entity identity to omit entity-less rows,
 matching EMF's filter. 0.2.0-dev.32.23 adds local world-marker pictures, a distance line, shape glyphs and a native graphical bar (also carried by sent markers on schema-3 peers). Minimap drawing is still unavailable.
 The cursor reads the current OS pointer but needs the game window in front and a map frame at most 120 ms old. EMF can also read an unfocused map and accepts a map observation up to 250 ms old. Fog uses the exact unrounded width on 0.2.0-dev.32.23. See the differences and host-test evidence in
 [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068). This is not a client gameplay check.
 
-Not yet: character names, changing hits (`on_hit_before`, hit rules), ground lookup, canvases,
-`remove_building` and doors. A mod that calls one of those gets
+0.2.0-dev.32.23 service-backed additions: character names (`player_character_name`, Lua `world:character_name`)
+from the game's custom strings, and checked static-prop removal (`remove_building`, Lua `emf.remove_building`), including
+inventory/drop refunds and forced contents drops that keep gear level and rarity. Host tests cover the adapters and
+native readers; no game check has run. [Exact differences and service requirements](emf-parity.md#v28-to-v40-emf-063-to-068).
+
+0.2.0-dev.32.23 native-service pass: entity `on_hit_before` and hit rules now run inline through the multicast native combat
+service, without replacing managed combat events. Directional door state, queued open/close and persisted locks are also carried through native queries.
+Door sidecar startup/matching differences keep the three slots partial. Environment **before-hit rules** are still refused; environment observations are carried. See the
+[worker contract and order-integration shape](emf-parity.md#hits-on-kiln-v31). Host tests only.
+
+Not yet: `ground_at`, `canvas_set` and `canvas_draw`. A mod that calls one of those gets
 EMF's documented "not available" answer, as on a game build EMF does not know: the rest of the mod runs. `kiln.log`
 says once per mod and function `emf: <mod> called <fn>, not supported (not available on Kiln yet)`, and
 `kiln/state/emf.json` lists the calls under `unsupported`. A loaded mod's `reason` and its Mods-page row
 also name unavailable functions it called. This warning does not mark the whole mod failed or stop its other features.
 
 What that means for EMF's own mods of 0.6.8, read from their source (not seen with a player):
-- **minimap** still draws nothing: `emf.canvas` is not carried. The next release carries fog sampling and the
+- **minimap** still draws nothing: `emf.canvas` is not carried. 0.2.0-dev.32.23 carries fog sampling and the
   game-marker list (with the parity differences above); `emf.player_view` is carried since 0.2.0-dev.31.13.
 - **Beastmaster** (1.22.0): since 0.2.0-dev.31.13 it runs fully on Kiln alone, without EMF (read from its source; not
   yet seen with a player):
@@ -407,7 +426,7 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
 | `attribute_get`, `attribute_add` | partial | health, stamina and mana through `kiln.combat`; XP/level keep queued progression timing and request limits |
 | `damage` | full | `kiln.combat` hit (light reaction, kill credit) |
 | `teleport` | full | `kiln.world` teleport. `NOTIFY_READY` for players: READY 1 s after MOVED. |
-| `chat_tell`, `chat_broadcast` | partial | `kiln.chat` server lines (30 lines / 10 s per mod). They show as their text alone; on EMF a plain line shows under the player's own name. |
+| `chat_tell`, `chat_broadcast` | partial | `kiln.chat` typed lines: a private copy under each recipient's own name; the local host gets a `kiln.ui` note. 30 lines / 10 s per mod. Line budgeting and unspawned broadcast recipients still differ; see [parity](emf-parity.md#c-api). |
 | `player_name`, `on_chat` | full | `kiln.chat` |
 | `register_command`, `register_command_ex`, `command_reply`, `command_sender` | full | players' chat via `kiln.chat` + `emf/commands.txt` |
 | `on_save`, `on_load`, `request_save` | full | `kiln.saves` events / request |
@@ -478,7 +497,8 @@ Use a disposable copied world and EMF Lua 1.40 or a small C API test mod; only t
 4. Repeat without instant mode: building cracks advance; player terrain uses material health ×250 and heals after
    20 seconds without a hit (`block_at.damage` remains -1 for terrain). Check Unbreakable cells never go. If a mode's
    capability is unavailable, expect id 0 with a reason, no callback and no partial damage.
-5. Ask for drops: expect id 0 and `not available on this game version`, no edit or callback. Queue more than eight
+5. Drops use qualified material item/rate facts and count delivered items; if prerequisites are unavailable, expect
+   id 0 and `not available on this game version`, no edit or callback. Queue more than eight
    spheres, then close the world; waiting requests cancel at the next server Post, without editing the next world.
 6. Optionally use Night Raids 1.3.0 with a disposable player-block and player-Stone wall: verify wall discovery and
    requests/callbacks. Any unavailable drop request is a refusal, not evidence that a raid broke a wall successfully.

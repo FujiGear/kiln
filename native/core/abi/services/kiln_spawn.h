@@ -84,6 +84,7 @@ typedef struct KilnSpawnRequest {
 /* capabilities() bits */
 enum {
     KILN_SPAWN_CAP_COMPONENTS = 1u << 0, /* KilnSpawnRequest.components is honoured */
+    KILN_SPAWN_CAP_PICKUP_RARITY = 1u << 2, /* spawn_item_ex can encode rarity on this build (reflection resolved) */
     KILN_SPAWN_CAP_ORIGIN = 1u << 1,     /* since 0.2.0-dev.32.12: origin() can check an entity (kiln.world's entity reads
                                             are on, KILN_WORLD_CAP_ECS_READ), so it can answer KILN_SPAWN_ORIGIN_SPAWNED */
 };
@@ -252,6 +253,12 @@ typedef struct KilnSpawnApi {
      * few seconds), and past 32768 at once (the oldest first); none survives a restart (an entity loaded from the save has
      * none). */
     KilnResult(KILN_CALL* origin)(KilnEntity entity, KilnSpawnOrigin* out);
+    /* Appended for mod API 0.2.47. Tick thread, same world/loading/format rules as spawn_item, but owned and with
+     * an explicit rarity byte (0..255, never narrowed silently). The reflected pickup must expose rarity, even
+     * for rarity 0: otherwise UNAVAILABLE, logged with a reason, no spawn. level follows the game's field width
+     * as spawn_item does. Owner 0 is INVALID_ARGUMENT. out is cleared on refusal. No pointers into game memory. */
+    KilnResult(KILN_CALL* spawn_item_ex)(KilnOwner owner, uint32_t item_id, uint32_t amount, KilnVec3 position,
+        int32_t level, uint32_t rarity, uint32_t flags, KilnStr tag, KilnStr origin, KilnEntity* out);
 } KilnSpawnApi;
 
 /* world_state() */
@@ -270,7 +277,7 @@ static_assert(sizeof(KilnSpawnOrigin) == 96 && offsetof(KilnSpawnOrigin, owner) 
                   offsetof(KilnSpawnOrigin, flags) == 24 && offsetof(KilnSpawnOrigin, mod) == 32,
               "KilnSpawnOrigin layout");
 static_assert(sizeof(void*) != 8 || (offsetof(KilnSpawnApi, spawn_by) == 136 && offsetof(KilnSpawnApi, origin) == 152 &&
-                                     sizeof(KilnSpawnApi) == 160),
+                                     offsetof(KilnSpawnApi, spawn_item_ex) == 160 && sizeof(KilnSpawnApi) == 168),
               "KilnSpawnApi: origin appended at 152 on x64 (the table was 152 bytes before it)");
 #endif
 #endif

@@ -90,6 +90,10 @@
       ],
       "capabilities": [
         {
+          "name": "abilities.buff_item",
+          "members": 1
+        },
+        {
           "name": "abilities.buff_list",
           "members": 4
         },
@@ -1265,6 +1269,10 @@
           "members": 3
         },
         {
+          "name": "players.character_name",
+          "members": 1
+        },
+        {
           "name": "players.jump_selection",
           "members": 1
         },
@@ -1732,7 +1740,7 @@
         },
         {
           "name": "spawn.world",
-          "members": 9
+          "members": 10
         }
       ],
       "samples": [

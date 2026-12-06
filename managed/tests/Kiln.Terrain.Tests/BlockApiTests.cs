@@ -123,6 +123,25 @@ public sealed class BlockApiTests
         finally { FakeBuildTable.BlockRows(false); }
     }
     [Fact]
+    public void PickupFailureKeepsRemovalCountsAndExplainsThatTheEditMustNotBeRetried()
+    {
+        FakeBuildTable.BlockRows(true); FakeBuildTable.BreakRefusalCode = 25;
+        try
+        {
+            using var kit = new KilnHarness(); kit.Step(2);
+            kit.Run(() =>
+            {
+                var r = Build.BreakBox(new CellBox(0,0,0,1,1,1),new BlockBreakOptions { Build = new() { Journal = false } });
+                Assert.False(r.Ok); Assert.Equal(BlockRefusal.DropFailed,r.Refusal);
+                Assert.Equal(1UL,r.Removed); Assert.True(r.Verified);
+                Assert.Contains("pickup",r.Reason!,StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("do not retry",r.Reason!,StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("restart",r.Reason!,StringComparison.OrdinalIgnoreCase);
+            });
+        }
+        finally { FakeBuildTable.BlockRows(false); }
+    }
+    [Fact]
     public void OptionsDefaultToDamageNotUnrestrictedInstantEditing()
     {
         var o=new BlockBreakOptions();Assert.Equal(BlockBreakFlags.None,o.Flags);

@@ -336,6 +336,20 @@ static KilnResult KILN_CALL sp_entity_info(KilnEntity e, KilnEntitySnapshot* out
     out->position = KilnVec3{10.0 * e, 20, 30};
     return KILN_OK;
 }
+static KilnOwner buff_item_owner=0;
+static uint32_t buff_item_id=0,buff_item_target=0,buff_item_source=0;
+static int64_t buff_item_duration=0;
+static KilnResult buff_item_rc=KILN_OK;
+static KilnResult KILN_CALL ab_buff_item(KilnOwner owner,KilnEntity target,KilnGuid buff,uint32_t item,int64_t duration,KilnEntity source,KilnEntity* out){
+    CHECK(t_thread==0);
+    buff_item_owner=owner;buff_item_target=target;buff_item_id=item;buff_item_duration=duration;buff_item_source=source;
+    CHECK(buffs::fnv1a(buff.b,16)==kPotion);
+    if(buff_item_rc!=KILN_OK)return buff_item_rc;
+    uint8_t impact[24]{};std::memcpy(impact,buffs::kApplyProgram,16);
+    const KilnSpawnComponent component{fnv1a("keen::ecs::Impact"),0,impact,sizeof impact};
+    KilnSpawnRequest r{};r.size=sizeof r;r.components=&component;r.component_count=1;
+    return sp_spawn(&r,out);
+}
 static uint32_t KILN_CALL sp_caps() { return KILN_SPAWN_CAP_COMPONENTS; }
 static uint32_t KILN_CALL sp_world_state() { return KILN_SPAWN_WORLD_RUNNING; }
 // The game runs a spawned impact's program in the step: its Impact component gets an impact id and the variables.
@@ -744,7 +758,7 @@ static void test_server() {
     for (size_t i = first; i < n; ++i)
         if (!slots[i] && i != offsetof(EmfApi, chat_tell_ex) / sizeof(void*) &&
             i != offsetof(EmfApi, chat_broadcast_ex) / sizeof(void*) && i != offsetof(EmfApi, on_hit) / sizeof(void*) &&
-            i != offsetof(EmfApi, spawn_facing) / sizeof(void*) &&
+            i != offsetof(EmfApi, spawn_facing) / sizeof(void*) && i != offsetof(EmfApi, remove_building) / sizeof(void*) &&
             // fill_players and fill_text (tests/players_test.cpp, tests/text_test.cpp; since 0.2.0-dev.32.17) fill these
             i != offsetof(EmfApi, on_player) / sizeof(void*) && i != offsetof(EmfApi, item_name) / sizeof(void*) &&
             i != offsetof(EmfApi, game_language) / sizeof(void*) &&
@@ -1013,6 +1027,28 @@ static void test_server() {
 }
 
 // ---------------------------------------------------------------------------------------------- texts / view -----
+static void test_item_buff() {
+    EmfApi t{};fill_buffs(&t);t_thread=0;
+    abilities.buff_apply_item=&ab_buff_item;mod_a.owner=22;active_mod=&mod_a;
+    const auto had=got.ev.size();
+    const bool queued=t.buff_apply(server(),7,kPotion,500,8,123,&done_cb,&got);
+    CHECK(queued);
+    if(queued){
+        server_pre();CHECK(buff_item_owner==22 && buff_item_target==7 && buff_item_id==123 && buff_item_source==8 && buff_item_duration==500);
+        CHECK(got.ev.size()==had);
+        game_creates_instance(spawned.back().entity,true,true);
+        const auto saved=buffs_on[7];buffs_on[7].push_back(pb(kPotion,999,EMF_BUFF_BUFF,0,500,ecs_now+500));
+        server_post();CHECK(got.ev.size()==had+1 && got.ev.back().kind==EMF_BUFF_APPLIED && got.ev.back().buff_entity==999);
+        buffs_on[7]=saved;
+    }
+    abilities.header.size=offsetof(KilnAbilitiesApi,buff_apply_item);
+    CHECK(!t.buff_apply(server(),7,kPotion,0,0,123,nullptr,nullptr));abilities.header.size=sizeof abilities;
+    buff_item_rc=KILN_ERR_NOT_FOUND;
+    const bool bad=t.buff_apply(server(),7,kPotion,0,0,777,&done_cb,&got);CHECK(bad);
+    if(bad){server_pre();server_post();CHECK(got.ev.back().kind==EMF_BUFF_REFUSED);}
+    buff_item_rc=KILN_OK;abilities.buff_apply_item=nullptr;mod_a.owner=0;
+}
+
 static void test_text_and_view(bool joined) {
     EmfApi t{};
     fill_buffs(&t);
@@ -1141,6 +1177,7 @@ int main(int argc, char** argv) {
     } else {
         test_model();
         test_server();
+        test_item_buff();
         test_text_and_view(false);
     }
     std::printf("buffs_test%s%s: %d checks, %d failures\n", mode.empty() ? "" : " ", mode.c_str(), checks, failures);

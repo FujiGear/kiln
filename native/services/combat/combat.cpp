@@ -43,6 +43,9 @@
 #include "damage_core.h"
 #include "hold_filter.h"
 #include "reflected_hit.h"
+#include "inline_hit.h"
+#include "inline_hit_layout.h"
+#include "environment_damage.h"
 #include "villager_guard.h"
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
@@ -563,7 +566,15 @@ kc::damage::Landings damage_land(void* sys) {
     return kc::damage::land_step(data, count, layout, &damage_already_hit, const_cast<LandCtx*>(&ctx));
 }
 
+kc::inlinehit::Callbacks g_inline_callbacks;
+void inline_caps();
+kc::inlinehit::Layout g_inline_layout;
+std::atomic<bool> g_inline_on{false},g_inline_faulted{false};
+thread_local kc::inlinehit::Once t_inline_once;
+uint64_t g_env_fog_at=0;uint32_t g_env_fog_size=0;int64_t g_env_death=-1;bool g_env_fog=false;
+
 void __fastcall hk_conclusion(void* ctx) {
+    t_inline_once.reset();
     void* sys = g_system.load(std::memory_order_acquire);
     const auto parts = sys ? damage_land(sys) : kc::damage::Landings{};
     if (sys) before_conclusion(sys, parts);
@@ -654,7 +665,71 @@ bool pets_denied(const uint8_t* hit) {
     return pets->hit_policy(&q) == KILN_PET_HIT_DENY;
 }
 
+uint8_t inline_class(uint32_t entity) {
+    if(!entity)return 0;
+    if(entity<=0x3fe)return 1; // EMF reserved player ids; PlayerInput need not be present
+    if(kc::inlinehit::template_component(world(),entity))return 3;
+    return component(world(),kHealthHash,entity)?2:0;
+}
+int32_t inline_health(uint32_t entity) {
+    int32_t cur=-1,max=-1;if(read_health(world(),registry(),entity,&cur,&max))return cur;
+    const auto* p=static_cast<const uint8_t*>(kc::inlinehit::template_component(world(),entity));
+    uint16_t value=0;const auto at=g_inline_layout.destructible_health;const auto size=g_inline_layout.destructible_bytes;
+    return p && at<=size && size-at>=2 && copy_bytes(&value,p+at,2)?value:-1;
+}
+bool environment_read(KilnEntity entity,uint32_t kind,kc::environment::Snapshot*out){
+    int32_t current=0,maximum=0;
+    if(!read_health(world(),registry(),entity,&current,&maximum))return false;
+    *out={};out->health=current;
+    if(kind==2){
+        uint64_t bytes=0;const auto*p=static_cast<const uint8_t*>(component(world(),fnv1a("keen::ecs::EnvironmentSensor"),entity,&bytes));
+        uint8_t fog=0;
+        if(g_env_fog && p && bytes==g_env_fog_size && read_u8(p+g_env_fog_at,&fog)){
+            out->instant_known=true;out->instant=fog==g_env_death;
+        }
+    }else{out->instant_known=true;out->instant=kind==4 && entity>0x3fe;}
+    return true;
+}
+bool inline_before(uint8_t* hit) {
+    using namespace kc::inlinehit;
+    if(!g_inline_on.load() || g_inline_faulted.load() || !g_inline_callbacks.any())return false;
+    std::array<uint8_t,kMaxHit> record{};const auto& layout=g_inline_layout;
+    if(layout.bytes>record.size() || !copy_bytes(record.data(),hit,layout.bytes)){g_inline_faulted=true;return false;}
+    if(record[layout.at[Kind]]!=0){t_inline_once.reset();return false;}
+    auto h=facts(layout,record.data());
+    bool applies=true;uint64_t size=0;uint8_t handles=1;
+    const auto* cf=static_cast<const uint8_t*>(component(world(),fnv1a("keen::ecs::CombatFlags"),h.part,&size));
+    if(cf && layout.handles<=size && size-layout.handles>=1 && read_u8(cf+layout.handles,&handles))applies=handles!=0;
+    if(!t_inline_once.should_fire(hit,h.impact,h.part,read<uint32_t>(record.data(),layout.at[From]),applies))return false;
+    h.health_before=inline_health(h.part);if(h.health_before<0 && h.part!=h.target)h.health_before=inline_health(h.target);
+    h.attacker_class=inline_class(h.attacker);h.target_class=inline_class(h.target);
+    h.from_mod=(h.impact&0xff000000u)==kKilnImpactTag;
+    const uint32_t weapon=read<uint32_t>(record.data(),layout.at[WeaponEntity]);
+    const auto* item=static_cast<const uint8_t*>(component(world(),fnv1a("keen::ecs::ItemState"),weapon,&size));
+    if(item && layout.item<=size && size-layout.item>=4)read_u32(item+layout.item,&h.weapon_item);
+    KilnInlineHitChange change{};change.size=sizeof change;change.amount=h.amount;change.stamina=h.stamina;change.reaction=h.reaction;
+    g_inline_callbacks.run(h,change,&kc::inlinehit::guarded);
+    if(change.cancel)return true;
+    if(change.amount==h.amount && change.stamina==h.stamina && change.reaction==h.reaction)return false;
+    changed(layout,change,record.data());
+    if(!copy_bytes(hit,record.data(),layout.bytes)){g_inline_faulted=true;return true;}
+    return false;
+}
+
 void __fastcall hk_apply_hit(uint8_t* prop, void* handle, void* ctx, uint8_t* hit) {
+    struct NotePropagation {uint8_t* out;~NotePropagation(){t_inline_once.note(out && *out!=0);}} note{prop};
+    if(inline_before(hit)) {
+        if(prop)*prop=0;
+        uint32_t impact=0;
+        if(read_u32(hit+H.impact,&impact) && (impact&0xff000000u)==kKilnImpactTag) {
+            std::lock_guard lock(g_mu);
+            if(auto r=g_req_by_impact.find(impact);r!=g_req_by_impact.end())
+                if(auto state=g_req_state.find(r->second);state!=g_req_state.end()) {
+                    state->second.st.state=KILN_HIT_DROPPED;state->second.step_done=g_step.load();
+                }
+        }
+        return; // no original, health/stamina, event, reaction, aggro or credit
+    }
     const bool retired_root = root_denied(hit);
     const bool pet_denied = !retired_root && pets_denied(hit);
     if (pet_denied && c_pet_denied.fetch_add(1, std::memory_order_relaxed) == 0) LOGI("a hit was denied by a pet's target rule");
@@ -1006,8 +1081,10 @@ void reset_world(const char* why) {
 }
 
 void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
-    if (ev && ev->kind == KILN_WORLD_SERVER && ev->event == KILN_WORLD_STOPPING && g_bound_world)
-        reset_world("the game is closing it");
+    if (ev && ev->kind == KILN_WORLD_SERVER && ev->event == KILN_WORLD_STOPPING) {
+        kc::environment::world_closed();
+        if (g_bound_world) reset_world("the game is closing it");
+    }
 }
 
 void refresh_singletons(uintptr_t w) {
@@ -1248,6 +1325,7 @@ void resolve_attributes_if_due(uint64_t step);  // attributes (v2) section below
 
 void on_pre_impl(const KilnTickInfo* tick) {
     g_step.store(tick->step);
+    inline_caps();
     g_pre_runs.fetch_add(1);
     const uintptr_t w = g_api->server_world ? g_api->server_world() : 0;
     if (!w) return;
@@ -1255,6 +1333,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
     g_world.store(w, std::memory_order_release);
     refresh_singletons(w);
     if (!registry()) return;
+    kc::environment::tick();
     resolve_attributes_if_due(tick->step);
     god_floors();
     max_health_pre();  // raised creatures follow their natural max (since 0.2.0-dev.32.11)
@@ -2523,6 +2602,12 @@ KilnResult t_set_invulnerable_gated(KilnOwner owner, KilnEntity e, bool on) {
 bool t_invulnerable(KilnEntity e) { return god_has(e); }
 
 KilnResult t_release_owner(KilnOwner owner) {
+    if(kc::inlinehit::inside)return KILN_ERR_WRONG_THREAD;
+    try {
+        const auto inline_rc=g_inline_callbacks.retire(owner);
+        if(inline_rc!=KILN_OK)return inline_rc;
+        const auto env_rc=kc::environment::release(owner);if(env_rc!=KILN_OK)return env_rc;
+    } catch(...) { return KILN_ERR_INTERNAL; }
     kc::gatebind::owner_released(owner);
     max_health_release_owner(owner);  // its max-health raises end (the next Pre gives the share back); before g_mu
     std::lock_guard lock(g_mu);
@@ -2782,6 +2867,18 @@ KilnResult KILN_CALL vg_status(KilnVillagerGuardStatus* out) {
 }
 const KilnVillagerGuardApi kGuardTable = {{sizeof(KilnVillagerGuardApi), KILN_VILLAGER_GUARD_VERSION}, &vg_set_mode, &vg_mode, &vg_read_downed, &vg_status};
 
+KilnResult KILN_CALL t_hit_subscribe(KilnOwner owner,KilnInlineHitFn fn,void* user,KilnHandle* out) {
+    if(out)*out=0;
+    if(!owner || !fn || !out)return KILN_ERR_INVALID_ARGUMENT;
+    if(kc::inlinehit::inside)return KILN_ERR_WRONG_THREAD;
+    if(!g_inline_on.load() || g_inline_faulted.load())return KILN_ERR_UNAVAILABLE;
+    try{return g_inline_callbacks.add(owner,fn,user,out);}catch(...){return KILN_ERR_INTERNAL;}
+}
+KilnResult KILN_CALL t_hit_unsubscribe(KilnOwner owner,KilnHandle handle) {
+    if(!owner || !handle)return KILN_ERR_INVALID_ARGUMENT;
+    try{return g_inline_callbacks.remove(owner,handle);}catch(...){return KILN_ERR_INTERNAL;}
+}
+
 const KilnCombatApi kTable = {
     {sizeof(KilnCombatApi), KILN_COMBAT_VERSION},
     &t_health, &t_set_health, &t_heal, &t_damage, &t_hit_status, &t_set_invulnerable_gated, &t_invulnerable,
@@ -2790,6 +2887,8 @@ const KilnCombatApi kTable = {
     &t_hold_filter,  // since 0.2.0-dev.27
     &t_set_health_by, &t_heal_by, &t_attribute_set_by, &t_attribute_add_by,  // since 0.2.0-dev.32 round 3 (the Gate)
     &t_max_health_raise, &t_max_health_release, &t_max_health_get,          // since 0.2.0-dev.32.11
+    &t_hit_subscribe, &t_hit_unsubscribe,
+    &kc::environment::subscribe, &kc::environment::unsubscribe, &kc::environment::status,
 };
 
 // ============================================================================ boot ===============================
@@ -2953,7 +3052,41 @@ void resolve_reflected() {
          static_cast<unsigned long long>(DL.target_transform), static_cast<unsigned long long>(DL.source_transform));
 }
 
+void inline_caps() {
+    const auto* caps=static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE,sizeof(KILN_CAPS_SERVICE)-1},1));
+    if(!caps || caps->header.size<offsetof(KilnCapsApi,report)+sizeof(caps->report) || !caps->report)return;
+    const bool fault=g_inline_faulted.load();const bool on=g_inline_on.load() && !fault;
+    const std::string text=fault?"candidate copy/write faulted; inline hit changes are off until restart":
+        on?"worker-safe snapshot and inline changes; entity hits only":
+        !g_inline_layout.why.empty()?g_inline_layout.why:"qualified hit hooks are unavailable";
+    static std::string previous;static const KilnCapsApi* reported=nullptr;
+    if(caps==reported && previous==text)return;
+    if(caps->report(g_owner,KilnStr{"combat.before_hit",17},on?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE,
+        on?KILN_CAP_REASON_NONE:fault?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING,KilnStr{text.data(),text.size()})==KILN_OK){previous=text;reported=caps;}
+}
+
 void KILN_CALL on_ready(void*) {
+    g_inline_layout=kc::inlinehit::resolve(kiln::game_enum::types(g_api),static_cast<uint32_t>(H.size));
+    if(g_inline_layout.ok) {
+        using namespace kc::inlinehit;
+        for(const auto [field,offset]:std::initializer_list<std::pair<Field,int64_t>>{
+            {Attacker,H.root_source},{Source,H.source},{Target,H.root_target},{Part,H.target},{Amount,H.health_change},
+            {Flags,H.flags},{Impact,H.impact},{Kind,H.kind}})
+            if(offset<0 || g_inline_layout.at[field]!=static_cast<uint64_t>(offset)) {
+                g_inline_layout.ok=false;g_inline_layout.why="reflected hit fields disagree with the qualified hook captures";break;
+            }
+    }
+    uintptr_t template_fn=0;
+    if(sym("GetTemplateComponent",&template_fn))kc::inlinehit::get_template=reinterpret_cast<kc::inlinehit::TemplateFn>(template_fn);
+    else if(g_inline_layout.ok)g_inline_layout.why="GetTemplateComponent is unavailable";
+    g_inline_on=g_hits_ok && E.get_component && kc::inlinehit::get_template && g_inline_layout.ok;
+    inline_caps();
+    const auto*env_types=kiln::game_enum::types(g_api);uint32_t fog_width=0;
+    g_env_fog_size=kiln::game_enum::type_size(env_types,"keen::ecs::EnvironmentSensor");
+    g_env_death=kiln::game_enum::value(env_types,"keen::FogType","Death");
+    g_env_fog=g_env_death>=0 && g_env_death<=255 && kiln::game_enum::field(env_types,"keen::ecs::EnvironmentSensor","fogType",&g_env_fog_at,&fog_width) &&
+        fog_width==1 && g_env_fog_at<g_env_fog_size;
+    kc::environment::ready(g_api,g_owner,&environment_read,g_health_ok);
     // the factions the shelter's and the villager guard's rules compare (factions.h), by name from the build's reflection,
     // before either reads them (since 0.2.0-dev.32.16); a missing name turns off the shelter (its on_ready) and the guard
     kc::game_factions() = read_factions(kiln::game_enum::types(g_api));
@@ -3042,6 +3175,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KilnStr{kName, std::strlen(kName)};
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
+    info->on_unload = [](void*) { g_inline_on = false; g_inline_callbacks.close(); kc::environment::shutdown(); };
     resolve();
     if (g_hits_ok && !install_hooks()) g_hits_ok = false;
     install_mid_hooks();

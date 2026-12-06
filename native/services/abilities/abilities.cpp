@@ -31,6 +31,8 @@
 #include "kiln_api.h"
 #include "impact_watch.h"
 #include "item_use.h"
+#include "buff_item.h"
+#include "services/kiln_caps.h"
 #include "sequence_layout.h"
 #include "nlohmann/json.hpp"
 #include "kiln_hook.hpp"
@@ -59,7 +61,8 @@ static_assert(offsetof(KilnAbilitiesApi, sequence_play) == 232 && offsetof(KilnA
               offsetof(KilnAbilitiesApi, native_ecs_read) == 296 && offsetof(KilnAbilitiesApi, native_ecs_write) == 304 &&
               sizeof(KilnNativeCounters) == 128 && sizeof(KilnNativeFilter) == 16 && sizeof(KilnNativeArg) == 8);
 // since 0.2.0-dev.30.3 (mod API 0.2.13): item_use appended
-static_assert(offsetof(KilnAbilitiesApi, item_use) == 312 && sizeof(KilnAbilitiesApi) == 320 && sizeof(KilnItemUse) == 48 &&
+static_assert(offsetof(KilnAbilitiesApi, item_use) == 312 && offsetof(KilnAbilitiesApi, buff_apply_item) == 320 &&
+              sizeof(KilnAbilitiesApi) == 328 && sizeof(KilnItemUse) == 48 &&
               offsetof(KilnItemUse, slot) == 8 && offsetof(KilnItemUse, item) == 16 && offsetof(KilnItemUse, sequence) == 20 &&
               offsetof(KilnItemUse, flags) == 24 && offsetof(KilnItemUse, status) == 28 && offsetof(KilnItemUse, count) == 32 &&
               offsetof(KilnItemUse, trigger_time) == 40);
@@ -1885,6 +1888,7 @@ void check_layout() {
 
 void holds_pre(uintptr_t world);  // held sequences (below, with sequence_play)
 void holds_clear();
+void buff_item_caps();
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_step.store(tick->step);
@@ -1896,13 +1900,14 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (g_programs_ready.load() && g_programs_added.exchange(false, std::memory_order_acq_rel))
         if (const uintptr_t preg = g_prog_registry.load()) check_attachments(preg);
     const uintptr_t world = g_api->server_world();
-    if (!world) return;
+    if (!world) { buff_item_caps(); return; }
     g_world.store(world);
     if (world != g_setup_world || !g_setup_registry) world_setup(world);
     if (g_setup_world) {
         check_layout();
         check_programs_ready();
     }
+    buff_item_caps();
     holds_pre(world);
 
     // overrides for instances created last step: apply now (the game copied its configs already)
@@ -3157,6 +3162,151 @@ KilnResult KILN_CALL t_item_use(KilnItemUse* u) {
     return KILN_OK;
 }
 
+// ---- item-aware buff request: VM/native and owned spawn services, no synthetic inventory events ----
+const char *buff_item_unavailable() {
+    if (!g_have_programs || !g_have_instances || !g_have_natives)
+        return "Impact program/instance/native hooks are unavailable";
+    if (!g_spawn || g_spawn->header.size < offsetof(KilnSpawnApi, destroy_by) + sizeof(g_spawn->destroy_by) ||
+        !g_spawn->spawn_by || !g_spawn->destroy_by || !g_spawn->entity_info || !g_spawn->capabilities ||
+        !(g_spawn->capabilities() & KILN_SPAWN_CAP_COMPONENTS))
+        return "owned spawn-time components are unavailable";
+    if (kiln::game_enum::type_size(kiln::game_enum::types(g_api), "keen::ItemId") != 4)
+        return "ItemId is not a reflected 4-byte value";
+    {
+        std::lock_guard lock(g_mu);
+        const auto it = g_vanilla_argc.find(kab::buff_item::native);
+        if (it == g_vanilla_argc.end() || it->second != 5)
+            return "the game's five-argument applyBuff native is not registered";
+    }
+    const auto *items = static_cast<const KilnItemsApi *>(
+        g_api->service(KilnStr{KILN_ITEMS_SERVICE, sizeof(KILN_ITEMS_SERVICE) - 1}, 1));
+    if (!items || items->header.size < offsetof(KilnItemsApi, item_info) + sizeof(items->item_info) ||
+        !items->item_info)
+        return "kiln.items catalog is unavailable";
+    if (!g_api->server_world() || !g_programs_ready.load())
+        return "waiting for the server world's Impact registry";
+    return nullptr;
+}
+void buff_item_caps() {
+    const auto *caps =
+        static_cast<const KilnCapsApi *>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report)
+        return;
+    const char *why = buff_item_unavailable();
+    static std::string previous;
+    static const KilnCapsApi *reported = nullptr;
+    static uint32_t reported_session = UINT32_MAX;
+    KilnSessionInfo session{};
+    session.size = sizeof session;
+    const uint32_t current_session =
+        g_api->session && g_api->session(&session) == KILN_OK ? session.sessions[KILN_WORLD_SERVER] : 0;
+    const std::string text = why ? why : "server tick; catalog item stats, without consuming inventory";
+    if (caps == reported && previous == text && reported_session == current_session)
+        return;
+    const bool pending = why && std::string_view(why) == "waiting for the server world's Impact registry";
+    if (caps->report(g_owner, KilnStr{"abilities.buff_item", 19},
+                     why ? (pending ? KILN_CAP_PENDING : KILN_CAP_UNAVAILABLE) : KILN_CAP_AVAILABLE,
+                     why ? (pending ? KILN_CAP_REASON_SESSION : KILN_CAP_REASON_SYMBOL_MISSING) : KILN_CAP_REASON_NONE,
+                     KilnStr{text.data(), text.size()}) == KILN_OK) {
+        previous = text;
+        reported = caps;
+        reported_session = current_session;
+    }
+}
+KilnResult KILN_CALL t_buff_apply_item(KilnOwner owner, KilnEntity target, KilnGuid buff, uint32_t item,
+                                       int64_t duration_ns, KilnEntity source, KilnEntity *out) {
+    if (out)
+        *out = 0;
+    bool nonzero = false;
+    for (auto b : buff.b)
+        nonzero |= b != 0;
+    if (!out || !owner || !target || !item || !nonzero || duration_ns < 0)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (!on_tick() || t_slot >= 0)
+        return KILN_ERR_WRONG_THREAD;
+    if (g_world_api &&
+        g_world_api->header.size >= offsetof(KilnWorldApi, in_program) + sizeof(g_world_api->in_program) &&
+        g_world_api->in_program && g_world_api->in_program())
+        return KILN_ERR_WRONG_THREAD;
+    KilnEntity created = 0;
+    try {
+        {
+            std::lock_guard lock(g_mu);
+            if (g_gates.of(owner)->closed.load())
+                return KILN_ERR_REVOKED;
+        }
+        if (buff_item_unavailable())
+            return KILN_ERR_UNAVAILABLE;
+        const auto *items = static_cast<const KilnItemsApi *>(
+            g_api->service(KilnStr{KILN_ITEMS_SERVICE, sizeof(KILN_ITEMS_SERVICE) - 1}, 1));
+        KilnItemInfo known{};
+        known.size = sizeof known;
+        if (items->item_info(item, &known) != KILN_OK)
+            return KILN_ERR_NOT_FOUND;
+        KilnEntitySnapshot snap{};
+        snap.size = sizeof snap;
+        if (g_spawn->entity_info(target, &snap) != KILN_OK)
+            return KILN_ERR_NOT_FOUND;
+        KilnImpactProgramInfo info{};
+        info.size = sizeof info;
+        if (t_program_info(kab::buff_item::id(), &info) != KILN_OK) {
+            const auto blob = kab::buff_item::program();
+            uint32_t id = 0;
+            char why[256]{};
+            const auto rc = t_program_register(g_owner, blob.data(), blob.size(), &id, why, sizeof why);
+            if (rc != KILN_OK)
+                return rc;
+        }
+        const KilnEntity root = source ? source : target;
+        uint8_t impact[24]{};
+        std::memcpy(impact, kab::buff_item::guid, 16);
+        const auto pid = kab::buff_item::id();
+        std::memcpy(impact + 16, &pid, 4);
+        const uint32_t hierarchy[4] = {root, root, 0, root};
+        uint8_t faction = 0;
+        uint64_t bytes = 0;
+        const auto *f = component(g_api->server_world(), kab::fnv1a("keen::ecs::Faction"), root, &bytes);
+        const bool have_faction = f && bytes >= 1 && read_bytes(f, &faction, 1);
+        const KilnSpawnComponent components[] = {
+            {kab::fnv1a("keen::ecs::Impact"), 0, impact, sizeof impact},
+            {kab::fnv1a("keen::ecs::ImpactHierarchy"), 0, hierarchy, sizeof hierarchy},
+            {kab::fnv1a("keen::ecs::Faction"), 0, &faction, 1}};
+        KilnSpawnRequest request{};
+        request.size = sizeof request;
+        std::memcpy(request.template_guid.b, kab::buff_item::impact_template, 16);
+        request.position = snap.position;
+        request.flags = KILN_SPAWN_TRANSIENT | KILN_SPAWN_ALLOW_UNKNOWN | KILN_SPAWN_NO_TRACK;
+        request.tag = KilnStr{"buff-item", 9};
+        request.components = components;
+        request.component_count = have_faction ? 3 : 2;
+        auto rc = g_spawn->spawn_by(owner, &request, &created);
+        if (rc != KILN_OK || !created)
+            return rc == KILN_OK ? KILN_ERR_UNAVAILABLE : rc;
+        KilnConfigOverride values[4]{};
+        auto set = [&](int n, uint32_t index, const void *data, uint32_t size) {
+            values[n].match = KILN_OVERRIDE_BY_INDEX;
+            values[n].key = index;
+            values[n].size = size;
+            std::memcpy(values[n].data, data, size);
+        };
+        set(0, kab::buff_item::buff, buff.b, 16);
+        set(1, kab::buff_item::target, &target, 4);
+        set(2, kab::buff_item::duration, &duration_ns, 8);
+        set(3, kab::buff_item::item, &item, 4);
+        rc = t_entity_overrides(created, values, 4, 50);
+        if (rc != KILN_OK) {
+            g_spawn->destroy_by(owner, created);
+            return rc;
+        }
+        *out = created;
+        return KILN_OK;
+    } catch (...) {
+        if (created)
+            g_spawn->destroy_by(owner, created);
+        return KILN_ERR_INTERNAL;
+    }
+}
+
 const KilnAbilitiesApi kTable = {
     {sizeof(KilnAbilitiesApi), KILN_ABILITIES_VERSION},
     &t_status,
@@ -3198,6 +3348,7 @@ const KilnAbilitiesApi kTable = {
     &t_native_ecs_read,
     &t_native_ecs_write,
     &t_item_use,
+    &t_buff_apply_item,
 };
 
 // ------------------------------------------------------------------------------------------- boot --------------
@@ -3333,6 +3484,7 @@ void KILN_CALL on_ready(void*) {
     const auto* gate = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof KILN_GATE_SERVICE - 1}, KILN_GATE_VERSION));
     if (gi && gate && g_gate_starting.attach(gi, gate, g_owner))
         logi("kiln.abilities: ImpactStarting is an event kind of the Gate (event:ImpactStarting: cancel, variable)");
+    buff_item_caps();
 }
 
 }  // namespace
