@@ -392,7 +392,64 @@ fn paths_one_name_on_windows_are_refused() {
 }
 
 #[test]
-fn install_chains_emf_backs_up_and_uninstall_restores_it() {
+fn repair_comments_emf_chain_entries_and_keeps_the_players_files() {
+    let t = tmp("emf-repair");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let emf = build_test_dll(&["emf_loader_identity"], b"");
+    put(&game, "kiln/chain/renamed.dll", &emf);
+    put(&game, "emf/emf_core.dll", &build_test_dll(&[], b""));
+    put(&game, "kiln/chain.ini", b"[chain]\nchain\\renamed.dll\nother.dll\n");
+    put(&game, "dinput8-chain.ini", b"[EMF]\ncore = \"emf/emf_core.dll\" ; keep\nother.dll\n");
+    let path = game.join("kiln/chain/renamed.dll");
+    let absolute = if cfg!(windows) { path.display().to_string() } else { format!("Z:{}", path.display()) };
+    put(&game, "kiln/chain/once.ini", format!("[chain]\n{absolute}\nother.dll\n").as_bytes());
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    install::install(&dirs, &client(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!(chain::read(&game).unwrap().chain[0].path, "other.dll");
+    assert_eq!(std::fs::read(game.join("kiln/chain/renamed.dll")).unwrap(), emf);
+    for ini in ["kiln/chain.ini", "kiln/chain/once.ini", "dinput8-chain.ini"] {
+        let text = std::fs::read_to_string(game.join(ini)).unwrap();
+        assert!(text.contains("; kiln: EMF loader not needed:"), "{text}");
+        assert!(text.contains("other.dll"));
+    }
+}
+
+#[test]
+fn repair_keeps_chain_encoding_and_only_edits_live_loader_lines() {
+    let t = tmp("emf-chain-bytes");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let install = || install::install(&dirs, &client(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let mut receipt = install();
+    // The displaced original from a 32.22 receipt. Uninstall must still put it back.
+    let emf = build_test_dll(&["emf_loader_identity"], b"");
+    put(&game, "kiln/chain/displaced.dll", &emf);
+    receipt.replaced.push(install::ReplacedFile { path: "dinput8.dll".into(), sha256: hash::sha256_hex(&emf), size: Some(emf.len() as u64),
+        class: Some(install::ReplacedClass::Emf), action: install::ReplacedAction::Chained, chain_path: Some("kiln/chain/displaced.dll".into()),
+        engine: None, backup: None });
+    put(&game, "kiln/.install.json", &serde_json::to_vec(&receipt).unwrap());
+    let utf16 = |s: &str| [0xfeff].into_iter().chain(s.encode_utf16()).flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    let original = "[ Chain ]\r\nchain/displaced.dll\r\nother.dll\r\n[EMF]\r\nchain/displaced.dll";
+    let disabled = original.replacen("chain/displaced.dll", "; kiln: EMF loader not needed: chain/displaced.dll", 1);
+    put(&game, "kiln/chain.ini", &utf16(original));
+    let shared = b"; player note: \x96\r\n[profile]\r\nemf_core.dll\r\n[chain]\r\nemf_core.dll";
+    put(&game, "dinput8-chain.ini", shared);
+    for _ in 0..2 {
+        install();
+        assert_eq!(std::fs::read(game.join("kiln/chain.ini")).unwrap(), utf16(&disabled));
+        assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap(), b"; player note: \x96\r\n[profile]\r\nemf_core.dll\r\n[chain]\r\n; kiln: EMF loader not needed: emf_core.dll");
+        assert_eq!(std::fs::read(game.join("kiln/chain/displaced.dll")).unwrap(), emf);
+    }
+    install::uninstall(&dirs, &client(&game), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), emf);
+}
+
+#[test]
+fn install_backs_up_emf_without_chaining_and_uninstall_restores_it() {
     let t = tmp("emf");
     let dirs = DataDirs::at(t.0.join("data"));
     let game = t.0.join("Enshrouded");
@@ -406,10 +463,10 @@ fn install_chains_emf_backs_up_and_uninstall_restores_it() {
     let r = install::install(&dirs, &inst, &b1, &InstallOptions::default(), &mut NoProgress).unwrap();
     // chain entry, backup, receipt
     let c = chain::read(&game).unwrap();
-    assert_eq!(c.chain.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["chain\\emf-dinput8.dll"]);
-    assert_eq!(std::fs::read(game.join("kiln/chain/emf-dinput8.dll")).unwrap(), emf);
+    assert!(c.chain.is_empty());
+    assert!(!game.join("kiln/chain/emf-dinput8.dll").exists());
     let rep = &r.replaced[0];
-    assert_eq!((rep.path.as_str(), rep.action, rep.class), ("dinput8.dll", install::ReplacedAction::Chained, Some(install::ReplacedClass::Emf)));
+    assert_eq!((rep.path.as_str(), rep.action, rep.class), ("dinput8.dll", install::ReplacedAction::BackedUp, Some(install::ReplacedClass::Emf)));
     assert_eq!(std::fs::read(game.join(rep.backup.as_ref().unwrap())).unwrap(), emf);
     assert_eq!(rep.sha256, hash::sha256_hex(&emf));
     let mirrored = dirs.backups().join("install").join(&r.install_id);
@@ -440,7 +497,7 @@ fn install_chains_emf_backs_up_and_uninstall_restores_it() {
     assert_eq!(std::fs::read(game.join("kiln/services/kiln-edited.dll")).unwrap(), b"patched by hand", "a changed one stays");
     assert_eq!(std::fs::read(game.join("kiln/kiln.json")).unwrap(), b"{\"policy\": \"any\"}", "config files are never replaced");
     assert_eq!(r2.replaced.len(), 1, "the upgrade replaced only its own files");
-    assert_eq!(chain::read(&game).unwrap().chain.len(), 1);
+    assert!(chain::read(&game).unwrap().chain.is_empty());
 
     // uninstall: the original dinput8.dll is back byte-identically, kiln/ stays
     install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
@@ -905,7 +962,7 @@ fn switching_from_shroudforge_leaves_other_loaders_in_place() {
 
 /// EMF 0.4+ exports ShroudForge's chain-host function too: it is chained as EMF, never refused as ShroudForge.
 #[test]
-fn emf_0_5_is_chained_not_refused_as_shroudforge() {
+fn emf_0_5_is_backed_up_not_refused_as_shroudforge() {
     let t = tmp("emf05");
     let dirs = DataDirs::at(t.0.join("data"));
     let game = t.0.join("Enshrouded");
@@ -921,8 +978,8 @@ fn emf_0_5_is_chained_not_refused_as_shroudforge() {
     let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
     let inst = client(&game);
     let r = install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
-    assert_eq!(chain::read(&game).unwrap().chain[0].path, "chain\\emf-dinput8.dll");
-    assert_eq!((r.replaced[0].class, r.replaced[0].action), (Some(install::ReplacedClass::Emf), install::ReplacedAction::Chained));
+    assert!(chain::read(&game).unwrap().chain.is_empty());
+    assert_eq!((r.replaced[0].class, r.replaced[0].action), (Some(install::ReplacedClass::Emf), install::ReplacedAction::BackedUp));
     install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
     assert_eq!(outside_kiln(&game), before);
     assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), emf);
@@ -1060,7 +1117,7 @@ fn full_chain_lists_refuse_without_displacing_the_loader() {
     let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
     for (tag, ini) in [("count", "a.dll\n".repeat(256)), ("size", ";".repeat(256 * 1024))] {
         let g = t.0.join(tag);
-        let dll = build_test_dll(&["emf_loader_identity"], b"");
+        let dll = build_test_dll(&["DirectInput8Create"], b"");
         put(&g, "enshrouded.exe", b"MZ");
         put(&g, "dinput8.dll", &dll);
         put(&g, "kiln/chain.ini", ini.as_bytes());
@@ -1077,7 +1134,7 @@ fn symlinks_and_dangling_chain_slots_never_write_outside_the_game() {
     let t = tmp("symlinks");
     let dirs = DataDirs::at(t.0.join("data"));
     let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
-    let dll = build_test_dll(&["emf_loader_identity"], b"");
+    let dll = build_test_dll(&["DirectInput8Create"], b"");
     let outside = t.0.join("outside");
     std::fs::create_dir_all(&outside).unwrap();
     for rel in ["kiln", "kiln/chain", "dinput8.dll"] {
@@ -1094,11 +1151,11 @@ fn symlinks_and_dangling_chain_slots_never_write_outside_the_game() {
     put(&g, "enshrouded.exe", b"MZ");
     put(&g, "dinput8.dll", &dll);
     std::fs::create_dir_all(g.join("kiln/chain")).unwrap();
-    symlink(outside.join("missing.dll"), g.join("kiln/chain/emf-dinput8.dll")).unwrap();
+    symlink(outside.join("missing.dll"), g.join("kiln/chain/unknown-dinput8.dll")).unwrap();
     let r = install::install(&dirs, &client(&g), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
-    assert_eq!(r.replaced[0].chain_path.as_deref(), Some("kiln/chain/emf-dinput8-2.dll"));
+    assert_eq!(r.replaced[0].chain_path.as_deref(), Some("kiln/chain/unknown-dinput8-2.dll"));
     install::uninstall(&dirs, &client(&g), &mut NoProgress).unwrap();
-    assert!(g.join("kiln/chain/emf-dinput8.dll").is_symlink());
+    assert!(g.join("kiln/chain/unknown-dinput8.dll").is_symlink());
 }
 
 #[test]
@@ -2500,4 +2557,58 @@ fn motw_on_a_bundle_or_folder_source_does_not_propagate_to_deployed_files() {
         }
         install::verify_tree(&game, &server_files(source)).unwrap();
     }
+}
+
+#[test]
+fn play_refuses_emf_redeployed_over_kiln_until_repair() {
+    use kiln_manage::launch::{self, LaunchMode, LaunchRequest};
+    let t = tmp("emf-over-proxy");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let inst = client(&game);
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let emf = build_test_dll(&["emf_loader_identity"], b"");
+    put(&game, "dinput8.dll", &emf);
+    for mode in [LaunchMode::Profile, LaunchMode::Once, LaunchMode::NoMods] {
+        let req = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
+        let e = launch::play_with(&dirs, &inst, &req, Some(&[]), &|_| panic!("must not start EMF")).unwrap_err();
+        assert_eq!(e.detail.as_ref().unwrap()["emfOverProxy"], true);
+        assert!(e.message.contains("Repair Kiln"));
+    }
+    assert!(!game.join("kiln/play-once.ini").exists());
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(install::ual_over_proxy(&game).is_none());
+    assert!(chain::read(&game).unwrap().chain.is_empty());
+    assert!(install::read_receipt(&game).unwrap().unwrap().replaced.iter().any(|r| r.class == Some(install::ReplacedClass::Emf)));
+}
+
+#[test]
+fn repair_does_not_push_other_loaders_over_the_proxy_list_size_limit() {
+    let t = tmp("emf-chain-full");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let mut ini = b"[chain]\nemf_core.dll\nother.dll\n;".to_vec();
+    ini.resize(chain::MAX_BYTES, b'!');
+    put(&game, "dinput8-chain.ini", &ini);
+    install::install(&dirs, &client(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap().len(), ini.len(), "leave a full list readable; the proxy still skips EMF");
+}
+
+#[cfg(unix)]
+#[test]
+fn repair_leaves_a_linked_shared_list_under_its_owners_control() {
+    let t = tmp("linked-shared-list");
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let bytes = b"[chain]\nother.dll\n";
+    put(&t.0, "shared.ini", bytes);
+    std::os::unix::fs::symlink(t.0.join("shared.ini"), game.join("dinput8-chain.ini")).unwrap();
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    install::install(&DataDirs::at(t.0.join("data")), &client(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(game.join("dinput8-chain.ini").is_symlink());
+    assert_eq!(std::fs::read(t.0.join("shared.ini")).unwrap(), bytes);
 }

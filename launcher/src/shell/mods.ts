@@ -160,6 +160,10 @@ function previewJudges(reason: string, reasonOf: Map<string, string>): boolean {
   return /^needs [^\s,]+ .*\), found [^\s:]+: too (old|new)\b/.test(reason);
 }
 
+const limitedPrefix = "Some features are not available on Kiln yet: ";
+const limitedNote = (reason: string): ModNote => ({ text: t("shell.mods.emfLimitedLast"), tone: "warn",
+  title: t("shell.mods.emfLimitedReason", { functions: reason.slice(limitedPrefix.length) }) });
+
 /** kiln/state/emf.json's rejected and failed profile mods (by profile entry id), when the file belongs to the last start
  *  (written after that run's game started, as boot.json says); `judged`: the preview judges that reason again. */
 function lastEmfStart(state: Json | null | undefined, st: BootState | null): Map<string, { status: string; reason: string; version: string | null; judged: boolean }> {
@@ -178,9 +182,11 @@ function lastEmfStart(state: Json | null | undefined, st: BootState | null): Map
     if (!m || typeof m !== "object" || Array.isArray(m)) continue;
     const r = m as Record<string, Json>;
     const id = typeof r.profileId === "string" && r.profileId ? r.profileId : r.origin === "profile" && typeof r.id === "string" ? r.id : null;
-    if (!id || (r.status !== "rejected" && r.status !== "failed")) continue;
     const reason = typeof r.reason === "string" ? r.reason : "";
-    out.set(id, { status: r.status, reason, version: typeof r.version === "string" ? r.version : null, judged: r.status === "rejected" && previewJudges(reason, reasonOf) });
+    const limited = r.status === "loaded" && reason.startsWith(limitedPrefix);
+    const key = id ?? (limited && r.origin === "legacy" && typeof r.source === "string" ? `found:emf/mods/${lower(r.source.replace(/\\$/, ""))}` : null);
+    if (!key || (r.status !== "rejected" && r.status !== "failed" && r.status !== "loaded") || (r.status === "loaded" && !limited)) continue;
+    out.set(key, { status: r.status, reason, version: typeof r.version === "string" ? r.version : null, judged: r.status === "rejected" && previewJudges(reason, reasonOf) });
   }
   return out;
 }
@@ -272,7 +278,9 @@ export function buildRows(x: ModInputs): ModRow[] {
         const last = emfLast.get(id)!;
         const same = emfVersion(last.version) === emfVersion(row.version);
         if (same && !(x.preview && last.judged)) {
-          row.note = last.status === "failed"
+          row.note = last.status === "loaded"
+            ? limitedNote(last.reason)
+            : last.status === "failed"
             ? { text: t("shell.mods.failedLast"), tone: "err", title: asSentence(last.reason) }
             : { text: t("shell.mods.emfRejectedLast"), tone: "warn", title: asSentence(last.reason) };
         }
@@ -316,9 +324,11 @@ export function buildRows(x: ModInputs): ModRow[] {
   const folder: ModRow[] = x.found.map((f) => {
     // a game-folder row's note is its state; the age note goes beside it
     const age = ages.find((a) => a.path === f.path);
+    const last = f.kind === "emf" && f.state === "loads" ? emfLast.get(`found:${lower(f.path)}`) : null;
+    const note = last && (f.version == null || emfVersion(f.version) === emfVersion(last.version)) ? limitedNote(last.reason) : foundNote(f);
     return {
       key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f,
-      note: foundNote(f), wontRun: null, withWorld: false, staysOff: false, changed: null, age: age ? ageNote(age, x.age?.game ?? null) : null,
+      note, wontRun: null, withWorld: false, staysOff: false, changed: null, age: age ? ageNote(age, x.age?.game ?? null) : null,
     };
   });
   folder.sort(byName);

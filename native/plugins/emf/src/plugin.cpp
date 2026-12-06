@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln-emf.dll: a Kiln plugin (<game>/kiln/plugins/) that loads unmodified EMF mods (EMF 0.3.3 to 0.6.20, EmfApi v48) on Kiln's
 // services. In on_ready, after every service is up and before the game's entry point:
-//   1. step aside when the real EMF runs in this process (emf_core.dll, or EMF's loader chained by Kiln's proxy);
+//   1. always host EMF mods: Kiln never chains EMF's own loader;
 //   2. find the mods (the active profile's "emf" entries through kiln.profile, and <game>/emf/mods);
 //   3. decide each mod (switch, API version, side, dependencies) and order them by their dependencies;
 //   4. LoadLibraryExW + emf_mod_load(&table) under a fault guard (never FreeLibrary);
@@ -14,6 +14,7 @@
 #include <cstdio>
 
 #include "emf_internal.h"
+#include "../../../core/src/boot_with_chain.h"
 #include "mod_cost.h"
 #include "nlohmann/json.hpp"
 #include "slow_parts.h"
@@ -33,6 +34,7 @@ thread_local Context t_ctx;
 std::string g_stepped_aside;
 
 std::string unsupported_json();
+std::string unsupported_reason(std::string_view id);
 std::string calls_json();
 std::string aliases_json();
 std::string commands_json();
@@ -40,12 +42,8 @@ std::string commands_json();
 namespace {
 
 std::atomic<bool> g_dirty{true};
-std::mutex g_status_mutex;  // g_emf_idle (the disk thread sets it while kiln-emf stands aside)
-std::string g_emf_idle;  // set when the real EMF (that kiln-emf stepped aside for) went idle: no EMF mod runs
 bool g_any_loaded = false;  // at least one EMF mod loaded: emf.json's per-mod tick times are worth a refresh
 SlowParts g_pre_parts;      // the server world's Pre, by part (a line when it takes over 100 ms)
-KilnHandle g_aside_tick = 0;
-uint64_t g_aside_steps = 0;
 uint64_t g_last_status = 0;
 uint64_t g_steps = 0;
 uint64_t g_last_cost = 0;
@@ -111,75 +109,6 @@ std::string emf_in_process() {
     return {};
 }
 
-// EMF's loader listed (an active line) in a chain list, or sitting in kiln/chain/, without being loaded: worth a line
-// (it does not run, so kiln-emf loads the mods).
-bool is_emf_loader_file(const std::filesystem::path& f) {
-    std::string data;
-    return read_file(f, &data) && data.find("EMF-LOADER-") != std::string::npos;
-}
-
-void note_chain_lists() {
-    for (const auto& [list, base] : {std::pair{P.game / L"dinput8-chain.ini", P.game}, std::pair{P.kiln / L"chain.ini", P.kiln}}) {
-        const bool shared = base == P.game;  // dinput8-chain.ini: the proxy's shared-spec rules (shared_chain_value)
-        std::string t;
-        if (!read_file(list, &t)) continue;
-        size_t i = 0;
-        while (i < t.size()) {
-            size_t j = t.find('\n', i);
-            if (j == std::string::npos) j = t.size();
-            std::string line = t.substr(i, j - i);
-            i = j + 1;
-            if (shared)
-                for (size_t k = 0; k + 1 < line.size(); ++k)
-                    if ((line[k] == ' ' || line[k] == '\t') && (line[k + 1] == ';' || line[k + 1] == '#')) {
-                        line.resize(k);
-                        break;
-                    }
-            while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
-            const size_t eq = line.find('=');
-            if (eq != std::string::npos) line = line.substr(eq + 1);
-            while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.erase(0, 1);
-            if (shared && line.size() >= 2 && line.front() == '"' && line.back() == '"') line = line.substr(1, line.size() - 2);
-            if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[' || line.rfind("//", 0) == 0) continue;
-            if (lower(line).size() < 4 || lower(line).substr(line.size() - 4) != ".dll") continue;
-            std::replace(line.begin(), line.end(), '/', '\\');
-            const std::filesystem::path p = (line.size() > 2 && line[1] == ':') ? std::filesystem::path(to_wide(line)) : base / to_wide(line);
-            if (is_emf_loader_file(p))
-                logf(KILN_LOG_WARN, "%s lists EMF's loader (%s), but no EMF module is loaded: kiln-emf loads the EMF mods",
-                     path_utf8(list).c_str(), line.c_str());
-        }
-    }
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(P.kiln / L"chain", ec))
-        if (lower(to_utf8(e.path().extension().wstring())) == ".dll" && is_emf_loader_file(e.path()))
-            logf(KILN_LOG_INFO, "%s is EMF's loader, not loaded (switched off in kiln/chain.ini): kiln-emf loads the EMF mods",
-                 path_utf8(e.path()).c_str());
-}
-
-// After stepping aside: EMF 0.3.3 goes idle on a game build whose required signatures it cannot find (it says so in
-// emf/emf_core.log). Then no EMF mod runs at all; tell the user how to let kiln-emf load them instead. The log is read
-// on the disk thread, never on the tick.
-void KILN_CALL on_aside_pre(const KilnTickInfo*, void*) {
-    if (++g_aside_steps != 50) return;  // ~2 s into the world: EMF has long decided
-    io_post("reading emf\\emf_core.log", [] {
-        std::string log;
-        read_file(P.emf / L"emf_core.log", &log);
-        if (log.find("EMF stays idle") != std::string::npos) {
-            std::string idle = "EMF's core went idle on this game build (emf/emf_core.log: \"a required signature is missing: "
-                               "EMF stays idle\"): no EMF mod runs";
-            logf(KILN_LOG_WARN,
-                 "%s. To run them with kiln-emf instead, switch EMF's loader off: put ';' in front of its line in "
-                 "kiln/chain.ini (or remove it from dinput8-chain.ini), then restart",
-                 idle.c_str());
-            std::lock_guard lock(g_status_mutex);
-            g_emf_idle = std::move(idle);
-        } else {
-            logf(KILN_LOG_INFO, "EMF's core runs the EMF mods (kiln-emf stays out of the way)");
-        }
-        write_status();
-    });
-}
-
 // ---------------------------------------------------------------------------------------------- ticks ---------
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     const uint32_t kind = tick ? tick->world_kind : KILN_WORLD_SERVER;
@@ -239,16 +168,9 @@ void KILN_CALL on_ready(void*) {
         P.state_is_logs = true;
     }
 
-    // 1. step aside
-    g_stepped_aside = emf_in_process();
-    if (!g_stepped_aside.empty()) {
-        logf(KILN_LOG_WARN, "kiln-emf steps aside: %s; the EMF mods are EMF's to load", g_stepped_aside.c_str());
-        aside_mods();
-        g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_aside_pre, nullptr, &g_aside_tick);
-        write_status();
-        return;
-    }
-    note_chain_lists();
+    // 1. Kiln always hosts EMF mods, even if an outside loader put EMF in the process.
+    wchar_t refused[2]{};
+    const bool emf_loader_present = (GetEnvironmentVariableW(kEmfChainNotice, refused, 2) == 1 && refused[0] == L'1') || !emf_in_process().empty();
 
     // services (in-core and DLL services are all published by now)
     S.build = service<KilnBuildApi>(KILN_BUILD_SERVICE, 1);
@@ -266,6 +188,7 @@ void KILN_CALL on_ready(void*) {
     S.combat = service<KilnCombatApi>(KILN_COMBAT_SERVICE, 1);
     S.ui = service<KilnUiApi>(KILN_UI_SERVICE, 1);
     S.progression = service<KilnProgressionApi>(KILN_PROGRESSION_SERVICE, 1);
+    if (emf_loader_present) core_note("EMF's own loader is not needed: Kiln runs EMF mods itself");
     logf(KILN_LOG_INFO,
          "kiln-emf %s (EmfApi v%u, %zu bytes) on %s; services: world %d, items %d, content %d, spawn %d, chat %d, players %d, "
          "saves %d, settings %d, combat %d, client %d, ui %d, profile %d, progression %d; config %s, status %s",
@@ -376,7 +299,7 @@ void write_status() {
                   {"name", m->name},
                   {"version", m->version},
                   {"status", !m->state.empty() ? m->state.c_str() : m->status < 6 ? kStatus[m->status] : "?"},
-                  {"reason", m->reason},
+                  {"reason", m->reason.empty() ? unsupported_reason(m->id) : m->reason},
                   {"source", m->source},
                   {"origin", m->origin},
                   {"folder", path_utf8(m->folder)},
@@ -427,10 +350,7 @@ void write_status() {
                 {"side", g_side == KILN_SIDE_SERVER ? "server" : "client"},
                 {"steppedAside", !g_stepped_aside.empty()},
                 {"steppedAsideReason", g_stepped_aside},
-                {"emfIdle", [] {
-                     std::lock_guard lock(g_status_mutex);
-                     return g_emf_idle;
-                 }()},
+                {"emfIdle", ""},
                 {"configDir", path_utf8(P.config)},
                 {"updatedUnixMs", static_cast<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                                            std::chrono::system_clock::now().time_since_epoch())

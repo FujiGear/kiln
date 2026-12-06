@@ -176,7 +176,7 @@ void overlap_cases() {
         check(strings(o[0]["owners"]) == std::vector<std::string>({"items", "emf:coolmod"}), "foreign-over: owners");
         const std::string msg = o[0]["message"].get<std::string>();
         check(msg.rfind("xhl-core.dll+0x4410 hooked over Kiln's gameplay/InventoryTransfer (kiln-items), "
-                        "gameplay/InventoryTransfer (emf:coolmod). Kiln's detour stays armed", 0) == 0,
+                        "gameplay/InventoryTransfer (emf:coolmod). Kiln cannot tell if its hook still runs.", 0) == 0,
               "foreign-over: the message names each hook with its owner: " + msg);
     }
     map["targets"].push_back(target("0x5000", "a/B", {"service:kiln-a.dll"}, dest("one.dll", "0x1"), dest("two.dll", "0x2")));
@@ -571,7 +571,7 @@ void known_cases() {
               m0.find("chained over it. Known: Live Map hooks a few game functions before Kiln. (compat rule livemap-known-hooks)") != std::string::npos &&
               m0.find("Add a rule") == std::string::npos,
           "known: foreign-before says what happened and that it is known: " + m0);
-    check(o[1]["known"] == "livemap-known-hooks" && m1.find("stays armed behind their jump. Known: Live Map") != std::string::npos,
+    check(o[1]["known"] == "livemap-known-hooks" && m1.find("cannot tell if its hook still runs. Known: Live Map") != std::string::npos,
           "known: foreign-over, the same: " + m1);
     check(!o[2].contains("known") && o[2]["fix"] == "late" && o[2]["message"] == xhl, "known: another module's overlap is untouched");
     json none = o;

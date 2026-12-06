@@ -256,11 +256,12 @@
               "system",
               "kiln",
               "shroudforge",
+              "emf",
               "not-dll",
               "outside",
               "too-many"
             ],
-            "description": "status refused: KILN_CHAIN_REFUSED_* (self, system = system dinput8 / Wine builtin, kiln = a Kiln proxy or kiln-core.dll, shroudforge, not-dll = not a 64-bit PE DLL, outside = a dinput8-chain.ini entry outside the game folder, too-many = past 256 in its section)."
+            "description": "status refused: KILN_CHAIN_REFUSED_* (self, system = system dinput8 / Wine builtin, kiln = a Kiln proxy or kiln-core.dll, shroudforge, emf = EMF's own loader/core (Kiln hosts its mods), not-dll = not a 64-bit PE DLL, outside = a dinput8-chain.ini entry outside the game folder, too-many = past 256 in its section)."
           },
           "error": {
             "type": "integer",

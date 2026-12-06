@@ -4030,7 +4030,12 @@
       "backedUpDetailIn": "L'installazione ha sostituito questi file modificati: {files}. Le loro copie precedenti sono state tenute in {backup}.",
       "backedUpDetail": "L'installazione ha sostituito questi file modificati: {files}. Le loro copie precedenti sono state tenute nella cartella kiln/backups del gioco.",
       "filesKept": "Alcuni file sono stati tenuti",
-      "installNotes": "Note sull'installazione"
+      "installNotes": "Note sull'installazione",
+      "emfLoaderReplacedKiln": "EMF ha sostituito il programma di caricamento di Kiln. Scegli Ripara per ripristinare Kiln. Kiln esegue le mod EMF e conserva una copia del programma di caricamento di EMF.",
+      "emfLoaderNotNeeded": "Kiln ignora il programma di caricamento di EMF perché esegue direttamente le mod EMF.",
+      "emfBackedUp": "Kiln ha salvato una copia del programma di caricamento di EMF. Le mod EMF e le impostazioni rimangono al loro posto.",
+      "emfListDisabled": "Kiln ha disattivato il programma di caricamento di EMF in {file} senza eliminarne i file. Per ripristinare la voce per un altro programma, rimuovi il commento aggiunto a inizio riga.",
+      "emfListFull": "Kiln non ha modificato {file} per consentire il caricamento delle altre mod. All’avvio del gioco ignora il programma di caricamento di EMF."
     },
     "dataFolderText": {
       "listAnd": "{list} e {last}",
@@ -4484,7 +4489,9 @@
       "emfGetTip": "Apre la pagina di EMF, dove c'è il suo zip",
       "emfModPage": "Pagina della mod",
       "emfModPageTip": "Apre la pagina che la mod indica per {dep}",
-      "emfRejectedLast": "Non caricata all'ultimo avvio"
+      "emfRejectedLast": "Non caricata all'ultimo avvio",
+      "emfLimitedLast": "Alcune funzioni non sono ancora disponibili",
+      "emfLimitedReason": "Questa mod usa funzioni non ancora disponibili in Kiln: {functions}. Il resto della mod può continuare a funzionare."
     },
     "modUpdates": {
       "found.one": "{count} mod ha un aggiornamento",

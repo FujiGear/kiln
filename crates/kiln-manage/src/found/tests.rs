@@ -263,19 +263,19 @@ fn emf_lua_mods_load_under_emfs_lua_mod() {
     // EMF drop-ins off: as an EMF DLL mod, the switch helps
     let b = scan(&dirs, &g, &profile(&[], true)).mods.into_iter().find(|m| m.path == "emf/mods/beastmaster").unwrap();
     assert_eq!((b.state, b.fix), (FoundState::Off, Some(FoundFix::Dropins)), "{b:?}");
-    // EMF's own loader in the game: it loads the mod, and EMF's lua mod runs it
+    // An old EMF loader entry does not take ownership away from Kiln.
     let mut win = g.clone();
     win.platform = Platform::Windows;
     put(&g.path, "kiln/chain/emf-dinput8.dll", &build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b""));
     put(&g.path, "kiln/chain.ini", b"[chain]\r\nchain\\emf-dinput8.dll\r\n");
     let b = scan(&dirs, &win, &emf).mods.into_iter().find(|m| m.path == "emf/mods/beastmaster").unwrap();
-    assert_eq!((b.state, b.via), (FoundState::Loads, Some(FoundVia::OwnLoader)), "{b:?}");
+    assert_eq!((b.state, b.via), (FoundState::Loads, Some(FoundVia::Kiln)), "{b:?}");
     assert!(b.reason.contains("EMF's lua mod runs its Lua"), "{}", b.reason);
-    // ... also with the profile's lua entry off: EMF's own loader reads emf/mods/lua itself, whatever the profile says
+    // Switching the profile's Lua host off still wins with that entry present.
     let mut off = emf.clone();
     off.mods.emf.push(ProfileMod { enabled: false, ..pm("lua") });
     let b = scan(&dirs, &win, &off).mods.into_iter().find(|m| m.path == "emf/mods/beastmaster").unwrap();
-    assert_eq!((b.state, b.via), (FoundState::Loads, Some(FoundVia::OwnLoader)), "{b:?}");
+    assert_eq!(b.state, FoundState::Off, "{b:?}");
     std::fs::remove_file(g.path.join("kiln/chain.ini")).unwrap();
     // the profile's lua entry decides: off there, nothing runs the Lua mod; on there, without the folder, it runs
     let mut p = emf.clone();
@@ -591,7 +591,7 @@ fn emf_lua_bundle_is_not_found_but_runs_loose_scripts_with_its_installed_version
 }
 
 #[test]
-fn emf_lua_bundle_does_not_override_found_hosts_or_the_real_loader() {
+fn emf_lua_bundle_respects_explicit_hosts_but_not_unused_emf_loaders() {
     let t = tmp("emf-bundle-precedence");
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0, true);
@@ -613,12 +613,12 @@ fn emf_lua_bundle_does_not_override_found_hosts_or_the_real_loader() {
     assert_eq!(m.state, FoundState::Off);
     assert!(m.reason.contains("1.33.0"), "{}", m.reason);
     std::fs::remove_dir_all(g.path.join("emf/mods/a-host")).unwrap();
-    // The bundle is not installed in the real EMF's mods folder, so its loader cannot use it.
+    // Kiln hosts the mods even when an old EMF chain entry or alternate proxy is still present.
     put(&g.path, "kiln/chain/emf.dll", &build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b""));
     put(&g.path, "kiln/chain.ini", b"[chain]\r\nchain/emf.dll\r\n");
-    assert_eq!(one(&scan(&dirs, &g, &p), "emf/mods/script").state, FoundState::Off);
+    assert_eq!(one(&scan(&dirs, &g, &p), "emf/mods/script").state, FoundState::Loads);
     std::fs::remove_file(g.path.join("kiln/chain.ini")).unwrap();
-    // A possible real loader under Wine (without a known DLL override) also blocks bundle promises.
+    // Another proxy name does not make Kiln hand EMF mods to that loader.
     put(&g.path, "dbghelp.dll", &build_test_dll(&["emf_loader_identity"], b""));
-    assert_eq!(one(&scan(&dirs, &g, &p), "emf/mods/script").state, FoundState::Off);
+    assert_eq!(one(&scan(&dirs, &g, &p), "emf/mods/script").state, FoundState::Loads);
 }

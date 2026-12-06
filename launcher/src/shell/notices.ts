@@ -122,6 +122,15 @@ export function notifyInstall(r: InstallResult | UninstallResult | null | undefi
       ? t("shell.notices.backedUpDetailIn", { files, backup: r.backup })
       : t("shell.notices.backedUpDetail", { files }), { ms: 0 });
   }
-  if (r.warnings?.length) toast.info("placements" in r ? t("shell.notices.filesKept") : t("shell.notices.installNotes"), r.warnings.join(" "), { ms: 0 });
+  if (r.warnings?.length) {
+    const messages = r.warnings.map((w) => {
+      const [file, message] = w.split(": ", 2);
+      if (message === "EMF's own loader is not needed") return t("shell.notices.emfListDisabled", { file });
+      if (message?.startsWith("Left this list unchanged so the other mods can still load.")) return t("shell.notices.emfListFull", { file });
+      if (w.startsWith("EMF's own loader is not needed:")) return t("shell.notices.emfBackedUp");
+      return w;
+    });
+    toast.info("placements" in r ? t("shell.notices.filesKept") : t("shell.notices.installNotes"), messages.join(" "), { ms: 0 });
+  }
   if ("activation" in r) void notifyActivation(r.activation);
 }

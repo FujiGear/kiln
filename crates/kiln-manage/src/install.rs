@@ -1,7 +1,7 @@
 //! Install / upgrade / uninstall / rollback of a runtime bundle into a game folder (contracts.md, "Install").
 //! Refuses while the game runs or Steam updates it. Stages in `kiln/.staging-*`, verifies, classifies the existing
 //! `dinput8.dll` (pe::classify_proxy: Kiln -> replace; ShroudForge -> refuse unless `switch_from_shroudforge`, then
-//! only its dinput8.dll goes to the backup; EMF and every other engine or unknown DLL -> `kiln/chain/<word>-dinput8.dll`
+//! only its dinput8.dll goes to the backup; EMF -> backup only (Kiln hosts its mods); every other engine or unknown DLL -> `kiln/chain/<word>-dinput8.dll`
 //! plus chain.ini [chain]; Ultimate ASI Loader -> `xinput9_1_0.dll` next to the game, the name it runs under), never
 //! touches DLLs under other proxy names (dbghelp.dll, winmm.dll, powrprof.dll ... stay where they are and keep
 //! working), backs up what it replaces to
@@ -744,7 +744,7 @@ fn ual_version(p: &Path) -> Option<String> {
     std::fs::read(p).ok().and_then(|b| crate::library::dll_file_version(&b))
 }
 
-/// Kiln is installed in `game_dir` (its receipt is there), but `dinput8.dll` is Ultimate ASI Loader again: another mod
+/// Kiln is installed in `game_dir` (its receipt is there), but `dinput8.dll` is EMF or Ultimate ASI Loader again: another mod
 /// manager (Multi DLL Installer, Vortex) deployed it over Kiln's proxy, so the game would start without Kiln. The
 /// sentence that says so and what to do (Play refuses a start with Kiln with it); None otherwise.
 pub fn ual_over_proxy(game_dir: &Path) -> Option<String> {
@@ -754,6 +754,11 @@ pub fn ual_over_proxy(game_dir: &Path) -> Option<String> {
 pub(crate) fn ual_refusal(game_dir: &Path) -> Option<Error> {
     read_receipt(game_dir).ok().flatten()?;
     let c = crate::pe::classify_proxy(&game_dir.join(PROXY)).ok()?;
+    if c.kind == ProxyKind::Emf {
+        return Some(Error::new(ErrorCode::Refused,
+            "EMF's loader replaced Kiln's dinput8.dll. Repair Kiln on the Runtime page: Kiln runs EMF mods itself and keeps EMF's loader in a backup, not in the chain.")
+            .with_detail(serde_json::json!({ "emfOverProxy": true })));
+    }
     if c.kind != ProxyKind::UltimateAsiLoader { return None; }
     if let Err(e) = proxy_chain_slot(game_dir, &c) {
         return Some(Error::new(ErrorCode::Refused, e.message).with_detail(serde_json::json!({ "ualOverProxy": true, "repairBlocked": true })));
@@ -798,7 +803,7 @@ fn chain_word(kind: ProxyKind) -> &'static str {
 fn proxy_chain_slot(game_dir: &Path, class: &ProxyClass) -> Result<Option<(String, bool)>> {
     match class.kind {
         ProxyKind::NotDll => return Err(Error::new(ErrorCode::Refused, format!("{PROXY} is not a 64-bit DLL ({}); move it away first", class.detail.as_deref().unwrap_or_default()))),
-        ProxyKind::None | ProxyKind::Kiln | ProxyKind::ShroudForge => return Ok(None),
+        ProxyKind::None | ProxyKind::Kiln | ProxyKind::ShroudForge | ProxyKind::Emf => return Ok(None),
         _ if class.detail.as_deref() == Some("Wine builtin DLL") => return Ok(None),
         _ => {}
     }
@@ -815,6 +820,66 @@ fn proxy_chain_slot(game_dir: &Path, class: &ProxyClass) -> Result<Option<(Strin
     }
     crate::chain::check_add_chain_entry(game_dir, &chain_line(&slot), existing)?;
     Ok(Some((slot, existing)))
+}
+
+fn is_emf_chain_line(install: &GameInstall, base: &Path, shared: bool, line: &str) -> bool {
+    if line.starts_with([';', '#']) || line.starts_with("//") { return false; }
+    let value = if shared { crate::chain::shared_chain_value(line) }
+        else { line.split_once('=').map_or(line, |(_, v)| v.trim_start_matches([' ', '\t'])) };
+    if !value.to_ascii_lowercase().ends_with(".dll") { return false; }
+    let (path, relative) = crate::chain::game_path(value);
+    if shared && (path.starts_with('\\') || path.contains(':') || path.split('\\').any(|s| s == "..")) { return false; }
+    let host = if relative { base.join(path.replace('\\', "/")) }
+        else if let Ok(p) = crate::winpath::to_host(&path, install) { p } else { return false };
+    host.file_name().is_some_and(|n| n.eq_ignore_ascii_case("emf_core.dll")) ||
+        (host.is_file() && crate::pe::classify_proxy(&host).is_ok_and(|c| c.kind == ProxyKind::Emf))
+}
+
+// Disable entries, not DLLs: commenting preserves the exact player line and is reversible. The transaction
+// retains the original bytes too, so a later install failure restores encoding, comments and line endings.
+fn disable_emf_chain(install: &GameInstall, steps: &mut Vec<Step>, warnings: &mut Vec<String>) -> Result<()> {
+    let game = &install.path;
+    for rel in ["kiln/chain.ini", "kiln/chain/once.ini", "dinput8-chain.ini"] {
+        let path = game.join(rel);
+        // A shared list managed by another tool is not ours to replace. The proxy still checks its entries.
+        if path.is_symlink() { continue; }
+        refuse_symlinks(game, rel)?;
+        // The proxy ignores oversized lists. Never expand or normalize a player's file just to inspect it.
+        if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_CHAIN_BYTES) { continue; }
+        let before = std::fs::read(&path).map_err(io_at(&path, "reading"))?;
+        let shared = rel == "dinput8-chain.ini";
+        let base = if shared { game.to_path_buf() } else { game.join("kiln") };
+        let utf16 = before.starts_with(b"\xff\xfe");
+        let stride = if utf16 { 2 } else { 1 };
+        let bom = if utf16 { 2 } else if before.starts_with(b"\xef\xbb\xbf") { 3 } else { 0 };
+        let prefix = b"; kiln: EMF loader not needed: ";
+        let mut after = before[..bom].to_vec();
+        let mut rest = &before[bom..];
+        let mut section = String::from("chain");
+        for raw in crate::chain::decode(&before).split_inclusive('\n') {
+            // Locate this line in the original bytes: retain BOM, ANSI bytes and even invalid code units verbatim.
+            let end = rest.chunks_exact(stride).position(|c| c == b"\n" || c == b"\n\0").map_or(rest.len(), |n| (n + 1) * stride);
+            let line = raw.trim_end_matches(['\r', '\n', ' ', '\t']).trim_start_matches([' ', '\t', '\u{feff}']);
+            if let Some(name) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                section = name.trim_matches([' ', '\t']).to_ascii_lowercase();
+            } else {
+                let used = section == "chain" || if shared { section == "emf" } else { section == "profile" || section == "late" };
+                if used && is_emf_chain_line(install, &base, shared, line) {
+                    for &ch in prefix { after.push(ch); if utf16 { after.push(0); } }
+                }
+            }
+            after.extend_from_slice(&rest[..end]);
+            rest = &rest[end..];
+        }
+        if after.len() > crate::chain::MAX_BYTES {
+            warnings.push(format!("{rel}: Left this list unchanged so the other mods can still load. Kiln skips EMF's loader at startup."));
+        } else if after.len() != before.len() {
+            steps.push(Step::Edited { target: path.clone(), previous: Some(before) });
+            crate::config::atomic_write(&path, &after)?;
+            warnings.push(format!("{rel}: EMF's own loader is not needed: Kiln runs EMF mods itself. Its entries are commented out; its files are kept."));
+        }
+    }
+    Ok(())
 }
 
 /// Installs or upgrades (an existing receipt: deletes obsolete files only when unchanged).
@@ -952,6 +1017,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
     let mut warnings = Vec::new();
 
     let outcome: Result<()> = (|| {
+        disable_emf_chain(install, &mut steps, &mut warnings)?;
         // Older switch-from-SF installs displaced all three DLLs. Restore only missing helpers with proven original
         // hashes. Never chain them or overwrite a helper the player has since installed. This is a courtesy for files
         // Kiln does not own: only while ShroudForge itself is still in the game folder, and a backup that is gone is a
@@ -1115,6 +1181,15 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                     }
                 }
                 warnings.push(note); // said in the log with the other warnings once the install worked
+            }
+            ProxyKind::Emf => {
+                let backup = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;
+                replaced.push(ReplacedFile {
+                    path: PROXY.into(), sha256: class.sha256.clone().unwrap_or_default(), size: class.size,
+                    class: Some(ReplacedClass::Emf), action: ReplacedAction::BackedUp,
+                    chain_path: None, backup: Some(backup), engine: Some(ProxyKind::Emf),
+                });
+                warnings.push("EMF's own loader is not needed: Kiln runs EMF mods itself. Its files are kept in the install backup.".into());
             }
             ProxyKind::Kiln => {
                 let backup = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;

@@ -5237,7 +5237,12 @@
       "backedUpDetailIn": "The install replaced these changed files: {files}. Their previous copies were kept in {backup}.",
       "backedUpDetail": "The install replaced these changed files: {files}. Their previous copies were kept in the game's kiln/backups folder.",
       "filesKept": "Some files were kept",
-      "installNotes": "Install notes"
+      "installNotes": "Install notes",
+      "emfLoaderReplacedKiln": "EMF replaced Kiln's loader. Choose Repair to put Kiln back. Kiln runs EMF mods itself and keeps a backup of EMF's loader.",
+      "emfLoaderNotNeeded": "Kiln skips EMF's loader because it runs EMF mods itself.",
+      "emfBackedUp": "Kiln kept a backup of EMF's loader. Your EMF mods and settings stay where they are.",
+      "emfListDisabled": "Kiln turned off EMF's loader in {file} and kept its files. To restore the entry for another loader, remove the added comment at the start of the line.",
+      "emfListFull": "Kiln left {file} unchanged so your other mods can still load. It skips EMF's loader when the game starts."
     },
     "dataFolderText": {
       "listAnd": "{list} and {last}",
@@ -5691,7 +5696,9 @@
       "emfGetTip": "Opens EMF's page, where its release zip is",
       "emfModPage": "Mod page",
       "emfModPageTip": "Opens the page the mod gives for {dep}",
-      "emfRejectedLast": "Did not load at the last start"
+      "emfRejectedLast": "Did not load at the last start",
+      "emfLimitedLast": "Some features are not available yet",
+      "emfLimitedReason": "This mod called functions Kiln does not have yet: {functions}. The rest of the mod can still run."
     },
     "modUpdates": {
       "found.one": "{count} mod has an update",

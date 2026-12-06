@@ -37,9 +37,18 @@ export function entryOrder(e: ChainViewEntry, rules: CompatRuleResult[]): EntryO
   return { rule, first, text: orderSentence(rule), hint: first ? t("profiles.chain.loadsFirstRule", { id: rule.id }) : t("profiles.chain.loadsLateRule", { id: rule.id }) };
 }
 
+/** Translate Kiln's EMF refusal; rule authors' own messages are not translated. */
+export function chainAdvice(text: string): string {
+  if (text === "Kiln skips EMF's loader and runs EMF mods itself") return t("shell.notices.emfLoaderNotNeeded");
+  const hit = /^Kiln skips (.+) \(EMF's loader\) and runs EMF mods itself\.( Nothing was moved\.)?$/.exec(text);
+  if (!hit) return text;
+  const why = `${hit[1]}: ${t("shell.notices.emfLoaderNotNeeded")}`;
+  return hit[2] ? `${why} ${t("profiles.chain.orderNotChanged")}` : why;
+}
+
 /** The `before` rules that fired but could not order their DLLs (nothing was moved), as warnings. */
 export function orderWarnings(rules: CompatRuleResult[]): { id: string; text: string }[] {
-  return rules.filter((r) => r.fired && r.action === "before" && r.warning).map((r) => ({ id: r.id, text: r.warning! }));
+  return rules.filter((r) => r.fired && r.action === "before" && r.warning).map((r) => ({ id: r.id, text: chainAdvice(r.warning!) }));
 }
 
 /** A `before` rule's two sides in the rules list: "dinput8.dll before xinput9_1_0.dll". */

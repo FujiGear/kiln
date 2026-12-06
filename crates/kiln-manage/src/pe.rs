@@ -3,7 +3,7 @@
 //! - Kiln: the export `KilnProxyInfo` (`KilnProxyInfoData.abi` = 2), or the ASCII text
 //!   `KilnProxy/2 <semver>`, or the UTF-16LE text `\kiln\kiln-core.dll` (older proxies, abi 1).
 //! - EMF's loader: the exports `emf_loader_identity` / `emf_loader_play_once`, or its marker text
-//!   `EMF-LOADER-7d3c9f`. Chained. Checked before ShroudForge: EMF 0.4 and later also export
+//!   `EMF-LOADER-7d3c9f`. Backed up, never chained. Checked before ShroudForge: EMF 0.4 and later also export
 //!   `ShroudforgeSetDinput8Provider` (EMF's loader can host ShroudForge's chain).
 //! - ShroudForge: ASCII `shroudforge/shroudforge-runtime.dll` or `shroudforge/config/modloader-config.json`, or the
 //!   export `ShroudforgeSetDinput8Provider`. Refused by the installer unless the user switches; never chained.
@@ -743,6 +743,8 @@ mod tests {
         assert_eq!(k(&["DirectInput8Create"], b"x shroudforge/config/modloader-config.json").kind, ProxyKind::ShroudForge);
         assert_eq!(k(&["DirectInput8Create", "ShroudforgeSetDinput8Provider"], b"").kind, ProxyKind::ShroudForge);
         assert_eq!(k(&["DirectInput8Create", "emf_loader_identity"], b"").kind, ProxyKind::Emf);
+        assert_eq!(k(&["emf_core_start"], b"").kind, ProxyKind::Emf);
+        assert_eq!(k(&["DirectInput8Create"], b"emf_core_start\0emf_loader_identity").kind, ProxyKind::Unknown);
         assert_eq!(k(&["emf_loader_play_once"], b"").kind, ProxyKind::Emf);
         assert_eq!(k(&["DirectInput8Create"], b"").kind, ProxyKind::Unknown);
         // EMF 0.4+ exports ShroudForge's chain-host function too: still EMF (fixture shaped like EMF 0.5.1's loader)

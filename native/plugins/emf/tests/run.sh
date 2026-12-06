@@ -6,6 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
 out=$KILN_OUT/emf-host-test
 mkdir -p "$out"
+python3 -I "$here/hosting_test.py" "$here/../src" "$out"
 # G5b: EMF mods' in-place component writes attributed by diff (src/diff_attr.h) over a fake world
 KILN_OUT=$KILN_OUT "$here/diff_attr_test.sh"
 # review of G5b: a package switched off runs under a plain owner kiln.gate does not count as there (src/package_owner.h)

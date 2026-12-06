@@ -238,7 +238,7 @@ fn loader_kinds(e: Engine) -> Vec<ModKind> {
     match e {
         Engine::Eml => vec![K::Eml],
         Engine::ShroudForge => vec![K::ShroudForge, K::Eml],
-        Engine::Emf => vec![K::Emf],
+        Engine::Emf => vec![], // Kiln always hosts EMF mods; its loader is not chained.
         Engine::Set => vec![K::Set],
         Engine::Enshwick => vec![K::Enshwick],
         Engine::Greeneye => vec![K::Greeneye],

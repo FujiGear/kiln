@@ -108,6 +108,10 @@ version pins are updated, but no probe/game/server was launched. Full player-fac
 release payload equivalence, keys UI, and in-game chest behavior remain unverified. The separate #142 Kiln-native
 path/orders work must be trial-merged and built/tested by the coordinator; this change does not activate it.
 
+**Ownership update (0.2.0-dev.32.23):** Kiln no longer chains EMF's loader/core, and kiln-emf always hosts EMF
+mods. The step-aside behavior and lab evidence below are historical; current install/repair behavior is in
+[emf.md](../kiln/emf.md#when-emf-itself-is-installed). No new EMF function is implemented by this ownership change.
+
 ## Load sequence (`plugin.cpp`, `mods.cpp`)
 Everything runs in `on_ready`: after all services and plugins ran `kiln_plugin_main`, still before the game's entry
 point.

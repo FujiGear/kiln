@@ -96,7 +96,7 @@ fn kinds_of(kind: ProxyKind, game_dir: &Path) -> Vec<(ModKind, String, Delivery)
         ProxyKind::Eml => vec![(ModKind::Eml, "mods".into(), Delivery::Placed)],
         // ShroudForge's loader carries EML: it runs its own packages and the EML mods in its mods folder
         ProxyKind::ShroudForge => vec![(ModKind::ShroudForge, sf_mods(), Delivery::Placed), (ModKind::Eml, sf_mods(), Delivery::Placed)],
-        ProxyKind::Emf => vec![(ModKind::Emf, "emf/mods".into(), Delivery::Placed)],
+        ProxyKind::Emf => vec![], // Kiln always hosts EMF mods; its loader is never chained.
         ProxyKind::Set => vec![(ModKind::Set, crate::engine_mods::SET_MODS.into(), Delivery::Placed)],
         ProxyKind::Greeneye => vec![(ModKind::Greeneye, "greeneye".into(), Delivery::Placed)],
         ProxyKind::Flame => vec![(ModKind::Flame, "mods".into(), Delivery::Placed)],
@@ -859,13 +859,12 @@ mod tests {
         std::fs::create_dir_all(g.join("emf")).unwrap();
         std::fs::write(g.join("emf/emf-loader.dll"), crate::pe::build_test_dll(&["emf_loader_identity"], b"")).unwrap();
         std::fs::write(g.join("dinput8-chain.ini"), "[Chain]\nemf\\emf-loader.dll\n..\\x.dll\n").unwrap();
-        let emf = of_kind(&find(&g, None), ModKind::Emf).cloned().unwrap();
-        assert_eq!((emf.via, emf.folder.as_str()), (Via::EmfChain, "emf/mods"));
+        assert!(of_kind(&find(&g, None), ModKind::Emf).is_none(), "Kiln never hands EMF mods to its loader");
         // the shared spec's forms, as the proxy reads them: a quoted name, a comment after it, a line before any section
         for ini in ["[Chain]\n\"emf\\emf-loader.dll\"\n", "[EMF]\nemf\\emf-loader.dll ; EMF\n", "emf/emf-loader.dll\t# EMF\n"] {
             std::fs::write(g.join("dinput8-chain.ini"), ini).unwrap();
             let emf = of_kind(&find(&g, None), ModKind::Emf).cloned();
-            assert_eq!(emf.map(|e| e.via), Some(Via::EmfChain), "{ini:?}");
+            assert!(emf.is_none(), "{ini:?}");
         }
         std::fs::write(g.join("dinput8-chain.ini"), "[Other]\nemf\\emf-loader.dll\n").unwrap();
         assert!(of_kind(&find(&g, None), ModKind::Emf).is_none(), "another tool's section is not read");

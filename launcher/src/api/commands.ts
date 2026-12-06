@@ -2160,8 +2160,7 @@ export interface ChainViewEntry {
   /** dev.29: "rule:<id>" when a `before` rule keeps it loading first (in the proxy) whatever its late switch says; the
    *  switch is the rule's while the rule applies (`late` is false). Absent from an older backend. */
   earlyBy?: string | null;
-  /** EMF's loader: it starts EMF itself, which Kiln's EMF support has to see when it starts, so Kiln always loads it
-   *  first and the late switch is not offered. */
+  /** EMF's own loader: Kiln refuses it and hosts EMF mods itself. No late switch is offered. */
   loader: boolean;
   /** shroudlink's client addon (compat::is_gated_addon): it has to find the game's functions before Kiln hooks them,
    *  so it is never switched late; one already late (an older Kiln allowed it) can be switched back. */

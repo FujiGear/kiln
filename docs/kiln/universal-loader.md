@@ -4,6 +4,11 @@ Status: research of 2026-11-07, kept as a record. Sections 1 to 3 describe the e
 day; section 0 and section 4 say what became of the findings and the plan. For current framework support and
 limitations, use the [engine compatibility guides](engines/README.md) and the [EMF parity report](emf-parity.md).
 
+**Current EMF ownership (0.2.0-dev.32.23, kiln#187):** EMF DLL and Lua mods run on Kiln's `kiln-emf` host.
+Kiln never chains EMF's loader or `emf_core.dll`; install/repair preserves their files and disables existing EMF
+chain entries reversibly. Other chained loaders keep their existing behavior. This avoids a second hook engine
+bypassing Kiln's tick; it does not claim full EMF API parity. See [emf.md](emf.md#when-emf-itself-is-installed).
+
 The goal: Kiln is the "universal" mod loader and launcher, so it supports all the engines and runtimes.
 The bar for each framework: **Kiln loads its mods through a Kiln plugin, and supports everything its API supports.**
 Its API is read from source, and its functionality is ported into Kiln's own API as well.

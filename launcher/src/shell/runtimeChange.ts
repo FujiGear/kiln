@@ -60,12 +60,12 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
   return ok;
 }
 
-/** A refused Play whose proxy was replaced by UAL: keep the reason, with a shortcut to Runtime's Repair. */
+/** A refused Play whose proxy was replaced by EMF or UAL: keep the reason, with a shortcut to Runtime's Repair. */
 export function notifyRuntimeRepair(e: unknown, open: () => void): boolean {
   const k = api.toKilnError(e);
-  const d = k.detail as { ualOverProxy?: unknown; repairBlocked?: unknown } | null | undefined;
-  if (k.code !== "refused" || d?.ualOverProxy !== true || d.repairBlocked === true) return false;
-  useToasts.getState().push({ kind: "err", title: k.message, actions: [{ label: t("runtime.repair"), onClick: open }] });
+  const d = k.detail as { ualOverProxy?: unknown; emfOverProxy?: unknown; repairBlocked?: unknown } | null | undefined;
+  if (k.code !== "refused" || (d?.ualOverProxy !== true && d?.emfOverProxy !== true) || d?.repairBlocked === true) return false;
+  useToasts.getState().push({ kind: "err", title: d?.emfOverProxy === true ? t("shell.notices.emfLoaderReplacedKiln") : k.message, actions: [{ label: t("runtime.repair"), onClick: open }] });
   return true;
 }
 

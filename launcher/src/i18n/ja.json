@@ -3956,7 +3956,12 @@
       "backedUpDetailIn": "インストールで、変更されていたこれらのファイルを置き換えました: {files}。以前のコピーは {backup} に保管しています。",
       "backedUpDetail": "インストールで、変更されていたこれらのファイルを置き換えました: {files}。以前のコピーはゲームの kiln/backups フォルダーに保管しています。",
       "filesKept": "一部のファイルを保持しました",
-      "installNotes": "インストールの注意"
+      "installNotes": "インストールの注意",
+      "emfLoaderReplacedKiln": "Kiln のローダーが EMF のものに置き換わっています。「修復」で Kiln を元に戻せます。Kiln は EMF の Mod を直接実行し、EMF のローダーのバックアップを残します。",
+      "emfLoaderNotNeeded": "Kiln は EMF の Mod を直接実行するため、EMF のローダーは読み込みません。",
+      "emfBackedUp": "EMF のローダーをバックアップしました。EMF の Mod と設定はそのままです。",
+      "emfListDisabled": "{file} で EMF のローダーを無効にしました。ファイルは削除していません。別のローダーでこの項目を使うには、行頭に追加されたコメントを削除してください。",
+      "emfListFull": "他の Mod を引き続き読み込めるよう、{file} は変更していません。ゲーム起動時に EMF のローダーをスキップします。"
     },
     "dataFolderText": {
       "listAnd": "{list}、{last}",
@@ -4393,7 +4398,9 @@
       "emfGetTip": "EMF のページを開きます（リリースの zip があります）",
       "emfModPage": "モッドのページ",
       "emfModPageTip": "モッドが {dep} について示すページを開きます",
-      "emfRejectedLast": "前回の起動で読み込まれませんでした"
+      "emfRejectedLast": "前回の起動で読み込まれませんでした",
+      "emfLimitedLast": "一部の機能はまだ利用できません",
+      "emfLimitedReason": "この Mod は Kiln がまだ対応していない機能を使っています：{functions}。他の機能は引き続き使えます。"
     },
     "modUpdates": {
       "found.other": "{count} 個のモッドにアップデートがあります",

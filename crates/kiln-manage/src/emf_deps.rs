@@ -504,10 +504,7 @@ pub fn check(mods: &[EmfMod], side: RunSide) -> Vec<EmfDepProblem> {
     list.iter().zip(found).filter(|(m, _)| m.entry.is_some()).filter_map(|(_, p)| p).collect()
 }
 
-/// Is EMF's own loader installed for this game ([`crate::own_loaders::find`]: next to the game, in chain.ini or EMF's
-/// dinput8-chain.ini)? Then kiln-emf steps aside at the start (native/plugins/emf/src/plugin.cpp `emf_in_process`) and
-/// the real EMF loads whatever is in `<game>/emf/mods`, switched by its own `emf/config/<id>.ini`, which Kiln does not
-/// read. A loader found on a path Wine may not load without a DLL override counts as well.
+/// Whether EMF owns its mods. Always false on current Kiln: its loader is not chained.
 pub fn own_loader(game: &Path) -> bool {
     crate::own_loaders::find(game, None).iter().any(|l| l.kind == ModKind::Emf)
 }

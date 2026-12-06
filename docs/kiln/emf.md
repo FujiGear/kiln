@@ -24,8 +24,8 @@ Evidence, design and the mapping of each function: [docs/re/emf-compat.md](../re
    folder of the same mod you put there yourself is used as it is). EMF's DLL mods still run from the Library.
    Kiln bundles EMF's unmodified Lua 1.43.0 host. `kiln-emf` uses it when an enabled Lua script needs a host and
    no `lua` mod was selected by the profile or allowed drop-ins. An explicit Lua install or disable wins, and
-   `Play without mods` does not run the host. Kiln leaves EMF's own loader alone: that loader still uses its own
-   `emf/mods/lua/`. For a different host version, add the built `game/emf/mods/lua` folder with both `lua.dll` and
+   `Play without mods` does not run the host. Kiln hosts the mods itself, without chaining EMF's loader.
+   For a different host version, add the built `game/emf/mods/lua` folder with both `lua.dll` and
    `mod.json`, not the DLL alone (which Kiln sees as `0.0.0`).
 3. Switch it on. Most shipped EMF mods start switched off. Edit `<configDir>/emf/<id>.ini`:
    ```ini
@@ -71,8 +71,7 @@ Evidence, design and the mapping of each function: [docs/re/emf-compat.md](../re
   (`kiln/state/emf.json` of that run) says so on its row when the preview has nothing to add, except for a reason the
   preview judges again and no longer finds (a dependency not installed, switched off in the profile, or out of range).
   EMF's ini switch, the EMF API version and a dependency that did not load are not part of the check, so their
-  reasons stay. With EMF's own loader installed the launcher says nothing before Play: kiln-emf steps aside and EMF
-  loads emf/mods by its own switches.
+  reasons stay. The check also runs when EMF's loader files are present: Kiln, not that loader, hosts the mods.
 - **Script mods:** a `mod.json` with `"main"` instead of `"dll"` is a script mod. The `lua` mod runs it (status
   `script`).
 - **Faults:** a mod whose `emf_mod_load` returns false or faults is marked `failed`. Its DLL stays loaded: Kiln never
@@ -160,7 +159,7 @@ receive the unavailable answer (`nil`); `clear = true` uses the carried enemy-mo
 EMF's new `keys` conflict listing and key-setting `"shared": true` are upstream diagnostic/UI features, not new
 adapter API functions; kiln-emf does not provide that listing and ignores `shared`. When EMF's own loader runs,
 0.6.22 leaves EML content building to Kiln if `<game>/kiln/kiln.json` exists. kiln-emf remains separate from that
-content loader and still steps aside for a running EMF core/loader.
+content loader; since 0.2.0-dev.32.23 Kiln never chains EMF's loader, and kiln-emf always hosts EMF mods.
 
 Exact source/header identities, ABI layouts, loader differences and audit limits are recorded in the
 [pinned v49 audit](../re/emf-compat.md#pinned-emf-0622-v49-audit-issue-141); the [v49 parity section](emf-parity.md#v49-emf-0622)
@@ -198,7 +197,8 @@ Not yet: character names, changing hits (`on_hit_before`, hit rules), ground loo
 `remove_building` and doors. A mod that calls one of those gets
 EMF's documented "not available" answer, as on a game build EMF does not know: the rest of the mod runs. `kiln.log`
 says once per mod and function `emf: <mod> called <fn>, not supported (not available on Kiln yet)`, and
-`kiln/state/emf.json` lists the calls under `unsupported`.
+`kiln/state/emf.json` lists the calls under `unsupported`. A loaded mod's `reason` and its Mods-page row
+also name unavailable functions it called. This warning does not mark the whole mod failed or stop its other features.
 
 What that means for EMF's own mods of 0.6.8, read from their source (not seen with a player):
 - **minimap** still draws nothing: `emf.canvas` is not carried. The next release carries fog sampling and the
@@ -231,16 +231,24 @@ What that means for EMF's own mods of 0.6.8, read from their source (not seen wi
   teleport cannot complete a landing search yet; its commands work as before. Host tests only, no joined-client check.
 
 ### When EMF itself is installed
-- **kiln-emf steps aside** when EMF's real core runs in the same process: `emf_core.dll` is loaded, or EMF's loader
-  was chained by Kiln's proxy (`kiln/chain.ini [chain]`, `dinput8-chain.ini`). The log says
-  `kiln-emf steps aside: ...`. Then EMF loads the EMF mods, never both. EMF reads only `emf/mods`: while its loader
-  is installed, the launcher copies the profile's enabled EMF mods there as `emf/mods/<id>/` with Kiln's marker at
-  activation, and removes those copies again when the loader is gone
-  ([engines/README.md](engines/README.md#the-profiles-mods-while-the-own-loader-runs)). Under the real EMF, EMF's own
-  switch `emf/config/<id>.ini` (`enabled=`) decides whether such a mod starts.
-- **The older EMF 0.3.3 core went idle on the tested game build.** It reports `a required signature is
-  missing: EMF stays idle`. kiln-emf notices this about 2 s in and logs how to hand the mods back. Put `;` in front of EMF's line in `kiln/chain.ini` (or remove it from `dinput8-chain.ini`), then
-  restart. EMF's files can stay in `emf/`; only its loader must not run.
+Since **0.2.0-dev.32.23**, Kiln never chains EMF's own loader or `emf_core.dll`. It identifies a loader by its
+exports or marker, even if renamed. Other chained DLLs still load. `kiln.log` explains the refusal, and kiln-emf
+shows one note: **"EMF's own loader is not needed: Kiln runs EMF mods itself"**.
+
+- Install and Repair keep EMF's displaced `dinput8.dll` in the install backup, never in the chain. Uninstall can
+  restore that original file. EMF mods and settings are not deleted.
+- Existing EMF entries in `kiln/chain.ini`, `kiln/chain/once.ini` and `dinput8-chain.ini` are commented with
+  `; kiln: EMF loader not needed:`. The DLLs stay where they were. Removing that comment restores the entry for
+  another loader; Kiln itself still refuses to load EMF. Other entries, player comments and the file encoding are kept.
+  A linked shared list, or one that would become too large to read, stays unchanged; Kiln still skips EMF at startup.
+- If another installer puts EMF back over Kiln's `dinput8.dll`, Play asks you to Repair Kiln first. The repair
+  restores Kiln's loader and preserves EMF's file in a backup.
+- kiln-emf no longer steps aside when it detects EMF. Do not arrange for another tool to inject EMF's core alongside
+  Kiln: that is outside Kiln's hosting path and can still install competing hooks or load mods twice.
+
+This fixes kiln#187's tick loss caused by EMF's foreign trampoline. It does not fill missing API functions: see
+[the parity report](emf-parity.md). A foreign hook's entry jump alone cannot prove that its trampoline reaches
+Kiln; the hook-overlap log now says reachability is unknown, rather than claiming both detours run.
 
 ### What a mod costs
 `kiln/state/emf.json` lists every mod with its status and reason, the time its callbacks take per server step

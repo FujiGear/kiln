@@ -3956,7 +3956,12 @@
       "backedUpDetailIn": "설치하면서 바뀐 파일을 교체했습니다: {files}. 이전 사본은 {backup}에 보관했습니다.",
       "backedUpDetail": "설치하면서 바뀐 파일을 교체했습니다: {files}. 이전 사본은 게임의 kiln/backups 폴더에 보관했습니다.",
       "filesKept": "일부 파일을 남겨 두었습니다",
-      "installNotes": "설치 알림"
+      "installNotes": "설치 알림",
+      "emfLoaderReplacedKiln": "EMF가 Kiln 로더를 교체했습니다. 복구를 선택해 Kiln을 복원하세요. Kiln은 EMF 모드를 직접 실행하며 EMF 로더의 백업을 보관합니다.",
+      "emfLoaderNotNeeded": "Kiln은 EMF 모드를 직접 실행하므로 EMF 로더를 건너뜁니다.",
+      "emfBackedUp": "EMF 로더를 백업했습니다. EMF 모드와 설정은 그대로 유지됩니다.",
+      "emfListDisabled": "{file}에서 EMF 로더를 껐으며 파일은 삭제하지 않았습니다. 다른 로더에서 이 항목을 다시 사용하려면 줄 앞에 추가된 주석을 지우세요.",
+      "emfListFull": "다른 모드를 계속 불러올 수 있도록 {file}을 변경하지 않았습니다. 게임을 시작할 때 EMF 로더를 건너뜁니다."
     },
     "dataFolderText": {
       "listAnd": "{list}, {last}",
@@ -4393,7 +4398,9 @@
       "emfGetTip": "EMF 페이지를 엽니다. 릴리스 zip이 있습니다",
       "emfModPage": "모드 페이지",
       "emfModPageTip": "모드가 {dep}에 대해 알려 주는 페이지를 엽니다",
-      "emfRejectedLast": "지난 실행에서 로드되지 않음"
+      "emfRejectedLast": "지난 실행에서 로드되지 않음",
+      "emfLimitedLast": "일부 기능은 아직 사용할 수 없습니다",
+      "emfLimitedReason": "이 모드가 Kiln에서 아직 지원하지 않는 기능을 사용합니다: {functions}. 모드의 나머지 부분은 계속 작동할 수 있습니다."
     },
     "modUpdates": {
       "found.other": "모드 {count}개에 업데이트가 있습니다",
