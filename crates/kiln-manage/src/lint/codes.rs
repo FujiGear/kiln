@@ -109,6 +109,7 @@ rules! {
     BLOB_SIZE = "KL504", "blob-size", Error, "a blob override whose file length differs from its hash's size";
     PATCH_OFFSET = "KL505", "patch-offset", Error, "a patch offset past the end of the resource";
     MOD_ICON = "KL506", "mod-icon", Warning, "a mod icon that is not a 256 x 256 sRGB PNG with transparency, or one Kiln would not read";
+    PACKAGE_FILE_PATH = "KL507", "package-file-path", Warning, "File/Directory access to the mod's own folder instead of Context.Files";
     COOK_BASE = "KL510", "cook-base", Error, "a cook step's base is not an input of the right type";
     COOK_INPUT = "KL511", "cook-input", Error, "an @input reference to no input";
     COOK_UNLISTED = "KL512", "cook-unlisted", Warning, "a cook output assets.json does not serve";
