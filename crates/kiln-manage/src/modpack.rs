@@ -51,14 +51,21 @@ pub struct ModpackMod {
     pub hash: String,
     /// What the server advertises for this mod when that is not [`ModpackMod::hash`] (0.2.0-dev.29.18): another
     /// engine's mod whose advertised hash leaves out what changes while it runs ([`engine_identity`]), or a
-    /// packaged mod's logical hash (the pack hash covers its immutable Library wrapper). Players'
-    /// launchers accept the server's hash when it is either. Absent: the server advertises `hash`.
+    /// packaged mod's logical hash (the pack hash covers its immutable Library wrapper). For an engine mod either
+    /// hash is accepted; for a Kiln package only its logical hash is advertised. Absent: the server advertises `hash`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clients: Option<Clients>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side: Option<Side>,
+}
+
+impl ModpackMod {
+    // A Kiln package advertises only its contents. Folder-only packs predate identity and keep their hash.
+    fn required_hash(&self) -> &str {
+        if self.kind == ModKind::Kiln { self.identity.as_deref().unwrap_or(&self.hash) } else { &self.hash }
+    }
 }
 
 /// `kiln-modpack.json` (schema/kiln-modpack.schema.json).
@@ -726,7 +733,7 @@ pub fn inspect(dirs: &DataDirs, source: &ModpackSource, last: Option<&crate::sta
         }
     };
     let required: Vec<RequiredMod> = match (&manifest, last) {
-        (Some(m), _) => m.mods.iter().map(|x| RequiredMod { id: x.id.clone(), version: x.version.clone(), hash: if x.kind == ModKind::Kiln { x.identity.as_ref().unwrap_or(&x.hash).clone() } else { x.hash.clone() }, kind: Some(x.kind), unknown_kind: None, name: x.name.clone() }).collect(),
+        (Some(m), _) => m.mods.iter().map(|x| RequiredMod { id: x.id.clone(), version: x.version.clone(), hash: x.required_hash().to_owned(), kind: Some(x.kind), unknown_kind: None, name: x.name.clone() }).collect(),
         (None, Some(l)) => l.required.clone(),
         (None, None) => vec![],
     };
@@ -998,7 +1005,7 @@ pub fn check_against(manifest: &ModpackManifest, required: &[RequiredMod]) -> Re
     let carries = |r: &RequiredMod| {
         let kind = r.kind.unwrap_or(ModKind::Kiln);
         manifest.mods.iter().any(|m| m.kind == kind && m.id == r.id
-            && (m.hash == r.hash || m.identity.as_ref() == Some(&r.hash) || (kind.is_engine() && m.version == r.version)))
+            && (m.required_hash() == r.hash || (kind.is_engine() && (m.identity.as_ref() == Some(&r.hash) || m.version == r.version))))
     };
     let named = |r: &RequiredMod| format!("{} {} ({})", r.id, r.version, r.hash);
     let unknown: Vec<String> = required.iter().filter(|r| r.unknown_kind.is_some()).map(named).collect();

@@ -274,6 +274,9 @@ fn synced_package_and_both_modpack_formats_keep_runtime_identity() {
     assert_eq!(required[0].hash, logical);
     let built = modpack::build(&game, &s.0.join("out"), "Packages", "1", &mut NoProgress).unwrap();
     modpack::check_against(&built.manifest, &required).unwrap();
+    let mut wrong = required.clone();
+    wrong[0].hash = r.hash.clone();
+    assert!(modpack::check_against(&built.manifest, &wrong).is_err(), "wrapper hash must not satisfy a runtime requirement");
     let again = modpack::build(&game, &s.0.join("out"), "Packages", "1", &mut NoProgress).unwrap();
     assert_eq!(built.sha256, again.sha256, "package modpacks remain deterministic");
     let preview = modpack::inspect(&dirs, &modpack::ModpackSource::Path { path:built.file.clone(), sha256:None }, None).unwrap();
