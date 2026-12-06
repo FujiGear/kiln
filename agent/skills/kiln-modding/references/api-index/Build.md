@@ -83,7 +83,7 @@ enum: Unknown, PlayerPlaced, Natural
 - `Refusal { get; init; } -> BlockRefusal` — `BlockRefusal.None` when the query ran, even with no hit; otherwise why it did not.
 
 ## BlockRefusal `0.2.15` — A block operation's explicit refusal.
-enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoSession, InvalidArgument, WrongThread, NotLoaded, Zone, Base, Faulted, Unverified, Canceled, DamageMapFull, DropFailed `upcoming`
+enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoSession, InvalidArgument, WrongThread, NotLoaded, Zone, Base, Faulted, Unverified, Canceled, DamageMapFull, DropFailed `0.2.47`
 
 ## Build — Changes the world the way the game saves and replicates it, so vanilla clients see the result: voxel cells (terrain and building blocks), shape edits (dig, add...
 - `static Add(BuildShape shape, byte material, BuildOptions? options = null) -> Task<BuildResult>` — Fills the shape with `material` (a voxel material id, e.g. from `Build.MaterialOf`).

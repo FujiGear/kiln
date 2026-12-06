@@ -348,7 +348,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 ## Players — Who is on the server (kiln.players).
 - `static All { get; } -> IReadOnlyList<Player>` — Players in game, in slot order.
 - `static Available { get; } -> bool` — True when kiln.players is loaded and works on this game build (capability `kiln.players`).
-- `static CharacterName(EntityId player) -> string?` `upcoming` — The custom character name sent by this player's game, read now from the server's string table, not their platform name.
+- `static CharacterName(EntityId player) -> string?` `0.2.47` — The custom character name sent by this player's game, read now from the server's string table, not their platform name.
 - `static Connected { get; } -> IReadOnlyList<Player>` — Every connection: joining, in game and leaving.
 - `static Count { get; } -> int` — How many players are in game.
 - `static Find(EntityId entity) -> Player?` — The player with this entity id (any state), or null.

@@ -182,7 +182,7 @@ enum: Handles, Messages
 
 ## ModContext — Everything a mod gets from Kiln.
 - `DataDirectory { get; } -> string` — Per-mod persistent directory (`kiln/data/<id>`), created on first use.
-- `Files { get; } -> ModFiles` `upcoming` — Read-only mod-relative files, for folder and package installs alike.
+- `Files { get; } -> ModFiles` `0.2.47` — Read-only mod-relative files, for folder and package installs alike.
 - `GameLog { get; } -> GameLogEvents` — Lines of the game's own log, delivered on the tick thread.
 - `Info { get; } -> ModInfo` — The mod's identity and metadata (its `kiln.mod.json`).
 - `Locale { get; } -> ModLocale` — The mod's strings from `locales/<language>.json` (see `Mod.Text`).
@@ -218,7 +218,7 @@ enum: Handles, Messages
 - `Stats { get; } -> ModStats` — Live stats (tick time, faults) of the running instance; zero when not loaded.
 - `Version { get; } -> string` — The mod's version.
 
-## ModFiles `upcoming` — A mod's read-only content, whether installed as a folder or a `.kiln` package.
+## ModFiles `0.2.47` — A mod's read-only content, whether installed as a folder or a `.kiln` package.
 - `DisplayName { get; } -> string` — A never-null name for this mod's content, suitable for diagnostics.
 - `Enumerate(string directory = "") -> IReadOnlyList<string>` — Lists files recursively beneath a relative directory (empty means the mod root).
 - `Exists(string path) -> bool` — Whether a file exists (not a directory).
@@ -278,7 +278,7 @@ enum: Handles, Messages
 
 ## Mods — The mod list, per-mod state and inter-mod messages.
 - `static All { get; } -> IReadOnlyList<ModEntry>` — Every mod Kiln found, in load order (loaded first), then the ones that did not load.
-- `const ApiVersion = "0.2.46" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
+- `const ApiVersion = "0.2.47" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.

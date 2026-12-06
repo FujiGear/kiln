@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.46): part 2 of 4
+# Native ABI rows (mod API 0.2.47): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -370,15 +370,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.fog_range` @56 `0.2.41` — Scales the discovery range the game paints round the local player at each step by 'scale' (in...
 - kiln_map.h `KilnMapApi.zoom_steps` @64 `0.2.41` — The map's zoom steps (above): 'scales' in the order the zoom goes, from the widest view (the smallest...
 - kiln_map.h `KilnMapApi.invalidate_markers` @72 `0.2.41` — v3 optional tail (since 0.2.0-dev.32.13): header.size must cover this member.
-- kiln_map.h `KilnMapApi.cursor` @80 `upcoming` — Optional tail (0.2.0-dev.32.23): current OS pointer projected through the last map frame.
-- kiln_map.h `KilnMapApi.fog_extent` @88 `upcoming` — Optional tail (0.2.0-dev.32.23): unrounded FogOfWar float2 extent, captured with fog() under map.fog's...
+- kiln_map.h `KilnMapApi.cursor` @80 `0.2.47` — Optional tail (0.2.0-dev.32.23): current OS pointer projected through the last map frame.
+- kiln_map.h `KilnMapApi.fog_extent` @88 `0.2.47` — Optional tail (0.2.0-dev.32.23): unrounded FogOfWar float2 extent, captured with fog() under map.fog's...
 
 ## services/kiln_map_actions.h — service `kiln.map.actions`
 ### KilnMapActionsApi — 40 bytes
-- kiln_map_actions.h `KilnMapActionsApi.set` @8 `upcoming` — Add or replace only this owner's id.
-- kiln_map_actions.h `KilnMapActionsApi.remove` @16 `upcoming` — NOT_FOUND: no such action owned by this owner.
-- kiln_map_actions.h `KilnMapActionsApi.visit` @24 `upcoming` — Immutable declaration snapshot in registration order, callbacks outside registry lock, with its revision....
-- kiln_map_actions.h `KilnMapActionsApi.dispatch` @32 `upcoming` — Trusted host bridge, not a network endpoint.
+- kiln_map_actions.h `KilnMapActionsApi.set` @8 `0.2.47` — Add or replace only this owner's id.
+- kiln_map_actions.h `KilnMapActionsApi.remove` @16 `0.2.47` — NOT_FOUND: no such action owned by this owner.
+- kiln_map_actions.h `KilnMapActionsApi.visit` @24 `0.2.47` — Immutable declaration snapshot in registration order, callbacks outside registry lock, with its revision....
+- kiln_map_actions.h `KilnMapActionsApi.dispatch` @32 `0.2.47` — Trusted host bridge, not a network endpoint.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 160 bytes
@@ -399,8 +399,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers.h `KilnMarkersApi.suppress_sent` @120 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.subscribe` @128 `0.2.17` — subscribe: every change of every publisher, as immutable copies valid for the call.
 - kiln_markers.h `KilnMarkersApi.unsubscribe` @136 `0.2.17`
-- kiln_markers.h `KilnMarkersApi.set_local_ex` @144 `upcoming` — Optional tail: atomic appearance-bearing counterparts.
-- kiln_markers.h `KilnMarkersApi.send_ex` @152 `upcoming`
+- kiln_markers.h `KilnMarkersApi.set_local_ex` @144 `0.2.47` — Optional tail: atomic appearance-bearing counterparts.
+- kiln_markers.h `KilnMarkersApi.send_ex` @152 `0.2.47`
 ### KilnMarkersBridgeApi — 48 bytes
 - kiln_markers.h `KilnMarkersBridgeApi.attach` @8 `0.2.17`
 - kiln_markers.h `KilnMarkersBridgeApi.peer_up` @16 `0.2.17`
@@ -419,7 +419,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.33`
 - kiln_markers_map.h `KilnMarkersMapApi.set_game_rules` @16 `0.2.41` — v2 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMarkersMapApi, game_rows) + sizeof(void*) ----...
 - kiln_markers_map.h `KilnMarkersMapApi.game_rows` @24 `0.2.41` — The game's rows of the normal map list at the last client step, as the game wrote them, with what the...
-- kiln_markers_map.h `KilnMarkersMapApi.game_rows_detail` @32 `upcoming` — v3 (upcoming mod API): check header.size before calling.
+- kiln_markers_map.h `KilnMarkersMapApi.game_rows_detail` @32 `0.2.47` — v3 (upcoming mod API): check header.size before calling.
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes

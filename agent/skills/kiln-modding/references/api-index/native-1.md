@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.46): part 1 of 4
+# Native ABI rows (mod API 0.2.47): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -72,7 +72,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_abilities.h `KilnAbilitiesApi.native_ecs_read` @296 `0.2.4` — since 0.2.0-dev.29: the ECS bridge (chapter 06c 9.1), check header.size ---- Inside a sync native's or an...
 - kiln_abilities.h `KilnAbilitiesApi.native_ecs_write` @304 `0.2.4` — The same through the other_write accessor with the job's tracker (saved and replicated like the game's own...
 - kiln_abilities.h `KilnAbilitiesApi.item_use` @312 `0.2.13` — since 0.2.0-dev.30.3 (mod API 0.2.13): an item used from a player's slot, check header.size (a table...
-- kiln_abilities.h `KilnAbilitiesApi.buff_apply_item` @320 `upcoming` — Appended item-aware buff request.
+- kiln_abilities.h `KilnAbilitiesApi.buff_apply_item` @320 `0.2.47` — Appended item-aware buff request.
 
 ## services/kiln_action_speed.h — service `kiln.combat.speed`
 ### KilnActionSpeedApi — 72 bytes
@@ -301,11 +301,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.max_health_raise` @160 `0.2.39` — since 0.2.0-dev.32.11 (appended; check header.size >= offsetof(KilnCombatApi, max_health_get) +...
 - kiln_combat.h `KilnCombatApi.max_health_release` @168 `0.2.39`
 - kiln_combat.h `KilnCombatApi.max_health_get` @176 `0.2.39`
-- kiln_combat.h `KilnCombatApi.hit_subscribe` @184 `upcoming` — Appended multicast inline subscriptions, independent of set_listener and its one-step hold.
-- kiln_combat.h `KilnCombatApi.hit_unsubscribe` @192 `upcoming`
-- kiln_combat.h `KilnCombatApi.environment_subscribe` @200 `upcoming` — Environment observations: multicast, owner-scoped and independent of set_listener and hit_subscribe.
-- kiln_combat.h `KilnCombatApi.environment_unsubscribe` @208 `upcoming`
-- kiln_combat.h `KilnCombatApi.environment_status` @216 `upcoming`
+- kiln_combat.h `KilnCombatApi.hit_subscribe` @184 `0.2.47` — Appended multicast inline subscriptions, independent of set_listener and its one-step hold.
+- kiln_combat.h `KilnCombatApi.hit_unsubscribe` @192 `0.2.47`
+- kiln_combat.h `KilnCombatApi.environment_subscribe` @200 `0.2.47` — Environment observations: multicast, owner-scoped and independent of set_listener and hit_subscribe.
+- kiln_combat.h `KilnCombatApi.environment_unsubscribe` @208 `0.2.47`
+- kiln_combat.h `KilnCombatApi.environment_status` @216 `0.2.47`
 
 ## services/kiln_combat_damage.h — service `kiln.combat.damage`
 ### KilnCombatDamageApi — 32 bytes
@@ -452,11 +452,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.villager_brains_status` @328 `0.2.30` — The gate's state and counters.
 - kiln_creatures.h `KilnCreaturesApi.gate_set` @336 `0.2.33` — since 0.2.0-dev.32 round 3 (the Gate; check header.size >= offsetof(KilnCreaturesApi, gate_below) +...
 - kiln_creatures.h `KilnCreaturesApi.gate_below` @344 `0.2.33` — The value beneath the Gate's layer: the top owner layer, else the value before the first change, else the...
-- kiln_creatures.h `KilnCreaturesApi.npc_motion` @352 `upcoming` — 0.2.47.
-- kiln_creatures.h `KilnCreaturesApi.npc_go_to` @360 `upcoming` — Tick thread.
-- kiln_creatures.h `KilnCreaturesApi.npc_go_to_drop` @368 `upcoming` — Tick thread.
-- kiln_creatures.h `KilnCreaturesApi.calm` @376 `upcoming` — Synchronous, tick thread between steps: clear player-only/all fights through attributed synchronous Gate...
-- kiln_creatures.h `KilnCreaturesApi.calm_ready` @384 `upcoming` — Tick thread: readiness of calm, with a process-lifetime reason.
+- kiln_creatures.h `KilnCreaturesApi.npc_motion` @352 `0.2.47` — 0.2.47.
+- kiln_creatures.h `KilnCreaturesApi.npc_go_to` @360 `0.2.47` — Tick thread.
+- kiln_creatures.h `KilnCreaturesApi.npc_go_to_drop` @368 `0.2.47` — Tick thread.
+- kiln_creatures.h `KilnCreaturesApi.calm` @376 `0.2.47` — Synchronous, tick thread between steps: clear player-only/all fights through attributed synchronous Gate...
+- kiln_creatures.h `KilnCreaturesApi.calm_ready` @384 `0.2.47` — Tick thread: readiness of calm, with a process-lifetime reason.
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes
