@@ -104,6 +104,57 @@ public sealed unsafe class ItemIconPathTests : IDisposable
     }
 
     [Fact]
+    public void A_linked_mod_root_with_linked_block_and_icon_files_loads_and_context_files_reads_them()
+    {
+        var real = Path.Combine(_root, "checkout");
+        Directory.Move(_dir, real);
+        var block = Path.Combine(_root, "linked-block.json");
+        const string json = """{"items":{"gem":{"name":"Gem","visual":{"icon":"icons/gem.png"}}}}""";
+        File.WriteAllText(block, json);
+        File.Delete(Path.Combine(real, "icons", "gem.png"));
+        try
+        {
+            Directory.CreateSymbolicLink(_dir, real);
+            File.CreateSymbolicLink(Path.Combine(real, "icons", "gem.png"), Path.Combine(_root, "outside.png"));
+            File.CreateSymbolicLink(Path.Combine(real, "blocks", "linked.json"), block);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        var mod = NewMod();
+        BlockJson.LoadMod(mod, _dir);
+        Assert.Empty(mod.Errors);
+        Assert.True(mod.Handles.ContainsKey("gem"));
+        Assert.Equal(Path.Combine(_root, "outside.png"), IconSent($"{Id}.gem"));
+        var context = HostAccess.CreateContext(new ModInfo(Id, Id, "1.0.0", _dir), 7, _dir);
+        try
+        {
+            Assert.Equal(Png, context.Files.ReadAllBytes("icons/gem.png"));
+            using var reader = new StreamReader(context.Files.Open("blocks/linked.json"));
+            Assert.Equal(json, reader.ReadToEnd());
+            Assert.Contains("blocks/linked.json", context.Files.Enumerate());
+        }
+        finally { context.Retire(); }
+    }
+
+    [Fact]
+    public void Package_content_still_refuses_linked_icons()
+    {
+        var source = _dir + ".kiln";
+        var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])
+            { PhysicalDirectory = _dir };
+        files.Register();
+        ModsBackend.Current = new FakeMods(new ModEntry(Id, Id, "1.0.0", source, ModSide.Both, ModState.Loaded, null, [], 0, null));
+        try { File.CreateSymbolicLink(Path.Combine(_dir, "icons", "linked.png"), Path.Combine(_dir, "icons", "gem.png")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        var mod = NewMod();
+        Compiler.Define(mod, "linked", new ItemBlock { Name = "Linked", Visual = new VisualBlock { Icon = "icons/linked.png" } });
+        Assert.Null(IconSent($"{Id}.linked"));
+        Assert.Single(mod.Errors);
+        GC.KeepAlive(files);
+    }
+
+    [Fact]
     public void A_data_files_png_icons_reach_kiln_content_as_the_files_in_the_mods_folder()
     {
         var mod = Load($$"""
@@ -326,7 +377,7 @@ public sealed unsafe class ItemIconPathTests : IDisposable
     }
 
     [Fact]
-    public void A_path_that_leaves_the_mods_folder_or_names_no_file_is_refused_with_the_field()
+    public void Lexical_escapes_and_missing_icons_are_refused_but_folder_links_are_followed()
     {
         File.CreateSymbolicLink(Path.Combine(_dir, "icons", "link.png"), Path.Combine(_root, "outside.png"));
         var outside = Path.Combine(_root, "outside.png").Replace("\\", "\\\\");
@@ -340,18 +391,19 @@ public sealed unsafe class ItemIconPathTests : IDisposable
               "cosmetics": { "worn-up": { "name": "Worn", "slot": "head", "look": { "like": "Vanity_TX_Hunter_Helmet", "icon": "../../outside.png" } } } }
             """);
         Assert.Equal(5, Sent.Count);
-        Assert.All(Sent, item => Assert.Null(item["icon"]));
+        Assert.Equal(Path.Combine(_root, "outside.png"), IconSent($"{Id}.linked"));
+        Assert.All(Sent.Where(item => (string?)item["name"] != $"{Id}.linked"), item => Assert.Null(item["icon"]));
         Assert.Equal(5, mod.Handles.Count);
         string Error(string block) => Assert.Single(mod.Errors, e => e.Contains($" {block}, ", StringComparison.Ordinal));
         Assert.Contains("\"../../outside.png\": a file in the mod's folder, with a relative path", Error("up"));
         Assert.Contains("visual.icon:", Error("rooted"));
         Assert.Contains("a file in the mod's folder", Error("rooted"));
-        Assert.Contains("links cannot leave it", Error("linked"));
+        Assert.DoesNotContain(mod.Errors, e => e.Contains(" linked, ", StringComparison.Ordinal));
         Assert.Contains($"\"icons/missing.png\" is not in the mod's folder ({Full("icons/missing.png")})", Error("missing"));
         Assert.Contains("look.icon:", Error("worn-up"));
         Assert.Contains("\"../../outside.png\": a file in the mod's folder", Error("worn-up"));
         Assert.All(mod.Errors, error => Assert.Contains("the base icon stays", error));
-        Assert.Equal(5, mod.Errors.Count);
+        Assert.Equal(4, mod.Errors.Count);
     }
 
     // ---- a boot mod's OnBoot definitions (BootLowering.LowerOwner): they lower before any loaded mod lists the mod, against the folder the boot
@@ -445,7 +497,7 @@ public sealed unsafe class ItemIconPathTests : IDisposable
     [InlineData("../../outside.png")]
     [InlineData("icons/link.png")]
     [InlineData("icons/missing.png")]
-    public void A_boot_talent_refuses_an_icon_outside_its_folder_or_missing(string icon)
+    public void A_boot_talent_follows_folder_links_but_refuses_lexical_escapes_or_missing_icons(string icon)
     {
         var json = new JsonObject { ["name"] = "Talent", ["icon"] = icon,
             ["modifies"] = new JsonObject { ["max-health"] = 10 },
@@ -453,12 +505,13 @@ public sealed unsafe class ItemIconPathTests : IDisposable
         var (dir, staged) = BootMod(d => Assert.True(d.DefineJson("talents", "talent", json).Ok));
         File.CreateSymbolicLink(Path.Combine(dir, "icons", "link.png"), Path.Combine(_root, "outside.png"));
         var node = Assert.Single(LowerBoot(dir, staged)["docs"]!["skills"]!.AsArray())!["document"]!["nodes"]![0]!;
-        Assert.Null(node["iconFile"]);
+        var expected = icon == "icons/link.png" ? Path.Combine(_root, "outside.png") : null;
+        Assert.Equal(expected, (string?)node["iconFile"]);
         Loaded(dir);
         var mod = NewMod(Boot);
         var low = Compiler.Lower(mod, "talent", BlockJson.Parse<TalentBlock>(json));
-        Assert.Null(low.Low.Json["node"]!["iconFile"]);
-        Assert.Single(mod.Errors);
+        Assert.Equal(expected, (string?)low.Low.Json["node"]!["iconFile"]);
+        if (expected is null) Assert.Single(mod.Errors); else Assert.Empty(mod.Errors);
     }
 
     [Fact]
@@ -502,8 +555,8 @@ public sealed unsafe class ItemIconPathTests : IDisposable
         }
         Assert.Null(CommittedIcon(lowered, "up"));
         Assert.Null(CommittedIcon(lowered, "missing"));
-        Assert.Null(CommittedIcon(lowered, "escape"));
-        Assert.Equal(3, mod.Errors.Count);   // the run-time define says why, once (the boot lowering retains an issue without logging; activation logs it)
+        Assert.Equal(Path.Combine(_root, "outside.png"), CommittedIcon(lowered, "escape"));
+        Assert.Equal(2, mod.Errors.Count);   // the run-time define says why, once (the boot lowering retains an issue without logging; activation logs it)
     }
 
     [Fact]

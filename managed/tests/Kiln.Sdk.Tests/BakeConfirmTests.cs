@@ -59,7 +59,7 @@ public sealed class BakeConfirmTests
     }
 
     [Fact]
-    public void ABakedFileBehindALinkIsReadByNoOne()
+    public void AFolderModsBakedFilesBehindLinksAreRead()
     {
         var root = Directory.CreateTempSubdirectory("kiln-link-").FullName;
         try
@@ -72,15 +72,15 @@ public sealed class BakeConfirmTests
             Directory.CreateSymbolicLink(Path.Combine(mod, "blocks"), Path.Combine(outside, "blocks"));
             Directory.CreateSymbolicLink(Path.Combine(mod, "quests"), Path.Combine(outside, "quests"));
             Directory.CreateSymbolicLink(Path.Combine(mod, "skills"), Path.Combine(outside, "skills"));
-            Assert.Empty(VfxNative.BakedNames(mod, "fx"));
-            Assert.Null(NativeExport.BakedFile(mod, "fx"));
-            Assert.Empty(GameTree.BakedFile(mod, "fx"));
+            Assert.Equal(["vfx/spark"], VfxNative.BakedNames(mod, "fx"));
+            Assert.NotNull(NativeExport.BakedFile(mod, "fx"));
+            Assert.Single(GameTree.BakedFile(mod, "fx"));
             // a link as the file itself
             var mod2 = Path.Combine(root, "mod2");
             Directory.CreateDirectory(Path.Combine(mod2, "blocks", "generated"));
             File.CreateSymbolicLink(Path.Combine(mod2, Baker.VfxFile("fx")), Path.Combine(outside, Baker.VfxFile("fx")));
-            Assert.Empty(VfxNative.BakedNames(mod2, "fx"));
-            Assert.False(Baker.IsBaked(Path.Combine(mod2, Baker.VfxFile("fx"))));
+            Assert.Equal(["vfx/spark"], VfxNative.BakedNames(mod2, "fx"));
+            Assert.True(Baker.IsBaked(Path.Combine(mod2, Baker.VfxFile("fx"))));
             // a path that leaves the folder
             Assert.Null(BakedFiles.Read(mod, "../outside/" + Baker.QuestsFile("fx").Replace('\\', '/')));
         }

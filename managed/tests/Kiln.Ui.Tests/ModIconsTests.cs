@@ -160,15 +160,15 @@ public sealed class ModIconsTests : IDisposable
     }
 
     [Fact]
-    public void A_link_out_of_the_mod_folder_shows_the_emblem()
+    public void Folder_mod_icons_follow_links_even_outside_the_mod_folder()
     {
         if (OperatingSystem.IsWindows()) return;  // links need rights there; the rule is the same code
         var outside = Path.Combine(_root, "outside.png");
         File.WriteAllBytes(outside, Png(256, 256));
         var dir = KilnMod("linked", "icon.png", null);
         File.CreateSymbolicLink(Path.Combine(dir, "icon.png"), outside);
-        Assert.True(ModIcons.For("kiln", dir).IsDefault);
-        // a link inside the folder is fine
+        Assert.False(ModIcons.For("kiln", dir).IsDefault);
+        // a link inside the folder is fine too
         File.WriteAllBytes(Path.Combine(dir, "real.png"), Png(256, 256));
         var dir2 = KilnMod("linked2", "icons/icon.png", null);
         Directory.CreateDirectory(Path.Combine(dir2, "icons"));
@@ -179,6 +179,24 @@ public sealed class ModIconsTests : IDisposable
         var link = Path.Combine(_root, "mods-link");
         Directory.CreateSymbolicLink(link, dir2);
         Assert.False(ModIcons.For("kiln", link).IsDefault);
+    }
+
+    [Fact]
+    public void Package_icons_still_refuse_links_even_when_the_folder_icon_was_cached()
+    {
+        var dir = KilnMod("package-icon", "icon.png", null);
+        var outside = Path.Combine(_root, "outside-package-icon.png");
+        File.WriteAllBytes(outside, Png(256, 256));
+        try { File.CreateSymbolicLink(Path.Combine(dir, "icon.png"), outside); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        Assert.False(ModIcons.For("kiln", dir).IsDefault);
+        var source = dir + ".kiln";
+        var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])
+            { PhysicalDirectory = dir };
+        files.Register();
+        Assert.True(ModIcons.For("kiln", source).IsDefault);
+        GC.KeepAlive(files);
     }
 
     [Fact]

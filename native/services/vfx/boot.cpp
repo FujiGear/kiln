@@ -226,14 +226,9 @@ bool reparse_on_the_way(const fs::path& mod, const fs::path& p) {
     return false;
 }
 
-// The JSON files of one of the mod's folders, with the limits of generated.h: blocks/ (the author's data files) and
-// blocks/generated/ (what Kiln.Sdk baked from the mod's code). The folder and each file are opened first; what was opened
-// is then checked (its final path lies inside the mod's folder, and nothing on the way is a link or reparse point), so a
-// link, junction or path swapped anywhere from the mod's folder down cannot lead out; the file is read from that handle,
-// its size first. The listing stops at the limits. What is refused is a kiln.log line, and is left out.
-// Under Wine (the Linux server and Proton): Wine resolves no link in a handle's final path, and marks a link to a folder as a
-// reparse point but a link to a file as a plain file (lab, GE-Proton). So there a link to a folder is refused (on blocks
-// itself too), a link to a file is not told from a file: it is read, within the same size, count and depth limits.
+// The JSON files of blocks/ and blocks/generated/, bounded by generated.h and read from their opened handles.
+// Folder mods follow user/mod-manager links, even outside the mod. Package content retains final-path containment
+// and reparse checks. Size, count and depth limits are the same for both kinds of content.
 // `refused`: each file or folder left out, "<prefix>/<file>: <why>" (a boot generation's required mod is refused for the first).
 void add_limited(const fs::path& mod, const std::wstring& root, const fs::path& folder, const char* prefix,
                  const kvx_generated::Limits& lim, kvb::ModInput* m, std::vector<std::string>* refused = nullptr) {
@@ -242,13 +237,14 @@ void add_limited(const fs::path& mod, const std::wstring& root, const fs::path& 
     };
     std::error_code ec;
     if (!fs::is_directory(folder, ec)) return;
+    const bool package = kiln::mod_files::package_content(g_api, mod);
     {
         OwnedHandle dh(open_for_read(folder, true));
         if (!dh.ok()) {
             left_out(std::string(prefix) + "/", "it cannot be opened");
             return;
         }
-        if (!kvx_generated::path_inside(root, final_path(dh.h)) || reparse_on_the_way(mod, folder)) {
+        if (package && (!kvx_generated::path_inside(root, final_path(dh.h)) || reparse_on_the_way(mod, folder))) {
             KV_W("vfx: %s: %s/ is a link or reparse point, or leads outside the mod's folder: not read", m->id.c_str(), prefix);
             left_out(std::string(prefix) + "/", "a link or reparse point, or it leads outside the mod's folder");
             return;
@@ -287,7 +283,7 @@ void add_limited(const fs::path& mod, const std::wstring& root, const fs::path& 
             left_out(what, "it cannot be opened");
             continue;
         }
-        if (!kvx_generated::path_inside(root, final_path(fh.h)) || reparse_on_the_way(mod, f)) {
+        if (package && (!kvx_generated::path_inside(root, final_path(fh.h)) || reparse_on_the_way(mod, f))) {
             KV_W("vfx: %s: %s/%s: not read: a link or reparse point, or it leads outside the mod's folder", m->id.c_str(), prefix, name.c_str());
             left_out(what, "a link or reparse point, or it leads outside the mod's folder");
             continue;

@@ -17,7 +17,8 @@ static_assert(kBootWorldServer == kWorldBitServer && kBootWorldClient == kWorldB
 fs::path utf8_path(std::string_view text) { return fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(text.data()),text.size())); }
 std::string bounded_file(const fs::path& file) {
     std::error_code error;
-    if (!fs::is_regular_file(file, error) || error || fs::is_symlink(file, error) || error) throw std::runtime_error("not a regular file");
+    if (!fs::is_regular_file(file, error) || error ||
+        (kiln::mod_files::package_content(g_api, file.parent_path()) && (fs::is_symlink(file, error) || error))) throw std::runtime_error("not a regular file");
     std::ifstream input(file, std::ios::binary);
     if (!input) throw std::runtime_error("cannot read file");
     std::string text(kBootProgramBytes + 1, '\0');
@@ -133,7 +134,7 @@ void boot_programs_init() {
             std::vector<fs::path> dirs;
             for (auto it = fs::directory_iterator(utf8_path(std::string_view(path,length)),error); !error && it != fs::directory_iterator(); it.increment(error)) {
                 if (dirs.size() >= 1024) { KW_W("too many drop-in folders for managed program discovery"); return; }
-                if (it->is_directory(error) && !it->is_symlink(error)) dirs.push_back(it->path());
+                if (it->is_directory(error)) dirs.push_back(it->path());
             }
             std::sort(dirs.begin(),dirs.end());
             for (const auto& dir : dirs) candidates.push_back({dir, {"",!fs::exists(dir/L".disabled",error),false,true,candidates.size()}});

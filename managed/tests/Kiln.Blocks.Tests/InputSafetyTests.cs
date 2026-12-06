@@ -40,7 +40,7 @@ public sealed class InputSafetyTests : IDisposable
     }
 
     [Fact]
-    public void File_and_directory_links_cannot_escape_the_mod()
+    public void Folder_mod_file_and_directory_links_can_point_outside_the_mod()
     {
         var root = Path.Combine(_dir, "mod");
         Directory.CreateDirectory(root);
@@ -49,7 +49,7 @@ public sealed class InputSafetyTests : IDisposable
         Directory.CreateSymbolicLink(Path.Combine(root, "icons"), _dir);
         File.CreateSymbolicLink(Path.Combine(root, "indirect.png"), Path.Combine(root, "icons", "outside.png"));
         foreach (var path in new[] { "file.png", "icons/outside.png", "indirect.png" })
-            Assert.Contains("links cannot leave", Assert.Throws<BlockError>(() => BlockFiles.InMod(Ctx(), path, "icon", root)).Problem);
+            Assert.Equal(Path.Combine(_dir, "outside.png"), BlockFiles.InMod(Ctx(), path, "icon", root));
         File.WriteAllText(Path.Combine(root, "inside.png"), "inside");
         File.CreateSymbolicLink(Path.Combine(root, "safe.png"), Path.Combine(root, "inside.png"));
         Assert.Equal(Path.Combine(root, "inside.png"), BlockFiles.InMod(Ctx(), "safe.png", "icon", root));

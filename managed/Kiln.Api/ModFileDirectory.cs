@@ -11,18 +11,20 @@ internal sealed class ModFileDirectory : IDisposable
 {
     private readonly List<SafeFileHandle> _dirs = [];
     private string _path = "";
+    private readonly bool _followLinks;
+    private ModFileDirectory(bool followLinks) => _followLinks = followLinks;
     private SafeFileHandle Handle => _dirs[^1];
     private string Listing => OperatingSystem.IsWindows() ? _path :
         (OperatingSystem.IsMacOS() ? "/dev/fd/" : "/proc/self/fd/") + Handle.DangerousGetHandle();
     private static readonly EnumerationOptions Options = new() { AttributesToSkip = 0, IgnoreInaccessible = false,
         MatchCasing = MatchCasing.CaseSensitive };
 
-    internal static ModFileDirectory? Open(string root, string relative)
+    internal static ModFileDirectory? Open(string root, string relative, bool followLinks = false)
     {
-        var view = new ModFileDirectory();
+        var view = new ModFileDirectory(followLinks);
         try
         {
-            if (new DirectoryInfo(root).LinkTarget is not null) throw new IOException("mod file root is a link: " + root);
+            if (!followLinks && new DirectoryInfo(root).LinkTarget is not null) throw new IOException("mod file root is a link: " + root);
             if (!view.Enter(Path.GetFullPath(root))) { view.Dispose(); return null; }
             foreach (var part in relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
                 if (!view.Named(part, directory: true) || !view.Enter(part)) { view.Dispose(); return null; }
@@ -36,7 +38,7 @@ internal sealed class ModFileDirectory : IDisposable
         foreach (var entry in new DirectoryInfo(Listing).EnumerateFileSystemInfos(part, Options))
         {
             if (entry.Name != part) continue;
-            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("mod file path crosses a link: " + part);
+            if (!_followLinks && (entry.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("mod file path crosses a link: " + part);
             return ((entry.Attributes & FileAttributes.Directory) != 0) == directory;
         }
         return false;
@@ -67,27 +69,29 @@ internal sealed class ModFileDirectory : IDisposable
     {
         if (OperatingSystem.IsWindows())
         {
-            // Open the reparse point itself, never its target. Ancestors stay pinned against rename or
-            // reparse until the leaf is open. The actual file remains shareable for replacement.
+            // Folder mods may follow deployment links. Strict package views open the reparse point itself.
+            // Opened directories stay pinned against rename; the actual file remains shareable for replacement.
             var path = Path.Combine(_path, name);
             if (!path.StartsWith(@"\\?\", StringComparison.Ordinal))
                 path = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
             var h = CreateFileW(path, directory ? 0x80u : 0x80000000u,
-                directory ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete, 0, 3, 0x02200000, 0);
+                directory ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete, 0, 3,
+                _followLinks ? 0x00200000u : 0x02200000u, 0);
             if (h.IsInvalid) { var e = Marshal.GetLastPInvokeError(); h.Dispose(); return MissingOrThrow(e, name); }
             try
             {
                 if (!GetFileInformationByHandleEx(h, 9, out var info, 8)) throw Error(Marshal.GetLastPInvokeError(), name);
-                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("mod file path crosses a link: " + name);
+                if (!_followLinks && (info.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("mod file path crosses a link: " + name);
                 if (((info.Attributes & FileAttributes.Directory) != 0) == directory) return h;
                 h.Dispose(); return null;
             }
             catch { h.Dispose(); throw; }
         }
-        // openat resolves the next component against the already-open directory, with O_NOFOLLOW on every
-        // component (including the leaf). O_CLOEXEC keeps these short-lived descriptors out of child processes.
+        // Resolve against the pinned directory. Only strict package views use O_NOFOLLOW; folder mods
+        // follow their links. O_CLOEXEC keeps these short-lived descriptors out of child processes.
         var mac = OperatingSystem.IsMacOS();
-        var flags = mac ? 0x1000100 : 0xA0000; // O_CLOEXEC | O_NOFOLLOW
+        var flags = mac ? 0x1000000 : 0x80000; // O_CLOEXEC
+        if (!_followLinks) flags |= mac ? 0x100 : 0x20000; // O_NOFOLLOW
         if (directory) flags |= mac ? 0x100000 : 0x10000; // O_DIRECTORY
         var fd = openat(_dirs.Count == 0 ? (mac ? -2 : -100) : (int)Handle.DangerousGetHandle(), name, flags);
         if (fd >= 0) return new SafeFileHandle(fd, ownsHandle: true);

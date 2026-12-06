@@ -116,8 +116,9 @@ public static unsafe partial class GameTree
         var map = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            // bounded: at most 4 MiB, no link on the way, nothing outside the mod's folder (BakedFiles)
-            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory), Path.Combine("skills", BakedFileName(mod))) is not { } text ||
+            // bounded: at most 4 MiB, folder-mod links allowed, package-content links refused (BakedFiles)
+            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory), Path.Combine("skills", BakedFileName(mod)),
+                    followLinks: !ModFiles.OfDirectory(modDirectory).IsPackage) is not { } text ||
                 JsonNode.Parse(text) is not JsonObject o || (string?)o["comment"] != BakedComment) return map;
             if (o["gameTree"]?["nodes"] is JsonArray a)
                 foreach (var n in a.OfType<JsonObject>())

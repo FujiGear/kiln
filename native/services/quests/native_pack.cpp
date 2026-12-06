@@ -769,16 +769,17 @@ ka::bootpack::Verdict assets_cooked_verdict() {
     return module ? reinterpret_cast<ka::bootpack::Verdict>(GetProcAddress(module, ka::bootpack::kVerdictExport)) : nullptr;
 }
 
-// One mod-relative file of the mod's folder (bodyadmit.h contained()), no link on the way, at most `max` bytes.
+// One lexical mod-relative file, at most `max` bytes. Folder mods follow links; package content refuses them.
 bool read_mod_file(const std::string& dir, const std::string& file, size_t max, qb::Bytes* out, std::string* why) {
     if (dir.empty() || !qb::bodyadmit::contained(file)) { *why = "not a contained path of the mod"; return false; }
     std::error_code ec;
     fs::path at(widen(dir));
+    const bool package = kiln::mod_files::package_content(g_api, at);
     for (size_t from = 0;;) {
         const size_t end = file.find('/', from);
         at /= widen(file.substr(from, end == std::string::npos ? std::string::npos : end - from));
         // a link, and on Windows a junction (MSVC's file_type::junction, neither a folder nor a file here): review3 N2
-        const fs::file_status st = fs::symlink_status(at, ec);
+        const fs::file_status st = package ? fs::symlink_status(at, ec) : fs::status(at, ec);
         if (fs::is_symlink(st) || (fs::exists(st) && !fs::is_directory(st) && !fs::is_regular_file(st))) { *why = "a link is on its path"; return false; }
         if (end == std::string::npos) break;
         from = end + 1;

@@ -4,7 +4,8 @@ using System.Collections.Concurrent;
 namespace Kiln;
 
 /// <summary>A mod's read-only content, whether installed as a folder or a <c>.kiln</c> package.
-/// Paths are relative to the mod root, use <c>/</c>, and cannot escape it. Write persistent files to
+/// Paths are relative to the mod root and use <c>/</c>; lexical traversal is refused. Folder mods follow
+/// links made by the user or mod manager, including targets outside the folder. Write persistent files to
 /// <see cref="ModContext.DataDirectory"/> instead. A package view is an immutable snapshot until reload.</summary>
 public sealed class ModFiles
 {
@@ -36,7 +37,7 @@ public sealed class ModFiles
         if (_open is null && _directory.Length == 0) throw new FileNotFoundException("the mod has no install directory", path);
         if (_open is not null) return _open(path);
         var slash = path.LastIndexOf('/');
-        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash]);
+        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash], followLinks: true);
         return parent?.Read(path[(slash + 1)..]) ?? throw new FileNotFoundException("no mod file", path);
     }
 
@@ -56,7 +57,7 @@ public sealed class ModFiles
         if (_exists is not null) return _exists(path);
         if (_directory.Length == 0) return false;
         var slash = path.LastIndexOf('/');
-        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash]);
+        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash], followLinks: true);
         return parent?.Named(path[(slash + 1)..], directory: false) == true;
     }
 
@@ -72,17 +73,23 @@ public sealed class ModFiles
             return _names().Where(p => !p.EndsWith('/') && p.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         }
         var paths = new List<string>();
-        var pending = new Stack<string>();
-        pending.Push(prefix);
-        while (pending.TryPop(out var current))
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var pending = new Stack<(string Path, HashSet<string> Ancestors)>();
+        pending.Push((prefix, new(comparer)));
+        while (pending.TryPop(out var next))
         {
-            using var dir = ModFileDirectory.Open(_directory, current);
+            var current = next.Path;
+            var info = new DirectoryInfo(Path.Combine(_directory, current));
+            if (!info.Exists) continue;
+            var target = info.ResolveLinkTarget(true)?.FullName ?? info.FullName;
+            if (!next.Ancestors.Add(target)) continue; // follow directory links without walking a cycle forever
+            using var dir = ModFileDirectory.Open(_directory, current, followLinks: true);
             if (dir is null) continue;
             foreach (var (name, attributes) in dir.Entries())
             {
-                if (!PortablePart(name) || (attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (!PortablePart(name)) continue;
                 var child = current.Length == 0 ? name : current + "/" + name;
-                if ((attributes & FileAttributes.Directory) != 0) pending.Push(child); else paths.Add(child);
+                if ((attributes & FileAttributes.Directory) != 0) pending.Push((child, new(next.Ancestors, comparer))); else paths.Add(child);
             }
         }
         paths.Sort(StringComparer.Ordinal);
@@ -91,7 +98,12 @@ public sealed class ModFiles
 
     internal void Register()
     {
-        if (_directory.Length > 0 && IsPackage) Views[Path.GetFullPath(_directory)] = new(this);
+        if (_directory.Length > 0 && IsPackage)
+        {
+            var view = new WeakReference<ModFiles>(this);
+            Views[Path.GetFullPath(_directory)] = view;
+            Views[Path.GetFullPath(PhysicalDirectory)] = view; // native readers may already have the cache path
+        }
     }
 
     internal bool IsPackage => _open is not null;

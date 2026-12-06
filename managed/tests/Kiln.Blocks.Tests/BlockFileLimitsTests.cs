@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // A mod's blocks/ folder is input from the internet: the managed reader has the bounds of kiln.vfx's boot reader for the
-// same files, and reads nothing that is reached through a link.
+// same files; folder-mod links are followed, but package-cache links are refused.
 using Xunit;
 
 namespace Kiln.Blocks.Tests;
@@ -49,6 +49,25 @@ public sealed class BlockFileLimitsTests : IDisposable
     }
 
     [Fact]
+    public void Package_content_still_refuses_linked_block_files()
+    {
+        var target = Path.Combine(_dir, "outside.json");
+        File.WriteAllText(target, OneStatus.Replace("NAME", "outside"));
+        try { File.CreateSymbolicLink(Path.Combine(_dir, "blocks", "linked.json"), target); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        var source = _dir + ".kiln";
+        var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])
+            { PhysicalDirectory = _dir };
+        files.Register();
+        var mod = new ModBlocks("package-reader", 1);
+        BlockJson.Read(mod, source);
+        Assert.Empty(mod.Data!.Entries);
+        Assert.Contains(mod.Errors, e => e.Contains("blocks/linked.json is not read"));
+        GC.KeepAlive(files);
+    }
+
+    [Fact]
     public void OrdinaryFilesAreReadAsBefore()
     {
         Write("a.json", OneStatus.Replace("NAME", "one"));
@@ -87,25 +106,26 @@ public sealed class BlockFileLimitsTests : IDisposable
     }
 
     [Fact]
-    public void AFileOrAFolderReachedThroughALinkIsNotRead()
+    public void AFolderModsFileOrFolderReachedThroughALinkIsRead()
     {
-        if (OperatingSystem.IsWindows()) return;  // making a link needs a privilege there; the reader's check is the same code
         var outside = Path.Combine(Path.GetTempPath(), $"kiln-block-limits-outside-{Guid.NewGuid():N}");
         Directory.CreateDirectory(outside);
         try
         {
             File.WriteAllText(Path.Combine(outside, "secret.json"), OneStatus.Replace("NAME", "outside"));
             Write("a.json", OneStatus.Replace("NAME", "one"));
-            File.CreateSymbolicLink(Path.Combine(_dir, "blocks", "link.json"), Path.Combine(outside, "secret.json"));
+            try { File.CreateSymbolicLink(Path.Combine(_dir, "blocks", "link.json"), Path.Combine(outside, "secret.json")); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            { Assert.Skip("this platform or account cannot create links: " + e.Message); }
             var (mod, names) = Read();
-            Assert.Equal(["one"], names);
-            Assert.Contains(mod.Errors, e => e.Contains("blocks/link.json is not read"));
-            // the whole blocks folder as a link: nothing of it is read
+            Assert.Equal(["one", "outside"], names);
+            Assert.Empty(mod.Errors);
+            // the whole blocks folder may also point outside the mod's folder
             Directory.Delete(Path.Combine(_dir, "blocks"), recursive: true);
             Directory.CreateSymbolicLink(Path.Combine(_dir, "blocks"), outside);
             (mod, names) = Read();
-            Assert.Empty(names);
-            Assert.NotEmpty(mod.Errors);
+            Assert.Equal(["outside"], names);
+            Assert.Empty(mod.Errors);
         }
         finally
         {

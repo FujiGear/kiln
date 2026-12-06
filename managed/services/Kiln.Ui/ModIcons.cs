@@ -107,17 +107,18 @@ public static class ModIcons
     {
         ArgumentNullException.ThrowIfNull(engine);
         var emblem = EmblemOf(engine);
+        var followLinks = engine != "kiln" || folder is null || !ModFiles.OfDirectory(folder).IsPackage;
         if (engine == "kiln" && folder is not null) folder = ModFiles.ContentDirectory(folder);
         if (folder is null || !Directory.Exists(folder)) return Defaults[emblem];
         // the manifest's own icon first, then the convention every framework can use
         string[] candidates = Declared(engine, folder) is { } rel ? [rel, Convention] : [Convention];
         foreach (var c in candidates)
-            if (Cached(emblem, folder, System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, c))) is { } icon) return icon;
+            if (Cached(emblem, folder, System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, c)), followLinks) is { } icon) return icon;
         return Defaults[emblem];
     }
 
     // One file as the icon (null: it cannot be shown), read again only when its size or time changes.
-    private static ModIcon? Cached(string emblem, string folder, string file)
+    private static ModIcon? Cached(string emblem, string folder, string file, bool followLinks)
     {
         FileInfo info;
         try
@@ -130,9 +131,9 @@ public static class ModIcons
             return null;
         }
         var stamp = (info.Length, info.LastWriteTimeUtc.Ticks);
-        var key = emblem + "\n" + file;
+        var key = emblem + "\n" + followLinks + "\n" + file;
         if (Files.TryGetValue(key, out var hit) && hit.Stamp == stamp) return hit.Icon;
-        var icon = ReadIcon(folder, file, info) is { } png ? new ModIcon(emblem, file, png) : null;
+        var icon = ReadIcon(folder, file, info, followLinks) is { } png ? new ModIcon(emblem, file, png) : null;
         Files[key] = (stamp, icon);
         return icon;
     }
@@ -185,23 +186,22 @@ public static class ModIcons
         return !own || path.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>The icon file's bytes when it can be shown: a regular file inside the mod folder (links resolved), at most
+    /// <summary>The icon file's bytes when it can be shown: a mod-relative file (folder-mod links followed), at most
     /// <see cref="MaxBytes"/>, a PNG of at most <see cref="MaxEdge"/> px a side whose image data unpacks to no more than
     /// that size needs (<see cref="InflatesWithinSize"/>).</summary>
-    private static byte[]? ReadIcon(string folder, string file, FileInfo info)
+    private static byte[]? ReadIcon(string folder, string file, FileInfo info, bool followLinks)
     {
         try
         {
-            var root = Real(System.IO.Path.GetFullPath(folder));
-            var real = Real(file);
-            var sep = System.IO.Path.DirectorySeparatorChar.ToString();
-            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (!real.StartsWith(root.EndsWith(sep, StringComparison.Ordinal) ? root : root + sep, cmp)) return null;
+            var relative = System.IO.Path.GetRelativePath(folder, file).Replace('\\', '/');
+            if (!relative.Split('/').All(ModFiles.PortablePart)) return null;
+            var slash = relative.LastIndexOf('/');
+            using var parent = ModFileDirectory.Open(folder, slash < 0 ? "" : relative[..slash], followLinks);
             if ((info.Attributes & FileAttributes.Directory) != 0 || info.Length > MaxBytes) return null;
             // the size is checked again on the handle that reads (on Windows a link's FileInfo says 0 bytes, and a file can
             // be replaced or grow after the checks above): never more than MaxBytes is read
-            using var f = new FileStream(real, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
-            if (f.Length > MaxBytes) return null;
+            using var f = parent?.Read(relative[(slash + 1)..]);
+            if (f is null || f.Length > MaxBytes) return null;
             var bytes = new byte[f.Length];
             f.ReadExactly(bytes);
             if (f.ReadByte() != -1) return null;
@@ -246,31 +246,6 @@ public static class ModIcons
         {
             return true;
         }
-    }
-
-    // A path with every link on it followed (FileSystemInfo.ResolveLinkTarget follows one link; a folder on the way can be one).
-    // Fails (IOException) rather than give a path whose upper folders were never looked at.
-    private static string Real(string path)
-    {
-        var full = System.IO.Path.GetFullPath(path);
-        var parts = new List<string>();
-        var cur = full;
-        for (var hops = 0; ; hops++)
-        {
-            if (hops == 4096) throw new IOException($"{path}: too many folders or links to follow");
-            var parent = System.IO.Path.GetDirectoryName(cur);
-            if (parent is null) break;
-            FileSystemInfo fi = Directory.Exists(cur) ? new DirectoryInfo(cur) : new FileInfo(cur);
-            if (fi.LinkTarget is not null && fi.ResolveLinkTarget(true) is { } target)
-            {
-                cur = target.FullName;
-                continue;
-            }
-            parts.Add(System.IO.Path.GetFileName(cur));
-            cur = parent;
-        }
-        parts.Reverse();
-        return parts.Aggregate(cur, System.IO.Path.Combine);
     }
 
     /// <summary>A PNG's size from its header; null when the bytes are not a PNG (or say 0 px).</summary>

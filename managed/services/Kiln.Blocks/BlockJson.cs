@@ -76,6 +76,7 @@ internal static class BlockJson
     /// blocks from its first <see cref="Blocks.Define{T}"/> on, and a data block can name a block its code defined before.</summary>
     public static void Read(ModBlocks mod, string directory)
     {
+        var followLinks = !ModFiles.OfDirectory(directory).IsPackage;
         directory = ModFiles.ContentDirectory(directory);
         if (mod.Data != null) return;
         var data = mod.Data = new DataFiles();
@@ -86,8 +87,8 @@ internal static class BlockJson
         // A mod's folder is input from the internet. The bounds are the ones kiln.vfx's boot reader has for the same
         // files (native/services/vfx/generated.h), so both sides refuse the same folders: the listing stops at
         // MaxEntries (never the whole listing of a folder with millions of names), at most MaxFiles JSON files of
-        // MaxFileBytes each and MaxTotalBytes in all, and no file that is reached through a link or lies outside the
-        // mod's folder (BakedFiles.Read). Nesting is bounded by the JSON reader itself (64).
+        // MaxFileBytes each and MaxTotalBytes in all. Folder mods follow their deployment links; package content
+        // refuses links (BakedFiles.Read). Nesting is bounded by the JSON reader itself (64).
         var names = new List<string>();
         try
         {
@@ -118,7 +119,7 @@ internal static class BlockJson
             var rel = $"blocks/{fileName}";
             try
             {
-                var text = BakedFiles.Read(directory, rel, MaxFileBytes);
+                var text = BakedFiles.Read(directory, rel, MaxFileBytes, followLinks);
                 if (text is null)
                 {
                     Fail(mod, $"{rel} is not read: it is larger than {MaxFileBytes >> 20} MiB, reached through a link, or could not be opened");
@@ -198,6 +199,7 @@ internal static class BlockJson
     /// shape counts 0; any failure of the whole, out of memory included, is the caller's to catch (BlocksStartup: no total).</summary>
     internal static ulong CountEntries(string directory)
     {
+        var followLinks = !ModFiles.OfDirectory(directory).IsPackage;
         directory = ModFiles.ContentDirectory(directory);
         var dir = Path.Combine(directory, "blocks");
         if (!Directory.Exists(dir)) return 0;
@@ -215,7 +217,7 @@ internal static class BlockJson
         {
             try
             {
-                var text = BakedFiles.Read(directory, $"blocks/{fileName}", MaxFileBytes);
+                var text = BakedFiles.Read(directory, $"blocks/{fileName}", MaxFileBytes, followLinks);
                 if (text is null) continue;
                 if ((total += text.Length) > MaxTotalBytes) break;
                 using var doc = JsonDocument.Parse(text, Doc);

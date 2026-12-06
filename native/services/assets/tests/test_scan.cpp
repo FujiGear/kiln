@@ -3,7 +3,7 @@
 // half and calls these with Windows queries; here they run on real folders with POSIX ones):
 // - the identity scan of a cooked folder has no depth limit, follows no link, and says when it was cut;
 // - a cut scan makes a file outside its own assets/cooked unproven: refused under "local", said under "warn";
-// - the by-name check covers the assets folder itself (a link there is refused) and every component below it.
+// - folder mods follow links at assets or below it, while package content still refuses them.
 // Run by tests/run.sh.
 #include <sys/stat.h>
 #include <unistd.h>
@@ -16,9 +16,10 @@
 #include "scan.h"
 
 namespace fs = std::filesystem;
-static int failures = 0;
+static int failures = 0, checks = 0;
 #define CHECK(c)                                                         \
     do {                                                                 \
+        ++checks;                                                        \
         if (!(c)) {                                                      \
             std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c);     \
             ++failures;                                                  \
@@ -100,19 +101,24 @@ int main(int argc, char** argv) {
     CHECK(alias_verdict(true, true, false, CookedPolicy::Local) == AliasVerdict::Ok);
     CHECK(alias_verdict(false, false, true, CookedPolicy::Local) == AliasVerdict::Ok);
 
-    // the by-name check: a plain path passes; a link at the assets folder itself, or below it, does not; nor a missing file
+    // The by-name check allows deployment links for folder mods but refuses them for package content.
     const fs::path assets = root / "mod-b" / "assets";
     put(assets / "models" / "a.bin", "the mod's own");
     CHECK(names_plain(assets, "models/a.bin", kind_posix, &why));
     CHECK(!names_plain(assets, "models/none.bin", kind_posix, &why) && why.find("cannot read") != std::string::npos);
     fs::create_directory_symlink(root / "outside", assets / "alias");
-    CHECK(!names_plain(assets, "alias/big/x.bin", kind_posix, &why) && why.find("alias is a link") != std::string::npos);
+    CHECK(names_plain(assets, "alias/big/x.bin", kind_posix, &why));
+    CHECK(!names_plain(assets, "alias/big/x.bin", kind_posix, &why, false));
+    fs::create_symlink(root / "outside" / "big" / "x.bin", assets / "file.bin");
+    CHECK(names_plain(assets, "file.bin", kind_posix, &why));
+    CHECK(!names_plain(assets, "file.bin", kind_posix, &why, false));
     const fs::path linked_mod = root / "mod-c";
     fs::create_directories(linked_mod);
     put(root / "elsewhere" / "assets.json", "{}");
     put(root / "elsewhere" / "x.bin", "outside the mod");
     fs::create_directory_symlink(root / "elsewhere", linked_mod / "assets");
-    CHECK(!names_plain(linked_mod / "assets", "x.bin", kind_posix, &why) && why.find("assets folder is a link") != std::string::npos);
+    CHECK(names_plain(linked_mod / "assets", "x.bin", kind_posix, &why));
+    CHECK(!names_plain(linked_mod / "assets", "x.bin", kind_posix, &why, false));
 
     // the load order's scan covers every enabled mod, with or without an assets.json: mod A is data-only (no
     // assets/assets.json) with an unreceipted assets/cooked/payload.bin; mod B names assets/loose.bin, a link to A's
@@ -138,6 +144,6 @@ int main(int argc, char** argv) {
         std::printf("test_scan: %d failure(s)\n", failures);
         return 1;
     }
-    std::printf("PASS test_scan\n");
+    std::printf("PASS test_scan: %d checks\n", checks);
     return 0;
 }

@@ -64,8 +64,9 @@ AliasVerdict alias_verdict(bool named_cooked, bool in_cooked_ids, bool ids_compl
 
 
 // The by-name check of a file a manifest names: `base` (the mod's assets folder) itself and every component of `rel`
-// below it are plain (not a link or junction, by name), and are there. false with `why` otherwise.
-bool names_plain(const std::filesystem::path& base, const std::filesystem::path& rel, const AttrFn& attr, std::string* why);
+// below it are there. Folder mods follow links; package content passes follow_links=false. false with `why` otherwise.
+bool names_plain(const std::filesystem::path& base, const std::filesystem::path& rel, const AttrFn& attr, std::string* why,
+                 bool follow_links = true);
 
 // Whether a manifest path below the assets folder is in the mod's own assets/cooked ("cooked/..." in any case).
 bool named_in_cooked(const std::filesystem::path& rel);

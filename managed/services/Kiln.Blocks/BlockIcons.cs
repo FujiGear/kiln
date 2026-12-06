@@ -38,7 +38,8 @@ internal static class BlockIcons
     public static string? ItemIcon(BlockContext ctx, string icon, string path, string? owner = null)
     {
         if (!icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return icon;
-        var dir = ModFiles.ContentDirectory(ctx.Mod.DirectoryOf(owner ?? ctx.Mod.Id));
+        var source = ctx.Mod.DirectoryOf(owner ?? ctx.Mod.Id);
+        var dir = ModFiles.ContentDirectory(source);
         var file = Path.Combine(dir, icon.Replace('\\', '/'));
         try
         {
@@ -46,7 +47,7 @@ internal static class BlockIcons
             if (dir.Length > 0 && Path.IsPathRooted(icon) && Path.GetRelativePath(dir, icon) is var inside && !Path.IsPathRooted(inside)
                 && !inside.Replace('\\', '/').Split('/').Contains(".."))
                 icon = inside;
-            return BlockFiles.InMod(ctx, icon, path, dir);
+            return BlockFiles.InMod(ctx, icon, path, source);
         }
         catch (Exception e) when (e is BlockError or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

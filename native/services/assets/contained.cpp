@@ -92,23 +92,22 @@ CookedIds cooked_ids_of(const std::vector<std::filesystem::path>& mod_dirs) {
 }
 
 bool read_contained(const std::filesystem::path& base, const std::filesystem::path& file, std::vector<uint8_t>* out, std::string* why,
-                    const CookedIds* cooked_ids, CookedPolicy policy, bool* unproven) {
+                    const CookedIds* cooked_ids, CookedPolicy policy, bool* unproven, bool follow_links) {
     namespace fs = std::filesystem;
     const fs::path rel = file.lexically_normal().lexically_relative(base.lexically_normal());
     if (rel.empty() || *rel.begin() == L"..") {
         *why = narrow(file.wstring()) + " is not in the mod's assets folder";
         return false;
     }
-    // 1. by name, the assets folder itself and every folder and the file below it: no link and no junction (scan.cpp)
-    if (!names_plain(base, rel, name_kind, why)) return false;
-    // 2. what is opened: the assets folder's final path lies in the mod folder's (a junction or link at assets itself,
-    //    which Windows resolves here), and the file's final path in the assets folder's (any link below it)
+    // 1. By name: everything exists; package content additionally refuses links/junctions (scan.cpp).
+    if (!names_plain(base, rel, name_kind, why, follow_links)) return false;
+    // 2. Package content also checks final-handle containment. Folder-mod links may point outside the mod.
     const std::wstring root = final_path_of(base), mod = final_path_of(base.parent_path());
     if (root.empty() || mod.empty()) {
         *why = "cannot open " + narrow(base.wstring());
         return false;
     }
-    if (!inside(mod, root)) {
+    if (!follow_links && !inside(mod, root)) {
         *why = "the mod's assets folder is a link or a junction: a mod's assets are read from its own folder only";
         return false;
     }
@@ -119,8 +118,8 @@ bool read_contained(const std::filesystem::path& base, const std::filesystem::pa
     }
     const std::wstring opened = final_path(h);
     BY_HANDLE_FILE_INFORMATION info{};
-    if (!inside(root, opened) || !GetFileInformationByHandle(h, &info) ||
-        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+    if ((!follow_links && !inside(root, opened)) || !GetFileInformationByHandle(h, &info) ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (!follow_links && (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))) {
         CloseHandle(h);
         *why = narrow(rel.generic_wstring()) + " is not a file of the mod's own assets folder";
         return false;

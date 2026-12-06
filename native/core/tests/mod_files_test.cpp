@@ -28,12 +28,21 @@ int main(int argc, char** argv) {
     assert(dirs.size() == 1 && dirs[0] == "unchanged");
     write({{"format", 1}, {"pid", 42}, {"mods", {{{"directory", "/data/mod/.kiln-content/hash"}, {"source", "/mods/mod.kiln"}},
                                              {{"directory", "/mods/development"}, {"source", "/mods/development"}}}}});
-    assert(kiln::mod_files::read(state, dirs, 42));
+    std::vector<std::filesystem::path> packages;
+    assert(kiln::mod_files::read(state, dirs, 42, &packages));
+    assert(packages.size() == 1 && packages[0] == "/data/mod/.kiln-content/hash");
+    assert(kiln::mod_files::package_content(nullptr, packages[0]));
+    assert(!kiln::mod_files::package_content(nullptr, "/mods/development"));
     assert(dirs.size() == 2 && dirs[0] == "/data/mod/.kiln-content/hash" && dirs[1] == "/mods/development");
+    write({{"format", 1}, {"pid", 42}, {"mods", {{{"directory", "/mods/folder.kiln"}, {"source", "/mods/folder.kiln"}}}}});
+    assert(kiln::mod_files::read(state, dirs, 42, &packages) && packages.empty());
+    assert(!kiln::mod_files::package_content(nullptr, "/mods/folder.kiln"));
+    assert(kiln::mod_files::package_content(nullptr, "/data/mod/.kiln-content/hash"));
     write({{"format", 1}, {"pid", 42}, {"mods", nlohmann::json::array()}});
     assert(kiln::mod_files::read(state, dirs, 42) && dirs.empty());
     write({{"format", 1}, {"pid", 42}, {"mods", {{{"directory", 12}}}}});
     assert(!kiln::mod_files::read(state, dirs, 42));
+    assert(kiln::mod_files::package_content(nullptr, "/data/mod/.kiln-content/hash"));
     std::filesystem::remove_all(state);
-    std::cout << "mod file index and preflight selection: 12 checks passed\n";
+    std::cout << "mod file index and preflight selection: 20 checks passed\n";
 }

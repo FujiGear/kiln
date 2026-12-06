@@ -85,6 +85,38 @@ public sealed class PackageCacheTests : ModsFixture
         Assert.Empty(Directory.EnumerateFileSystemEntries(target));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cache_content_links_are_replaced_without_reading_or_deleting_their_targets(bool rootLink)
+    {
+        var package = ModPackage.Read(Package());
+        var root = Path.Combine(DataDir, ModPackageCache.Folder, package.Hash);
+        using (ModPackageCache.Materialize(package, root)) { }
+        var target = Directory.CreateDirectory(Path.Combine(Root, "outside-content")).FullName;
+        var outside = Path.Combine(target, "model.bin");
+        File.WriteAllText(outside, "outside");
+        var content = Path.Combine(root, "assets", "cooked", "model.bin");
+        if (rootLink)
+        {
+            ModPackageCache.Delete(root);
+            LinkDirectory(root, target);
+        }
+        else
+        {
+            File.SetAttributes(content, FileAttributes.Normal);
+            File.Delete(content);
+            try { File.CreateSymbolicLink(content, outside); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        }
+        using var lease = ModPackageCache.Materialize(package, root);
+        Assert.Equal("one", File.ReadAllText(content));
+        Assert.Equal("outside", File.ReadAllText(outside));
+        Assert.Equal(0, (int)(File.GetAttributes(root) & FileAttributes.ReparsePoint));
+        Assert.Equal(0, (int)(File.GetAttributes(content) & FileAttributes.ReparsePoint));
+    }
+
     [Fact]
     public void Preflight_prepares_native_files_without_loading_any_mod_code()
     {

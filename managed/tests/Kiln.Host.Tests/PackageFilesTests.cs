@@ -9,20 +9,31 @@ namespace Kiln.Host.Tests;
 public sealed class PackageFilesTests : ModsFixture
 {
     [Fact]
-    public void Folder_view_does_not_follow_a_replaced_root_or_child_link()
+    public void Folder_view_follows_root_directory_and_file_links()
     {
-        if (OperatingSystem.IsWindows()) return; // creating links can require elevation
         var folder = Directory.CreateDirectory(Path.Combine(Root, "files")).FullName;
         var target = Directory.CreateDirectory(Path.Combine(Root, "other")).FullName;
         File.WriteAllText(Path.Combine(target, "value"), "test");
         var files = new ModFiles(folder, "test");
-        Directory.CreateSymbolicLink(Path.Combine(folder, "linked"), target);
-        Assert.Throws<IOException>(() => files.Open("linked/value"));
-        Assert.Empty(files.Enumerate());
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(folder, "linked"), target);
+            File.CreateSymbolicLink(Path.Combine(folder, "file"), Path.Combine(target, "value"));
+            Directory.CreateSymbolicLink(Path.Combine(target, "loop"), target);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        Assert.Equal("test", files.ReadText("linked/value"));
+        Assert.Equal("test", files.ReadText("file"));
+        Assert.True(files.Exists("file"));
+        Assert.Empty(files.Enumerate("missing"));
+        Assert.Equal(["file", "linked/value"], files.Enumerate());
         Directory.Delete(folder, true);
         Directory.CreateSymbolicLink(folder, target);
-        Assert.Throws<IOException>(() => files.Open("value"));
-        Assert.Throws<IOException>(() => files.Enumerate());
+        Assert.Equal("test", files.ReadText("value"));
+        Assert.Equal(["value"], files.Enumerate());
+        Assert.Throws<ArgumentException>(() => files.Open("../other/value"));
+        Assert.Throws<ArgumentException>(() => files.Open(Path.Combine(target, "value")));
     }
 
     [Fact]

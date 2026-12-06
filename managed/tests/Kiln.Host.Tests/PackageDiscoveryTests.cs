@@ -23,6 +23,15 @@ public sealed class PackageDiscoveryTests : ModsFixture
     }
 
     [Fact]
+    public void Package_entries_that_are_links_are_still_rejected()
+    {
+        var path = Package(("linked", "../outside"));
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+            zip.GetEntry("linked")!.ExternalAttributes = unchecked((int)0xa1ff0000);
+        Assert.Contains("symlink entry path", Assert.Throws<InvalidDataException>(() => ModPackage.Read(path)).Message);
+    }
+
+    [Fact]
     public void Discovers_only_kiln_packages_and_reads_the_root_manifest_without_locking_the_file()
     {
         var path = Package(("icons/icon.txt", "icon"));
