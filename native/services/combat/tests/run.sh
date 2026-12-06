@@ -104,3 +104,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/shelter_te
 # what it may change (eax, the crit byte) and what is never touched; ASan/UBSan
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/damage_test.cpp" -o "$out/damage-test"
 "$out/damage-test"
+
+# Read-only environment observations: real slice-wrap coordinator and owner-draining subscriptions.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" "$here/environment_damage_test.cpp" -o "$out/environment-damage-test"
+"$out/environment-damage-test"

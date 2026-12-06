@@ -14,7 +14,7 @@
  *      and maximum. The ids are read from the game's attribute registry at run time (docs/re/combat.md "Attributes").
  * Evidence and engine notes: docs/re/combat.md. Usage: docs/kiln/services/combat.md.
  *
- * Threads: everything except status(), set_listener() and (v2) attribute_ids() is tick-thread only (Pre or Post, or a
+ * Threads: the legacy surface except status(), set_listener() and (v2) attribute_ids() is tick-thread only (Pre or Post, or a
  * posted task); elsewhere KILN_ERR_WRONG_THREAD. Managed mods are always called there.
  *
  * Amounts are the engine's integer health points (a player starts with about 100-200; the HUD shows these numbers).
@@ -301,6 +301,22 @@ typedef struct KilnInlineHitChange {
 } KilnInlineHitChange;
 typedef void(KILN_CALL* KilnInlineHitFn)(const KilnInlineHit* facts, KilnInlineHitChange* change, void* user);
 
+/* Observed decreases across one server environment-program slice. No mutation, no engine pointers.
+ * kind: 1 fall, 2 shroud, 3 cold, 4 drowning. Health values are signed raw attribute values (may be below zero).
+ * amount is their positive difference, saturated to INT32_MAX. session is the server session of that slice.
+ * Flags: KILLED = crossed from positive to <=0; INSTANT and INSTANT_KNOWN describe deadly shroud/nonplayer drowning.
+ * display_name is a never-empty derived name. */
+enum { KILN_ENV_DAMAGE_KILLED=1u, KILN_ENV_DAMAGE_INSTANT=2u, KILN_ENV_DAMAGE_INSTANT_KNOWN=4u };
+typedef struct KilnEnvironmentDamage {
+    uint32_t size, kind, session;
+    KilnEntity entity;
+    int32_t amount, health_before, health_after;
+    uint32_t flags;
+    KilnVec3 position;
+    char display_name[64];
+} KilnEnvironmentDamage;
+typedef void(KILN_CALL* KilnEnvironmentDamageFn)(const KilnEnvironmentDamage* damage, void* user);
+
 typedef struct KilnCombatApi {
     KilnServiceHeader header; /* { sizeof(KilnCombatApi), KILN_COMBAT_VERSION } */
 
@@ -407,6 +423,17 @@ typedef struct KilnCombatApi {
      * take priority: they may still drop/clamp a modified hit. Environment damage is not part of this entity-hit seam. */
     KilnResult(KILN_CALL* hit_subscribe)(KilnOwner owner, KilnInlineHitFn callback, void* user, KilnHandle* subscription);
     KilnResult(KILN_CALL* hit_unsubscribe)(KilnOwner owner, KilnHandle subscription);
+    /* Environment observations: multicast, owner-scoped and independent of set_listener and hit_subscribe.
+     * Subscribe/remove: any thread outside worker callbacks; status: any thread. Removal/release_owner drains admitted callbacks.
+     * Callback: environment program's worker, AFTER its health change; observe only, never call tick-only APIs.
+     * A callback fault disables only that subscription. No subscription-count cap. Subscriptions may be made before
+     * worlds; wraps arm when the four named server programs are known. status returns currently active kind bits
+     * (1<<kind), 0 while pending; capability combat.environment_damage reports missing/disabled seams with reasons.
+     * Unknown builds refuse unless the existing qualified combat health reader and kiln.world slice wraps are present.
+     * Other mods may replace/disable a program; its actual net health decrease, not its theoretical damage, is observed. */
+    KilnResult(KILN_CALL* environment_subscribe)(KilnOwner owner, KilnEnvironmentDamageFn callback, void* user, KilnHandle* subscription);
+    KilnResult(KILN_CALL* environment_unsubscribe)(KilnOwner owner, KilnHandle subscription);
+    KilnResult(KILN_CALL* environment_status)(uint32_t* active_kinds);
 } KilnCombatApi;
 
 #ifdef __cplusplus
@@ -419,7 +446,8 @@ static_assert(sizeof(KilnMaxHealth) == 32 && offsetof(KilnMaxHealth, refusal) ==
 static_assert(offsetof(KilnCombatApi, attribute_add_by) == 152 && offsetof(KilnCombatApi, max_health_raise) == 160 &&
                   offsetof(KilnCombatApi, max_health_release) == 168 && offsetof(KilnCombatApi, max_health_get) == 176 &&
                   offsetof(KilnCombatApi, hit_subscribe) == 184 && offsetof(KilnCombatApi, hit_unsubscribe) == 192 &&
-                  sizeof(KilnCombatApi) == 200,
+                  offsetof(KilnCombatApi, environment_subscribe) == 200 && offsetof(KilnCombatApi, environment_unsubscribe) == 208 &&
+                  offsetof(KilnCombatApi, environment_status) == 216 && sizeof(KilnCombatApi) == 224,
               "kiln.combat's table only grows at its end");
 #endif
 #endif

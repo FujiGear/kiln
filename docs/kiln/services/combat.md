@@ -1017,3 +1017,30 @@ this seam off until restart and reports the reason. Environment damage is not in
 snapshot/write-back entry points, registration, retirement and propagation under ASan/UBSan; no game run yet.
 A managed counterpart needs worker-safe callback lifetime/dispatch support and remains follow-up, not a thin wrapper
 over managed tick events. Native API reference: `native/core/abi/services/kiln_combat.h`.
+
+## Environment-damage observations (upcoming mod API 0.2.47)
+
+Native `environment_subscribe(owner, callback, user, out_handle)` / `environment_unsubscribe(owner, handle)` append
+a separate read-only multicast stream. `environment_status(out_active_kinds)` returns a bit per active kind: 1 fall,
+2 shroud, 3 cold, 4 drowning (all active = 30). Registration/removal are any-thread outside worker callbacks; removal
+and `release_owner` stop admission and drain admitted callbacks. Status is a lock-free read. No subscription-count cap.
+
+Callbacks receive copied `KilnEnvironmentDamage` on the environment worker, after the actual loss. Positive amount
+is before minus after, saturated to the API's signed integer range; raw health values can be negative. Flags identify
+a positive-to-dead crossing and qualified instant damage. Every record carries a server-session stamp and never-empty
+display name. The copied position is currently unknown/zero. Observe only: no tick-only APIs or health restoration.
+
+Combat owns the existing sigdb-qualified Health reader. Its native Before/After wraps of fall_damage_infliction,
+fog_resistance_update, bodyheat_depletion and oxygen_update compare each slice's health, requiring the same context,
+step and session. Healing, unreadable health, a mismatched pair and old sessions produce no observation. Deadly shroud
+uses the reflected EnvironmentSensor.fogType and FogType.Death; unknown provenance is marked unknown, not invented.
+Creature drowning is the game's nonplayer instant loss. A fault disables only the faulty subscriber. Shutdown removes
+wraps, drains their running stages, then closes callbacks before code/user state can go.
+
+Capability `combat.environment_damage` reports pending/missing/disabled wraps; it is fully available when all four
+are active. Existing world-wrap policy/budgets apply. A managed-held fall released later in Pre, outside the fall
+program, is not observed here. This service does not implement environment before-damage callbacks or rules.
+EMF queues these worker copies and delivers guarded `on_hit` after the server step; its pending records cannot leak
+into another session. Host tests: 46 native wrap/subscription checks, four qualified worker-fact checks and 12 EMF
+delivery checks, ASan/UBSan. Real damage, game save/replication and client rendering remain unverified.
+A managed observer counterpart needs worker-safe dispatch/lifetime support rather than a thin tick-event wrapper.

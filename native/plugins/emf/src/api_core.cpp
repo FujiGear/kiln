@@ -601,6 +601,7 @@ void dispatch_after_step(EmfWorld* w, uint8_t kind) {
     terrain_after_step(w, kind); // break results queued by this step, before mod on_tick callbacks
     orders_after_step(w, kind);  // v39/v40: orders and moves walked on, move callbacks, before on_tick
     events_after_step(w, kind);
+    environment_hits_after_step(w,kind);
     players_after_step(w, kind);     // v28: after the relays handed the step's deaths and hits
     components_after_step(w, kind);  // v23/v25: answers of change_component, offer upkeep
     windows_after_step(w, kind);     // v24: window events

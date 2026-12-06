@@ -531,9 +531,37 @@ static void test_before(EmfApi& t) {
     CHECK(model.add(r,&why) != 0); r.scale = 1; r.add = 5; CHECK(model.add(r,&why) != 0);
     EmfHit h{}; h.amount = 10; h.health_before = 100; model.apply(h,0,0); CHECK(h.amount == 25 && h.health_after == 75);
     h.amount = INT32_MAX; model.apply(h,0,0); CHECK(h.amount == INT32_MAX && h.health_after == 0);
+    hits::Rules order_rules;r={};r.size=sizeof r;r.attacker=2000;r.target=3000;r.scale=1;r.add=25;
+    const auto order_rule=order_rules.add(r,&why);CHECK(order_rule!=0);
+    h={};h.attacker=2000;h.target=3000;h.amount=10;h.health_before=100;order_rules.apply(h,2,2);CHECK(h.amount==35);
+    h.target=3001;h.amount=10;order_rules.apply(h,2,2);CHECK(h.amount==10 && order_rules.remove(order_rule));
     // A worker callback remains registered through world switches; no callback is permitted after plugin unload.
     hit_rules_shutdown();
     CHECK(inline_unsubscribes == 1 && inline_fn == nullptr);
+}
+
+static KilnEnvironmentDamageFn environment_fn=nullptr;
+static void test_environment(EmfApi&t){
+    const_cast<KilnApi*>(g_api)->session=[](KilnSessionInfo*out)->KilnResult{out->sessions[0]=1;return KILN_OK;};
+    combat.environment_subscribe=[](KilnOwner o,KilnEnvironmentDamageFn fn,void*,KilnHandle*out)->KilnResult{CHECK(o==g_owner);environment_fn=fn;*out=123;return KILN_OK;};
+    combat.environment_unsubscribe=[](KilnOwner,KilnHandle)->KilnResult{environment_fn=nullptr;return KILN_OK;};
+    combat.environment_status=[](uint32_t*out)->KilnResult{*out=30;return KILN_OK;};
+    CHECK(t.on_hit(&cb_a,nullptr));hits_on_ready(true);events_on_ready();hits_after_ready();
+    CHECK(environment_fn!=nullptr);if(!environment_fn)return;
+    KilnEnvironmentDamage e{};e.size=sizeof e;e.kind=2;e.entity=2000;e.session=1;e.amount=10;e.health_before=10;e.health_after=-5;
+    e.flags=KILN_ENV_DAMAGE_KILLED|KILN_ENV_DAMAGE_INSTANT|KILN_ENV_DAMAGE_INSTANT_KNOWN;e.position={1,2,3};
+    environment_fn(&e,nullptr);CHECK(seen_a.hits.empty());
+    events_after_step(server(),EMF_WORLD_SERVER);
+    environment_hits_after_step(server(),EMF_WORLD_SERVER);
+    CHECK(seen_a.hits.size()==1);
+    if(!seen_a.hits.empty()){
+        const auto&h=seen_a.hits.back();CHECK(h.kind==EMF_HIT_KIND_SHROUD && h.target==2000 && h.part==2000 && !h.attacker);
+        CHECK(h.amount==10 && h.health_before==10 && h.health_after==0 && (h.flags&EMF_HIT_KILLED) && (h.flags&EMF_HIT_INSTANT));
+        CHECK(seen_a.world_cb.back() && health_calls==0);
+    }
+    environment_fn(&e,nullptr);environment_hits_world_stopping();environment_hits_after_step(server(),0);CHECK(seen_a.hits.size()==1);
+    e.session=2;environment_fn(&e,nullptr);environment_hits_after_step(server(),0);CHECK(seen_a.hits.size()==1);
+    environment_hits_shutdown();CHECK(environment_fn==nullptr);
 }
 
 int main(int argc, char** argv) {
@@ -546,7 +574,8 @@ int main(int argc, char** argv) {
     fill_hits(&t);
     CHECK(t.on_hit != nullptr);
     const std::string mode = argc > 1 ? argv[1] : "";
-    if (mode == "before") {
+    if(mode=="environment")test_environment(t);
+    else if (mode == "before") {
         test_before(t);
     }
     else if (mode == "no-mods") test_no_mods(t);

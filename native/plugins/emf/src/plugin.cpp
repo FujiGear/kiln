@@ -211,6 +211,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
         terrain_world_stopping();
         orders_world_stopping();
         buffs_world_stopping();
+        environment_hits_world_stopping();
         events_world_stopping();
         components_world_stopping();
     }
@@ -302,6 +303,7 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    environment_hits_shutdown();
     doors_shutdown();
     hit_rules_shutdown();
     terrain_world_stopping();

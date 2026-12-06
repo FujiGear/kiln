@@ -153,17 +153,7 @@ void on_hit_event(EmfWorld* w, const void* event, uint32_t size, void*) {
     h.weapon_item = weapon_item_of(w, hits::weapon_pide(event, size));
     h.health_after = health_of(h.part);  // the entity the hit was applied to, else its actor (as EMF)
     if (h.health_after < 0 && h.target != h.part) h.health_after = health_of(h.target);
-    g_observers.each(
-        [&](hits::Observers::Entry& e) {
-            Mod* m = static_cast<Mod*>(e.mod);
-            HitCall c{e.cb, w, &h, e.user};
-            ContextScope scope(m, w, true);
-            const uint64_t t0 = qpc_ns();
-            const bool ok = guarded(m, "an on_hit callback", &hit_thunk, &c);  // logs the fault under the mod
-            account(m, qpc_ns() - t0);
-            return ok;
-        },
-        [](hits::Observers::Entry&) {});
+    hits_deliver(w,h);
 }
 
 bool api_on_hit(EmfHitCallback cb, void* user) {
@@ -183,11 +173,29 @@ bool api_on_hit(EmfHitCallback cb, void* user) {
         for (const Mod* x : told) first &= x != m;
         if (first) told.push_back(m);
     }
-    if (first) mod_logf(m, KILN_LOG_INFO, "%s", kGapNote);
+    if (first) mod_logf(m, KILN_LOG_INFO, "%s", S.combat &&
+        S.combat->header.size>=offsetof(KilnCombatApi,environment_subscribe)+sizeof(S.combat->environment_subscribe) && S.combat->environment_subscribe?
+        "on_hit: entity hits and native environment observations after the server step; environment wraps arm when available (combat.environment_damage)":kGapNote);
+    environment_hits_bind();
     return true;
 }
 
 }  // namespace
+
+bool hits_observing(){return g_relay.load()>=0 && g_observers.live()>0;}
+void hits_deliver(EmfWorld*w,const EmfHit&h){
+    g_observers.each(
+        [&](hits::Observers::Entry& e) {
+            Mod* m = static_cast<Mod*>(e.mod);
+            HitCall c{e.cb, w, &h, e.user};
+            ContextScope scope(m, w, true);
+            const uint64_t t0 = qpc_ns();
+            const bool ok = guarded(m, "an on_hit callback", &hit_thunk, &c);  // logs the fault under the mod
+            account(m, qpc_ns() - t0);
+            return ok;
+        },
+        [](hits::Observers::Entry&) {});
+}
 
 void hits_on_ready(bool any_mod_loaded) {
     if (!any_mod_loaded && !g_observers.count()) return set_off("no EMF mod is loaded");  // nothing to tell, nothing paid

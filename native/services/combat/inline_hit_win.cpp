@@ -24,3 +24,15 @@ bool guarded(KilnInlineHitFn fn, const KilnInlineHit *facts, KilnInlineHitChange
     }
 }
 } // namespace kc::inlinehit
+
+#include "environment_damage.h"
+namespace kc::environment {
+bool guarded(KilnEnvironmentDamageFn fn, const KilnEnvironmentDamage *event, void *user) {
+    __try {
+        fn(event, user);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+} // namespace kc::environment

@@ -494,3 +494,17 @@ The step rate is within the host's noise; other labs ran at the same time. The P
   - `for_each_entity`, programs and `on_event` on client worlds.
 - **Client side** (HUD via `kiln.ui`, notes, client and prediction ticks) is built but not yet run in game.
 - `NOTIFY_READY`, the HUD layout (positions are estimates of EMF's corners) and `notify` styling are approximations.
+
+## Native environment observations (upcoming 0.2.47 service pass)
+
+The four program names and before/after net-decrease semantics are traced to MIT upstream `src/core/core.cpp`
+(environment hook registration) and `env_damage.cpp`. Kiln does not copy their raw slice offsets: `kiln.world` supplies
+qualified `KilnGameSlice` ids, context and step. Combat's existing sigdb-qualified Health reader runs inside those
+workers; EnvironmentSensor.fogType and FogType.Death are resolved by reflection, not compiled enum numbers.
+The native coordinator is `native/services/combat/environment_damage.cpp`, with owner-draining multicast callbacks.
+The EMF adapter (`api_environment_hits.cpp`) queues immutable records, rejects stale sessions and delivers the same
+guarded observer callbacks after the server step. It never restores health and never replaces the managed listener.
+
+Host tests execute production coordinator/adapter code over fake leaves, plus combat's extracted production worker
+reader. They are not game evidence. Existing world-wrap policy/budget failures omit their kinds; a managed-held fall
+released later outside the program is not included. Those limits are retained in the parity row.

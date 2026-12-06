@@ -173,8 +173,9 @@ Kiln does not carry every function EMF added since. Carried: plain chat lines un
 Queued lines keep their mode, mod owner and world/session. Host tests cover these paths, not live rendering;
 [remaining chat differences](emf-parity.md#c-api) keep all four slots partial. Also carried: `world_to_screen` and,
 since 0.2.0-dev.30.3, hit observers (`on_hit`, Lua `emf.on_hit`: every hit the server applies to a creature, player
-or placed object arrives after the server's step, as on EMF; fall, shroud, cold and drowning damage do not arrive on
-Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
+or placed object arrives after the server's step, as on EMF). The upcoming native pass adds actual environment-program
+health decreases (fall, shroud, cold, drowning), also delivered after the step. Missing wraps, managed-held falls
+released later outside their program and unknown fog provenance remain explicit [differences](emf-parity.md#hits-on-kiln-v31). Since 0.2.0-dev.31.13 also:
 - buffs (`buff_types`, `buff_type`, `buff_text`, `buffs_of`, `buff_apply`, `buff_remove`, `on_buff`; Lua `emf.buffs`,
   `emf.apply_buff`, `emf.remove_buff` and the rest): giving and removing run the game's own buff natives, so the
   effect, the HUD icon and saving are the game's. The upcoming item-aware native request connects a catalog ItemId
@@ -194,7 +195,7 @@ native readers; no game check has run. [Exact differences and service requiremen
 
 Upcoming native-service pass: entity `on_hit_before` and hit rules now run inline through the multicast native combat
 service, without replacing managed combat events. Directional door state, queued open/close and persisted locks are also carried through native queries.
-Door sidecar startup/matching differences keep the three slots partial. Environment kinds are still refused. See the
+Door sidecar startup/matching differences keep the three slots partial. Environment **before-hit rules** are still refused; environment observations are carried. See the
 [worker contract and order-integration shape](emf-parity.md#hits-on-kiln-v31). Host tests only.
 
 Not yet: map clicks/actions and ground queries, canvases and the rest of

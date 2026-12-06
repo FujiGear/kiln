@@ -90,8 +90,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/hits_test.cpp" "$here/../src/api_hits.cpp" "$here/../src/hits_model.cpp" "$here/../src/api_events.cpp" \
-    "$here/../src/api_hit_rules.cpp" "$here/../src/hit_rules_model.cpp" -o "$out/hits_test"
-for mode in "" before no-mods no-relay mod-event bad-layout bad-size item-layout; do "$out/hits_test" $mode; done
+    "$here/../src/api_hit_rules.cpp" "$here/../src/hit_rules_model.cpp" "$here/../src/api_environment_hits.cpp" -o "$out/hits_test"
+for mode in "" before environment no-mods no-relay mod-event bad-layout bad-size item-layout; do "$out/hits_test" $mode; done
 # v28 on_player through the production event relay, v29 item_name and game_language (0.2.0-dev.32.17; also built
 # natively: emf-players-test, emf-text-test)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \

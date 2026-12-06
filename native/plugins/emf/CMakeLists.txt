@@ -27,6 +27,7 @@ kiln_plugin(emf
     src/api_orders.cpp
     src/orders_model.cpp
     src/api_markers.cpp
+    src/api_environment_hits.cpp
     src/api_hits.cpp
     src/api_doors.cpp
     src/api_hit_rules.cpp

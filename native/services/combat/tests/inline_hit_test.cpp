@@ -2,6 +2,7 @@
 // Production snapshot/mutation helpers and subscription entry points over fake leaves, plus concurrent retirement.
 #include "../combat_internal.h"
 #include "../inline_hit.h"
+#include "../environment_damage.h"
 #include "../inline_hit_layout.h"
 #include "../../../plugins/emf/tests/fake_game_types.h"
 #include <array>
@@ -124,7 +125,7 @@ int main() {
             std::printf("FAIL %s\n", what);
         }
     };
-    check(sizeof(KilnCombatApi) == 200 && offsetof(KilnCombatApi, hit_subscribe) == 184 &&
+    check(sizeof(KilnCombatApi) == 224 && offsetof(KilnCombatApi, hit_subscribe) == 184 &&
               offsetof(KilnCombatApi, max_health_get) == 176,
           "subscriptions append without moving old combat slots");
     fake_game_types::Catalog catalog;
@@ -162,6 +163,14 @@ int main() {
     put(Reaction, uint16_t{2});
     health[8] = 80;
     health[9] = 100;
+    kc::environment::Snapshot observation{};
+    g_env_fog=true;g_env_fog_size=2;g_env_fog_at=1;g_env_death=7;
+    components[{8,fnv1a("keen::ecs::EnvironmentSensor")}]={0,7};
+    check(environment_read(8,2,&observation) && observation.health==80 && observation.instant && observation.instant_known,"deadly shroud comes from reflected sensor/enum facts");
+    check(environment_read(8,4,&observation) && !observation.instant && observation.instant_known,"player drowning is not an instant nonplayer loss");
+    health[2000]=20;check(environment_read(2000,4,&observation) && observation.instant,"nonplayer drowning reports instant provenance");
+    check(!environment_read(4000,2,&observation),"environment reader never falls back to template Destructible");
+
     components[{8, kPlayerInputHash}] = {1};
     components[{9, kHealthHash}] = std::vector<uint8_t>(40);
     components[{7, fnv1a("keen::ecs::CombatFlags")}] = std::vector<uint8_t>(16, 0);

@@ -11,11 +11,11 @@
 #include <vector>
 namespace kc::inlinehit {
 inline thread_local bool inside = false;
-class Callbacks {
+template <class Facts, class Change, class Function> class Subscriptions {
     struct Entry {
         KilnOwner owner = 0;
         KilnHandle handle = 0;
-        KilnInlineHitFn fn = nullptr;
+        Function fn = nullptr;
         void *user = nullptr;
         std::atomic<bool> active{true};
         std::atomic<uint32_t> inflight{0};
@@ -46,7 +46,7 @@ class Callbacks {
     KilnHandle next_ = 1;
 
   public:
-    KilnResult add(KilnOwner owner, KilnInlineHitFn fn, void *user, KilnHandle *out) {
+    KilnResult add(KilnOwner owner, Function fn, void *user, KilnHandle *out) {
         if (out)
             *out = 0;
         if (!owner || !fn || !out)
@@ -111,13 +111,28 @@ class Callbacks {
             e->drain();
         return KILN_OK;
     }
+    KilnResult close() {
+        if (inside)
+            return KILN_ERR_WRONG_THREAD;
+        std::shared_ptr<const List> removed;
+        {
+            std::lock_guard lock(writers_);
+            removed = list_.load();
+            for (const auto &e : *removed)
+                e->active = false;
+            list_.store(std::make_shared<List>());
+        }
+        for (const auto &e : *removed)
+            e->drain();
+        return KILN_OK;
+    }
     bool any() const {
         for (const auto &e : *list_.load())
             if (e->active.load())
                 return true;
         return false;
     }
-    template <class Guard> void run(const KilnInlineHit &facts, KilnInlineHitChange &change, Guard guard) {
+    template <class Guard> void run(const Facts &facts, Change &change, Guard guard) {
         const auto snapshot = list_.load();
         struct Restore {
             bool previous;
@@ -137,6 +152,7 @@ class Callbacks {
         }
     }
 };
+using Callbacks = Subscriptions<KilnInlineHit, KilnInlineHitChange, KilnInlineHitFn>;
 // EMF's MIT once-per-propagation-chain policy: don't spend the callback on a
 // non-handling weakspot.
 class Once {

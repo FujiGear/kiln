@@ -45,6 +45,7 @@
 #include "reflected_hit.h"
 #include "inline_hit.h"
 #include "inline_hit_layout.h"
+#include "environment_damage.h"
 #include "villager_guard.h"
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
@@ -570,6 +571,7 @@ void inline_caps();
 kc::inlinehit::Layout g_inline_layout;
 std::atomic<bool> g_inline_on{false},g_inline_faulted{false};
 thread_local kc::inlinehit::Once t_inline_once;
+uint64_t g_env_fog_at=0;uint32_t g_env_fog_size=0;int64_t g_env_death=-1;bool g_env_fog=false;
 
 void __fastcall hk_conclusion(void* ctx) {
     t_inline_once.reset();
@@ -674,6 +676,19 @@ int32_t inline_health(uint32_t entity) {
     const auto* p=static_cast<const uint8_t*>(kc::inlinehit::template_component(world(),entity));
     uint16_t value=0;const auto at=g_inline_layout.destructible_health;const auto size=g_inline_layout.destructible_bytes;
     return p && at<=size && size-at>=2 && copy_bytes(&value,p+at,2)?value:-1;
+}
+bool environment_read(KilnEntity entity,uint32_t kind,kc::environment::Snapshot*out){
+    int32_t current=0,maximum=0;
+    if(!read_health(world(),registry(),entity,&current,&maximum))return false;
+    *out={};out->health=current;
+    if(kind==2){
+        uint64_t bytes=0;const auto*p=static_cast<const uint8_t*>(component(world(),fnv1a("keen::ecs::EnvironmentSensor"),entity,&bytes));
+        uint8_t fog=0;
+        if(g_env_fog && p && bytes==g_env_fog_size && read_u8(p+g_env_fog_at,&fog)){
+            out->instant_known=true;out->instant=fog==g_env_death;
+        }
+    }else{out->instant_known=true;out->instant=kind==4 && entity>0x3fe;}
+    return true;
 }
 bool inline_before(uint8_t* hit) {
     using namespace kc::inlinehit;
@@ -1316,6 +1331,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
     g_world.store(w, std::memory_order_release);
     refresh_singletons(w);
     if (!registry()) return;
+    kc::environment::tick();
     resolve_attributes_if_due(tick->step);
     god_floors();
     max_health_pre();  // raised creatures follow their natural max (since 0.2.0-dev.32.11)
@@ -2588,6 +2604,7 @@ KilnResult t_release_owner(KilnOwner owner) {
     try {
         const auto inline_rc=g_inline_callbacks.retire(owner);
         if(inline_rc!=KILN_OK)return inline_rc;
+        const auto env_rc=kc::environment::release(owner);if(env_rc!=KILN_OK)return env_rc;
     } catch(...) { return KILN_ERR_INTERNAL; }
     kc::gatebind::owner_released(owner);
     max_health_release_owner(owner);  // its max-health raises end (the next Pre gives the share back); before g_mu
@@ -2869,6 +2886,7 @@ const KilnCombatApi kTable = {
     &t_set_health_by, &t_heal_by, &t_attribute_set_by, &t_attribute_add_by,  // since 0.2.0-dev.32 round 3 (the Gate)
     &t_max_health_raise, &t_max_health_release, &t_max_health_get,          // since 0.2.0-dev.32.11
     &t_hit_subscribe, &t_hit_unsubscribe,
+    &kc::environment::subscribe, &kc::environment::unsubscribe, &kc::environment::status,
 };
 
 // ============================================================================ boot ===============================
@@ -3061,6 +3079,12 @@ void KILN_CALL on_ready(void*) {
     else if(g_inline_layout.ok)g_inline_layout.why="GetTemplateComponent is unavailable";
     g_inline_on=g_hits_ok && E.get_component && kc::inlinehit::get_template && g_inline_layout.ok;
     inline_caps();
+    const auto*env_types=kiln::game_enum::types(g_api);uint32_t fog_width=0;
+    g_env_fog_size=kiln::game_enum::type_size(env_types,"keen::ecs::EnvironmentSensor");
+    g_env_death=kiln::game_enum::value(env_types,"keen::FogType","Death");
+    g_env_fog=g_env_death>=0 && g_env_death<=255 && kiln::game_enum::field(env_types,"keen::ecs::EnvironmentSensor","fogType",&g_env_fog_at,&fog_width) &&
+        fog_width==1 && g_env_fog_at<g_env_fog_size;
+    kc::environment::ready(g_api,g_owner,&environment_read,g_health_ok);
     // the factions the shelter's and the villager guard's rules compare (factions.h), by name from the build's reflection,
     // before either reads them (since 0.2.0-dev.32.16); a missing name turns off the shelter (its on_ready) and the guard
     kc::game_factions() = read_factions(kiln::game_enum::types(g_api));
@@ -3149,6 +3173,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KilnStr{kName, std::strlen(kName)};
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
+    info->on_unload = [](void*) { kc::environment::shutdown(); };
     resolve();
     if (g_hits_ok && !install_hooks()) g_hits_ok = false;
     install_mid_hooks();
