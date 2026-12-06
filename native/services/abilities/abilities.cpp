@@ -3171,7 +3171,7 @@ const char *buff_item_unavailable() {
         !g_spawn->spawn_by || !g_spawn->destroy_by || !g_spawn->entity_info || !g_spawn->capabilities ||
         !(g_spawn->capabilities() & KILN_SPAWN_CAP_COMPONENTS))
         return "owned spawn-time components are unavailable";
-    if (kiln::game_enum::type_size(kiln::game_enum::types(g_api), "keen::ItemId") != 4)
+    if (kiln::game_enum::type_size(kiln::game_enum::types(g_api), "keen::ItemId") != 4)  // kiln-game-value: not a game value: requires the reflected width to match the uint32 ABI, not an enum ordinal.
         return "ItemId is not a reflected 4-byte value";
     {
         std::lock_guard lock(g_mu);

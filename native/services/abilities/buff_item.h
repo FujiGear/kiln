@@ -7,6 +7,7 @@
 #include <vector>
 #include "services/kiln_abilities.h"
 namespace kab::buff_item {
+// kiln-game-value: not a game value: Kiln's own content id for its registered item-aware buff program.
 inline constexpr uint8_t guid[16] = {0x6e, 0x6c, 0x69, 0x6b, 0x75, 0x62, 0x66, 0x46, 0x80, 0, 0, 0, 0, 0, 0, 3};
 // kiln-game-value: kept: content identity, the existing Abilities.GenericImpactTemplate, resolved by kiln.spawn.
 inline constexpr uint8_t impact_template[16] = {0xa4, 0x20, 0x7a, 0xe9, 0xa2, 0x4e, 0x67, 0x47,

@@ -59,7 +59,7 @@ constexpr uint8_t kStart = 1, kFindBed = 2, kIdle = 3, kDecideTask = 4, kFindTar
                   kFinishTask = 17;
 constexpr uint8_t kWantsToSocialize = 4, kWantsToSleep = 5;  // active_npc::Decision
 constexpr uint8_t kTargetReached = 8, kNotReachable = 9;  // PathWalkerState
-constexpr uint8_t kTalkBits = 0x0b;                 // NpcInteractionState: turning, greeting, playing a sequence
+constexpr uint8_t kTalkBits = 0x0b;  // kiln-game-value: not a game value: EMF model's canonical snapshot mask; api_villagers supplies kiln.creatures semantic interaction flags.
 constexpr double kTargetSame = 0.1;                 // m: NpcCommon.currentTargetPosition is our point
 
 // The game does not run it now (nothing sent, the stuck clock waits).

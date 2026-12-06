@@ -41,9 +41,9 @@ namespace kemf::villagers {
 constexpr size_t kVillagerMovesMax = 256;
 constexpr uint64_t kVillagerResendMs = 1000;      // a dropped order is sent again at most this often (walking)
 constexpr uint64_t kVillagerHoldResendMs = 2000;  // a hold's re-send (live: every 2 s kept it in place)
-constexpr double kVillagerJumpM = 4.0;            // farther than this in one step: the game teleported it
+constexpr double kVillagerJumpM = 4.0;  // kiln-game-value: not a game value: EMF's per-step jump heuristic, not a reflected game setting.
 constexpr double kVillagerAreaSlack = 1.0;        // m: a point this far past the walk area still counts inside
-constexpr double kVillagerPauseM = 150.0;         // no player this close: the game does not run the villager
+constexpr double kVillagerPauseM = 150.0;  // kiln-game-value: not a game value: EMF's model pause-distance heuristic, not a reflected game setting.
 constexpr uint32_t kVillagerNotReachableMax = 2;
 constexpr double kVillagerHomeMovedM = 1.0;       // a hold ends when its home moves this far
 constexpr double kVillagerTargetedReach = 3.0;    // Roam ended at TargetReached within arrive + this: arrived
