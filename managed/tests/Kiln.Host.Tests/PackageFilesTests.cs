@@ -8,6 +8,23 @@ namespace Kiln.Host.Tests;
 
 public sealed class PackageFilesTests : ModsFixture
 {
+    [Fact]
+    public void Folder_view_does_not_follow_a_replaced_root_or_child_link()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating links can require elevation
+        var folder = Directory.CreateDirectory(Path.Combine(Root, "files")).FullName;
+        var target = Directory.CreateDirectory(Path.Combine(Root, "other")).FullName;
+        File.WriteAllText(Path.Combine(target, "value"), "test");
+        var files = new ModFiles(folder, "test");
+        Directory.CreateSymbolicLink(Path.Combine(folder, "linked"), target);
+        Assert.Throws<IOException>(() => files.Open("linked/value"));
+        Assert.Empty(files.Enumerate());
+        Directory.Delete(folder, true);
+        Directory.CreateSymbolicLink(folder, target);
+        Assert.Throws<IOException>(() => files.Open("value"));
+        Assert.Throws<IOException>(() => files.Enumerate());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -23,6 +40,11 @@ public sealed class PackageFilesTests : ModsFixture
         Assert.Equal("content", Encoding.UTF8.GetString(context.Files.ReadAllBytes("blocks/nested/value.json")));
         Assert.True(context.Files.Exists("blocks/nested/value.json"));
         Assert.False(context.Files.Exists("missing"));
+        Assert.False(context.Files.Exists("BLOCKS/nested/value.json"));
+        Assert.Throws<FileNotFoundException>(() => context.Files.Open("missing/child"));
+        Assert.Throws<FileNotFoundException>(() => context.Files.Open("blocks"));
+        Assert.Throws<ArgumentException>(() => context.Files.Open("value.json. "));
+        Assert.Equal("content", Encoding.UTF8.GetString(context.Files.ReadAllBytes(@"blocks\nested\value.json")));
         Assert.Equal(["blocks/nested/value.json"], context.Files.Enumerate("blocks"));
         using var stream = context.Files.Open("blocks/nested/value.json");
         Assert.False(stream.CanWrite);

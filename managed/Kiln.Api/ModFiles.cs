@@ -34,8 +34,11 @@ public sealed class ModFiles
     {
         path = Relative(path);
         if (_open is null && _directory.Length == 0) throw new FileNotFoundException("the mod has no install directory", path);
-        return _open is not null ? _open(path) : new FileStream(FolderPath(path), FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete);
+        if (_open is not null) return _open(path);
+        var file = FolderPath(path);
+        if (!File.Exists(file)) throw new FileNotFoundException("no mod file", path);
+        try { return new FileStream(file!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+        catch (DirectoryNotFoundException e) { throw new FileNotFoundException("no mod file", path, e); }
     }
 
     /// <summary>Reads a file into a new byte array. The same path rules as <see cref="Open"/> apply.</summary>
@@ -67,11 +70,11 @@ public sealed class ModFiles
         {
             var root = FolderPath(prefix.TrimEnd('/'));
             if (!Directory.Exists(root)) return [];
-            names = Directory.EnumerateFiles(root, "*", new EnumerationOptions {
+            names = Directory.EnumerateFiles(root!, "*", new EnumerationOptions {
                 RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false,
-            }).Select(p => Path.GetRelativePath(_directory, p).Replace('\\', '/'));
+            }).Select(p => Path.GetRelativePath(_directory, p).Replace(Path.DirectorySeparatorChar, '/'));
         }
-        return names.Where(p => !p.EndsWith('/') && p.StartsWith(prefix, StringComparison.Ordinal))
+        return names.Where(p => (_names is not null || p.Split('/').All(PortablePart)) && !p.EndsWith('/') && p.StartsWith(prefix, StringComparison.Ordinal))
             .Order(StringComparer.Ordinal).ToArray();
     }
 
@@ -99,19 +102,35 @@ public sealed class ModFiles
         ArgumentNullException.ThrowIfNull(path);
         path = path.Replace('\\', '/');
         if (allowEmpty && path.Length == 0) return path;
-        if (path.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.Contains(':') || p.Any(c => c < ' ')))
+        if (!path.Split('/').All(PortablePart))
             throw new ArgumentException("expected a mod-relative file path", nameof(path));
         return path;
     }
 
-    private string FolderPath(string relative)
+    internal static bool PortablePart(string part)
+    {
+        if (part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') ||
+            part.Any(c => c < ' ' || c is ':' or '\\' or '"' or '<' or '>' or '|' or '*' or '?')) return false;
+        var stem = part.Split('.', 2)[0].TrimEnd(' ').ToUpperInvariant();
+        return stem is not ("CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$") &&
+            !(stem.Length == 4 && (stem[..3] is "COM" or "LPT") && "123456789¹²³".Contains(stem[3]));
+    }
+
+    private string? FolderPath(string relative)
     {
         var path = Path.GetFullPath(_directory);
+        var root = new DirectoryInfo(path);
+        if (root.LinkTarget is not null || (root.Exists && (root.Attributes & FileAttributes.ReparsePoint) != 0))
+            throw new IOException("the mod file root is a link: " + path);
         foreach (var part in relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
+            // Ask the directory for the actual spelling; the volume can be case-insensitive on any OS.
+            if (!Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path, part,
+                new EnumerationOptions { MatchCasing = MatchCasing.CaseSensitive, AttributesToSkip = 0 })
+                .Any(p => Path.GetFileName(p) == part)) return null;
             path = Path.Combine(path, part);
             // A folder view cannot escape through a reparse point either.
-            if ((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("a mod-relative file path crosses a link: " + relative);
         }
         return path;
