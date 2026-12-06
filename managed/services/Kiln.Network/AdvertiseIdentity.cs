@@ -95,7 +95,7 @@ internal static partial class NetAdvertise
     {
         try
         {
-            var path = Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
+            var path = Path.Combine(ModFiles.ContentDirectory(dir), rel.Replace('/', Path.DirectorySeparatorChar));
             var fi = new FileInfo(path);
             if (!fi.Exists || (fi.Attributes & FileAttributes.ReparsePoint) != 0) return false;
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);

@@ -480,6 +480,7 @@ internal static class ModCatalog
     internal static (string? Name, string? Version) Manifest(string? folder)
     {
         if (string.IsNullOrEmpty(folder)) return (null, null);
+        folder = ModFiles.ContentDirectory(folder);
         lock (ManifestCache)
             if (ManifestCache.TryGetValue(folder, out var hit)) return hit;
         (string?, string?) found = (null, null);

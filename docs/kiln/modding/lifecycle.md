@@ -119,12 +119,19 @@ Control folder (`kiln/control/<name>.cmd` → `<name>.result.json`), or `Mods.Re
 | Command | Does |
 |---|---|
 | `mods` | every mod: id, version, state, error, side, load index, dependencies, exports, faults, ms/step |
-| `load <folder>` | load `kiln/mods/<folder>` (retries mods that failed for want of it) |
+| `load <folder-or-file>` | load a folder or `.kiln` filename under `kiln/mods/` (retries mods that failed for want of it) |
 | `unload <id>` | unload it and its dependents (reverse load order) |
-| `reload <id>` | dependents unload, the mod reloads from disk, everything loads again; a mod that was never loaded is loaded from `kiln/mods/<id>` |
+| `reload <id>` | dependents unload, the mod reloads from disk, everything loads again; package lookup uses its manifest id, even with a versioned filename |
 | `reload-test <id> <n>` | n reloads, one per step (auto-run tests paused), then a leak check |
 | `test <id> [filter]` | run its `[KilnTest]` methods (testing.md) |
 | `gc` | full collection; how many unloaded mod contexts are still alive |
+
+Kiln watches `.kiln` files in `kiln/mods/` and enabled profile package locations. A replacement is validated and read into
+memory before the running mod retires; the accepted snapshot is used throughout the reload, even if another update
+arrives meanwhile. A corrupt replacement leaves the running instance intact and reports its reason in the log and,
+on clients, a toast. `.kilnpack` files are modpacks, not mods, and are never watched as mod packages. Folder installs
+still win a same-id conflict, including when a folder arrives after startup. Existing boot/side restart requirements
+still apply. Updates preserve configuration and mod data; only the host's content-cache subtree is replaced.
 
 After every unload Kiln flushes the framework's process-wide caches that can hold a mod's types (System.Text.Json
 type metadata of shared options such as `JsonSerializerOptions.Default`, reflection-emit accessors; the runtime's
@@ -175,7 +182,7 @@ when the game gave it its id, one world closed and another loaded on Kiln.Saves'
 (the watcher works under Wine). Not yet run in a game client: hosting a second world after the first.
 
 ## Mod texts (locales)
-A mod ships its strings in `locales/<language>.json` beside `kiln.mod.json`. `Mod.Text` answers in the language of the game.
+A mod ships its strings in `locales/<language>.json` beside `kiln.mod.json`, in a folder or inside a `.kiln` package. `Mod.Text` and `Context.Locale` read the installed content and answer in the language of the game. Packages use the immutable [`Context.Files`](mod-files.md) snapshot; folder locales retain their existing filesystem and linked-file behaviour. Package locale files change on mod reload; calling `Locale.Reload()` alone only re-reads the current snapshot.
 ```json
 // locales/en.json                      // locales/de.json
 { "greeting": "Hello {name}",           { "greeting": "Hallo {name}",

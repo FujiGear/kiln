@@ -301,6 +301,10 @@ export function buildRows(x: ModInputs): ModRow[] {
     if (on && !row.note && used?.loaderPart) {
       row.note = { text: t("shell.mods.partly"), tone: "warn", title: asSentence(used.loaderPart) };
     }
+    if (on && kind === "kiln" && x.found.some(f => f.reason === "package-folder-conflict" && f.profileMod === id)) {
+      row.wontRun = t("shell.mods.folderWins");
+      row.note = { text: row.wontRun, title: row.wontRun, tone: "warn" };
+    }
     if (used?.changed) {
       row.changed = { kind, id, version: used.version, hash: used.hash };
       row.note = { text: t("shell.mods.changed"), tone: "warn", title: t("shell.mods.changedTip") };
@@ -344,6 +348,7 @@ function foundWord(state: FoundMod["state"]): { text: string; tone: NoteTone } {
   }
 }
 function foundNote(f: FoundMod): ModNote {
+  if (f.reason === "package-folder-conflict") return { text: t("shell.mods.folderWins"), tone: "warn", title: t("shell.mods.folderWins") };
   return { ...foundWord(f.state), title: f.reason };
 }
 

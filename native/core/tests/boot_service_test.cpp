@@ -6,6 +6,7 @@
 // (read_resource, boot_gamedata.h) over snapshots the test writes itself.
 // Run by test-boot-service.sh (ASan/UBSan): test-boot-service.sh [scratch dir]. Prints one line per case and
 // "BOOT SERVICE TESTS <n> PASS <m> FAIL"; exits 1 when anything failed.
+#include "kiln_mod_files.hpp"
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -2237,6 +2238,25 @@ void vfx_row_cases() {
     pass_line("BOOT-VFX-ROW unavailable staged VFX does not refuse optional/required client/server boot", f0);
 }
 
+static void package_scan_case() {
+    t_case = "package-scan";
+    const int f0 = t_fail;
+    reset_boot();
+    profile_with({});
+    const auto previous_state = t_paths.state;
+    t_paths.state = t_root / "package-state";
+    fs::create_directories(t_paths.state);
+    const auto cache = t_root / "data" / "packedboot" / ".kiln-content" / "hash";
+    write_mod(cache, {{"id", "packedboot"}, {"version", "1.0.0"}, {"side", "server"}, {"boot", true}});
+    std::ofstream(kiln::mod_files::index_path(t_paths.state)) << json({{"format", 1}, {"pid", kiln::mod_files::process_id()},
+        {"mods", {{{"id", "packedboot"}, {"source", (t_root / "packedboot.kiln").string()}, {"directory", cache.string()}}}}}).dump();
+    const auto found = kiln::boot_svc::scan(KILN_SIDE_SERVER);
+    CHECK(found.size() == 1 && found[0].id == "packedboot");
+    fs::remove_all(t_paths.state);
+    t_paths.state = previous_state;
+    pass_line("PKG-BOOT-SCAN package manifests participate in the ordinary boot decision", f0);
+}
+
 int main(int argc, char** argv) {
     t_root = fs::path(argc > 1 ? argv[1] : ".") / "boot-service-test";
     fs::remove_all(t_root);
@@ -2244,6 +2264,7 @@ int main(int argc, char** argv) {
     t_paths.mods = t_root / "no-dropins";
     vfx_row_cases();
     decision_cases();
+    package_scan_case();
     patch_value_cases();
     staging_cases();
     publish_case();

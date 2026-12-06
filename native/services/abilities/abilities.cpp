@@ -7,6 +7,7 @@
 // inside the sim step. They only touch Kiln's own state under g_mu / g_ev_mu (never while calling into the game) and
 // game memory under SEH guards. Everything else (the listener, registrations, instance reads/writes) runs on the
 // tick thread in Pre/Post, when no world job runs.
+#include "kiln_mod_files.hpp"
 #include <windows.h>
 
 #include <algorithm>
@@ -3412,6 +3413,7 @@ std::vector<std::pair<std::string, std::filesystem::path>> mod_folders() {
             dirs.insert(dirs.end(), found.begin(), found.end());
         }
     }
+    kiln::mod_files::read(g_api, dirs);
     std::vector<std::pair<std::string, fs::path>> out;
     std::unordered_set<std::string> seen;
     for (const auto& d : dirs) {

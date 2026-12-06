@@ -442,7 +442,7 @@ public static partial class Ui
     public static UiFontFile? LoadFont(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory, path);
+        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory), path);
         var info = new FileInfo(full);
         if (!info.Exists || info.Length > 8 << 20) return null;
         return LoadFont(File.ReadAllBytes(full));

@@ -1,5 +1,11 @@
 # Custom 3D models
 
+## Folder and package installs
+
+Model manifests and files included in a `.kiln` package are read through Kiln’s host-owned content cache, including `assets/assets.json` and included cooked files. The archive itself is read-only; do not direct a cooker or a runtime cache into it.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 A mod can:
 - give a vanilla item a new mesh (an override of its `keen::RenderModel`);
 - give a new item a model of its own;

@@ -74,12 +74,13 @@ internal sealed class CookIndex
         AllowTrailingCommas = true,
     };
 
-    public static string AudioJson(string dir) => Path.Combine(dir, "assets", "cooked", "audio.json");
-    public static string CookJson(string dir) => Path.Combine(dir, "assets", "cook.json");
+    public static string AudioJson(string dir) => Path.Combine(ModFiles.ContentDirectory(dir), "assets", "cooked", "audio.json");
+    public static string CookJson(string dir) => Path.Combine(ModFiles.ContentDirectory(dir), "assets", "cook.json");
 
     /// <summary>The index of the mod folder (cached; re-read when audio.json changes).</summary>
     public static CookIndex For(string modId, string dir)
     {
+        dir = ModFiles.ContentDirectory(dir);
         var file = AudioJson(dir);
         var stamp = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
         if (ByDir.TryGetValue(dir, out var have) && have.Stamp == stamp) return have;

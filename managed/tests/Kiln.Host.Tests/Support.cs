@@ -55,7 +55,7 @@ public abstract class ModsFixture : IDisposable
     {
         ModsBackend.Current = null;
         Events.Reset();
-        try { Directory.Delete(Root, recursive: true); } catch (IOException) { }
+        try { ModPackageCache.Delete(Root); } catch (IOException) { }
     }
 
     private static readonly Lazy<Dictionary<string, string>> Samples = new(() =>

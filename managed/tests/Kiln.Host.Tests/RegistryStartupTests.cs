@@ -57,6 +57,28 @@ public sealed class RegistryStartupTests : ModsFixture
         return directory;
     }
     [Fact]
+    public void Package_registry_author_uses_accepted_bytes_not_the_native_view()
+    {
+        var folder = InstallAuthor("registry-package", typeof(RegistryStartupAuthor));
+        var source = folder + ".kiln";
+        System.IO.Compression.ZipFile.CreateFromDirectory(folder, source);
+        Directory.Delete(folder, true);
+        using var manager = NewManager(new FakeHost());
+        var candidates = manager.RegistryCandidates();
+        var (manifest, cache) = Assert.Single(candidates);
+        var file = Path.Combine(cache, manifest.EntryAssembly);
+        File.SetAttributes(file, FileAttributes.Normal);
+        File.Delete(file);
+        var author = manager.CreateRegistryAuthor(manifest, cache, candidates)!.Value;
+        try
+        {
+            Assert.Equal(source, author.Context.Info.Directory);
+            Assert.True(author.Context.Files.Exists(manifest.EntryAssembly));
+        }
+        finally { author.Context.Retire(); author.Assembly.Unload(); }
+    }
+
+    [Fact]
     public void ARealCollectibleExportRefusalKeepsItsActionableHintThroughLoaderWrappers()
     {
         var dependency = InstallAuthor("dependency", typeof(RegistryStartupAuthor));

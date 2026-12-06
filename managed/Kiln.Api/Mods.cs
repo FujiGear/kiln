@@ -90,7 +90,7 @@ public sealed class ModEntry
     public string Name { get; }
     /// <summary>The mod's version.</summary>
     public string Version { get; }
-    /// <summary>The mod's folder.</summary>
+    /// <summary>The installed folder or <c>.kiln</c> filename; use <see cref="ModContext.Files"/> to read its content.</summary>
     public string Directory { get; }
     /// <summary>Where the mod runs.</summary>
     public ModSide Side { get; }
@@ -187,7 +187,7 @@ public static class Mods
     /// <summary>Unloads a mod (and its dependents) at the start of the next step.</summary>
     public static Task<ModOperationResult> UnloadAsync(string id) => Request(ModOperation.Unload, id);
 
-    /// <summary>Loads the mod folder <c>kiln/mods/&lt;folder&gt;</c> at the start of the next step.</summary>
+    /// <summary>Loads a mod folder or <c>.kiln</c> filename beneath <c>kiln/mods/</c> at the start of the next step.</summary>
     public static Task<ModOperationResult> LoadAsync(string folder) => Request(ModOperation.Load, folder);
 
     /// <summary>A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions

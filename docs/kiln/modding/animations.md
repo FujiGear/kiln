@@ -1,5 +1,11 @@
 # Animations: clips, skeletons and state machines from glTF
 
+## Folder and package installs
+
+Animation blocks and included clip, skeleton and state-machine assets retain their mod-relative paths in `.kiln` packages. Kiln resolves native file reads against its read-only content cache rather than the package filename.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 A mod can bring its own animation, authored in any tool that exports glTF 2.0:
 - **clips**, new or replacing one of the game's;
 - a **skeleton** made from the glTF armature;

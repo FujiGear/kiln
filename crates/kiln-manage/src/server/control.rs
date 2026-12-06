@@ -193,6 +193,30 @@ fn kind_dirs(server: &Path, dir: &Path, kind: ModKind) -> Vec<PathBuf> {
     dirs
 }
 
+fn package_file(path: &Path) -> bool {
+    crate::mod_package::is_package(path) && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !crate::quick::import_is_link(&m))
+}
+
+/// Keep off packages outside discovery; never use a second copy as an update target.
+pub(super) fn package_target(server: &Path, name: &str) -> Result<(PathBuf, bool)> {
+    let on = root(server, ModKind::Kiln)?.join(name);
+    let off = crate::engine_mods::server_disabled_root(ModKind::Kiln, server).join(name);
+    for p in [&on, &off] { crate::engine_mods::refuse_symlink_path(server, p)?; }
+    if off.exists() && on.exists() { return Err(Error::new(ErrorCode::Conflict, format!("both on and off copies of {name} exist"))); }
+    Ok(if off.exists() { (off, false) } else { (on, true) })
+}
+
+// An admin reload/unload is addressed by id. Never send it for the losing package: it would act on the folder.
+fn folder_wins(server: &Path, id: &str) -> bool {
+    kind_dirs(server, &server.join("kiln/mods"), ModKind::Kiln).iter()
+        .any(|d| crate::manifest::read_kiln(d).is_ok_and(|m| m.id == id))
+}
+
+pub(super) fn package_owner<'a>(copies: &'a EngineCopies, path: &Path) -> Option<&'a LibraryRef> {
+    let c = copies.get(path)?;
+    (c.library.kind == ModKind::Kiln && package_file(path) && crate::hash::sha256_file(path).is_ok_and(|(h, _)| h == c.payload)).then_some(&c.library)
+}
+
 pub(super) fn read_marker(dir: &Path) -> Option<SourceMarker> {
     crate::util::read_json(&dir.join(MARKER)).ok().flatten()
 }
@@ -231,16 +255,33 @@ pub fn mods(instance: &ServerInstance) -> Result<Vec<ServerMod>> {
                     state: None,
                     folder,
                     kind: Some(kind),
-                    steam_messages: false,
+                    folder_conflict: false, steam_messages: false,
                 });
             }
             continue;
         }
+        let package_start = out.len();
+        if kind == ModKind::Kiln {
+            for (dir, enabled) in [(&r, true), (&crate::engine_mods::server_disabled_root(kind, server), false)] {
+                crate::engine_mods::refuse_symlink_path(server, dir)?;
+                for d in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| package_file(p)) {
+                    let folder = d.file_name().unwrap().to_string_lossy().into_owned();
+                    let m = crate::mod_package::manifest(&d).ok();
+                    let id = m.as_ref().map_or_else(|| folder.clone(), |m| m.id.clone());
+                    let state = states.iter().find(|s| s.id == id).map(|s| s.state);
+                    out.push(ServerMod { id, folder, folder_conflict: false, kind: Some(kind), version: m.as_ref().map(|m| m.version.clone()),
+                        clients: m.as_ref().map(|m| m.clients), steam_messages: m.is_some_and(|m| m.steam_messages),
+                        source: package_owner(&copies, &d).cloned(), enabled, state });
+                }
+            }
+        }
+        let package_range = package_start..out.len();
+        let mut folder_ids = std::collections::HashSet::new();
         for d in kind_dirs(server, &r, kind) {
             let folder = d.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
             let (id, version, clients, steam_messages) = match kind {
                 ModKind::Kiln => match crate::manifest::read_kiln(&d) {
-                    Ok(m) => (m.id, Some(m.version), Some(m.clients), m.steam_messages),
+                    Ok(m) => { folder_ids.insert(m.id.clone()); (m.id, Some(m.version), Some(m.clients), m.steam_messages) },
                     Err(_) => (folder.clone(), None, None, false),
                 },
                 _ => match crate::manifest::read_native(&d) {
@@ -258,9 +299,10 @@ pub fn mods(instance: &ServerInstance) -> Result<Vec<ServerMod>> {
                 state,
                 folder,
                 kind: Some(kind),
-                steam_messages,
+                folder_conflict: false, steam_messages,
             });
         }
+        for package in &mut out[package_range] { package.folder_conflict = folder_ids.contains(&package.id); }
     }
     Ok(out)
 }
@@ -307,7 +349,7 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
     let _lock = server_library_lock(&server)?;
     let mut copies = engine_copies(&server)?;
     // Engine plugins read files directly and have no safe managed hot-reload protocol.
-    if mods.iter().any(|r| r.kind.is_engine()) || (exact && !copies.is_empty()) {
+    if mods.iter().any(|r| r.kind.is_engine()) || (exact && copies.values().any(|c| c.library.kind.is_engine())) {
         refuse_running_engine(super::run::pid(instance).is_some() || engine_running(&server)?)?;
     }
     for r in mods {
@@ -323,13 +365,20 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
     for kind in server_kinds().filter(|_| exact) {
         let r = root(&server, kind)?;
         let mut places = vec![r];
-        if kind.is_engine() {
+        if kind.is_engine() || kind == ModKind::Kiln {
             places.push(crate::engine_mods::server_disabled_root(kind, &server));
         }
         for place in &places { crate::engine_mods::refuse_symlink_path(&server, place)?; }
         for e in places.iter().filter_map(|p| std::fs::read_dir(p).ok()).flat_map(|rd| rd.flatten()) {
             let d = e.path();
             if loader_folder(&server, &d) { continue; }
+            if kind == ModKind::Kiln && package_file(&d) {
+                if let Some(owner) = package_owner(&copies, &d).cloned() && !mods.iter().any(|r| r.kind == kind && r.id == owner.id) {
+                    remove_one(&server, &d, kind, &owner.id, &[], &mut copies, &live, progress)?;
+                }
+                continue;
+            }
+            if kind == ModKind::Kiln && !d.starts_with(&places[0]) { continue; } // disabled root holds package files only
             let Some(m) = read_marker(&d) else { continue };
             if m.library.kind != kind {
                 continue; // a root several engines share: another kind's synced folder
@@ -351,6 +400,24 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
             return Err(Error::new(ErrorCode::Canceled, "canceled"));
         }
         progress.report(Some(i as f32 / mods.len().max(1) as f32), &format!("{} {}", r.id, r.version));
+        let rec = crate::library::record(dirs, r)?;
+        if let Some(name) = crate::mod_package::payload(&rec) {
+            let (target, enabled) = package_target(&server, name)?;
+            let exists = target.exists();
+            if exists && package_owner(&copies, &target).is_none_or(|old| old.id != r.id) {
+                conflicts.push(format!("{}: {} is not an unchanged launcher copy", r.id, target.display()));
+                continue;
+            }
+            let src = crate::library::path_of(dirs, r)?;
+            crate::engine_mods::refuse_symlink_path(&dirs.root, &src.join(name))?;
+            let (payload, changed) = crate::mod_package::place(&src, &rec, &target)?;
+            copies.insert(target, EngineCopy { library: r.clone(), payload, files: None });
+            save_engine_copies(&server, &copies)?;
+            if enabled && changed && live.is_some() && !folder_wins(&server, &r.id) {
+                if exists { op(&live, "mod_reload", "id", &r.id, progress) } else { op(&live, "mod_load", "folder", name, progress) }
+            }
+            continue;
+        }
         let mut dst_root = root(&server, r.kind)?;
         if r.kind.is_engine() {
             // a switched-off engine mod stays off: its new version goes to kiln/disabled/<kind>/
@@ -384,7 +451,6 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
         }
         let src = crate::library::path_of(dirs, r)?;
         crate::engine_mods::refuse_symlink_path(&dirs.root, &src)?;
-        let rec = crate::library::record(dirs, r)?;
         let output = crate::library::own_output(&src, &rec)?.unwrap_or_default();
         if !crate::library::matches_import(&src, &rec, &output)? {
             return Err(Error::new(ErrorCode::HashMismatch, format!("library entry {} {} changed on disk", r.id, r.version)));
@@ -495,6 +561,12 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
 #[allow(clippy::too_many_arguments)]
 fn remove_one(server: &Path, d: &Path, kind: ModKind, id: &str, player: &[String], copies: &mut EngineCopies,
               live: &Option<crate::admin::client::AdminClient>, progress: &mut dyn Progress) -> Result<()> {
+    if kind == ModKind::Kiln && package_file(d) {
+        if live.is_some() && d.parent() == Some(root(server, kind)?.as_path()) && !folder_wins(server, id) { op(live, "mod_unload", "id", id, progress); }
+        std::fs::remove_file(d)?;
+        copies.remove(d);
+        return save_engine_copies(server, copies);
+    }
     if let Some(said) = crate::engine_mods::keep_player_files(server, d, kind, id, player)? {
         progress.report(None, &said);
     }
@@ -532,13 +604,14 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
     let mut found: Vec<(PathBuf, ModKind)> = Vec::new();
     for kind in server_kinds() {
         let mut places = vec![root(&server, kind)?];
-        if kind.is_engine() {
+        if kind.is_engine() || kind == ModKind::Kiln {
             places.push(crate::engine_mods::server_disabled_root(kind, &server));
         }
         for place in places {
             let d = place.join(folder);
             crate::engine_mods::refuse_symlink_path(&server, &d)?;
-            if !d.is_dir() || loader_folder(&server, &d) {
+            if kind == ModKind::Kiln && package_file(&d) { found.push((d, kind)); continue; }
+            if (kind == ModKind::Kiln && place != root(&server, kind)?) || !d.is_dir() || loader_folder(&server, &d) {
                 continue;
             }
             let ours = !kind.is_engine() || read_marker(&d).is_some_and(|m| m.library.kind == kind) || crate::engine_mods::folder_is(kind, &d);
@@ -556,7 +629,7 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
     }
     let rel = d.strip_prefix(&server).unwrap_or(&d).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
     if let Some(r) = crate::install::read_receipt(&server)?
-        && r.files.iter().any(|f| f.path.to_ascii_lowercase().starts_with(&format!("{}/", rel.to_ascii_lowercase())))
+        && r.files.iter().any(|f| f.path.eq_ignore_ascii_case(&rel) || f.path.to_ascii_lowercase().starts_with(&format!("{}/", rel.to_ascii_lowercase())))
     {
         return Err(Error::new(ErrorCode::Refused, format!("{rel} is part of Kiln: it is updated and removed with Kiln")));
     }
@@ -564,6 +637,7 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
         refuse_running_engine(super::run::pid(instance).is_some() || engine_running(&server)?)?;
     }
     let (id, player) = match read_marker(&d) {
+        _ if kind == ModKind::Kiln && package_file(&d) => (crate::mod_package::manifest(&d).map(|m| m.id).unwrap_or_else(|_| folder.into()), Vec::new()),
         Some(m) if kind.is_engine() => (m.library.id.clone(), engine_player_files(&server, &d, kind, &copies, Some(dirs))?.unwrap_or_default()),
         Some(m) => (m.library.id.clone(), Vec::new()),
         None if kind == ModKind::Kiln => (crate::manifest::read_kiln(&d).map(|m| m.id).unwrap_or_else(|_| folder.to_string()), Vec::new()),
@@ -632,6 +706,26 @@ pub fn set_enabled(instance: &ServerInstance, folder: &str, enabled: bool) -> Re
     }
     let server = instance.local_dir()?;
     let mut core: Vec<_> = [server.join("kiln/mods").join(folder), server.join("kiln/native").join(folder)].into_iter().filter(|d| d.is_dir()).collect();
+    if crate::mod_package::is_package(Path::new(folder)) {
+        let _lock = server_library_lock(server)?;
+        let (from, on) = package_target(server, folder)?;
+        if package_file(&from) {
+            if !core.is_empty() || !engine_switch_candidates(server, folder, enabled)?.is_empty() {
+                return Err(Error::new(ErrorCode::Conflict, format!("more than one kind has a mod named {folder}")));
+            }
+            if on == enabled { return Ok(()); }
+            let dir = if enabled { root(server, ModKind::Kiln)? } else { crate::engine_mods::server_disabled_root(ModKind::Kiln, server) };
+            let to = dir.join(folder);
+            let mut copies = engine_copies(server)?;
+            std::fs::create_dir_all(dir)?;
+            std::fs::rename(&from, &to)?;
+            if let Some(c) = copies.remove(&from) {
+                copies.insert(to.clone(), c);
+                if let Err(e) = save_engine_copies(server, &copies) { std::fs::rename(to, from)?; return Err(e); }
+            }
+            return Ok(());
+        }
+    }
     if core.len() > 1 || (!core.is_empty() && !engine_switch_candidates(server, folder, enabled)?.is_empty()) {
         return Err(Error::new(ErrorCode::Conflict, format!("more than one kind has a mod folder {folder}")));
     }

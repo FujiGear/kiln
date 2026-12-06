@@ -541,6 +541,7 @@ internal static unsafe class UiEngine
         KilnLook.BeginFrame();  // the player's palette for Kiln's own pages
         UiWindowChrome.Frame();  // the game look's scale switch, handed to kiln.ui (UiWindowChrome.cs)
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
+        while (ModStartNotice.NextPackageNotice() is { } packageNotice) AddToast(packageNotice, ToastKind.Warning, 12, HudAnchor.BottomRight, dismiss: true);
         RenderDispatch.Frame(ui);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window

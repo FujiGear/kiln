@@ -4585,7 +4585,7 @@
     },
     "modFiles": {
       "filterName": "Моды",
-      "words": "zip, 7z, rar, папка или DLL"
+      "words": ".kiln, zip, 7z, rar, папка или DLL"
     },
     "mods": {
       "emberNoAbi": "Ember ещё не опубликовал ABI для модов",
@@ -4619,6 +4619,7 @@
       "olderGameBuilds": "Сделан для более старых версий игры.",
       "olderGameUpdate": "Сборка игры: {date}.",
       "olderGameUpdateBuild": "Сборка игры: {date} (сборка {build}).",
+      "folderWins": "Папка имеет приоритет над этим пакетом .kiln",
       "foundLoads": "Загружается из папки игры",
       "foundOff": "Не загружается",
       "foundInProfile": "Копия есть в вашем списке",

@@ -24,6 +24,7 @@
 #include "boot_with_chain.h"
 #include "chain_status.h"
 #include "clr.h"
+#include "kiln_mod_files.hpp"
 #include "compat.h"
 #include "config.h"
 #include "debug_descriptor.h"
@@ -1051,6 +1052,14 @@ void boot() {
     for (const auto& feature : sigdb::failed_features())
         if (!sigdb::held(feature, nullptr))  // a held one has its "hold:" line already (gates::set_build_holds)
             KLOG_W("feature %s unavailable on this build", feature.c_str());
+    // Package files must exist before the native plugins' on_ready, including ordinary (non-OnBoot) mods.
+    // Load only the file preflight here; Host.Init and all mod code retain their later startup point.
+    // PIDs can be reused. Never consume an index left by a previous process with our PID.
+    { std::error_code ec; std::filesystem::remove(mod_files::index_path(paths().state), ec); }
+    if (allow_mods && config().clr && clr::packages_present()) {
+        progress_state::step("dotnet", {}, "Preparing mod package files");
+        if (!clr::prepare_mod_files(api())) KLOG_E("packages: native file views could not be prepared before plugins");
+    }
     // A boot profile (an enabled mod with "boot": true) defers the six collectors' definitions to one generation that
     // is published after OnBoot: decided here, so the collectors know it in kiln_plugin_main and on_ready.
     boot_svc::decide(hooks, f.safe_idle);

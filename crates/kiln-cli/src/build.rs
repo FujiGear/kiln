@@ -51,6 +51,9 @@ pub struct DeployArgs {
     /// Hot-reload the mod in the running server afterwards (C# mods; native mods load once per start).
     #[arg(long, short = 'r')]
     pub reload: bool,
+    /// Deploy a read-only .kiln instead of the default development folder (managed mods only).
+    #[arg(long)]
+    pub package: bool,
     #[arg(short = 'c', long = "configuration")]
     pub config: Option<String>,
     #[arg(last = true)]
@@ -99,6 +102,9 @@ fn kind_name(k: Kind) -> &'static str {
 
 pub fn deploy(a: DeployArgs, json: bool) -> Result<i32> {
     let p = Project::find(a.project.as_deref())?;
+    if a.package && p.kind == Kind::Native {
+        return Err(CliError::usage("--package is for managed mods; native mods deploy as folders").into());
+    }
     let srv = server::resolve(a.server.as_deref(), Some(&p))?;
     if !srv.dir.join("kiln").is_dir() {
         return Err(CliError::new("not_found", format!("{} has no kiln/ folder: install Kiln there first", srv.dir.display())).into());
@@ -117,6 +123,9 @@ pub fn deploy(a: DeployArgs, json: bool) -> Result<i32> {
                 .arg(format!("-p:KilnServer={}", srv.dir.display()))
                 .args(config_args(&a.config))
                 .args(&a.extra);
+            if a.package {
+                cmd.arg("-p:KilnDeployPackage=true");
+            }
             if a.reload {
                 cmd.arg("-p:KilnReload=true");
             }
@@ -134,7 +143,7 @@ pub fn deploy(a: DeployArgs, json: bool) -> Result<i32> {
     };
     // The server loads a mod's cooked files only when a cook of that server made them (kiln.assets checks the receipts
     // in its kiln/state/cook-receipts): files cooked for another game are copied, never loaded there. Said once.
-    if ok && let Some(id) = &id {
+    if ok && !a.package && let Some(id) = &id {
         let deployed = srv.dir.join("kiln/mods").join(id);
         let cooked = deployed.join("assets/cooked");
         let made_here = kiln_manage::cook::check_receipts(&srv.dir, &deployed);
@@ -145,7 +154,7 @@ pub fn deploy(a: DeployArgs, json: bool) -> Result<i32> {
     }
     if json {
         out::print_json(&json!({"ok": ok, "project": p.path, "server": srv.dir, "via": srv.via, "id": id,
-                                "reload": a.reload && p.kind == Kind::Dotnet}));
+                                "package": a.package, "reload": a.reload && p.kind == Kind::Dotnet}));
     }
     Ok(if ok { 0 } else { 1 })
 }
@@ -163,6 +172,7 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
     }
     let ok = tools::run_passthrough(&mut cmd, json)?.success();
     let mut zip = Value::Null;
+    let mut package = Value::Null;
     if ok {
         let props = p.properties(&["KilnModId", "Version", "KilnPackageOutputPath"], a.config.as_deref())?;
         let s = |k: &str| props.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -172,11 +182,15 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
         if f.is_file() {
             zip = Value::String(f.display().to_string());
         }
+        let f = f.with_extension("kiln");
+        if f.is_file() {
+            package = Value::String(f.display().to_string());
+        }
     }
     if json {
-        out::print_json(&json!({"ok": ok, "zip": zip}));
-    } else if let Some(z) = zip.as_str() {
-        println!("{z}");
+        out::print_json(&json!({"ok": ok, "zip": zip, "package": package}));
+    } else if let Some(p) = package.as_str() {
+        println!("{p}");
     }
     Ok(if ok { 0 } else { 1 })
 }
@@ -324,6 +338,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn deploy_accepts_package_opt_in() {
+        use clap::Parser;
+        let parsed = crate::Cli::try_parse_from(["kiln", "deploy", "--package", "--server", "/scratch/server"]);
+        assert!(parsed.is_ok(), "{}", parsed.err().unwrap());
+    }
+
+    #[test]
     fn sound_blocks_are_checked_updated_and_removed_without_a_game() {
         let dir = std::env::temp_dir().join(format!("kiln-sound-check-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -380,7 +401,7 @@ mod debug_attached_tests {
             max_pause_ms: None,
         };
         kiln_manage::debug::write_session(&srv, &state).unwrap();
-        let args = |reload: bool| DeployArgs { project: Some(proj.join("Mod.csproj")), server: Some(srv.display().to_string()), reload, config: None, extra: vec![] };
+        let args = |reload: bool| DeployArgs { project: Some(proj.join("Mod.csproj")), server: Some(srv.display().to_string()), reload, package: false, config: None, extra: vec![] };
         let e = deploy(args(true), true).unwrap_err();
         let c = e.downcast_ref::<CliError>().expect("the refusal, before any build");
         assert_eq!((c.code.as_str(), &c.detail.as_ref().unwrap()["reason"]), ("refused", &serde_json::json!("debugger_attached")));

@@ -15,6 +15,7 @@
 // kills the game. What it names stays too: a merged state's clip is a game clip or one a mod's assets.json serves, which
 // kiln.assets registers at boot under an owner of its own per mod folder that nothing revokes (a mod's unload reverts only
 // what its code registered, and code runs after this merge, so the merge never sees such a clip).
+#include "kiln_mod_files.hpp"
 #include <windows.h>
 
 #include <algorithm>
@@ -176,6 +177,7 @@ bool write_atomic(const fs::path& path, const std::string& text) {
 // Every mod folder in the load order: the profile's, and kiln/mods when no profile says otherwise (kiln.assets' rule).
 std::vector<std::string> mod_folders() {
     std::vector<std::string> out;
+    if (kiln::mod_files::read_strings(g_api, out)) return out;
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
     bool scan_dropins = true;
     if (prof && prof->header.size >= sizeof(KilnProfileApi)) {

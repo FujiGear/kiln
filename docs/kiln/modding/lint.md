@@ -47,6 +47,9 @@ fail a run.
   to 8 levels down, skipping `bin`, `obj`, `build`, `node_modules`, `.git`, `target`, `.out`, `.vs` and `.idea`.
 - In a mod: `kiln.mod.json`, `native.json`, `content/*.json`, `skills/*.json`, `quests/*.json`, `blocks/*.json`, `mod-values/*.json`, `assets/assets.json`, `assets/cook.json`,
   `impact/cook.json`, `impact/natives.json`, `kiln-modpack.json` and every `*.kschem`.
+- Managed source projects also read their `*.cs` files for the package-path warning [KL507](#kl507-package-file-path),
+  skipping the same build-output folders. No mod code is executed. A source file can be linted on its own with the
+  context of its mod, including an editor buffer supplied through `--stdin --stdin-path Mod.cs`.
 - Outside a mod: `kiln-modpack.json` and `*.kschem` are linted on their own.
 - A Kiln.Sdk project (`<Project Sdk="Kiln.Sdk/...">`) generates its manifest at build time, so kiln lint reads the newest
   `obj/**/kiln.mod.json` and reports its findings on the `.csproj`. Fix those with the project's properties
@@ -937,6 +940,21 @@ its engine's default emblem). A missing file is [KL501](#kl501-file-missing), a 
 kiln.mod.json:6:11: warning KL506: icon.png: it is 512 x 512 px: make it 256 x 256 (lists draw it at 56 units, the detail larger)
 ```
 Fix: export the icon as a 256 x 256 sRGB PNG with a transparent background, the silhouette inside the middle 214 x 214 px.
+
+### KL507 package-file-path
+**Warning.** C# source uses `File` or `Directory` with a path rooted in `Context.Info.Directory`. This works for a
+folder mod, but cannot read files inside a `.kiln` package. Use `Context.Files` for package-relative reads; put writable
+state under `Context.DataDirectory` and keep settings in Kiln's config system. See [packages.md](packages.md).
+
+The source check follows explicit folder references and simple local path aliases, including `Path.Combine`,
+interpolated paths and aliases such as `using F = System.IO.File`. It ignores comments and literal text, and does not
+warn about reads/writes under `Context.DataDirectory`. It is an advisory source heuristic, not C# semantic analysis:
+paths returned by helpers, passed between methods, obtained through reflection, or present only in compiled DLLs can
+be missed. It never rewrites code, blocks folder mods or prevents packaging. Suppress with `--off package-file-path`.
+
+```text
+Mod.cs:12:9: warning KL507: File/Directory access to the mod's own folder will not read a .kiln package: use Context.Files for package-relative reads, and Context.DataDirectory for writable state
+```
 
 ### KL510 cook-base
 Error. A step's `base` is not one of the recipe's inputs, or is an input of the wrong type. The cook stops there.

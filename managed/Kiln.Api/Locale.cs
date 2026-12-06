@@ -40,15 +40,17 @@ public sealed class ModLocale
     private readonly string _modId;
     private readonly string _directory;
     private readonly Logger? _log;
+    private readonly ModFiles? _files;
     private readonly object _lock = new();
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
     private volatile Tables? _tables;
 
-    internal ModLocale(string modId, string directory, Logger? log)
+    internal ModLocale(string modId, string directory, Logger? log, ModFiles? files = null)
     {
         _modId = modId;
         _directory = directory;
         _log = log;
+        _files = files;
     }
 
     /// <summary>The <c>locales</c> folder (it need not exist).</summary>
@@ -136,7 +138,8 @@ public sealed class ModLocale
 
     // ---------------------------------------------------------------------------------------------- internals ----
 
-    internal static ModLocale Of(ModContext mod) => new(mod.Info.Id, mod.Info.Directory.Length == 0 ? "" : System.IO.Path.Combine(mod.Info.Directory, "locales"), mod.Log);
+    internal static ModLocale Of(ModContext mod) => new(mod.Info.Id, mod.Info.Directory.Length == 0 ? "" : System.IO.Path.Combine(mod.Info.Directory, "locales"),
+        mod.Log, mod.Files.IsPackage ? mod.Files : null); // folder locales keep their existing filesystem/link behaviour
 
     private bool TryGetRaw(string language, string key, out string text)
     {
@@ -177,8 +180,9 @@ public sealed class ModLocale
         var by = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         try
         {
-            if (_directory.Length > 0 && System.IO.Directory.Exists(_directory))
-                foreach (var file in System.IO.Directory.EnumerateFiles(_directory, "*.json").Order(StringComparer.Ordinal))
+            var files = _files is not null ? _files.Enumerate("locales").Where(p => p.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && !p["locales/".Length..].Contains('/'))
+                : _directory.Length > 0 && System.IO.Directory.Exists(_directory) ? System.IO.Directory.EnumerateFiles(_directory, "*.json").Order(StringComparer.Ordinal) : [];
+            foreach (var file in files)
                 {
                     if (by.Count >= MaxFiles)
                     {
@@ -212,12 +216,28 @@ public sealed class ModLocale
         var name = System.IO.Path.GetFileName(file);
         try
         {
-            if (new FileInfo(file).Length > MaxFileBytes)
+            byte[]? bytes = null;
+            if (_files is not null)
+            {
+                using var input = _files.Open(file);
+                var buffer = new byte[MaxFileBytes + 1];
+                var n = 0;
+                while (n < buffer.Length && input.Read(buffer.AsSpan(n)) is var read && read > 0) n += read;
+                bytes = buffer[..n];
+            }
+            if ((bytes?.Length ?? new FileInfo(file).Length) > MaxFileBytes)
             {
                 Write(LogLevel.Warn, $"locale file {name} of mod {_modId} is larger than {MaxFileBytes / 1024} KiB; ignored");
                 return null;
             }
-            using var doc = JsonDocument.Parse(File.ReadAllText(file, Encoding.UTF8), ConfigSchema.ReadOptions);
+            string text;
+            if (bytes is null) text = File.ReadAllText(file, Encoding.UTF8);
+            else
+            {
+                using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                text = reader.ReadToEnd();
+            }
+            using var doc = JsonDocument.Parse(text, ConfigSchema.ReadOptions);
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
                 Write(LogLevel.Warn, $"locale file {name} of mod {_modId} must hold one {{ ... }} object; ignored");

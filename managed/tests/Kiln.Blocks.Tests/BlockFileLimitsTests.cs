@@ -34,6 +34,21 @@ public sealed class BlockFileLimitsTests : IDisposable
     }
 
     [Fact]
+    public void Package_content_view_reads_the_same_block_files()
+    {
+        Write("packed.json", OneStatus.Replace("NAME", "packed"));
+        var source = _dir + ".kiln";
+        var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])
+            { PhysicalDirectory = _dir };
+        files.Register();
+        var mod = new ModBlocks("package-reader", 1);
+        BlockJson.Read(mod, source);
+        Assert.Equal(["packed"], mod.Data!.Entries.Select(e => e.Name));
+        Assert.Empty(mod.Errors);
+        GC.KeepAlive(files);
+    }
+
+    [Fact]
     public void OrdinaryFilesAreReadAsBefore()
     {
         Write("a.json", OneStatus.Replace("NAME", "one"));

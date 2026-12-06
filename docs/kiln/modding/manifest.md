@@ -1,6 +1,10 @@
 # kiln.mod.json (manifest v2)
 
-One file per mod folder (`kiln/mods/<folder>/kiln.mod.json`). JSON with `//` comments and trailing commas allowed.
+One file per mod, at the root of its folder (`kiln/mods/<folder>/kiln.mod.json`) or its `.kiln` package. JSON with
+`//` comments and trailing commas allowed. Packaging changes no manifest fields: the ZIP has the mod-folder layout
+without an enclosing folder. Folder mods remain supported permanently. See [packages.md](packages.md) for KilnPack,
+installation, updates and the `Context.Files` migration.
+
 Schema: `schema/kiln.mod.schema.json`. Reference implementation: `managed/Kiln.Host/Manifest.cs` (the build task uses
 the same file). v1 manifests (id, name, version, apiVersion, entryAssembly, entryType, side) load unchanged.
 
@@ -156,6 +160,9 @@ picture, the default emblems). `icon` names another PNG in the mod folder instea
 most 200 characters; it ends in `.png`. So no `..`, no hidden file, no drive or root: the icon is always inside the mod
 folder. When the file it names cannot be shown (missing, not a PNG, over 1024 px a side or 2 MiB), `mod-icon.png` is
 used, else the Kiln emblem.
+
+Inside a `.kiln`, the icon has the same package-relative name. A mod reading the PNG itself uses
+`Context.Files.ReadAllBytes("icons/mod.png")`, not a filesystem path built from `Context.Info.Directory`.
 
 `icon` is never a reason to refuse a mod: a value Kiln can't read is ignored with a warning
 (`"icon" is not read, so Kiln shows the default emblem for this mod (the mod loads): ...`) and `kiln lint` reports it as
@@ -348,9 +355,12 @@ existing matching rules; they do not get this Kiln-only release fallback.
 
 ## What the loader does (Forge's ModSorter + dependency checks)
 At the first server-world step (a client: in the menu; its side "server" mods at each hosted world's first step, see
-docs/kiln/client.md), for every folder with a `kiln.mod.json` (a `.disabled` file skips the folder):
-1. Read and validate the manifest. Errors name the field; the folder is reported as `folder:<name>`.
-2. Reject duplicates (the first folder in name order keeps the id), mods for the other **side** (skipped, not an
+[client loading](../client.md)), the loader reads the profile's explicit paths. When drop-ins are on, it also reads
+folders with a `kiln.mod.json` and `.kiln` files directly in `kiln/mods/`. A `.disabled` file skips its folder.
+The manifest id, not the package filename, identifies the mod. For each source the loader will:
+1. Read and validate the manifest. Errors name the field; a folder with an unreadable manifest is reported as `folder:<name>`.
+2. For a folder/package conflict on the same id, the folder wins: the log and Mods page name the skipped package.
+   Reject other duplicates (the first folder in name order keeps the id), mods for the other **side** (skipped, not an
    error), an `apiVersion` this Kiln does not provide, `features` that are unavailable or depend on the session (see
    below).
 3. Check dependencies and incompatibilities until nothing changes (a failure can fail its dependents): missing

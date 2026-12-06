@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: MIT
+using System.IO.Compression;
+using System.Text.Json.Nodes;
+using Kiln.Host;
+using Xunit;
+
+namespace Kiln.Host.Tests;
+
+public sealed class PackageReloadTests : ModsFixture
+{
+    private string Pack(string version = "1.0.0", string name = "hello.kiln")
+    {
+        var folder = Install("Hello", "_staging");
+        var manifest = Path.Combine(folder, Manifest.FileName);
+        var json = JsonNode.Parse(File.ReadAllText(manifest))!;
+        json["version"] = version;
+        json["side"] = "both";
+        File.WriteAllText(manifest, json.ToJsonString());
+        var path = Path.Combine(ModsDir, name);
+        var staged = Path.Combine(Root, "next.kiln");
+        ZipFile.CreateFromDirectory(folder, staged);
+        Directory.Delete(folder, true);
+        File.Move(staged, path, true);
+        return path;
+    }
+
+    [Fact]
+    public void Hot_package_update_honors_a_folder_that_arrived_after_startup()
+    {
+        Pack();
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var folder = InstallHello();
+        var file = Path.Combine(folder, Manifest.FileName);
+        var json = JsonNode.Parse(File.ReadAllText(file))!; json["side"] = "both";
+        File.WriteAllText(file, json.ToJsonString());
+        Pack("1.1.0");
+        Run(mods, () => mods.Find("hello")?.Directory == folder, max: 1000, sleepMs: 5);
+        Assert.Equal(folder, mods.Find("hello")!.Directory);
+        Assert.Equal(folder, Kiln.Mods.Get("hello")!.Directory);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unreadable_entry_assembly_does_not_unload_the_working_version(bool nativeImage)
+    {
+        var path = Pack();
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var old = mods.Find("hello");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            zip.GetEntry("Hello.dll")!.Delete();
+            using var entry = zip.CreateEntry("Hello.dll").Open();
+            if (!nativeImage) entry.WriteByte(0);
+            else
+            {
+                // Use the fixture assembly's valid PE headers with no CLI directory.
+                var bytes = File.ReadAllBytes(typeof(PackageReloadTests).Assembly.Location);
+                using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(bytes));
+                var headers = pe.PEHeaders;
+                var directories = headers.PEHeaderStartOffset + (headers.PEHeader!.Magic == System.Reflection.PortableExecutable.PEMagic.PE32 ? 96 : 112);
+                Array.Clear(bytes, directories + 14 * 8, 8);
+                entry.Write(bytes);
+            }
+        }
+        Assert.False(mods.Reload("hello", out _));
+        Assert.Same(old, mods.Find("hello"));
+    }
+
+    [Fact]
+    public void Watcher_does_not_load_a_replacement_for_a_different_profile_id()
+    {
+        var path = Pack();
+        using var mods = NewManager(new FakeHost(), new ModManagerOptions {
+            Profile = new HostProfile { Mode = ProfileMode.Active, Dropins = false, Folders = [new("another-id", null, path, true)] },
+        });
+        mods.LoadAll();
+        Pack("1.1.0");
+        Run(mods, () => mods.Find("hello") != null, max: 180, sleepMs: 5);
+        Assert.Null(mods.Find("hello"));
+    }
+
+    [Fact]
+    public void Deleted_package_keeps_its_running_snapshot_and_reports_why()
+    {
+        var path = Pack();
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var old = mods.Find("hello");
+        File.Delete(path);
+        Run(mods, () => host.Has("removed"), max: 200, sleepMs: 5);
+        Assert.True(host.Has("removed"), host.Dump());
+        Assert.Same(old, mods.Find("hello"));
+    }
+
+    [Fact]
+    public void A_later_disk_update_does_not_change_the_accepted_reload_snapshot()
+    {
+        var path = Pack();
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        Pack("1.1.0");
+        host.OnLine = line => { if (line.StartsWith("mod hello unloaded")) Pack("1.2.0"); };
+        Assert.True(mods.Reload("hello", out var error), error);
+        host.OnLine = null;
+        var context = mods.Find("hello")!.ModContext;
+        Assert.Equal("1.1.0", context.Info.Version);
+        Assert.Contains("1.1.0", context.Files.ReadText(Manifest.FileName));
+        Assert.Equal(context.Files.PhysicalDirectory, ModFiles.ContentDirectory(path));
+        var index = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "state", $"mod-files-{Environment.ProcessId}.json")))!;
+        Assert.Equal(context.Files.PhysicalDirectory, index["mods"]![0]!["directory"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Client_runtime_refusal_is_queued_once_for_a_toast()
+    {
+        while (PackageFileNotices.Pending.TryDequeue(out _)) { }
+        var path = Pack();
+        using var mods = NewManager(new FakeHost(), new ModManagerOptions { Side = ManifestSide.Client });
+        mods.LoadAll();
+        var first = mods.Find("hello");
+        File.WriteAllText(path, "not a zip");
+        Assert.False(mods.Reload("hello", out _));
+        Assert.True(PackageFileNotices.Pending.TryDequeue(out var notice));
+        Assert.Contains("zip", notice);
+        Assert.False(mods.Reload("hello", out _));
+        Assert.Empty(PackageFileNotices.Pending);
+        Assert.Same(first, mods.Find("hello"));
+    }
+
+    [Fact]
+    public void Hot_reload_watches_profile_packages_outside_the_dropin_directory()
+    {
+        var path = Pack();
+        var profilePath = Path.Combine(Directory.CreateDirectory(Path.Combine(Root, "library")).FullName, "hello.kiln");
+        File.Move(path, profilePath);
+        using var mods = NewManager(new FakeHost(), new ModManagerOptions {
+            Profile = new HostProfile { Mode = ProfileMode.Active, Dropins = false, Folders = [new("hello", null, profilePath, true)] },
+        });
+        mods.LoadAll();
+        File.Move(Pack("1.1.0"), profilePath, true);
+        Run(mods, () => mods.Find("hello")?.Manifest.Version == "1.1.0", max: 1000, sleepMs: 5);
+        Assert.Equal("1.1.0", mods.Find("hello")!.Manifest.Version);
+        Assert.Equal(profilePath, mods.Find("hello")!.Directory);
+    }
+
+    [Fact]
+    public void Hot_reload_also_discovers_a_new_package()
+    {
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        Pack();
+        Run(mods, () => mods.Find("hello") is not null, max: 1000, sleepMs: 5);
+        Assert.NotNull(mods.Find("hello"));
+    }
+
+    [Fact]
+    public void Reload_finds_a_new_package_by_manifest_id_not_its_versioned_filename()
+    {
+        using var mods = NewManager(new FakeHost());
+        Pack(name: "hello-1.0.0.kiln");
+        Assert.True(mods.Reload("hello", out var error), error);
+        Assert.Equal("1.0.0", mods.Find("hello")!.Manifest.Version);
+    }
+
+    [Fact]
+    public void Package_rename_and_update_reload_the_new_source_and_publish_its_cache()
+    {
+        var path = Pack();
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var old = mods.Find("hello")!.ModContext.Files.PhysicalDirectory;
+        File.Delete(path);
+        var next = Pack("1.1.0", "hello-1.1.0.kiln");
+        Assert.True(mods.Reload("hello", out var error), error);
+        Assert.Equal(next, mods.Find("hello")!.Directory);
+        Assert.Equal("1.1.0", mods.Find("hello")!.Manifest.Version);
+        var index = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "state", $"mod-files-{Environment.ProcessId}.json")))!;
+        Assert.Equal(next, index["mods"]![0]!["source"]!.GetValue<string>());
+        Assert.NotEqual(old, index["mods"]![0]!["directory"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Corrupt_update_is_refused_without_unloading_the_running_instance()
+    {
+        var path = Pack();
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var first = mods.Find("hello");
+        File.WriteAllText(path, "not a zip");
+        Assert.False(mods.Reload("hello", out var error));
+        Assert.Contains("zip", error);
+        Assert.Same(first, mods.Find("hello"));
+        Assert.True(host.Has("zip"), host.Dump());
+    }
+
+    [Fact]
+    public void Hot_reload_watches_the_package_file_and_does_not_treat_kilnpack_as_a_mod()
+    {
+        Pack();
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        File.WriteAllText(Path.Combine(ModsDir, "not-a-mod.kilnpack"), "not a zip");
+        Pack("1.1.0");
+        Run(mods, () => mods.Find("hello")?.Manifest.Version == "1.1.0", max: 1000, sleepMs: 5);
+        Assert.Equal("1.1.0", mods.Find("hello")!.Manifest.Version);
+        Assert.DoesNotContain(mods.Records, r => r.Directory.EndsWith(".kilnpack"));
+    }
+
+    [Fact]
+    public void A_new_folder_wins_when_reloading_a_previously_packaged_mod()
+    {
+        Pack();
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var folder = InstallHello();
+        var file = Path.Combine(folder, Manifest.FileName);
+        var json = JsonNode.Parse(File.ReadAllText(file))!; json["side"] = "both";
+        File.WriteAllText(file, json.ToJsonString());
+        Assert.True(mods.Reload("hello", out var error), error);
+        Assert.Equal(folder, mods.Find("hello")!.Directory);
+        Assert.Equal(folder, Kiln.Mods.Get("hello")!.Directory);
+        Assert.Contains(mods.Records, r => r.Directory.EndsWith(".kiln") && r.State == ModState.Skipped && r.Error!.Contains("folder wins"));
+    }
+}

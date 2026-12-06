@@ -13,7 +13,7 @@
 //!   Settings, Appearance, "Kiln Launcher in the app menu" removes it and remembers that): `kiln-launcher.desktop` in
 //!   `$XDG_DATA_HOME/applications` (`Exec` and `TryExec` the AppImage's path, rewritten when the AppImage moved; menus
 //!   hide the entry while that file is gone) and `kiln-launcher.png` / `.svg` in `$XDG_DATA_HOME/icons/hicolor`. It
-//!   only ever writes those files, never a system folder, and never replaces a `kiln-launcher.desktop` it did not write
+//!   also registers the two package extensions in the user MIME database, never a system folder, and never replaces a `kiln-launcher.desktop` it did not write
 //!   unless the player turns the switch on (the [`MARK`] line tells them apart).
 //! - An AppImage integrator (Gear Lever, AppImageLauncher, appimaged) adds its own entry: then Kiln writes none and
 //!   removes its own marked one, so the menu shows Kiln once (kiln#156). [`Integration::find`] knows it from
@@ -134,7 +134,7 @@ pub fn entry(appimage: &Path) -> Result<String> {
     Ok(format!(
         "[Desktop Entry]\nType=Application\nVersion=1.5\nName=Kiln Launcher\nGenericName=Mod launcher\n\
          Comment=Mods for Enshrouded: install Kiln, manage mods, play, run servers\n\
-         Exec={exec}\nTryExec={try_exec}\nIcon={APP_ID}\nStartupWMClass={APP_ID}\nTerminal=false\nCategories=Game;\n\
+         Exec={exec} %f\nMimeType=application/vnd.kiln.mod+zip;application/vnd.kiln.pack+zip;\nTryExec={try_exec}\nIcon={APP_ID}\nStartupWMClass={APP_ID}\nTerminal=false\nCategories=Game;\n\
          Keywords=Enshrouded;Kiln;mods;modding;\n{MARK}\n",
         exec = kiln_manage::nexus::handler::exec_quote(path),
         try_exec = string_value(path),
@@ -190,6 +190,28 @@ pub enum Done {
     Integrated { removed: bool },
 }
 
+const PACKAGE_TYPES: &[u8] = include_bytes!("../linux/io.frostdev.kiln.packages.xml");
+
+fn refresh_database(tool: &str, dir: &Path) {
+    if let Some(exe) = kiln_manage::util::which(tool) {
+        let _ = kiln_manage::hostenv::command(exe).arg(dir).output();
+    }
+}
+
+// The desktop file says which types we open; shared-mime-info maps their filename extensions to those types.
+fn package_types(p: &Places, install: bool) -> Result<bool> {
+    let dir = p.data_home.join("mime");
+    let path = dir.join("packages/io.frostdev.kiln.packages.xml");
+    kiln_manage::engine_mods::refuse_symlink_path(&p.data_home, &path)?;
+    match std::fs::read(&path) {
+        Ok(b) if !install && b == PACKAGE_TYPES => std::fs::remove_file(&path)?,
+        Err(e) if install && e.kind() == std::io::ErrorKind::NotFound => replace_file(&path, PACKAGE_TYPES)?,
+        _ => return Ok(false), // already present, removed, or not ours
+    }
+    refresh_database("update-mime-database", &dir);
+    Ok(true)
+}
+
 /// Writes the entry and the icons, or brings them up to date. Only what differs is written.
 pub fn install(p: &Places, appimage: &Path, replace: bool) -> Result<Done> {
     p.check()?;
@@ -198,15 +220,17 @@ pub fn install(p: &Places, appimage: &Path, replace: bool) -> Result<Done> {
     if before == Found::Foreign && !replace {
         return Ok(Done::Foreign);
     }
-    let icons_changed = icons(p)?;
+    let icons_changed = icons(p)? | package_types(p, true)?;
     Ok(match before {
         Found::Ours(t) if t == text => if icons_changed { Done::Updated } else { Done::Nothing },
         Found::Ours(_) => {
             replace_file(&p.desktop_file(), text.as_bytes())?;
+            refresh_database("update-desktop-database", &p.data_home.join("applications"));
             Done::Updated
         }
         Found::None | Found::Foreign => {
             replace_file(&p.desktop_file(), text.as_bytes())?;
+            refresh_database("update-desktop-database", &p.data_home.join("applications"));
             Done::Written
         }
     })
@@ -232,10 +256,11 @@ fn icons(p: &Places) -> Result<bool> {
 pub fn remove(p: &Places) -> Result<bool> {
     p.check()?;
     let ours = matches!(found(p), Found::Ours(_));
-    let mut removed = false;
+    let mut removed = package_types(p, false)?;
     if ours {
         let f = p.desktop_file();
         std::fs::remove_file(&f).map_err(kiln_manage::util::io_at(&f, "removing"))?;
+        refresh_database("update-desktop-database", &p.data_home.join("applications"));
         removed = true;
     }
     let known: Vec<&[u8]> = ICONS.iter().map(|(_, b)| *b).chain([SCALABLE]).collect();
@@ -478,10 +503,12 @@ pub fn apply(p: &Places, integration: &Integration, appimage: &Path, replace: bo
     }
     p.check()?;
     icons(p)?;
+    package_types(p, true)?;
     let removed = matches!(found(p), Found::Ours(_));
     if removed {
         let f = p.desktop_file();
         std::fs::remove_file(&f).map_err(kiln_manage::util::io_at(&f, "removing"))?;
+        refresh_database("update-desktop-database", &p.data_home.join("applications"));
     }
     Ok(Done::Integrated { removed })
 }
@@ -617,7 +644,8 @@ mod tests {
         for line in [
             "Type=Application",
             "Name=Kiln Launcher",
-            "Exec=\"/home/player/Apps/Kiln Launcher_0.2.0_amd64.AppImage\"",
+            "Exec=\"/home/player/Apps/Kiln Launcher_0.2.0_amd64.AppImage\" %f",
+            "MimeType=application/vnd.kiln.mod+zip;application/vnd.kiln.pack+zip;",
             "TryExec=/home/player/Apps/Kiln Launcher_0.2.0_amd64.AppImage",
             "Icon=kiln-launcher",
             "StartupWMClass=kiln-launcher",
@@ -629,7 +657,7 @@ mod tests {
         }
         // the Exec rules: quoted, $ ` " \ escaped, % doubled; TryExec only escapes the backslash
         let odd = entry(Path::new("/home/p/$x `y` \"z\" 100%\\a.AppImage")).unwrap();
-        assert!(odd.contains("Exec=\"/home/p/\\\\$x \\\\`y\\\\` \\\\\"z\\\\\" 100%%\\\\\\\\a.AppImage\"\n"), "{odd}");
+        assert!(odd.contains("Exec=\"/home/p/\\\\$x \\\\`y\\\\` \\\\\"z\\\\\" 100%%\\\\\\\\a.AppImage\" %f\n"), "{odd}");
         assert!(odd.contains("TryExec=/home/p/$x `y` \"z\" 100%\\\\a.AppImage\n"), "{odd}");
         assert!(entry(Path::new("relative.AppImage")).is_err());
         assert!(entry(Path::new("/home/p/a\nExec=evil.AppImage")).is_err());
@@ -645,6 +673,10 @@ mod tests {
         assert_eq!(install(&p, a, false).unwrap(), Done::Written);
         let text = std::fs::read_to_string(p.desktop_file()).unwrap();
         assert_eq!(text, entry(a).unwrap());
+        let types = std::fs::read_to_string(p.data_home.join("mime/packages/io.frostdev.kiln.packages.xml")).unwrap();
+        for (mime, ext) in [("mod", "kiln"), ("pack", "kilnpack")] {
+            assert!(types.contains(&format!("application/vnd.kiln.{mime}+zip")) && types.contains(&format!("*.{ext}\"")));
+        }
         // the spec's checker, where it is installed (desktop-file-utils)
         if let Some(v) = kiln_manage::util::which("desktop-file-validate") {
             let out = std::process::Command::new(v).arg(p.desktop_file()).output().unwrap();
@@ -667,8 +699,8 @@ mod tests {
         // an icon deleted by hand comes back
         std::fs::remove_file(p.data_home.join("icons/hicolor/48x48/apps/kiln-launcher.png")).unwrap();
         assert_eq!(install(&p, moved, false).unwrap(), Done::Updated);
-        // no temporary files left behind
-        let left: Vec<_> = std::fs::read_dir(p.data_home.join("applications")).unwrap().flatten().map(|e| e.file_name()).collect();
+        // Only the entry and the desktop database tool's persistent caches, never staging files.
+        let left: Vec<_> = std::fs::read_dir(p.data_home.join("applications")).unwrap().flatten().map(|e| e.file_name()).filter(|f| f != "mimeinfo.cache" && f != "intent.cache").collect();
         assert_eq!(left, vec![std::ffi::OsString::from(DESKTOP_ID)]);
         std::fs::remove_dir_all(&root).unwrap();
     }

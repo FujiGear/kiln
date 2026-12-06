@@ -96,7 +96,7 @@ public static unsafe class Symbols
         // Pick the fragment for the side this process runs as, so a coremod ships server.json and/or client.json and
         // the right one resolves (the client hosts a server world, so client coremods are real).
         var side = Mods.Side == ModSide.Client ? "client" : "server";
-        var path = Path.Combine(mod.Info.Directory, "sigdb", side + ".json");
+        var path = Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), "sigdb", side + ".json");
         if (!File.Exists(path)) throw new FileNotFoundException($"mod '{mod.Info.Id}' ships no sigdb/{side}.json", path);
         HooksNative.SigSummary s;
         s.Size = (uint)sizeof(HooksNative.SigSummary);

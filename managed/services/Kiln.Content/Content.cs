@@ -195,7 +195,7 @@ public static unsafe partial class Content
     public static ContentReport ApplyFile(string path)
     {
         var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("Content.ApplyFile must be called from mod code");
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(mod.Info.Directory, path);
+        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), path);
         return Apply(File.ReadAllText(full), $"mod {mod.Info.Id}: {Path.GetFileName(full)}");
     }
 

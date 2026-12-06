@@ -7,15 +7,20 @@ internal sealed class ModCandidate
 {
     public required string Directory { get; init; }
     public Manifest? Manifest { get; init; }
+    public ModPackage? Package { get; init; }
     public string? Error { get; init; }
     public string Folder => System.IO.Path.GetFileName(Directory.TrimEnd('/', '\\'));
     public string Id => Manifest?.Id ?? Folder;
 
-    public static ModCandidate Read(string directory)
+    public static ModCandidate Read(string directory) => Read(directory, null);
+
+    internal static ModCandidate Read(string directory, ModPackage? previous)
     {
         try
         {
-            return new ModCandidate { Directory = directory, Manifest = Manifest.Read(directory) };
+            var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? ModPackage.Read(directory, previous) : null;
+            return new ModCandidate { Directory = directory, Package = package,
+                Manifest = package is null ? Manifest.Read(directory) : Manifest.Parse(package.ReadText(Manifest.FileName)) };
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {

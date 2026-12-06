@@ -4327,7 +4327,7 @@
     },
     "modFiles": {
       "filterName": "모드",
-      "words": "zip, 7z, rar, 폴더 또는 DLL"
+      "words": ".kiln, zip, 7z, rar, 폴더 또는 DLL"
     },
     "mods": {
       "emberNoAbi": "Ember가 아직 모드 ABI를 공개하지 않았습니다",
@@ -4361,6 +4361,7 @@
       "olderGameBuilds": "이전 게임 버전용으로 만들어졌습니다.",
       "olderGameUpdate": "게임 빌드: {date}.",
       "olderGameUpdateBuild": "게임 빌드: {date} (빌드 {build}).",
+      "folderWins": "이 .kiln 패키지보다 폴더가 우선합니다",
       "foundLoads": "게임 폴더에서 로드",
       "foundOff": "로드 안 됨",
       "foundInProfile": "목록에 사본이 있음",

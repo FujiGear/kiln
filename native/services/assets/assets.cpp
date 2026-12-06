@@ -3,6 +3,7 @@
 // kiln.assets: the service entry, the kiln.assets v1 table, the assets.json manifest loader, PNG texture overrides,
 // and the dump / status / console surface. Resource and content RE: docs/re/resources.md. Guide:
 // docs/kiln/services/assets.md.
+#include "kiln_mod_files.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <optional>
@@ -235,6 +236,13 @@ bool in_cooked(const fs::path& base, const fs::path& fp) {
 // The mod folders of this start's load order (load_profile_manifests): whose cooked files no other name may reach.
 std::vector<std::string> g_loaded_dirs;
 std::mutex g_loaded_mu;
+std::vector<std::string> current_content_dirs() {
+    std::vector<std::string> dirs;
+    { std::lock_guard lock(g_loaded_mu); dirs = g_loaded_dirs; }
+    kiln::mod_files::read_strings(g_api, dirs);
+    return dirs;
+}
+
 
 // A mod folder's generation (DESIGN 3.3, the rules Kiln.Host's GateGeneration and kiln.content's stage_generation.h share):
 // kiln.mod.json, else native.json, else 0. The asset layers of an owner no rule names (a manifest's folder owner) and of a
@@ -256,11 +264,7 @@ int mod_generation(const std::string& mod) {
         std::lock_guard lock(mu);
         if (const auto it = known.find(mod); it != known.end()) return it->second;
     }
-    std::vector<std::string> dirs;
-    {
-        std::lock_guard lock(g_loaded_mu);
-        dirs = g_loaded_dirs;
-    }
+    auto dirs = current_content_dirs();
     int gen = 0;
     bool found = false;
     for (const std::string& dir : dirs)
@@ -366,11 +370,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     const CookedIds* cooked_ids = cooked_ids_in;
     if (!cooked_ids) {
         own_ids.emplace();
-        std::vector<std::string> dirs;
-        {
-            std::lock_guard lock(g_loaded_mu);
-            dirs = g_loaded_dirs;
-        }
+        auto dirs = current_content_dirs();
         dirs.push_back(mod_dir);
         std::vector<fs::path> paths;
         for (const auto& d : dirs) paths.push_back(fs::path(widen(d)));
@@ -678,11 +678,7 @@ KilnResult dump(const std::string& spec, std::string* report) {
 // A file of a loaded mod's own assets folder, read the way an assets.json entry's is (contained.cpp: no link, no other name
 // for another mod's cooked file). The mod by its id; KILN_ERR_NOT_FOUND: no such mod in the load order, or no such file.
 KilnResult gate_read_mod_file(const std::string& mod, const std::string& rel, std::vector<uint8_t>* out, std::string* why) {
-    std::vector<std::string> dirs;
-    {
-        std::lock_guard lock(g_loaded_mu);
-        dirs = g_loaded_dirs;
-    }
+    auto dirs = current_content_dirs();
     for (const std::string& dir : dirs) {
         if (kiln::boot::mod_id_of(fs::path(widen(dir))) != mod) continue;
         const fs::path base = fs::path(widen(dir)) / L"assets";
@@ -780,6 +776,7 @@ void load_profile_manifests(const kiln::boot::Input* boot = nullptr, BootPlan* p
         for (auto it = fs::directory_iterator(widen(mods), ec); !ec && it != fs::directory_iterator(); it.increment(ec))
             if (it->is_directory(ec) && !fs::exists(it->path() / L".disabled", ec)) one(narrow(it->path().wstring()));
     }
+    kiln::mod_files::read_strings(g_api, order);
     const CookTrust trust = read_cook_trust();  // read once for every mod of the load order
     std::vector<fs::path> paths;
     for (const auto& dir : order) paths.push_back(fs::path(widen(dir)));

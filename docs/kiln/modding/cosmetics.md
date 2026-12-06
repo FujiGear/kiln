@@ -1,5 +1,11 @@
 # Cosmetics
 
+## Folder and package installs
+
+Cosmetic blocks and their models, materials and icons work from a folder or a `.kiln` package with the same relative paths. Native readers receive Kiln’s read-only extracted content view.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 The game has five vanity slots: head, upper body, arms, lower body and feet. A piece in one is drawn in place of the armour in the same slot, which keeps its stats. A `CosmeticBlock` makes such a piece, and a `WornLook` says what it looks like: a model of your own, or a game item's look.
 
 ```csharp

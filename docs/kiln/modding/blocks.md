@@ -1,5 +1,11 @@
 # Building blocks
 
+## Folder and package installs
+
+`blocks/*.json` and the assets they reference have the same paths in a folder or a `.kiln` package. Pack build-time baked blocks into the archive; Kiln reads them before mod code runs.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 Say what you mean: a spell, a status, what happens when something is hit. Kiln chooses which game resources to start from, derives the ids, writes the
 Impact programs and works out what players' games need. There are no GUIDs to write and no `base` to name.
 

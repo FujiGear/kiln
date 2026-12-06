@@ -16,7 +16,7 @@ internal static class BlockFiles
             throw new BlockError(ctx.Block, field, "the mod's folder is unknown; cannot resolve a file");
         try
         {
-            var root = Resolve(Path.GetFullPath(dir));
+            var root = Resolve(Path.GetFullPath(ModFiles.ContentDirectory(dir)));
             var file = Resolve(Path.GetFullPath(Path.Combine(root, relative)));
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (!file.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, comparison))

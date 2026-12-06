@@ -625,6 +625,7 @@ internal sealed class ModAboutCache
     public ModAbout? Get(CatalogMod m)
     {
         if (m.Folder is not { Length: > 0 } folder || !HasManifest(m.Engine)) return ModAbout.None;
+        if (m.Engine == "kiln") folder = ModFiles.ContentDirectory(folder);
         return _known.TryGetValue((m.Engine, folder), out var a) ? a : null;
     }
 
@@ -634,8 +635,11 @@ internal sealed class ModAboutCache
         if (_running is { IsCompleted: false }) return;
         List<(string, string)>? missing = null;
         foreach (var m in mods)
-            if (m.Folder is { Length: > 0 } f && HasManifest(m.Engine) && !_known.ContainsKey((m.Engine, f)))
-                (missing ??= []).Add((m.Engine, f));
+            if (m.Folder is { Length: > 0 } f && HasManifest(m.Engine))
+            {
+                if (m.Engine == "kiln") f = ModFiles.ContentDirectory(f);
+                if (!_known.ContainsKey((m.Engine, f))) (missing ??= []).Add((m.Engine, f));
+            }
         if (missing is null) return;
         _running = Task.Run(() =>
         {
@@ -663,6 +667,7 @@ internal sealed class ModAboutCache
     /// <summary>Reads one mod's manifest (a worker): <see cref="ModAbout.None"/> when there is none or it cannot be read.</summary>
     public static ModAbout Read(string engine, string folder)
     {
+        if (engine == "kiln") folder = ModFiles.ContentDirectory(folder);
         var file = engine == "kiln" ? "kiln.mod.json" : "mod.json";
         try
         {

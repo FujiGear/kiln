@@ -209,7 +209,7 @@ internal static partial class NetAdvertise
 
     private static long ManifestStamp(string directory)
     {
-        try { return directory.Length == 0 ? 0 : File.GetLastWriteTimeUtc(Path.Combine(directory, "kiln.mod.json")).Ticks; }
+        try { return directory.Length == 0 ? 0 : File.GetLastWriteTimeUtc(Path.Combine(ModFiles.ContentDirectory(directory), "kiln.mod.json")).Ticks; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return 0; }
     }
 
@@ -259,10 +259,10 @@ internal static partial class NetAdvertise
         foreach (var m in mods)
         {
             if (!Counts(m.State, m.Error, m.Directory)) continue;
-            var declared = DeclaredClients(Path.Combine(m.Directory, "kiln.mod.json"));
+            var declared = DeclaredClients(Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json"));
             if (declared is "kiln" or "mod") kilnClient.Add(m.Id);
             if (declared == "mod" && m.Side == ModSide.Both) statedMod.Add(m.Id);
-            if (ClientsOf(Path.Combine(m.Directory, "kiln.mod.json"), "server") == "mod")
+            if (ClientsOf(Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json"), "server") == "mod")
                 candidates.Add(new Candidate("kiln", m.Id, m.Version, m.Name, m.Directory));
         }
         var nativeRoot = Path.Combine(kilnRoot, "native");
@@ -341,6 +341,7 @@ internal static partial class NetAdvertise
     internal static bool Counts(ModState state, string? error, string? directory) =>
         !string.IsNullOrEmpty(directory) && state != ModState.Failed
         && !(state == ModState.Skipped && error is { } e && e.StartsWith(DisabledInProfile, StringComparison.Ordinal))
+        // Match host discovery: this switch belongs to an installed folder, never to ZIP contents.
         && !File.Exists(Path.Combine(directory, ".disabled"));
 
     /// <summary>The <c>clients</c> a manifest states itself, without a default; null when it says nothing.</summary>

@@ -19,12 +19,13 @@ import { runFlow, type FlowSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
 import { entryKey, installEntries, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers, type ProfileOffer } from "./serverAddMods";
+import { SERVER_MOD_FILE_FILTERS } from "../../shell/modFiles";
 import { ModIcon } from "../../shell/modIcons";
 
 const modalOpen = () => typeof document !== "undefined" && !!document.querySelector('[role="dialog"][aria-modal="true"]');
 
 /** What "Add mods" asks for: mod archives and DLLs (folders: drop them). */
-export const PICK = { multiple: true, kind: "files" as const, filters: [{ name: "Mods and modpacks", extensions: ["zip", "7z", "rar", "dll", "kilnpack"] }] };
+export const PICK = { multiple: true, kind: "files" as const, filters: SERVER_MOD_FILE_FILTERS };
 
 /**
  * The page's drop target. In the desktop app the window's drag-drop events carry real paths (the drop counts when it

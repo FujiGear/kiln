@@ -12,6 +12,7 @@
 // every on_ready (registration closes; mods.boot says whether a collector is missing), after_clr() once .NET started
 // (anything but a published generation holds the entry point and ends the process through g_exit), report() for
 // boot.json. The host test (native/core/tests/boot_service_test.cpp) includes this file with stubs for the rest.
+#include "kiln_mod_files.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -423,6 +424,15 @@ std::vector<BootMod> scan(uint32_t side) {
     std::vector<BootMod> out;
     const auto& st = profile::state();
     if (st.mode == KILN_PROFILE_NO_MODS || st.mode == KILN_PROFILE_INVALID) return out;
+    std::vector<std::filesystem::path> content_dirs;
+    if (mod_files::read(paths().state, content_dirs)) {
+        for (const auto& dir : content_dirs) {
+            std::string id;
+            const int b = manifest_boot(dir, side, &id);
+            if (b && id_ok(id)) out.push_back({id, b == 2});
+        }
+        return out;
+    }
     std::set<std::string> listed;
     for (const auto& e : st.mods[KILN_PROFILE_KIND_KILN]) {
         listed.insert(e.id);

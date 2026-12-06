@@ -6,6 +6,7 @@
 // The moment: the game reads these tables once its resource service is up (the renderer resolves its tables at creation, a world takes its
 // GUID table when it's made). kiln.assets calls back right after the service comes up, on the game's thread and before any of those reads.
 // Everything here is either complete and served, or nothing is: a problem leaves the game's tables untouched, with a line in kiln.log.
+#include "kiln_mod_files.hpp"
 #include <windows.h>
 
 #include <algorithm>
@@ -218,6 +219,7 @@ bool write_atomic(const fs::path& path, const std::string& text) {
 // Every mod folder in the load order: the profile's, and kiln/mods when no profile says otherwise. The rule kiln.assets uses for manifests.
 std::vector<std::string> mod_folders() {
     std::vector<std::string> out;
+    if (kiln::mod_files::read_strings(g_api, out)) return out;
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
     bool scan_dropins = true;
     if (prof && prof->header.size >= sizeof(KilnProfileApi)) {

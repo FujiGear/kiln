@@ -41,7 +41,27 @@ internal static class ModStartNotice
     /// <summary>The names of the rows that need attention (the Mods page's "Needs attention"), in the page's order: a row's
     /// name, else its id (pure: tests).</summary>
     internal static List<string> Names(IEnumerable<CatalogMod> mods) =>
-        mods.Where(m => m.NeedsAttention).Select(m => string.IsNullOrWhiteSpace(m.Name) ? m.Id : m.Name.Trim()).ToList();
+        mods.Where(m => m.NeedsAttention).Select(m =>
+        {
+            var name = string.IsNullOrWhiteSpace(m.Name) ? m.Id : m.Name.Trim();
+            // Package integrity refusals must say why in the toast too, not only in kiln.log and Mods.
+            return m.Engine == "kiln" && m.Folder?.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) == true && m.Reason is { } reason
+                ? name + " — " + reason : name;
+        }).ToList();
+
+    /// <summary>Package integrity reasons each get a toast; the ordinary three-name summary must not hide them.</summary>
+    internal static List<string> Texts(IEnumerable<CatalogMod> mods)
+    {
+        var rows = mods.ToArray();
+        bool Package(CatalogMod m) => m.Engine == "kiln" && m.Folder?.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) == true;
+        var texts = new List<string>();
+        if (Text(Names(rows.Where(m => !Package(m)))) is { } summary) texts.Add(summary);
+        foreach (var name in Names(rows.Where(Package))) texts.Add(Text([name])!);
+        return texts;
+    }
+
+    /// <summary>A runtime refusal from the host, consumed once on the UI thread (including failures after startup).</summary>
+    internal static string? NextPackageNotice() => PackageFileNotices.Pending.TryDequeue(out var text) ? text : null;
 
     /// <summary>Kiln.Ui started at this screen (pure: tests): the main menu, or a game build whose screens Kiln does not read
     /// (a client's mods load in the menu, so that is where it is).</summary>
@@ -88,10 +108,9 @@ internal static class ModStartNotice
                     return;
                 }
                 var snap = ModCatalog.Read(sources());
-                var names = Names(snap.Mods);
-                if (Text(names) is not { } text) return;
-                UiEngine.AddToast(text, ToastKind.Warning, Seconds, HudAnchor.BottomRight, dismiss: true);
-                UiEngine.Log(LogLevel.Info, $"mod start notice shown: {names.Count} mod(s) need attention");
+                var texts = Texts(snap.Mods);
+                foreach (var text in texts) UiEngine.AddToast(text, ToastKind.Warning, Seconds, HudAnchor.BottomRight, dismiss: true);
+                if (texts.Count > 0) UiEngine.Log(LogLevel.Info, $"mod start notice shown: {Names(snap.Mods).Count} mod(s) need attention");
             }
             catch (Exception e)
             {

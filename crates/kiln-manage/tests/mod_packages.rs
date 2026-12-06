@@ -1,0 +1,397 @@
+#![cfg(feature = "zip")]
+use kiln_manage::{library, paths::DataDirs, task::NoProgress};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+struct Scratch(PathBuf);
+impl Drop for Scratch { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+fn scratch(tag: &str) -> Scratch {
+    let p = std::env::temp_dir().join(format!("km-package-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&p).unwrap();
+    Scratch(p)
+}
+fn zip(path: &Path, entries: &[(&str, &[u8])]) {
+    let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, data) in entries {
+        z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(data).unwrap();
+    }
+    z.finish().unwrap();
+}
+const MANIFEST: &[u8] = br#"{"id":"pack-test","name":"Pack Test","version":"1.2.3","apiVersion":"0.2","entryAssembly":"Mod.dll","icon":"icons/mod.png"}"#;
+
+#[test]
+fn package_and_release_zip_keep_code_and_bakes_inside_the_package() {
+    let s = scratch("import");
+    let package = s.0.join("mod.KILN");
+    zip(&package, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"code"), ("blocks/generated/a.json", b"baked")]);
+    let detected = library::detect(&package).unwrap();
+    assert_eq!(detected.kind, library::DetectKind::Kiln);
+    assert_eq!(detected.name.as_deref(), Some("Pack Test"));
+    let dirs = DataDirs::at(s.0.join("data"));
+    let r = library::import(&dirs, &[package.clone()], &mut NoProgress).unwrap();
+    let imported = r.imported.first().expect("a package is a managed mod");
+    let folder = library::path_of(&dirs, imported).unwrap();
+    assert_eq!(std::fs::read(folder.join("pack-test.kiln")).unwrap(), std::fs::read(&package).unwrap());
+    assert!(!folder.join("Mod.dll").exists());
+    assert!(!folder.join("blocks").exists());
+    assert_eq!(library::list(&dirs, None).unwrap()[0].name, "Pack Test");
+    let release = s.0.join("release.zip");
+    zip(&release, &[("pack-test-1.2.3.kiln", &std::fs::read(&package).unwrap())]);
+    let again = library::import(&dirs, &[release], &mut NoProgress).unwrap();
+    assert_eq!(again.existing, r.imported);
+    // A modpack is not a mod, even if its name resembles one.
+    let pack = s.0.join("mod.kilnpack");
+    zip(&pack, &[("kiln-modpack.json", b"{}")]);
+    assert_ne!(library::detect(&pack).unwrap().kind, library::DetectKind::Kiln);
+}
+
+#[test]
+fn unsafe_package_entries_are_refused_without_importing_anything() {
+    let s = scratch("unsafe");
+    let dirs = DataDirs::at(s.0.join("data"));
+    for bad in ["../escape", "/absolute", "C:/drive", "a/../../escape", "a\\..\\escape", "MOD.dll"] {
+        let p = s.0.join("bad.kiln");
+        zip(&p, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"code"), (bad, b"bad")]);
+        assert!(library::import(&dirs, &[p], &mut NoProgress).is_err(), "accepted {bad}");
+    }
+    assert!(library::list(&dirs, None).unwrap().is_empty());
+}
+
+#[test]
+fn mod_list_keeps_folder_and_package_and_explains_folder_wins() {
+    use kiln_manage::{found, game::{GameInstall, GameKind, PathMode, Platform}, profile};
+    let s = scratch("list");
+    let d = DataDirs::at(s.0.join("data"));
+    let g = s.0.join("game");
+    std::fs::create_dir_all(g.join("kiln/mods/dev")).unwrap();
+    std::fs::write(g.join("kiln/mods/dev/kiln.mod.json"), MANIFEST).unwrap();
+    zip(&g.join("kiln/mods/pack.kiln"), &[("kiln.mod.json", MANIFEST)]);
+    let p = found::with_dropin(&profile::create(&d, "Packages", None).unwrap(), kiln_manage::manifest::ModKind::Kiln);
+    let install = GameInstall { id: "test".into(), kind: GameKind::Client, path: g, exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Windows, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+    let r = found::scan(&d, &install, &p);
+    assert_eq!(r.mods.len(), 2);
+    let package = r.mods.iter().find(|m| m.path.ends_with(".kiln")).unwrap();
+    assert_eq!(package.state, found::FoundState::Off);
+    assert_eq!(package.reason, "package-folder-conflict");
+}
+
+#[test]
+fn package_updates_replace_the_profile_copy_and_preserve_settings_and_data() {
+    use kiln_manage::{game::{GameInstall, GameKind, PathMode, Platform}, profile, quick};
+    let s = scratch("update");
+    let d = DataDirs::at(s.0.join("data"));
+    let g = s.0.join("game");
+    std::fs::create_dir_all(g.join("kiln/config")).unwrap();
+    std::fs::create_dir_all(g.join("kiln/data/pack-test")).unwrap();
+    std::fs::write(g.join("enshrouded.exe"), "MZ").unwrap();
+    let install = GameInstall { id: "test".into(), kind: GameKind::Client, path: g.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+    let package = s.0.join("pack-test.kiln");
+    let icon = include_bytes!("../../../launcher/src/assets/mod-icons/default-other.png");
+    for version in ["1.2.3", "1.2.4"] {
+        let manifest = String::from_utf8(MANIFEST.to_vec()).unwrap().replace("1.2.3", version);
+        zip(&package, &[("kiln.mod.json", manifest.as_bytes()), ("Mod.dll", version.as_bytes()), ("icons/mod.png", icon)]);
+        let r = quick::add_with(&d, &install, &[package.clone()], false, &mut NoProgress).unwrap();
+        assert!(r.applied);
+        let f = profile::read_game_profile(&g).unwrap().unwrap();
+        let m = &f.mods.kiln[0];
+        assert_eq!(m.version.as_deref(), Some(version));
+        assert_eq!(m.path, format!("profiles/{}/kiln/pack-test.kiln", f.id));
+        assert_eq!(std::fs::read(g.join("kiln").join(&m.path)).unwrap(), std::fs::read(&package).unwrap());
+        let p = profile::get(&d, &f.id).unwrap();
+        let m = &p.mods.kiln[0];
+        let reference = library::LibraryRef { kind: kiln_manage::manifest::ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+        assert_eq!(library::icon_of(&d, &reference).unwrap().unwrap(), icon);
+        assert_eq!(m.hash, reference.hash); // profile selections remain storage refs
+        assert_eq!(f.mods.kiln[0].hash, library::record(&d, &reference).unwrap().content_hash);
+        let direct = profile::render(&d, &p, &install, PathMode::Native).unwrap();
+        assert_eq!(Path::new(&direct.mods.kiln[0].path), library::path_of(&d, &reference).unwrap().join("pack-test.kiln"));
+        if version == "1.2.3" {
+            std::fs::write(g.join("kiln/config/pack-test.json"), "settings").unwrap();
+            std::fs::write(g.join("kiln/data/pack-test/cache"), "state").unwrap();
+        }
+    }
+    let f = profile::read_game_profile(&g).unwrap().unwrap();
+    let mut p = profile::get(&d, &f.id).unwrap();
+    // A profile-selected package cannot claim precedence over a same-id development folder.
+    std::fs::create_dir_all(g.join("kiln/mods/dev")).unwrap();
+    std::fs::write(g.join("kiln/mods/dev/kiln.mod.json"), MANIFEST).unwrap();
+    let scan = kiln_manage::found::scan(&d, &install, &p);
+    assert_eq!(scan.mods.iter().find(|m| m.path.ends_with("/dev")).unwrap().reason, "package-folder-conflict");
+    let selected = &p.mods.kiln[0];
+    let active_ref = library::LibraryRef { kind:kiln_manage::manifest::ModKind::Kiln, id:selected.id.clone(), version:selected.version.clone(), hash:selected.hash.clone() };
+    kiln_manage::game::write_record(&d, &install, None).unwrap();
+    p.mods.kiln.clear();
+    profile::save(&d, &p).unwrap();
+    assert!(library::users(&d, &active_ref).iter().any(|u| u.contains("active in")), "the Copy profile still protects its package even after its stored selection changes");
+    profile::activate(&d, &p.id, &install).unwrap();
+    assert!(!g.join("kiln").join(&f.mods.kiln[0].path).exists());
+    assert_eq!(std::fs::read_to_string(g.join("kiln/config/pack-test.json")).unwrap(), "settings");
+    assert_eq!(std::fs::read_to_string(g.join("kiln/data/pack-test/cache")).unwrap(), "state");
+}
+
+#[test]
+fn server_package_sync_places_updates_and_removes_only_its_file() {
+    use kiln_manage::server::control;
+    let s = scratch("server");
+    let d = DataDirs::at(s.0.join("library"));
+    let game = s.0.join("server");
+    let server = serde_json::from_value(serde_json::json!({
+        "id":"test", "name":"test", "kind":"local", "dir":game, "port":27140,
+        "queryPort":27140, "policy":"any", "source":"launcher"
+    })).unwrap();
+    let root = game.join("kiln/mods");
+    std::fs::create_dir_all(&root).unwrap();
+    for path in ["config/settings", "data/pack-test/state"] {
+        let path = game.join("kiln").join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "keep").unwrap();
+    }
+    let target = root.join("pack-test.kiln");
+    for v in ["1.2.3", "1.2.4"] {
+        let p = s.0.join(format!("pack-test-{v}.kiln"));
+        let manifest = String::from_utf8(MANIFEST.to_vec()).unwrap().replace("1.2.3", v);
+        zip(&p, &[("kiln.mod.json", manifest.as_bytes())]);
+        let imported = library::import(&d, &[p.clone()], &mut NoProgress).unwrap().imported;
+        let list = control::sync(&d, &server, &imported, &mut NoProgress).unwrap();
+        assert_eq!(list[0].folder, "pack-test.kiln");
+        assert_eq!(list[0].version.as_deref(), Some(v));
+        assert_eq!(list[0].source.as_ref(), imported.first());
+        assert_eq!(std::fs::read(&target).unwrap(), std::fs::read(p).unwrap());
+        assert!(!root.join("pack-test").exists());
+        control::set_enabled(&server, "pack-test.kiln", false).unwrap();
+        assert!(!target.exists());
+        let disabled = control::sync(&d, &server, &imported, &mut NoProgress).unwrap();
+        assert!(!disabled[0].enabled);
+        control::set_enabled(&server, "pack-test.kiln", true).unwrap();
+    }
+    std::fs::create_dir_all(root.join("development")).unwrap();
+    std::fs::write(root.join("development/kiln.mod.json"), MANIFEST).unwrap();
+    let rows = control::mods(&server).unwrap();
+    let package = rows.iter().find(|m| m.folder == "pack-test.kiln").unwrap();
+    assert_eq!(serde_json::to_value(package).unwrap()["folderConflict"], true);
+    control::sync(&d, &server, &[], &mut NoProgress).unwrap();
+    assert!(!target.exists());
+    for path in ["config/settings", "data/pack-test/state"] {
+        assert_eq!(std::fs::read(game.join("kiln").join(path)).unwrap(), b"keep");
+    }
+}
+
+#[test]
+fn package_namespace_cannot_be_both_a_file_and_a_directory() {
+    let s = scratch("namespace");
+    let p = s.0.join("test.kiln");
+    for pair in [["assets", "Assets/image.png"], ["Assets/image.png", "assets"]] {
+        zip(&p, &[("kiln.mod.json", MANIFEST), (pair[0], b"one"), (pair[1], b"two")]);
+        assert!(kiln_manage::mod_package::validate(&p).is_err());
+    }
+}
+
+#[test]
+fn release_wrapper_rejects_colliding_names_before_import() {
+    let s = scratch("wrapper");
+    let path = s.0.join("release.zip");
+    zip(&path, &[("mod.kiln", b"one"), ("MOD.kiln", b"two")]);
+    assert!(library::unpack_to_temp(&path, &s.0).is_err());
+}
+
+#[test]
+fn the_directory_and_local_headers_must_name_the_same_entry() {
+    let s = scratch("header");
+    let path = s.0.join("header.kiln");
+    zip(&path, &[("one.txt", b"one"), ("kiln.mod.json", MANIFEST)]);
+    let mut bytes = std::fs::read(&path).unwrap();
+    let local = bytes.windows(7).position(|name| name == b"one.txt").unwrap();
+    bytes[local..local + 7].copy_from_slice(b"two.txt");
+    std::fs::write(&path, bytes).unwrap();
+    assert!(kiln_manage::mod_package::validate(&path).is_err());
+}
+
+#[test]
+fn folder_mod_payload_is_not_interpreted_as_another_install() {
+    let s = scratch("opaque");
+    std::fs::write(s.0.join("kiln.mod.json"), MANIFEST).unwrap();
+    std::fs::write(s.0.join("sample.kiln"), "example data").unwrap();
+    assert_eq!(library::detect(&s.0).unwrap().kind, library::DetectKind::Kiln);
+}
+
+
+#[test]
+fn package_logical_identity_matches_the_shared_runtime_vector() {
+    use kiln_manage::{modpack, state};
+    let s = scratch("logical");
+    let vector: serde_json::Value = serde_json::from_str(include_str!("../../../schema/fixtures/mod-package/logical-hash.json")).unwrap();
+    let expected = vector["hash"].as_str().unwrap();
+    let entries: Vec<_> = vector["files"].as_object().unwrap().iter().map(|(p, b)| (p.as_str(), b.as_str().unwrap().as_bytes())).collect();
+    let package = s.0.join("test.kiln");
+    zip(&package, &entries);
+    let dirs = DataDirs::at(s.0.join("data"));
+    let r = library::import(&dirs, &[package.clone()], &mut NoProgress).unwrap().imported.remove(0);
+    let last: state::LastServer = serde_json::from_value(serde_json::json!({
+        "format":1, "written":"test", "outcome":"rejected", "server":{},
+        "required":[{"kind":"kiln", "id":"pack-test", "version":"1.2.3", "hash":expected}]
+    })).unwrap();
+    let preview = modpack::inspect(&dirs, &modpack::ModpackSource::Url { url:"https://example.invalid/pack.zip".into(), sha256:"0".repeat(64) }, Some(&last)).unwrap();
+    assert!(preview.missing.is_empty(), "installed package was reported missing: {:?}", preview.missing);
+    let rec = library::record(&dirs, &r).unwrap();
+    assert_eq!(serde_json::to_value(&rec).unwrap()["contentHash"], expected);
+    assert_eq!(serde_json::to_value(&library::list(&dirs, None).unwrap()[0].versions[0]).unwrap()["contentHash"], expected);
+    assert_ne!(r.hash, expected, "the immutable storage hash stays separate");
+    assert_eq!(kiln_manage::hash::mod_identity(&library::path_of(&dirs, &r).unwrap()).unwrap(), r.hash);
+    // A different zip order/compression is different storage, but the same runtime identity.
+    let mut reversed = entries.clone(); reversed.reverse();
+    zip(&package, &reversed);
+    let other = library::import(&dirs, &[package], &mut NoProgress).unwrap().imported.remove(0);
+    assert_ne!(r.hash, other.hash);
+    assert_eq!(serde_json::to_value(library::record(&dirs, &other).unwrap()).unwrap()["contentHash"], expected);
+
+    // A direct game-side path still selects one immutable ZIP, not every repack of the same logical files.
+    use kiln_manage::game::{self, GameInstall, GameKind, PathMode, Platform};
+    let install = GameInstall { id:"test".into(), kind:GameKind::Client, path:s.0.join("game"), exe:game::CLIENT_EXE.into(),
+        app_id:kiln_manage::CLIENT_APP_ID, library:None, platform:Platform::Proton, prefix:None, build_id:None,
+        exe_sha256:None, steam_flavor:None, path_mode:PathMode::Z, source:"manual".into() };
+    std::fs::create_dir_all(install.path.join("kiln")).unwrap();
+    game::write_record(&dirs, &install, None).unwrap();
+    let selected = library::path_of(&dirs, &r).unwrap().join("pack-test.kiln");
+    let path = if cfg!(windows) { selected.to_string_lossy().into_owned() } else { kiln_manage::winpath::unix_to_z(&selected).unwrap() };
+    std::fs::write(install.path.join("kiln/profile.json"), serde_json::json!({"format":1, "id":"active", "generation":1,
+        "mods":{"kiln":[{"id":r.id,"version":r.version,"hash":expected,"path":path}]}}).to_string()).unwrap();
+    assert!(!library::users(&dirs, &r).is_empty());
+    assert!(library::users(&dirs, &other).is_empty(), "an unselected repack is not in use");
+}
+
+
+#[test]
+fn synced_package_and_both_modpack_formats_keep_runtime_identity() {
+    use kiln_manage::{manifest::ModKind, modpack::{self, pack}, profile, server::control};
+    let s = scratch("roundtrip");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let game = s.0.join("server");
+    std::fs::create_dir_all(game.join("kiln/mods")).unwrap();
+    let package = s.0.join("pack-test.kiln");
+    let manifest = String::from_utf8(MANIFEST.to_vec()).unwrap().replace("\"icon\":\"icons/mod.png\"", "\"clients\":\"mod\"");
+    zip(&package, &[("kiln.mod.json", manifest.as_bytes()), ("Mod.dll", b"code")]);
+    let logical = kiln_manage::hash::mod_identity_records([
+        kiln_manage::hash::Record { path:"kiln.mod.json".into(), size:manifest.len() as u64, sha256:kiln_manage::hash::sha256_hex(manifest.as_bytes()) },
+        kiln_manage::hash::Record { path:"Mod.dll".into(), size:4, sha256:kiln_manage::hash::sha256_hex(b"code") }
+    ]).unwrap();
+    let r = library::import(&dirs, &[package], &mut NoProgress).unwrap().imported.remove(0);
+    let server = serde_json::from_value(serde_json::json!({"id":"test", "name":"test", "kind":"local", "dir":game,
+        "port":27140, "queryPort":27140, "policy":"any", "source":"launcher"})).unwrap();
+    control::sync(&dirs, &server, &[r.clone()], &mut NoProgress).unwrap();
+    let required = modpack::required(&game).unwrap();
+    assert_eq!(required.len(), 1, "server sync package must be advertised");
+    assert_eq!(required[0].hash, logical);
+    let built = modpack::build(&game, &s.0.join("out"), "Packages", "1", &mut NoProgress).unwrap();
+    modpack::check_against(&built.manifest, &required).unwrap();
+    let mut wrong = required.clone();
+    wrong[0].hash = r.hash.clone();
+    assert!(modpack::check_against(&built.manifest, &wrong).is_err(), "wrapper hash must not satisfy a runtime requirement");
+    let again = modpack::build(&game, &s.0.join("out"), "Packages", "1", &mut NoProgress).unwrap();
+    assert_eq!(built.sha256, again.sha256, "package modpacks remain deterministic");
+    let preview = modpack::inspect(&dirs, &modpack::ModpackSource::Path { path:built.file.clone(), sha256:None }, None).unwrap();
+    assert!(preview.missing.is_empty());
+    let target = DataDirs::at(s.0.join("client"));
+    let paths = modpack::extract(&built.file, &built.manifest, &s.0.join("unpack")).unwrap();
+    let imported = library::import(&target, &paths, &mut NoProgress).unwrap().imported.remove(0);
+    assert_eq!(imported.hash, r.hash);
+    assert_eq!(library::record(&target, &imported).unwrap().content_hash.as_deref(), Some(logical.as_str()));
+    assert!(library::path_of(&target, &imported).unwrap().join("pack-test.kiln").is_file());
+    // Crucible's split storage retains its storage ref; importing must still yield a package, not metadata as a mod.
+    let mut p = profile::create(&dirs, "Packages", None).unwrap();
+    p.mods.kiln.push(profile::ProfileMod { id:r.id.clone(), version:r.version.clone(), hash:r.hash.clone(), enabled:true });
+    profile::save(&dirs, &p).unwrap();
+    let built = pack::build(&dirs, &pack::BuildRequest { profile:p.id, version:"1.0.0".into(), ..Default::default() }, &s.0.join("crucible"), &mut NoProgress).unwrap();
+    let req = serde_json::from_value(serde_json::json!({"source":{"type":"path", "path":built.file}, "consent":true, "activate":false})).unwrap();
+    let installed = pack::install(&target, None, &req, &mut NoProgress).unwrap();
+    let pm = &installed.profile.mods.kiln[0];
+    assert_eq!(pm.hash, r.hash);
+    let ref_ = library::LibraryRef { kind:ModKind::Kiln, id:pm.id.clone(), version:pm.version.clone(), hash:pm.hash.clone() };
+    assert_eq!(library::record(&target, &ref_).unwrap().content_hash.as_deref(), Some(logical.as_str()));
+    // A same-id folder takes over the advertised identity, without changing folder hashing.
+    let folder = game.join("kiln/mods/dev");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("kiln.mod.json"), manifest).unwrap();
+    assert_eq!(modpack::required(&game).unwrap()[0].hash, kiln_manage::hash::mod_identity(&folder).unwrap());
+}
+
+
+#[test]
+fn a_folder_mods_same_named_kiln_payload_is_not_a_packaged_mod() {
+    use kiln_manage::{modpack::pack, profile};
+    let s = scratch("opaque-pack");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let src = s.0.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("kiln.mod.json"), MANIFEST).unwrap();
+    std::fs::write(src.join("pack-test.kiln"), "opaque example data").unwrap();
+    let r = library::import(&dirs, &[src], &mut NoProgress).unwrap().imported.remove(0);
+    let mut p = profile::create(&dirs, "Folder", None).unwrap();
+    p.mods.kiln.push(profile::ProfileMod { id:r.id.clone(), version:r.version.clone(), hash:r.hash.clone(), enabled:true });
+    profile::save(&dirs, &p).unwrap();
+    let built = pack::build(&dirs, &pack::BuildRequest { profile:p.id, version:"1.0.0".into(), ..Default::default() }, &s.0.join("out"), &mut NoProgress).unwrap();
+    let target = DataDirs::at(s.0.join("receiver"));
+    let req = serde_json::from_value(serde_json::json!({"source":{"type":"path", "path":built.file}, "consent":true, "activate":false})).unwrap();
+    pack::install(&target, None, &req, &mut NoProgress).unwrap();
+    assert!(serde_json::to_value(&built.index).unwrap()["mods"][0].get("contentHash").is_none(), "old hash-only folder format");
+    assert!(pack::lacking(&target, &built.index).unwrap().is_empty(), "the installed hash-only pack must match");
+    assert_eq!(library::record(&target, &r).unwrap().content_hash, None);
+    assert_eq!(std::fs::read_to_string(library::path_of(&target, &r).unwrap().join("pack-test.kiln")).unwrap(), "opaque example data");
+}
+
+#[test]
+fn logical_hash_edge_vectors() {
+    let s = scratch("logical-vectors");
+    let vector: serde_json::Value = serde_json::from_str(include_str!("../../../schema/fixtures/mod-package/logical-hash.json")).unwrap();
+    let package = s.0.join("vector.kiln");
+    for case in vector["cases"].as_array().unwrap() {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, data) in case["files"].as_object().unwrap() {
+            z.start_file(name.as_str(), options).unwrap();
+            z.write_all(data.as_str().unwrap().as_bytes()).unwrap();
+        }
+        for (name, length) in case["zeroBytes"].as_object().into_iter().flatten() {
+            use std::io::Read;
+            z.start_file(name.as_str(), options).unwrap();
+            std::io::copy(&mut std::io::repeat(0).take(length.as_u64().unwrap()), &mut z).unwrap();
+        }
+        drop(z.finish().unwrap());
+        if let Some(hex) = case["zipHex"].as_str() { // legacy CP437: both readers get the exact same ZIP
+            std::fs::write(&package, (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i+2], 16).unwrap()).collect::<Vec<_>>()).unwrap();
+        }
+        assert_eq!(kiln_manage::mod_package::logical_hash(&package).unwrap(), case["hash"], "{}", case["name"]);
+        if case["name"] == "empty" {
+            // The empty file set has a defined hash but cannot be installed as a mod.
+            assert!(library::import(&DataDirs::at(s.0.join("data")), &[package.clone()], &mut NoProgress).is_err());
+        }
+    }
+}
+
+#[test]
+fn library_detects_in_place_package_updates_without_adopting_stale_metadata() {
+    let s = scratch("changed-package");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let package = s.0.join("pack-test.kiln");
+    zip(&package, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"first")]);
+    let r = library::import(&dirs, &[package], &mut NoProgress).unwrap().imported.remove(0);
+    let folder = library::path_of(&dirs, &r).unwrap();
+    let file = folder.join("pack-test.kiln");
+    let updated = std::str::from_utf8(MANIFEST).unwrap().replace("1.2.3", "1.2.4");
+    zip(&file, &[("kiln.mod.json", updated.as_bytes()), ("Mod.dll", b"second")]);
+    // An in-place write changes the payload timestamp, not the parent directory or mirrored manifest.
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+    let noticed = library::list(&dirs, None).unwrap()[0].versions[0].changed;
+    let adopted = library::take_over_with(&dirs, &r, &mut |_, _| Ok(None)).is_ok();
+    assert_eq!((noticed, adopted), (true, false), "notice the edit but do not adopt the new ZIP as its old mirrored version");
+    // A code-only edit still has canonical metadata; both hashes must name the new content after take-over.
+    zip(&file, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"second")]);
+    let logical = kiln_manage::mod_package::logical_hash(&file).unwrap();
+    let new = library::take_over_with(&dirs, &r, &mut |_, _| Ok(None)).unwrap().to;
+    assert_ne!(new.hash, r.hash);
+    assert_eq!(library::record(&dirs, &new).unwrap().content_hash, Some(logical));
+}

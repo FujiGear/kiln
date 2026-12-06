@@ -206,7 +206,7 @@ public static unsafe class EcsPrograms
         var boot = Reservation(mod.Info.Id, key);
         if (boot is null) return null;
         string? now;
-        try { now = Declaration(Path.Combine(mod.Info.Directory, "kiln.programs.json"), key); }
+        try { now = Declaration(Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), "kiln.programs.json"), key); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
         if (now is null)
             return $"'{key}' is no longer in the mod's kiln.programs.json; kiln.world reserved it when the game started: restart the game";

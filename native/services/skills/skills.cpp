@@ -13,6 +13,7 @@
 //  - LoginCheck detour: before the game checks a joining player's UnlockedSkillNodes (initialized == 0), ids the tree
 //    does not know are removed (the game would reset the whole tree). Records go to a ring; Pre resolves the entity.
 //  - Every game call and memory read is SEH-guarded; a fault turns that part off (logged).
+#include "kiln_mod_files.hpp"
 #include <windows.h>
 
 #include <algorithm>
@@ -379,25 +380,30 @@ void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<
         g_mod_owner[id.empty() ? dir : id] = o;
         for (auto& f : files) load_file(o, id, f, d, boot);
     };
-    const KilnProfileApi* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
-    bool scan_dropins = true;
-    if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
-        const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
-        for (uint32_t i = 0; i < n; ++i) {
-            KilnProfileMod m{sizeof m};
-            if (prof->get(KILN_PROFILE_KIND_KILN, i, &m) == KILN_OK && m.enabled) one(std::string(m.path.ptr, m.path.len));
+    std::vector<std::string> content_dirs;
+    if (kiln::mod_files::read_strings(g_api, content_dirs)) {
+        for (const auto& dir : content_dirs) one(dir);
+    } else {
+        const KilnProfileApi* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
+        bool scan_dropins = true;
+        if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+            const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
+            for (uint32_t i = 0; i < n; ++i) {
+                KilnProfileMod m{sizeof m};
+                if (prof->get(KILN_PROFILE_KIND_KILN, i, &m) == KILN_OK && m.enabled) one(std::string(m.path.ptr, m.path.len));
+            }
+            const bool used = prof->mode() == KILN_PROFILE_ACTIVE || prof->mode() == KILN_PROFILE_ONCE;
+            if (used) scan_dropins = (prof->dropins() & (1u << KILN_PROFILE_KIND_KILN)) != 0;
         }
-        const bool used = prof->mode() == KILN_PROFILE_ACTIVE || prof->mode() == KILN_PROFILE_ONCE;
-        if (used) scan_dropins = (prof->dropins() & (1u << KILN_PROFILE_KIND_KILN)) != 0;
-    }
-    if (scan_dropins) {
-        const std::string mods = api_path(KILN_PATH_MODS);
-        std::error_code ec;
-        std::vector<fs::path> dirs;
-        for (auto it = fs::directory_iterator(widen(mods), ec); !ec && it != fs::directory_iterator(); it.increment(ec))
-            if (it->is_directory(ec) && !fs::exists(it->path() / L".disabled", ec)) dirs.push_back(it->path());
-        std::sort(dirs.begin(), dirs.end());
-        for (auto& d : dirs) one(narrow(d.wstring()));
+        if (scan_dropins) {
+            const std::string mods = api_path(KILN_PATH_MODS);
+            std::error_code ec;
+            std::vector<fs::path> dirs;
+            for (auto it = fs::directory_iterator(widen(mods), ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+                if (it->is_directory(ec) && !fs::exists(it->path() / L".disabled", ec)) dirs.push_back(it->path());
+            std::sort(dirs.begin(), dirs.end());
+            for (auto& d : dirs) one(narrow(d.wstring()));
+        }
     }
     // a boot generation's documents ({"nodes": [...]}, the cache's form), each mod's after its files
     if (boot)

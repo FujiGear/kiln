@@ -1001,17 +1001,20 @@ internal sealed partial class ModManager
                     foreach (var file in candidate.Exports) exports.TryAdd(file, candidate.Id);
                     queue.Enqueue(candidate);
                 }
-        var alc = new ModLoadContext(manifest.Id + ":registry-author", directory,
-            name => RegistryDeclarations.GameStartExport(manifest.Id, exports, name));
+        var source = _packages.Sources.GetValueOrDefault(directory);
+        var installed = source?.Directory ?? directory;
+        var alc = new ModLoadContext(manifest.Id + ":registry-author", installed,
+            name => RegistryDeclarations.GameStartExport(manifest.Id, exports, name), package: source?.Package);
         ulong owner = 0;
         try
         {
-            var assembly = alc.LoadFile(Path.Combine(directory, manifest.EntryAssembly));
+            var assembly = alc.LoadFile(Path.Combine(installed, manifest.EntryAssembly));
             var type = manifest.EntryType is { } name ? assembly.GetType(name, true)!
                 : assembly.GetExportedTypes().Single(t => t.IsSubclassOf(typeof(Mod)) && !t.IsAbstract);
             if ((RegistryDeclarations.PointsOf(type) & RegistryEntryPoint.GameStart) == 0) { alc.Unload(); return null; }
             owner = _host.OwnerCreate("registry-author:" + manifest.Id);
-            var context = HostAccess.CreateContext(Info(manifest, directory), owner, Path.Combine(_dataDirectory, manifest.Id));
+            var context = HostAccess.CreateContext(Info(manifest, installed), owner, Path.Combine(_dataDirectory, manifest.Id));
+            if (source is not null) context.Files = ContentFiles(source);
             context.GateGeneration = GateGeneration.Of(manifest);  // G11b: the mod's Gate generation (ModContext.GateGeneration)
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
             var instance = (Mod)Activator.CreateInstance(type)!; HostAccess.Bind(instance, context);

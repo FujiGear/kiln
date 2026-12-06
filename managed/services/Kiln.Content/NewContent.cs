@@ -426,7 +426,7 @@ public static unsafe class NewContent
     {
         if (!icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || Path.IsPathRooted(icon)) return icon;
         var mod = ModContext.CurrentMod;
-        return mod == null ? icon : Path.GetFullPath(Path.Combine(mod.Info.Directory, icon));
+        return mod == null ? icon : Path.GetFullPath(Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), icon));
     }
 
     /// <summary>Registers a new recipe as the calling mod's (see <see cref="RecipeDefinition"/>).</summary>

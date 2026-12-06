@@ -18,6 +18,7 @@ pub mod docs;
 pub mod json;
 mod regex;
 mod programs;
+mod package_paths;
 mod registry;
 mod rules;
 pub mod schema;
@@ -752,6 +753,19 @@ impl<'o> Linter<'o> {
                 && let Some(f) = self.load(&path, &e)
             {
                 m.files.push(f);
+            }
+        }
+        if !m.native && !isolated() {
+            for path in find_files(root, "cs") {
+                let d = display(&path);
+                match self.read(&path) {
+                    Ok(bytes) => {
+                        self.texts.insert(d.clone(), bytes.clone());
+                        m.files.push(LFile { path, display: d, kind: "source".into(), bytes, root: None,
+                            annots: vec![], base: 0, generated_from: None });
+                    }
+                    Err(e) => self.diag(Diagnostic::new(&d, codes::UNREADABLE, Span::default(), &format!("cannot read: {e}"))),
+                }
             }
         }
         if let Some(mf) = m.manifest()

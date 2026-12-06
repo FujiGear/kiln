@@ -7,6 +7,7 @@ pub mod game;
 pub mod runtime;
 pub mod profile;
 pub mod library;
+pub mod mod_files;
 pub mod config;
 // Settings' ShroudForge card
 pub mod sfi_backend;
@@ -86,6 +87,7 @@ pub const NAMES: &[&str] = &[
     "activation_notices",
     "notices_unseen",
     "notices_shown",
+    "mod_package_files",
     "library_list",
     "library_detect",
     "library_icon",

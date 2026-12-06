@@ -1,5 +1,11 @@
 # Definitions baked at build
 
+## Folder and package installs
+
+For `.kiln` delivery, build-time `blocks/generated/`, `skills/*.generated.json` and `quests/generated/` files belong inside the archive. Runtime-generated definitions remain under `kiln/data/` (the existing VFX, skills and quest/NPC caches); neither the archive nor its host-owned extracted content is a runtime bake destination.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 The game reads its quest journal, its skill tree, its VFX and its materials once, when it starts, before a mod's code
 runs. What a mod defines in **data files** is there at the first start. What it defines in **code** used to be written to
 Kiln's data folder at run time and built from the next start. Since 0.2.0-dev.27, Kiln.Sdk's build bakes what the code

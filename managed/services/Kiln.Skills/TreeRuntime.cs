@@ -108,7 +108,7 @@ public static partial class Skills
         ArgumentNullException.ThrowIfNull(tree);
         Validate(tree);
         var mod = SkillsInternals.CurrentMod;
-        tree.Directory ??= mod?.Info.Directory;
+        tree.Directory ??= mod is null ? null : ModFiles.ContentDirectory(mod.Info.Directory);
         Entry e;
         lock (Gate)
         {
@@ -133,6 +133,7 @@ public static partial class Skills
 
     internal static IReadOnlyList<TalentTree> LoadTreesOf(string dir, bool skipRegistered)
     {
+        dir = ModFiles.ContentDirectory(dir);
         var list = new List<TalentTree>();
         var skills = Path.Combine(dir, "skills");
         if (!System.IO.Directory.Exists(skills)) return list;

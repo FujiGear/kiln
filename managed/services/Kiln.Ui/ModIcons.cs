@@ -107,6 +107,7 @@ public static class ModIcons
     {
         ArgumentNullException.ThrowIfNull(engine);
         var emblem = EmblemOf(engine);
+        if (engine == "kiln" && folder is not null) folder = ModFiles.ContentDirectory(folder);
         if (folder is null || !Directory.Exists(folder)) return Defaults[emblem];
         // the manifest's own icon first, then the convention every framework can use
         string[] candidates = Declared(engine, folder) is { } rel ? [rel, Convention] : [Convention];

@@ -1,7 +1,8 @@
 //! Dedicated servers the launcher manages: local instances (kilnctl's instance files,
 //! `~/.config/kiln/instances/<name>.toml`, Windows `%APPDATA%\Kiln\instances\`) and remote ones reached over SSH.
 //! Servers keep today's layout: library mods are synced into `<server>/kiln/mods/<id>/` with a
-//! `.kiln-source.json` marker, and switched off with `.disabled`, so other tools and the gate keep working.
+//! `.kiln-source.json` marker, and switched off with `.disabled`, so other tools and the gate keep working. Managed packages instead occupy one `<id>.kiln`
+//! file in that mods root; ownership is recorded outside it and off copies live in `kiln/disabled/kiln/`.
 
 /// Drag and drop onto a server's Mods page: import, a plan of what goes where, then the install.
 pub mod add;
@@ -124,11 +125,14 @@ pub struct SourceMarker {
 pub struct ServerMod {
     pub id: String,
     pub version: Option<String>,
-    /// Folder name under kiln/mods.
+    /// Folder or package file name.
     pub folder: String,
-    /// No `.disabled` file.
+    /// On at next start (a package outside the disabled root; a folder without `.disabled`).
     pub enabled: bool,
-    /// From `.kiln-source.json`; None for a mod put there by hand.
+    /// A same-id managed folder takes precedence over this package.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folder_conflict: bool,
+    /// From the sync receipt; None for a mod put there by hand.
     pub source: Option<crate::library::LibraryRef>,
     pub clients: Option<Clients>,
     /// From state/mods.json while the server runs.

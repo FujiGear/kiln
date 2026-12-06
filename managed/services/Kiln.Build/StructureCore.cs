@@ -305,7 +305,7 @@ internal static class StructureRules
             error = $"the folder of mod {mod} is not known, so {relative} cannot be read";
             return null;
         }
-        var folder = Path.GetFullPath(Path.Combine(directory, Folder));
+        var folder = Path.GetFullPath(Path.Combine(ModFiles.ContentDirectory(directory), Folder));
         var path = Path.GetFullPath(Path.Combine(folder, file));
         if (!path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {

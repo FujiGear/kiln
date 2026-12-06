@@ -13,6 +13,24 @@ namespace Kiln.Host;
 /// game frames.</summary>
 public static unsafe class Entry
 {
+    /// <summary>Prepares only package files before native plugins initialize. No mod code or host services start here.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int PrepareModFiles(void* pointer)
+    {
+        var api = (KilnApi*)pointer;
+        try
+        {
+            if (api == null || api->AbiVersion != KilnAbi.Version) return 2;
+            PackageContentBootstrap.Prepare(api);
+            return 0;
+        }
+        catch (Exception e)
+        {
+            try { if (api != null) HostRuntime.EmergencyLog(api, "package preflight failed: " + e); } catch { }
+            return 1;
+        }
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int Init(void* api)
     {

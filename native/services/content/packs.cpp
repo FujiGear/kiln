@@ -21,6 +21,7 @@
 // Selectors: a debug name, "0x1234abcd" / decimal id, or a case-insensitive glob ("Material_*", "*"). Values: numbers,
 // booleans, enum names, flag-name arrays, keen::Time in seconds, or an op relative to the game's original value:
 // {"mul": 4, "add": 0, "min": 1, "max": 9999, "raiseOnly": true}.
+#include "kiln_mod_files.hpp"
 #include <windows.h>
 
 #include <algorithm>
@@ -817,6 +818,15 @@ struct ModDir {
 };
 std::vector<ModDir> mod_dirs(std::string* signature) {
     std::vector<ModDir> out;
+    std::vector<fs::path> content_dirs;
+    if (kiln::mod_files::read(g_api, content_dirs)) {
+        for (const auto& dir : content_dirs) {
+            const auto name = dir.filename().u8string();
+            out.push_back(ModDir{dir, std::string(name.begin(), name.end())});
+        }
+        *signature += "P:host-files;";
+        return out;
+    }
     std::error_code ec;
     bool legacy = true, dropins = true;
     if (const auto* pr = static_cast<const KilnProfileApi*>(

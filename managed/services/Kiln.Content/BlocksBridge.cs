@@ -63,7 +63,7 @@ internal static unsafe class BlocksBridge
     }
 
     /// <summary>A loaded mod's folder, or empty.</summary>
-    public static string ModDirectory(string mod) => Mods.Get(mod)?.Directory ?? "";
+    public static string ModDirectory(string mod) => Mods.Get(mod)?.Directory is { } dir ? ModFiles.ContentDirectory(dir) : "";
 
     /// <summary>This is a game client: it draws models, so a mod's cooked files matter here.</summary>
     public static bool IsClient => Kiln.Client.IsClient;
@@ -167,7 +167,7 @@ internal static unsafe class BlocksBridge
         if (m == null) return "mod";
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(m.Directory, "kiln.mod.json")),
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json")),
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             if (doc.RootElement.TryGetProperty("clients", out var c) && c.GetString() is { Length: > 0 } s) return s;
         }
