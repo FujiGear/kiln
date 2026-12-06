@@ -169,9 +169,14 @@ fn install_round_trip(t: &Path, zip: &Path) -> R {
     let g = client_install(&game_dir);
     let opts = install::InstallOptions { installer: Some("kiln-launcher selftest".into()), ..Default::default() };
     let r = install::install(&dirs, &g, zip, &opts, &mut NoProgress).map_err(e)?;
-    ensure(r.replaced.iter().any(|x| x.class == Some(install::ReplacedClass::Emf)), "the EMF proxy was not recorded as replaced")?;
-    let chain = fs::read_to_string(game_dir.join("kiln/chain.ini")).unwrap_or_default();
-    ensure(chain.to_ascii_lowercase().contains("emf"), format!("chain.ini has no EMF entry: {chain:?}"))?;
+    let replaced = r.replaced.iter().find(|x| x.class == Some(install::ReplacedClass::Emf))
+        .ok_or("the EMF proxy was not recorded as replaced")?;
+    ensure(replaced.action == install::ReplacedAction::BackedUp && replaced.chain_path.is_none(),
+        "the EMF proxy should be backed up without being chained")?;
+    let backup = replaced.backup.as_deref().ok_or("the EMF proxy backup is missing from the receipt")?;
+    ensure(fs::read(game_dir.join(backup)).map_err(e)? == emf, "the EMF proxy backup did not preserve its bytes")?;
+    let chain = kiln_manage::chain::read(&game_dir).map_err(e)?;
+    ensure(chain.chain.is_empty(), format!("unexpected proxy entries in chain.ini: {:?}", chain.chain))?;
     ensure(pe::classify_proxy(&game_dir.join("dinput8.dll")).map_err(e)?.kind == pe::ProxyKind::Kiln, "dinput8.dll is not Kiln's after install")?;
     let st = install::status(&dirs, &g).map_err(e)?;
     ensure(st.installed && st.modified.is_empty(), format!("status after install: installed {} modified {:?}", st.installed, st.modified))?;
@@ -191,7 +196,7 @@ fn install_round_trip(t: &Path, zip: &Path) -> R {
     ensure(install::select_components(&m, manifest::RunSide::Client, Some(&["core".into(), "sigdb-server".into()])).is_err(), "a client took sigdb-server")?;
     install::uninstall(&dirs, &g, &mut NoProgress).map_err(e)?;
     ensure(fs::read(game_dir.join("dinput8.dll")).map_err(e)? == emf, "uninstall did not restore the EMF proxy byte-identically")?;
-    Ok(format!("installed {} over an EMF proxy (chained), uninstalled byte-identically", r.runtime.version))
+    Ok(format!("installed {} over an EMF proxy (backed up, not chained), uninstalled byte-identically", r.runtime.version))
 }
 
 fn resolver_fixtures(_t: &Path) -> R {
