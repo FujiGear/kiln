@@ -2,7 +2,7 @@
 
 Kiln loads unmodified mods for **EMF** (Enshrouded Modding Framework, MIT; API versions through EMF 0.6.22 / v49)
 through the plugin `kiln/plugins/kiln-emf.dll`. It supplies an `EmfApi` v49 table built on Kiln's services:
-of 144 C slots, 98 are full, 29 partial, and 17 (functions EMF added between 0.6.3 and 0.6.19)
+of 144 C slots, 98 are full, 30 partial, and 16 (functions EMF added between 0.6.3 and 0.6.19)
 answer "not available on Kiln yet" ([what that means for a mod](#mods-built-for-emf-063-to-0622)). v41, v42, v45 and
 v48/v49 (EMF 0.6.10, 0.6.11, 0.6.14, 0.6.20 and 0.6.22) added no function. API coverage is not a guarantee for every mod
 pairing or player-facing feature. Every function and its evidence: [emf-parity.md](emf-parity.md). You keep your EMF
@@ -185,7 +185,7 @@ matching EMF's filter. 0.2.0-dev.32.23 adds local world-marker pictures, a dista
 The cursor now reads the current OS pointer through the native map tail; fog uses a snapshot with the exact unrounded width on 0.2.0-dev.32.23; the exact differences and host-test evidence are in
 [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068). This is not a client gameplay check.
 
-Not yet: character names, changing hits (`on_hit_before`, hit rules), map actions and ground lookup, canvases,
+Not yet: character names, changing hits (`on_hit_before`, hit rules), ground lookup, canvases,
 `remove_building`, paths, doors and villager moves. A mod that calls one of those gets
 EMF's documented "not available" answer, as on a game build EMF does not know: the rest of the mod runs. `kiln.log`
 says once per mod and function `emf: <mod> called <fn>, not supported (not available on Kiln yet)`, and
@@ -217,8 +217,9 @@ What that means for EMF's own mods of 0.6.8, read from their source (not seen wi
     (a Kiln pet's follow lease) cannot be moved by an EMF mod: the move answers `nil` and "creature control: Busy:
     ...". Orders with `damage` and moves with the peaceful or clear options are refused with their reason; see
     [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068).
-- **teleports**: the map action (Shift and hold on the map) is not offered and it cannot look the ground up for a
-  spot (`map_action`, `ground_at`); its commands work as before.
+- **teleports**: 0.2.0-dev.32.23 carries its map-action registration and Shift-left hold through `kiln.map.actions`
+  and Kiln.Map (the player also needs this Kiln bridge, not EMF alone). Ground lookup is still unavailable, so its map
+  teleport cannot complete a landing search yet; its commands work as before. Host tests only, no joined-client check.
 
 ### When EMF itself is installed
 - **kiln-emf steps aside** when EMF's real core runs in the same process: `emf_core.dll` is loaded, or EMF's loader

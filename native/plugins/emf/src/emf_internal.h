@@ -395,6 +395,7 @@ void fill_text(EmfApi* t);
 // removing, the players' buff events; v35 player_view (api_view.cpp). Both after fill_v40.
 void fill_buffs(EmfApi* t);
 void fill_view(EmfApi* t);  // player_view; fill_map overrides the fog/map snapshot fallbacks
+void fill_actions(EmfApi* t); // native owner-scoped map actions
 void fill_map(EmfApi* t);   // after fill_v40 and fill_view: map_cursor, on_map_click, fog_at, map_markers
 void map_client_step();    // client Post, before mod callbacks: lazy fog copy
 void map_world_stopping(uint8_t kind);

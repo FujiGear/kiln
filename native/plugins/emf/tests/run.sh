@@ -60,6 +60,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/map_test.cpp" "$here/../src/api_map.cpp" -o "$out/map_test"
 "$out/map_test"
+# Native map-action registration and callback translation, with the owning registry model.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    -I"$here/../../../core/src/services" "$here/actions_test.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_actions.cpp" -o "$out/actions_test"
+"$out/actions_test"
 # v33 markers and v47 bars on kiln.markers (0.2.0-dev.31.13): the production adapter with a fake kiln.markers.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \

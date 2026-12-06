@@ -637,6 +637,7 @@ const EmfApi* api_table() {
         fill_markers(&g_table);     // v33 markers, v47 bars (api_markers.cpp, kiln.markers)
         fill_buffs(&g_table);       // v32 buffs (api_buffs.cpp)
         fill_view(&g_table);        // v35 player_view (api_view.cpp)
+        fill_actions(&g_table);
         fill_map(&g_table);         // v34 cursor/clicks, v35 fog/game markers (api_map.cpp)
         // every slot must be filled: a NULL would crash a mod that checks only api->size
         const auto* slots = reinterpret_cast<void* const*>(reinterpret_cast<const uint8_t*>(&g_table) + 8);
