@@ -246,6 +246,20 @@ typedef struct KilnQueryWaterWriteResult { /* 80 bytes */
     KilnVec3 min, max; /* water_clear_box with DONE: the box clamped to the simulation's area, what the game cleared */
 } KilnQueryWaterWriteResult;
 
+/* Directional doors (upcoming mod API 0.2.47). State is observed now; writes queue for the next door program.
+ * State bits: CLOSED or OPEN, optionally LOCKED (a service hold) and LOGIC (a switch owns it).
+ * Display name is always nonempty: the localized/catalog template name when available, else "Door <id>". */
+enum { KILN_DOOR_CLOSED=1u, KILN_DOOR_OPEN=2u, KILN_DOOR_LOCKED=0x10u, KILN_DOOR_LOGIC=0x20u };
+typedef struct KilnQueryDoor {
+    uint32_t size;
+    KilnEntity entity;
+    uint32_t state;
+    uint8_t side; /* 0 closed, 1 front, 2 back */
+    uint8_t reserved[3];
+    KilnVec3 position;
+    char display_name[128];
+} KilnQueryDoor;
+
 typedef struct KilnQueriesApi {
     KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 104 (80 before 0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14,
                                  56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
@@ -299,6 +313,23 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* water_add)(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
     KilnResult(KILN_CALL* water_remove)(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
     KilnResult(KILN_CALL* water_clear_box)(KilnOwner owner, const KilnQueryWaterBoxRequest* request, KilnQueryWaterWriteResult* out);
+    /* Door state/set/lock: server tick thread, outside programs. Bind/release: any thread (bookkeeping only). Native door program uses declared tracked write slots.
+     * door_bind establishes an owner-scoped stable namespace for lock persistence, once at load (also before worlds).
+     * Nonempty control-free UTF-8 key; another live owner cannot bind the same key. No owner-count/door-count cap.
+     * door_state: NOT_FOUND for no directional door, UNAVAILABLE for missing reflected fields or world.
+     * door_set: open 0/1, side 0/default-back, 1/front, 2/back. Logic-driven or already-so: INVALID_ARGUMENT.
+     * door_lock: a bound owner holds/unholds the current door state and disables its E prompt. Multiple owners compose;
+     * unlocking releases only that owner's hold. A set changes every hold's state. A logic door refuses new holds/sets,
+     * but existing holds can be unlocked. Locks persist by namespace, world GUID and position in the config directory;
+     * restore begins after bind and the world's qualified saves identity is known. Pending I/O: UNAVAILABLE, retry.
+     * No game pointers escape. Releasing an owner restores prompts on the next program pass and retires the namespace
+     * in this process, retaining its saved locks for its next load. WRONG_THREAD inside programs/off tick.
+     * Capabilities: queries.door_control and queries.door_persistence; errors log the missing prerequisite. */
+    KilnResult(KILN_CALL* door_bind)(KilnOwner owner, KilnStr persistence_key);
+    KilnResult(KILN_CALL* door_state)(KilnEntity entity, KilnQueryDoor* out);
+    KilnResult(KILN_CALL* door_set)(KilnOwner owner, KilnEntity entity, uint32_t open, uint32_t side);
+    KilnResult(KILN_CALL* door_lock)(KilnOwner owner, KilnEntity entity, uint32_t locked);
+    KilnResult(KILN_CALL* door_release_owner)(KilnOwner owner);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

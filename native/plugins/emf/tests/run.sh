@@ -47,6 +47,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/character_name_test.cpp" "$here/../src/api_v40.cpp" -o "$out/character_name_test"
 "$out/character_name_test"
+# v38 directional doors through the appended native service.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/doors_test.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_doors.cpp" -o "$out/doors_test"
+"$out/doors_test"
 # v43 permissions through kiln.players: the production adapter, no game reads.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \

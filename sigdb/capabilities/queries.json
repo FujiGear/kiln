@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:428-454",
+        "native/services/queries/queries.cpp:432-458",
         "native/services/queries/path.cpp:133-153"
       ],
       "confidence": "checked",
@@ -168,8 +168,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs:50",
-        "native/services/queries/queries.cpp:293-317",
-        "native/services/queries/queries.cpp:410-413"
+        "native/services/queries/queries.cpp:294-318",
+        "native/services/queries/queries.cpp:412-415"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -318,7 +318,7 @@
         ],
         "literals": [
           "native/services/queries/ray.h:13 kRayMinLengthBits 0x1e3ce508 (compared with the sigdb constant and the game's bytes)",
-          "native/services/queries/queries.cpp:237 VoxelRay options {realm,0,1,1}",
+          "native/services/queries/queries.cpp:238 VoxelRay options {realm,0,1,1}",
           "native/services/queries/ray.h:65 hit record flags at +0x12/+0x13/+0x14",
           "native/services/queries/ray.h:70 hit material +0x0c, voxel +0x10",
           "native/services/queries/ray.h:14 kHitBytes 32"
@@ -329,7 +329,7 @@
       ],
       "evidence": [
         "native/services/queries/queries.cpp:106-125",
-        "native/services/queries/queries.cpp:237-242",
+        "native/services/queries/queries.cpp:238-243",
         "native/services/queries/ray.h:13-14",
         "native/services/queries/ray.h:64-75",
         "native/services/queries/seh.cpp:24-26"
@@ -470,6 +470,55 @@
       ],
       "confidence": "checked",
       "note": "Kiln's own (Kiln.Queries.WaterWrites, internal, for Kiln.Build's water edits): the game's Add, Remove and ClearBox called on the tick thread only when it is the server update's thread, between updates (the reader's gate). The calls skip the game's protected-area and permission checks; Kiln.Build applies its base and zone rules first. No Kiln cap on a radius, an amount or a box, and no count of calls a step. A fault or an answer Kiln does not know turns the row off for the process; queries.water stays on. The cell size is the float the game's own area test loads (queries/WaterCellSize). Static research only (out/water-research/FINDINGS.md); no write was seen in a lab yet."
+    },
+    "queries.door_control": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.queries",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "kiln.types"
+        ]
+      },
+      "writes": [
+        {
+          "what": "directional-door toggle, lastChange, side and prompt-disabled flag through declared tracked write slots",
+          "literals": [
+            "native/services/queries/doors.cpp:1 reflected door fields and CurrentTransform.position width 24 at offset 0 validated before program registration"
+          ],
+          "at": "native/services/queries/doors.cpp:1"
+        }
+      ],
+      "evidence": [
+        "native/services/queries/doors.cpp:1",
+        "native/services/queries/tests/doors_test.cpp:1"
+      ],
+      "confidence": "checked",
+      "note": "No game run; native and production EMF host fixtures only. Door program refusal/fault disables the runtime row."
+    },
+    "queries.door_persistence": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "queries.door_control",
+          "kiln.saves"
+        ]
+      },
+      "evidence": [
+        "native/services/queries/doors.cpp:1",
+        "native/services/queries/tests/doors_test.cpp:1"
+      ],
+      "confidence": "checked",
+      "note": "Runtime row: world GUID and config path known, versioned sidecar loaded, serialized background I/O healthy. Position matching; no EMF slot import."
     }
   }
 }

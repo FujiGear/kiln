@@ -2,7 +2,7 @@
 
 Kiln loads unmodified mods for **EMF** (Enshrouded Modding Framework, MIT; API versions through EMF 0.6.22 / v49)
 through the plugin `kiln/plugins/kiln-emf.dll`. It supplies an `EmfApi` v49 table built on Kiln's services:
-of 144 C slots, 95 are full, 33 partial, and 16
+of 144 C slots, 95 are full, 36 partial, and 13
 answer "not available on Kiln yet" ([what that means for a mod](#mods-built-for-emf-063-to-0622)). v41, v42, v45 and
 v48/v49 (EMF 0.6.10, 0.6.11, 0.6.14, 0.6.20 and 0.6.22) added no function. API coverage is not a guarantee for every mod
 pairing or player-facing feature. Every function and its evidence: [emf-parity.md](emf-parity.md). You keep your EMF
@@ -193,11 +193,12 @@ inventory/drop refunds and forced contents drops that keep gear level and rarity
 native readers; no game check has run. [Exact differences and service requirements](emf-parity.md#v28-to-v40-emf-063-to-068).
 
 Upcoming native-service pass: entity `on_hit_before` and hit rules now run inline through the multicast native combat
-service, without replacing managed combat events. Environment kinds are still refused. See the
+service, without replacing managed combat events. Directional door state, queued open/close and persisted locks are also carried through native queries.
+Door sidecar startup/matching differences keep the three slots partial. Environment kinds are still refused. See the
 [worker contract and order-integration shape](emf-parity.md#hits-on-kiln-v31). Host tests only.
 
 Not yet: map clicks/actions and ground queries, canvases and the rest of
-the minimap's parts (`fog_at`, `map_markers`), paths, doors and villager moves. A mod that calls one of those gets
+the minimap's parts (`fog_at`, `map_markers`), paths and villager moves. A mod that calls one of those gets
 EMF's documented "not available" answer, as on a game build EMF does not know: the rest of the mod runs. `kiln.log`
 says once per mod and function `emf: <mod> called <fn>, not supported (not available on Kiln yet)`, and
 `kiln/state/emf.json` lists the calls under `unsupported`.

@@ -56,6 +56,16 @@ KilnResult KILN_CALL t_water_add(KilnOwner owner, const KilnQueryWaterWriteReque
 KilnResult KILN_CALL t_water_remove(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
 KilnResult KILN_CALL t_water_clear_box(KilnOwner owner, const KilnQueryWaterBoxRequest* request, KilnQueryWaterWriteResult* out);
 
+// doors.cpp: reflected directional doors and owner/world-qualified persisted holds.
+void doors_ready();
+void doors_closed();
+void doors_shutdown();
+KilnResult KILN_CALL t_door_bind(KilnOwner, KilnStr);
+KilnResult KILN_CALL t_door_state(KilnEntity, KilnQueryDoor*);
+KilnResult KILN_CALL t_door_set(KilnOwner, KilnEntity, uint32_t, uint32_t);
+KilnResult KILN_CALL t_door_lock(KilnOwner, KilnEntity, uint32_t);
+KilnResult KILN_CALL t_door_release_owner(KilnOwner);
+
 // path.cpp
 void path_resolve();                       // kiln_plugin_main: sigdb
 void path_ready();                         // on_ready: the world program

@@ -629,6 +629,7 @@ const EmfApi* api_table() {
         fill_windows(&g_table);     // v24, v26
         fill_net(&g_table);         // v27
         fill_v40(&g_table);         // v28-v48 (spawn_facing is filled by fill_game)
+        fill_doors(&g_table);       // v38 directional doors through native queries
         fill_hits(&g_table);        // v31 on_hit (api_hits.cpp)
         fill_players(&g_table);     // v28 on_player (api_players.cpp)
         fill_text(&g_table);        // v29 item_name, game_language (api_text.cpp)

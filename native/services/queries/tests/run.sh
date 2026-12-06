@@ -15,7 +15,7 @@ inline unsigned long GetCurrentThreadId() { return g_stub_thread_id; }
 HEADER
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" \
-    -I"$here/.." -I"$here/../../../third_party" "$here/queries_test.cpp" "$here/../path.cpp" "$here/../water.cpp" -o "$KILN_OUT/queries-tests/queries-test"
+    -I"$here/.." -I"$here/../../../third_party" "$here/queries_test.cpp" "$here/../path.cpp" "$here/../water.cpp" "$here/../doors.cpp" -pthread -o "$KILN_OUT/queries-tests/queries-test"
 "$KILN_OUT/queries-tests/queries-test"
 # path.cpp's admission (path_submit) against kiln.world's in_program, with the service's globals faked.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
@@ -32,3 +32,8 @@ for scenario in feature layout result-layout result-missing gates found partial 
     found-new partial-new no-path-new unsupported-new; do
     "$KILN_OUT/queries-tests/path-lifecycle-test" "$scenario"
 done
+
+# Directional doors: real production glue and persisted sidecar I/O over fake world leaves.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/../../../core/abi" "$here/doors_test.cpp" -o "$KILN_OUT/queries-tests/doors-test"
+"$KILN_OUT/queries-tests/doors-test" "$KILN_OUT/queries-tests"

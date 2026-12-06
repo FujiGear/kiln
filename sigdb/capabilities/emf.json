@@ -260,7 +260,7 @@
       "class": 1,
       "evidence": [
         "native/services/world/world.cpp:70",
-        "native/services/queries/queries.cpp:293"
+        "native/services/queries/queries.cpp:294"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"

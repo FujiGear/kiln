@@ -392,3 +392,35 @@ inside a program; refusals are `KILN_OK` with `ok = 0` and the reasons above.
 Since 0.2.0-dev.32.17 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequest`) and `water_clear_box`
 (`KilnQueryWaterBoxRequest`), each with a `KilnQueryWaterWriteResult`, appended after `water`: use them only when
 `header.size` covers them (104 bytes) ([Water writes](#water-writes-since-020-dev3217)).
+
+## Native directional door control (upcoming mod API 0.2.47)
+
+The native table appends `door_bind`, `door_state`, `door_set`, `door_lock` and `door_release_owner` after the existing
+104-byte prefix (new total 144 bytes). `door_state` returns current OPEN/CLOSED, swing side, logic/held flags, place
+and a never-empty display name, through reflected fields. `door_set` queues an open/close for the next door program;
+side 0 defaults to back, 1 front, 2 back. Logic-driven and already-so requests refuse. No synthetic engine event or sound.
+
+State/set/lock are server tick-thread only, outside programs. Bind/release are any-thread bookkeeping. Bind a stable,
+control-free UTF-8 namespace to the live owner at load; another live owner cannot take it. A lock holds the state and
+disables the E prompt, reasserted through declared tracked write slots in `kiln_queries_doors`. A set updates held state.
+Multiple owners compose: unlocking removes only the caller's hold and the original prompt value is restored after the
+last active holder ends. Releasing/revoking an owner prevents new writes and restores its prompt holds on the next pass.
+It retains the saved namespace's locks so binding that namespace on a later load restores them. There is no listener,
+owner, order or lock-count cap. World closure discards queued mutations; entity-id reuse at another place never inherits one.
+
+Capability `queries.door_control` requires the reflected ServerToggleState.state/lastChange, DirectionalInteraction.state,
+InteractionOfferRuntime.isDisabled, LogicGraphNodeConnected.writerGraphId and qualified CurrentTransform position.
+A refused/faulted native program disables the capability. `queries.door_persistence` also needs the saves world GUID
+and a readable/writable sidecar. The first asynchronous load must finish before mutations; callers may retry UNAVAILABLE.
+Disk I/O is serialized on a service-owned worker; it never reads game memory. Results carry the server-session stamp,
+so an old load of the same world cannot arm the next session. The worker drains at service shutdown.
+
+Locks persist by namespace, world GUID and place in `<config>/kiln.doors/<GUID>.txt` (UTF-8, versioned, staged replacement
+with a backup), rather than by transient entity id. Matching is the first eligible door within 0.5 m. Streamed-out or
+broken places remain pending; a replacement at that place inherits the lock. Existing EMF slot-sidecar files are not
+imported. These are explicit differences from EMF's nearest matching and near-player broken-door forgetting.
+
+Host fixtures cover tracked writes, queued-state refusal, holds, composition, logic refusal/unlock, streaming, namespace
+isolation, real sidecar reload and stale load rejection (44 native / 23 EMF checks). Game collision/path changes, real
+save timing and multiplayer remain unverified. Existing managed read-only `Doors.State` is unchanged; the new mutable
+managed counterpart needs owner/namespace lifecycle integration and remains follow-up.
