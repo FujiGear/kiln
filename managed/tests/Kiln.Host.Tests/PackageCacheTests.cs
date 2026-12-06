@@ -30,6 +30,21 @@ public sealed class PackageCacheTests : ModsFixture
         { Assert.Skip("this platform or account cannot create directory links: " + e.Message); }
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("assets")]
+    public void Extraction_refuses_a_link_in_its_staging_tree(string component)
+    {
+        var package = ModPackage.Read(Package());
+        var cache = Directory.CreateDirectory(Path.Combine(DataDir, ModPackageCache.Folder)).FullName;
+        var staging = Path.Combine(cache, ".tmp-test");
+        var target = Directory.CreateDirectory(Path.Combine(Root, "unused")).FullName;
+        if (component.Length != 0) Directory.CreateDirectory(staging);
+        LinkDirectory(Path.Combine(staging, component), target);
+        Assert.Throws<IOException>(() => ModPackageCache.Populate(package, staging));
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+    }
+
     [Fact]
     public void Cache_under_a_linked_ancestor_can_materialize_read_and_retire_hashes()
     {

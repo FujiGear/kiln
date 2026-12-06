@@ -64,6 +64,10 @@ fn archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
 
         // ZipArchive indexes central names and flags. A streaming reader sees the local ones instead. Check
         // after consuming the entry: the cloned handle shares its cursor, and by_index seeks for the next entry.
+        headers.seek(SeekFrom::Start(entry.central_header_start() + 38))?;
+        let mut attrs = [0; 4];
+        headers.read_exact(&mut attrs)?;
+        if u32::from_le_bytes(attrs) & 0x400 != 0 { return Err(Error::invalid(format!("reparse point in .kiln entry: {name}"))); }
         headers.seek(SeekFrom::Start(entry.header_start()))?;
         let mut local = [0; 30];
         headers.read_exact(&mut local)?;

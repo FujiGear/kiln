@@ -132,7 +132,7 @@ internal sealed class ModPackage
             }
             if (!name.EndsWith('/')) files.Add(key);
             // A symlink cannot become an ordinary extracted file (nor be followed in the native view).
-            if (((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000) throw Bad("symlink entry path: " + name);
+            if (((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000 || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0) throw Bad("symlink entry path: " + name);
             if (U32(local) != 0x04034b50) throw Bad("missing local header");
             var localFlags = U16(local + 6);
             if ((localFlags & 0x41) != 0) throw Bad("encrypted local entry: " + name);

@@ -182,6 +182,18 @@ fn server_package_sync_places_updates_and_removes_only_its_file() {
 }
 
 #[test]
+fn package_links_in_windows_archive_attributes_are_refused() {
+    let s = scratch("reparse");
+    let p = s.0.join("test.kiln");
+    zip(&p, &[("kiln.mod.json", MANIFEST)]);
+    let mut bytes = std::fs::read(&p).unwrap();
+    let header = bytes.windows(4).position(|s| s == b"PK\x01\x02").unwrap();
+    bytes[header + 39] |= 4; // FILE_ATTRIBUTE_REPARSE_POINT, in the external attributes
+    std::fs::write(&p, bytes).unwrap();
+    assert!(kiln_manage::mod_package::validate(&p).is_err());
+}
+
+#[test]
 fn package_namespace_cannot_be_both_a_file_and_a_directory() {
     let s = scratch("namespace");
     let p = s.0.join("test.kiln");

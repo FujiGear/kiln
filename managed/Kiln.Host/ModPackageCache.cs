@@ -34,25 +34,34 @@ internal static class ModPackageCache
             Directory.CreateDirectory(staging);
             try
             {
-                foreach (var name in package.Names)
-                {
-                    var path = Path.Combine(staging, name.Replace('/', Path.DirectorySeparatorChar));
-                    if (name.EndsWith('/')) { Directory.CreateDirectory(path); continue; }
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    using (var source = package.Open(name))
-                    using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
-                    File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
-                }
+                Populate(package, staging);
                 // Never expose a partially populated tree. Move a damaged one aside only once staging is complete.
                 var damaged = staging + ".old";
                 if (Directory.Exists(root)) Directory.Move(root, damaged);
                 else if (File.Exists(root) || new FileInfo(root).LinkTarget is not null) File.Delete(root);
+                NoLinks(staging, parent);
                 Directory.Move(staging, root);
                 if (Directory.Exists(damaged)) Delete(damaged);
             }
             finally { if (Directory.Exists(staging)) Delete(staging); }
         }
         return new FileStream(root + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
+    }
+
+    internal static void Populate(ModPackage package, string staging)
+    {
+        var parent = Path.GetDirectoryName(staging)!;
+        NoLinks(staging, parent);
+        foreach (var name in package.Names)
+        {
+            var path = Path.Combine(staging, name.Replace('/', Path.DirectorySeparatorChar));
+            NoLinks(Path.TrimEndingDirectorySeparator(path), parent);
+            if (name.EndsWith('/')) { Directory.CreateDirectory(path); continue; }
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (var source = package.Open(name))
+            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
+            File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+        }
     }
 
     private static bool Complete(ModPackage package, string root)
