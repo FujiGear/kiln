@@ -258,9 +258,14 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 yield return dir;
     }
 
-    /// <summary>Every folder the start-up load looks at: the profile's kiln mods, then the drop-ins.</summary>
+    /// <summary>Drop-in folders and .kiln packages only (.kilnpack belongs to Crucible modpacks).</summary>
+    private IEnumerable<string> DropinSources() => DropinFolders().Concat(
+        !_options.Profile.Dropins || _options.Profile.LoadsNothing || !Directory.Exists(_modsDirectory) ? [] :
+        Directory.EnumerateFiles(_modsDirectory).Where(ModPackage.IsPackage).Order(StringComparer.Ordinal));
+
+    /// <summary>Every source the start-up load looks at: the profile's kiln mods, then the drop-ins.</summary>
     public IEnumerable<string> Discover() =>
-        _options.Profile.LoadsNothing ? [] : _options.Profile.Folders.Select(f => f.Directory).Concat(DropinFolders());
+        _options.Profile.LoadsNothing ? [] : _options.Profile.Folders.Select(f => f.Directory).Concat(DropinSources());
 
     private string SourceOf(string directory) => _sources.TryGetValue(directory, out var s) ? s : "dropin";
 
@@ -276,11 +281,21 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var listed = new HashSet<string>(StringComparer.Ordinal);
         var disabled = new HashSet<string>(StringComparer.Ordinal);
         var clashes = new List<ModCandidate>();
+        var folderIds = (profile.LoadsNothing ? [] : profile.Folders.Select(f => f.Directory)).Concat(DropinFolders())
+            .Where(Directory.Exists).Select(ModCandidate.Read).Where(c => c.Manifest is not null)
+            .Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var packageClashes = new List<ModCandidate>();
         foreach (var f in profile.LoadsNothing ? [] : profile.Folders)
         {
             _sources[f.Directory] = "profile";
-            listed.Add(f.Id);
             var c = ModCandidate.Read(f.Directory);
+            if (c.Package is not null && c.Manifest is { } pm && pm.Id == f.Id && folderIds.Contains(pm.Id))
+            {
+                packageClashes.Add(c);
+                _host.Log(LogLevel.Warn, $"mod package {c.Folder} skipped: {PackageConflict(pm.Id)}");
+                continue;
+            }
+            listed.Add(f.Id);
             if (!f.Enabled)
             {
                 disabled.Add(f.Id);
@@ -297,7 +312,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             candidates.Add(c);
         }
-        foreach (var dir in DropinFolders())
+        foreach (var dir in DropinSources())
         {
             _sources[dir] = "dropin";
             if (File.Exists(System.IO.Path.Combine(dir, ".disabled")))
@@ -308,6 +323,12 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 continue;
             }
             var d = ModCandidate.Read(dir);
+            if (d.Package is not null && d.Manifest is { } pm && folderIds.Contains(pm.Id))
+            {
+                packageClashes.Add(d);
+                _host.Log(LogLevel.Warn, $"mod package {d.Folder} skipped: {PackageConflict(pm.Id)}");
+                continue;
+            }
             if (d.Manifest is { } dm && listed.Contains(dm.Id))
             {
                 clashes.Add(d);  // recorded after the load, so the profile's mod keeps the id's record
@@ -328,12 +349,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         try { loaded = LoadSet(candidates); }
         finally { _reportStart = false; }
         foreach (var d in clashes) SetRecord(d, ModState.Skipped, $"the profile lists {d.Manifest!.Id} too (the profile wins over kiln/mods)");
+        foreach (var d in packageClashes) SetRecord(d, ModState.Skipped, PackageConflict(d.Id));
         foreach (var r in _records)  // say why a dependency is "missing" when the profile switched it off
             if (r.State == ModState.Failed && r.Error is { } err)
                 foreach (var id in disabled)
                     if (err.StartsWith($"missing dependency {id} ", StringComparison.Ordinal) || err == $"missing dependency {id}")
                         r.Error = err + " (it is disabled in profile)";
-        if (clashes.Count > 0 || disabled.Count > 0) PublishSnapshot();
+        if (clashes.Count > 0 || packageClashes.Count > 0 || disabled.Count > 0) PublishSnapshot();
         var failed = _records.Count(r => r.State == ModState.Failed);
         var skipped = _records.Count(r => r.State == ModState.Skipped);
         _host.Log(failed > 0 ? LogLevel.Warn : LogLevel.Info,
@@ -368,6 +390,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         error = "";
         affected = [];
         var c = ModCandidate.Read(directory);
+        if (c.Package is not null && c.Manifest is { } packaged && Discover().Where(Directory.Exists)
+            .Select(ModCandidate.Read).Any(f => f.Manifest?.Id == packaged.Id))
+        {
+            error = PackageConflict(packaged.Id);
+            SetRecord(c, ModState.Skipped, error);
+            PublishSnapshot();
+            _host.Log(LogLevel.Warn, $"mod package {c.Folder} skipped: {error}");
+            return false;
+        }
         if (c.Manifest is { } m && Find(m.Id) is not null)
         {
             error = $"mod {m.Id} is already loaded";
@@ -474,11 +505,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         return loaded;
     }
 
+    private static string PackageConflict(string id) => $"a folder also provides mod '{id}' (the folder wins over the .kiln package)";
+
     private void SetRecord(ModCandidate c, ModState state, string? error, LoadedMod? mod = null)
     {
         var key = c.Manifest?.Id ?? "folder:" + c.Folder;
+        // A rejected package must not take the folder's primary id, even if it was recorded before that folder loaded.
+        if (c.Package is not null && state == ModState.Skipped && error == PackageConflict(c.Id)) key += "@" + c.Folder;
         var existing = _records.Find(r => r.Key == key);
-        if (existing is not null && existing.Directory != c.Directory && existing.State is ModState.Loaded or ModState.Disabled or ModState.Pending)
+        if (existing is not null && existing.Directory != c.Directory)
         {
             key = $"{key}@{c.Folder}";  // a duplicate id: keep the running one under its id
             existing = _records.Find(r => r.Key == key);

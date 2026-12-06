@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: MIT
+using System.Buffers.Binary;
+using System.IO.Compression;
+
+namespace Kiln.Host;
+
+/// <summary>An immutable, validated zip snapshot. No open file, extraction, policy size caps or mod code.</summary>
+internal sealed class ModPackage
+{
+    private readonly byte[] _bytes;
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private sealed record Entry(int Offset, int Compressed, long Size, ushort Method);
+    public IEnumerable<string> Names => _entries.Keys;
+    private ModPackage(byte[] bytes) => _bytes = bytes;
+    public static bool IsPackage(string path) => Path.GetExtension(path).Equals(".kiln", StringComparison.OrdinalIgnoreCase);
+
+    public static ModPackage Read(string path)
+    {
+        var package = new ModPackage(File.ReadAllBytes(path));
+        package.Validate();
+        return package;
+    }
+
+    public bool Exists(string path) => _entries.ContainsKey(path);
+    public Stream Open(string path)
+    {
+        if (!_entries.TryGetValue(path, out var entry)) throw new FileNotFoundException("no package entry", path);
+        var compressed = new MemoryStream(_bytes, entry.Offset, entry.Compressed, writable: false);
+        return entry.Method == 0 ? compressed : new DeflateStream(compressed, CompressionMode.Decompress);
+    }
+    public string ReadText(string path) { using var reader = new StreamReader(Open(path)); return reader.ReadToEnd(); }
+
+    private static InvalidDataException Bad(string why) => new("invalid .kiln zip: " + why);
+    private int Index(long at, long length = 0)
+    {
+        if (at < 0 || length < 0 || at > _bytes.Length || length > _bytes.Length - at) throw Bad("truncated header or entry size");
+        return (int)at;
+    }
+    private ushort U16(long at) => BinaryPrimitives.ReadUInt16LittleEndian(_bytes.AsSpan(Index(at, 2)));
+    private uint U32(long at) => BinaryPrimitives.ReadUInt32LittleEndian(_bytes.AsSpan(Index(at, 4)));
+    private long U64(long at)
+    {
+        var value = BinaryPrimitives.ReadUInt64LittleEndian(_bytes.AsSpan(Index(at, 8)));
+        return value <= long.MaxValue ? (long)value : throw Bad("unrepresentable size");
+    }
+
+    private void Validate()
+    {
+        // EOCD can have a uint16-sized comment. Its declared count and directory size bound our scan, not a policy cap.
+        var end = _bytes.Length - 22;
+        for (; end >= Math.Max(0, _bytes.Length - 22 - ushort.MaxValue); end--)
+            if (U32(end) == 0x06054b50 && end + 22 + U16(end + 20) == _bytes.Length) break;
+        if (end < 0 || end < _bytes.Length - 22 - ushort.MaxValue) throw Bad("missing end record");
+        if (U16(end + 4) != 0 || U16(end + 6) != 0) throw Bad("split archive");
+        long count = U16(end + 10), size = U32(end + 12), at = U32(end + 16), directoryEnd = end;
+        if (count == ushort.MaxValue || size == uint.MaxValue || at == uint.MaxValue)
+        {
+            var locator = end - 20;
+            if (U32(locator) != 0x07064b50 || U32(locator + 4) != 0 || U32(locator + 16) != 1) throw Bad("bad ZIP64 locator");
+            var z = U64(locator + 8);
+            if (U32(z) != 0x06064b50 || U64(z + 4) < 44 || z + 12 + U64(z + 4) != locator ||
+                U32(z + 16) != 0 || U32(z + 20) != 0 || U64(z + 24) != U64(z + 32)) throw Bad("bad ZIP64 end record");
+            count = U64(z + 32); size = U64(z + 40); at = U64(z + 48); directoryEnd = z;
+        }
+        else if (U16(end + 8) != count) throw Bad("entry count mismatch");
+        Index(at, size);
+        if (size != directoryEnd - at || count > size / 46) throw Bad("directory size or entry count mismatch");
+        using var archive = new ZipArchive(new MemoryStream(_bytes, writable: false), ZipArchiveMode.Read);
+        if (archive.Entries.Count != count) throw Bad("entry count mismatch");
+        var directory = at;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ranges = new List<(long Start, long End)>();
+        long declaredTotal = 0, actualTotal = 0;
+        var buffer = new byte[81920];
+        foreach (var entry in archive.Entries)
+        {
+            if (U32(at) != 0x02014b50) throw Bad("missing central header");
+            var flags = U16(at + 8);
+            if ((flags & 0x41) != 0) throw Bad("encrypted entry: " + entry.FullName);
+            var method = U16(at + 10);
+            if (method is not (0 or 8)) throw Bad("compression must be stored or deflate");
+            var crc = U32(at + 16);
+            long compressed = U32(at + 20), unpacked = U32(at + 24), local = U32(at + 42);
+            var nameLength = U16(at + 28); var extraLength = U16(at + 30);
+            Zip64(at + 46 + nameLength, extraLength, ref unpacked, ref compressed, ref local);
+            if (U16(at + 34) != 0) throw Bad("split entry");
+            var name = entry.FullName;
+            var key = name.TrimEnd('/');
+            if (key.Length == 0 || name.Contains('\\') || key.Split('/').Any(p => p.Length == 0 || p is "." or ".." ||
+                p.Contains(':') || p.Any(c => c < ' ') || p.EndsWith('.') || p.EndsWith(' '))) throw Bad("unsafe entry path: " + name);
+            if (!names.Add(key) || files.Contains(key) || (!name.EndsWith('/') && parents.Contains(key))) throw Bad("duplicate entry path: " + name);
+            var parent = key;
+            while (parent.LastIndexOf('/') is var slash && slash >= 0)
+            {
+                parent = parent[..slash];
+                if (files.Contains(parent)) throw Bad("duplicate file/directory path: " + name);
+                parents.Add(parent);
+            }
+            if (!name.EndsWith('/')) files.Add(key);
+            // A symlink cannot become an ordinary extracted file (nor be followed in the native view).
+            if (((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000) throw Bad("symlink entry path: " + name);
+            if (U32(local) != 0x04034b50) throw Bad("missing local header");
+            var localFlags = U16(local + 6);
+            if ((localFlags & 0x41) != 0) throw Bad("encrypted local entry: " + name);
+            var localName = U16(local + 26); var localExtra = U16(local + 28);
+            if (flags != localFlags || method != U16(local + 8) || localName != nameLength ||
+                !_bytes.AsSpan(Index(at + 46, nameLength), nameLength).SequenceEqual(_bytes.AsSpan(Index(local + 30, localName), localName)))
+                throw Bad("central/local header mismatch: " + name);
+            var data = local + 30 + localName + localExtra;
+            if ((flags & 8) == 0)
+            {
+                long lc = U32(local + 18), lu = U32(local + 22), unused = 0;
+                Zip64(local + 30 + localName, localExtra, ref lu, ref lc, ref unused);
+                if (lc != compressed || lu != unpacked) throw Bad("central/local size mismatch: " + name);
+                if (U32(local + 14) != crc) throw Bad("central/local CRC mismatch: " + name);
+            }
+            Index(data, compressed);
+            if (data > directory || compressed > directory - data || entry.Length != unpacked || entry.CompressedLength != compressed)
+                throw Bad("entry size mismatch: " + name);
+            var entryEnd = data + compressed;
+            if ((flags & 8) != 0)
+            {
+                var descriptor = entryEnd;
+                if (U32(descriptor) == 0x08074b50) descriptor += 4;
+                var wide = U32(at + 20) == uint.MaxValue || U32(at + 24) == uint.MaxValue;
+                var dc = wide ? U64(descriptor + 4) : U32(descriptor + 4);
+                var du = wide ? U64(descriptor + 12) : U32(descriptor + 8);
+                if (dc != compressed || du != unpacked) throw Bad("data descriptor size mismatch: " + name);
+                if (U32(descriptor) != crc) throw Bad("data descriptor CRC mismatch: " + name);
+                entryEnd = descriptor + (wide ? 20 : 12);
+                if (entryEnd > directory) throw Bad("data descriptor outside entry data");
+            }
+            ranges.Add((local, entryEnd));
+            _entries.Add(name, new Entry((int)data, (int)compressed, unpacked, method));
+            if (unpacked > long.MaxValue - declaredTotal) throw Bad("total size overflow");
+            declaredTotal += unpacked;
+            using var stream = Open(name);
+            long actual = 0; uint checksum = uint.MaxValue;
+            int read;
+            // Read independently of ZipArchiveEntry.Open: that stream may stop at the declared size and hide excess expansion.
+            while ((read = stream.Read(buffer)) > 0)
+            {
+                if (read > unpacked - actual) throw Bad("expanded size exceeds declared size: " + name);
+                actual += read;
+                foreach (var b in buffer.AsSpan(0, read)) checksum = CrcTable[(checksum ^ b) & 255] ^ (checksum >> 8);
+            }
+            if (actual != unpacked) throw Bad("expanded size differs from declared size: " + name);
+            if (~checksum != crc) throw Bad("CRC mismatch: " + name);
+            actualTotal += actual;
+            at += 46L + nameLength + extraLength + U16(at + 32);
+            if (at > directoryEnd) throw Bad("central directory size mismatch");
+        }
+        if (at != directoryEnd || actualTotal != declaredTotal) throw Bad("directory or total size mismatch");
+        long previous = 0;
+        foreach (var range in ranges.OrderBy(r => r.Start))
+        {
+            if (range.Start < previous) throw Bad("overlapping entries");
+            previous = range.End;
+        }
+        if (!Exists(Manifest.FileName)) throw Bad("missing root " + Manifest.FileName);
+    }
+
+    private void Zip64(long at, int length, ref long unpacked, ref long compressed, ref long offset)
+    {
+        var end = at + length;
+        Index(at, length);
+        while (at + 4 <= end)
+        {
+            var tag = U16(at); var size = U16(at + 2); at += 4;
+            if (size > end - at) throw Bad("bad extra field size");
+            if (tag == 1)
+            {
+                var zEnd = at + size;
+                long Next() { if (at + 8 > zEnd) throw Bad("bad ZIP64 sizes"); var n = U64(at); at += 8; return n; }
+                if (unpacked == uint.MaxValue) unpacked = Next();
+                if (compressed == uint.MaxValue) compressed = Next();
+                if (offset == uint.MaxValue) offset = Next();
+                return;
+            }
+            at += size;
+        }
+        if (unpacked == uint.MaxValue || compressed == uint.MaxValue || offset == uint.MaxValue) throw Bad("missing ZIP64 sizes");
+    }
+
+    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(i =>
+    {
+        var crc = (uint)i;
+        for (var bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? 0xedb88320 ^ (crc >> 1) : crc >> 1;
+        return crc;
+    }).ToArray();
+}
