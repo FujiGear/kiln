@@ -22,9 +22,7 @@ EmfWorld* world() { return g_api && g_api->world ? reinterpret_cast<EmfWorld*>(g
 bool callback() { return t_ctx.world_cb && t_ctx.world == world() && world() && g_api->on_tick_thread(); }
 bool running(Mod* m) { return !m || (m->status != EMF_MOD_DISABLED && m->status != EMF_MOD_FAILED && m->status != EMF_MOD_REJECTED); }
 struct Entry { bool ok=false; KilnNpcMotionSnapshot snapshot{}; parts::Views views; };
-std::map<uint32_t,Entry> cache; // accessed only between steps on the server thread; callbacks run after model locks are released
-struct Owner { Mod* mod; uint32_t entity; };
-std::map<uint32_t,Owner> owners;
+thread_local std::map<uint32_t,Entry> cache; // accessed only between steps on the server thread; callbacks run after model locks are released
 Entry& entry(uint32_t entity) {
     auto [it,inserted]=cache.try_emplace(entity);
     auto& e=it->second; if (!inserted) return e;
@@ -69,10 +67,10 @@ const void* tpl(EmfWorld*, uint32_t hash, uint32_t entity, uint64_t* size) {
 villagers::VillagerMoves& model() {
     static villagers::VillagerMoves moves([] {
         villagers::VillagerMoves::Deps d; d.get=&get; d.tpl=&tpl; d.now_ms=[] { return now_ms(); };
-        d.go_to=[](uint32_t, uint32_t entity,double x,double y,double z) {
-            const auto* c=creatures(); return c && c->npc_go_to(g_owner,entity,{x,y,z}) == KILN_OK;
+        d.go_to=[](uint64_t owner, uint32_t entity,double x,double y,double z) {
+            const auto* c=creatures(); return c && c->npc_go_to(owner,entity,{x,y,z}) == KILN_OK;
         };
-        d.drop=[](uint32_t, uint32_t entity) { if (const auto* c=creatures()) c->npc_go_to_drop(g_owner,entity); };
+        d.drop=[](uint64_t owner, uint32_t entity) { if (const auto* c=creatures()) c->npc_go_to_drop(owner,entity); };
         return d;
     }());
     return moves;
@@ -93,7 +91,7 @@ uint32_t move(EmfWorld* w, EmfMoveOrder* req, EmfMoveCallback cb, void* user) {
     if (get(w,parts::PlayerState::kHash,req->enemy,&n)) return no("that is a player");
     auto& e=entry(req->enemy);
     if (!e.ok && e.snapshot.reason[0]) return no(e.snapshot.reason);
-    villagers::VillagerMoves::Order r; r.villager=req->enemy;
+    villagers::VillagerMoves::Order r; r.villager=req->enemy; r.owner=m && m->owner ? m->owner : g_owner; r.running=[m] { return running(m); };
     for(uint32_t i=0;i<req->count;++i) r.points.push_back({points[i].x,points[i].y,points[i].z});
     r.arrive=req->arrive ? req->arrive : 2; r.seconds=req->seconds;
     if (req->size >= offsetof(EmfMoveOrder,stuck_seconds)+sizeof(float)) r.stuck_seconds=req->stuck_seconds;
@@ -107,7 +105,6 @@ uint32_t move(EmfWorld* w, EmfMoveOrder* req, EmfMoveCallback cb, void* user) {
         guarded(m,"a villager_move callback",[](void* raw) { auto& c=*static_cast<Call*>(raw); c.cb(c.w,c.id,c.status,c.user); },&c);
     };
     std::string why; const uint32_t id=model().add(w,r,std::move(done),&why);
-    if (id) owners[id]={m,req->enemy};
     return id ? id : no(why);
 }
 bool cancel(uint32_t id) { if (!id || !creatures()) return false; if (callback()) cache.clear(); return model().cancel(id,callback()); }
@@ -117,10 +114,8 @@ void fill_villagers(EmfApi* t) { t->villager_move=&move; t->villager_move_cancel
 void villagers_after_step(EmfWorld* w,uint8_t kind) {
     if (!w || w != world() || kind != EMF_WORLD_SERVER || !creatures()) return;
     cache.clear();
-    for (const auto& [id,owner] : owners) if (!running(owner.mod)) model().cancel(id,true);
     model().step(w);
-    std::erase_if(owners,[&](const auto& item) { return model().moving(w,item.second.entity) != item.first; });
 }
-void villagers_world_stopping() { model().world_reset(); cache.clear(); owners.clear(); }
-void villagers_shutdown() { model().world_reset(false); cache.clear(); owners.clear(); }
+void villagers_world_stopping() { model().world_reset(); cache.clear(); }
+void villagers_shutdown() { model().world_reset(false); cache.clear(); }
 } // namespace kemf

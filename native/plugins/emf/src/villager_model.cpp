@@ -152,6 +152,7 @@ uint32_t VillagerMoves::add(EmfWorld* world, const Order& o, Callback cb, std::s
         }
         if (!replaces && moves_.size() >= kVillagerMovesMax) return no("too many villager moves (256)");
         Move m;
+        m.owner = o.owner; m.running = o.running;
         m.villager = o.villager;
         m.npc = npc;
         m.world = world;
@@ -172,7 +173,9 @@ uint32_t VillagerMoves::add(EmfWorld* world, const Order& o, Callback cb, std::s
             if (moves_[i].villager == o.villager && moves_[i].world == world) {
                 Move old = std::move(moves_[i]);
                 moves_.erase(moves_.begin() + static_cast<std::ptrdiff_t>(i));
-                // Native GoTo atomically replaced this owner/entity pending command before the old move ends.
+                // Only a same-owner send replaces the pending native command. For a handoff,
+                // withdraw the old owner's destination once the new command has been admitted.
+                if (old.owner != m.owner && d_.drop) d_.drop(old.owner, old.villager);
                 if (!old.holding) done.push_back({old.cb, world, old.id, EMF_MOVE_CANCELLED});
                 break;
             }
@@ -186,7 +189,7 @@ uint32_t VillagerMoves::add(EmfWorld* world, const Order& o, Callback cb, std::s
 
 bool VillagerMoves::send(Move& m, uint64_t now) {
     const Point& p = m.points[m.next];
-    if (!d_.go_to || !d_.go_to(m.npc, m.villager, p[0], p[1], p[2])) return false;
+    if (!d_.go_to || !d_.go_to(m.owner, m.villager, p[0], p[1], p[2])) return false;
     m.last_send = now;
     ++m.sends;
     if (const auto* w = comp<gen::DynamicPathWalker>(d_, m.world, m.villager)) m.send_tick = w->lastResultTick;
@@ -194,7 +197,7 @@ bool VillagerMoves::send(Move& m, uint64_t now) {
 }
 
 void VillagerMoves::stop(const Move& m, uint64_t now) {
-    if (d_.drop) d_.drop(m.npc, m.villager);
+    if (d_.drop) d_.drop(m.owner, m.villager);
     if (m.no_stop) return;
     const auto* a = comp<gen::DynamicActiveNpcState>(d_, m.world, m.villager);
     if (!a) return;
@@ -206,7 +209,7 @@ void VillagerMoves::stop(const Move& m, uint64_t now) {
     const bool fresh = m.last_send != 0 && now - m.last_send <= kVillagerStopFreshMs;
     if (!alive && !fresh) return;  // it is on its own routine already
     Point at{};
-    if (d_.go_to && place(m, at)) d_.go_to(m.npc, m.villager, at[0], at[1], at[2]);
+    if (d_.go_to && place(m, at)) d_.go_to(m.owner, m.villager, at[0], at[1], at[2]);
 }
 
 bool VillagerMoves::place(const Move& m, Point& out) const { return place_of(d_, m.world, m.villager, out); }
@@ -352,13 +355,17 @@ void VillagerMoves::step(EmfWorld* world) {
                 keep.push_back(std::move(m));
                 continue;
             }
+            if (m.running && !m.running()) {
+                if (d_.drop) d_.drop(m.owner, m.villager);
+                continue; // a disabled package must not enqueue a stop or receive a callback
+            }
             if (m.holding) {
                 if (tick_hold(m, now) < 0) {
                     keep.push_back(std::move(m));
                 } else if (m.cancelled) {
                     stop(m, now);
                 } else if (d_.drop) {
-                    d_.drop(m.npc, m.villager);  // its time is over (or it went): it goes back to its routine by itself
+                    d_.drop(m.owner, m.villager);  // its time is over (or it went): it goes back to its routine by itself
                 }
                 continue;
             }
@@ -378,7 +385,7 @@ void VillagerMoves::step(EmfWorld* world) {
             if (status == EMF_MOVE_CANCELLED || status == EMF_MOVE_STUCK || status == EMF_MOVE_TIMEOUT) {
                 stop(m, now);
             } else if (d_.drop) {
-                d_.drop(m.npc, m.villager);
+                d_.drop(m.owner, m.villager);
             }
             done.push_back({m.cb, world, m.id, static_cast<uint32_t>(status)});
         }
@@ -401,7 +408,7 @@ void VillagerMoves::world_reset(bool callbacks) {
     {
         std::lock_guard<std::mutex> l(m_);
         for (const Move& m : moves_) {
-            if (d_.drop) d_.drop(m.npc, m.villager);
+            if (d_.drop) d_.drop(m.owner, m.villager);
             if (callbacks && !m.holding) done.push_back({m.cb, nullptr, m.id, EMF_MOVE_CANCELLED});
         }
         moves_.clear();

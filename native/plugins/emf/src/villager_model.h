@@ -60,10 +60,12 @@ public:
         // the entity's template data of a component; null when none
         std::function<const void*(EmfWorld*, uint32_t hash, uint32_t entity, uint64_t* size)> tpl;
         std::function<uint64_t()> now_ms;
-        std::function<bool(uint32_t npc_id, uint32_t entity, double x, double y, double z)> go_to;  // queues GoToPosition (next step)
-        std::function<void(uint32_t npc_id, uint32_t entity)> drop;  // drops that villager's queued sends
+        std::function<bool(uint64_t owner, uint32_t entity, double x, double y, double z)> go_to;  // queues GoToPosition (next step)
+        std::function<void(uint64_t owner, uint32_t entity)> drop;  // drops that villager's queued sends
     };
     struct Order {
+        uint64_t owner = 0;
+        std::function<bool()> running;
         uint32_t villager = 0;
         std::vector<Point> points;
         double arrive = 2.0;         // kMoveArriveMin..Max (move_orders.h)
@@ -90,6 +92,8 @@ public:
 
 private:
     struct Move {
+        uint64_t owner = 0;
+        std::function<bool()> running;
         uint32_t id = 0, villager = 0, npc = 0;
         EmfWorld* world = nullptr;
         std::vector<Point> points;

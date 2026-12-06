@@ -9,8 +9,8 @@ static int checks=0,failures=0;
 #define CHECK(c) do{++checks;if(!(c)){++failures;std::printf("FAIL %d: %s\n",__LINE__,#c);}}while(0)
 namespace kemf {
 const KilnApi* g_api=nullptr;KilnOwner g_owner=77;uint32_t g_side=KILN_SIDE_SERVER;Services S;thread_local Context t_ctx;
-static Mod mod;static std::string why;static uint64_t clock_ms=100;
-Mod* caller_mod(const void*){return &mod;}
+static Mod mod; static Mod other; static Mod* caller=&mod;static std::string why;static uint64_t clock_ms=100;
+Mod* caller_mod(const void*){return caller;}
 void unsupported(const Mod*,const char*,const char* s){why=s;}
 void refuse(const Mod*,const char*,const char* s,bool){why=s;}
 bool guarded(Mod*,const char*,ThunkFn fn,void* p){fn(p);return true;}
@@ -26,19 +26,20 @@ static KilnCreaturesApi creatures{};static bool published=true,accept=true;
 static const void* KILN_CALL service(KilnStr s,uint32_t){return published && std::string(s.ptr,s.len)==KILN_CREATURES_SERVICE?&creatures:nullptr;}
 static KilnNpcMotionSnapshot s{};
 static std::map<KilnEntity,KilnVec3> pending;
+static std::map<std::pair<KilnOwner,KilnEntity>,KilnVec3> by_owner;
 static int sent=0,dropped=0;
 static KilnResult KILN_CALL motion(KilnEntity e,KilnNpcMotionSnapshot* out){if(e!=10)return KILN_ERR_NOT_FOUND;*out=s;return KILN_OK;}
-static KilnResult KILN_CALL go(KilnOwner owner,KilnEntity e,KilnVec3 p){CHECK(owner==g_owner);if(!accept)return KILN_ERR_UNAVAILABLE;pending[e]=p;++sent;return KILN_OK;}
-static KilnResult KILN_CALL drop(KilnOwner owner,KilnEntity e){CHECK(owner==g_owner);++dropped;return pending.erase(e)?KILN_OK:KILN_ERR_NOT_FOUND;}
+static KilnResult KILN_CALL go(KilnOwner owner,KilnEntity e,KilnVec3 p){if(!accept)return KILN_ERR_UNAVAILABLE;by_owner[{owner,e}]=p;pending[e]=p;++sent;return KILN_OK;}
+static KilnResult KILN_CALL drop(KilnOwner owner,KilnEntity e){by_owner.erase({owner,e});++dropped;return pending.erase(e)?KILN_OK:KILN_ERR_NOT_FOUND;}
 struct Done{EmfWorld* world;uint32_t id,status;};static std::vector<Done> done;
 static void cb(EmfWorld* w,uint32_t id,uint32_t status,void*){CHECK(t_ctx.mod==&mod && t_ctx.world==w && t_ctx.world_cb==(w!=nullptr));done.push_back({w,id,status});}
 static EmfPathPoint points[2]={{10,0,0,0},{15,0,0,0}};
 static EmfMoveOrder order(){EmfMoveOrder r{};r.size=sizeof r;r.enemy=10;r.count=1;r.points=points;return r;}
-static void reset(){villagers_shutdown();pending.clear();done.clear();s={};s.size=sizeof s;s.entity=10;s.npc_id=123;s.state=3;s.flags=3;s.roaming_radius=30;s.target_radius=50;s.bed_radius=60;s.closest_player_distance=1;clock_ms=100;sent=dropped=0;accept=true;mod.status=EMF_MOD_LOADED;points[0]={10,0,0,0};}
+static void reset(){villagers_shutdown();pending.clear();by_owner.clear();done.clear();s={};s.size=sizeof s;s.entity=10;s.npc_id=123;s.state=3;s.flags=3;s.roaming_radius=30;s.target_radius=50;s.bed_radius=60;s.closest_player_distance=1;clock_ms=100;sent=dropped=0;accept=true;mod.status=EMF_MOD_LOADED;points[0]={10,0,0,0};}
 static void step(uint64_t dt=100){clock_ms+=dt;villagers_after_step(W(),EMF_WORLD_SERVER);}
 int main(){
     KilnApi api{};api.world=&world;api.on_tick_thread=&on_tick;api.service=&service;g_api=&api;
-    mod.id="villager-test";mod.status=EMF_MOD_LOADED;creatures.header.size=sizeof creatures;creatures.npc_motion=&motion;creatures.npc_go_to=&go;creatures.npc_go_to_drop=&drop;
+    mod.owner=101;other.owner=202;other.status=EMF_MOD_LOADED;mod.id="villager-test";mod.status=EMF_MOD_LOADED;creatures.header.size=sizeof creatures;creatures.npc_motion=&motion;creatures.npc_go_to=&go;creatures.npc_go_to_drop=&drop;
     EmfApi t{};fill_villagers(&t);ContextScope context(&mod,W(),true);reset();
     auto r=order();auto id=t.villager_move(W(),&r,&cb,nullptr);CHECK(id && t.villager_moving(W(),10)==id && pending[10].x==10 && done.empty());
     // Cancellation withdraws the old pending target; its optional stop is at the current point, never the old destination.
@@ -71,5 +72,11 @@ int main(){
     reset();r=order();id=t.villager_move(W(),&r,&cb,nullptr);villagers_world_stopping();CHECK(done.size()==1 && done[0].world==nullptr && done[0].status==EMF_MOVE_CANCELLED);CHECK(pending.empty());
     reset();r=order();id=t.villager_move(W(),&r,&cb,nullptr);villagers_shutdown();CHECK(done.empty() && pending.empty());
     reset();r=order();id=t.villager_move(W(),&r,&cb,nullptr);mod.status=EMF_MOD_DISABLED;step();CHECK(done.empty() && !t.villager_moving(W(),10));
+    CHECK(by_owner.empty()); // disabled mods do not leave a stop-at-current-point queued as the host
+    reset();r=order();id=t.villager_move(W(),&r,nullptr,nullptr);CHECK(id && by_owner.count({101,10}));
+    caller=&other;accept=false;CHECK(!t.villager_move(W(),&r,nullptr,nullptr) && by_owner.count({101,10}));
+    accept=true;auto second=t.villager_move(W(),&r,nullptr,nullptr);CHECK(second && !by_owner.count({101,10}) && by_owner.count({202,10}));
+    caller=&mod;step(1500);CHECK(by_owner.size()==1 && by_owner.count({202,10}));
+    villagers_world_stopping();CHECK(by_owner.empty());
     villagers_shutdown();std::printf("villagers_test: %d checks, %d failures\n",checks,failures);return failures?1:0;
 }
