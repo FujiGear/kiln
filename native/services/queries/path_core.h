@@ -61,7 +61,7 @@ static_assert(sizeof(RawPoint) == 16);
 
 struct PathOutcome {
     uint32_t status = KQ_UNKNOWN;
-    bool ok = false, reaches = false;
+    bool ok = false, reaches = false, legacy_truncated = false;
     const char* reason = "";
     double length = 0;
     std::vector<KilnQueryPathPoint> points;
@@ -93,6 +93,7 @@ inline PathOutcome classify(uint8_t result, uint64_t count, bool copied, const s
         case 9: return fail(KQ_OUT_OF_MEMORY, "NodesOutOfMemory");
         default: return fail(KQ_UNKNOWN, "UnknownGameResult");
     }
+    o.legacy_truncated = count > KILN_QUERY_PATH_MAX_POINTS; // legacy checks the game count before reading points
     if (count == 0) return fail(KQ_MALFORMED, "EmptyFoundPath");
     if (count > UINT32_MAX) return fail(KQ_TRUNCATED, "PointCountDoesNotFitFormat");
     if (!copied || points.size() != count) return fail(KQ_MALFORMED, "MalformedPoints");
@@ -177,6 +178,7 @@ class PathQueue {
 public:
     struct Update {
         KilnQueryPathUpdate head{};
+        bool legacy_truncated = false;
         std::vector<KilnQueryPathPoint> points;
         std::vector<uint32_t> doors;
         KilnQueryPathPlan plan{};
@@ -240,7 +242,7 @@ public:
         Update& u = it->second.fifo.front();
         // Existing managed/native consumers treat more than 4096 legacy points as a broken service protocol.
         // Preserve their old TRUNCATED answer at this projection only; the queue and Ex poll retain the whole route.
-        const bool legacy_truncated = u.head.terminal && u.points.size() > KILN_QUERY_PATH_MAX_POINTS;
+        const bool legacy_truncated = u.legacy_truncated;
         const uint32_t n = legacy_truncated ? 0 : static_cast<uint32_t>(u.points.size());
         *needed = n;
         if (n > capacity || (n && !points)) return KILN_ERR_BUFFER_TOO_SMALL;
@@ -249,7 +251,7 @@ public:
         out->size = size;
         if (legacy_truncated) {
             out->status=KQ_TRUNCATED; out->ok=0; out->point_count=0; out->reaches_target=0; out->length=0;
-            out->reason=kstr_of("LegacyPointBufferLimitUseExtendedPoll");
+            out->reason=kstr_of("PointLimitExceeded");
         }
         for (uint32_t i = 0; i < n; ++i) points[i] = u.points[i];
         const uint64_t token = u.head.request;
@@ -476,6 +478,7 @@ private:
     }
 
     void fill(Update& u, const PathOutcome& o, uint32_t game_result) {
+        u.legacy_truncated = o.legacy_truncated || o.points.size() > KILN_QUERY_PATH_MAX_POINTS;
         u.head.status = o.status;
         u.head.terminal = 1;
         u.head.ok = o.ok ? 1 : 0;

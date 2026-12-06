@@ -146,6 +146,8 @@ int main() {
     g_tick = true;
     g_in_program = 0;
     CHECK(submit(&a) == KILN_OK && a.ok && g_queue.open() == 4);  // 0 again after the program: admitted again
+    auto bad = request(); bad.size = 0;
+    CHECK(t_path_submit(5,&bad,&a)==KILN_ERR_INVALID_ARGUMENT && !a.ok && !a.request && a.reason.ptr && !a.reason.len);
     std::printf("queries path admission: PASS (%d checks)\n", g_checks);
     return 0;
 }

@@ -310,7 +310,7 @@ int main(int argc, char** argv) {
                     if (scenario == "partial") { raw.back().x = 0; expected = KQ_PARTIAL; }
                     else if (scenario == "unsupported") { raw.back().move = 5; expected = KQ_UNSUPPORTED; }
                     else if (scenario == "empty") { result_count = 0; expected = KQ_MALFORMED; }
-                    else if (scenario == "truncated") { result_count = KILN_QUERY_PATH_MAX_POINTS + 1; expected = KQ_MALFORMED; }
+                    else if (scenario == "truncated") { result_count = KILN_QUERY_PATH_MAX_POINTS + 1; expected = KQ_TRUNCATED; }
                     else if (scenario == "copy") { fault = "copy"; expected = KQ_MALFORMED; }
                     else if (scenario == "nonfinite") { raw.back().x = std::numeric_limits<float>::infinity(); expected = KQ_MALFORMED; }
                     else if (scenario == "no-path") { result = 2; expected = KQ_NO_PATH; }
@@ -328,6 +328,7 @@ int main(int argc, char** argv) {
                     } else {
                         const auto u = poll(expected, true);
                         CHECK(u.reaches_target == (expected == KQ_FOUND));
+                        if (scenario == "truncated") CHECK(std::string(u.reason.ptr,u.reason.len)=="PointLimitExceeded");
                     }
                     if (scenario == "fault-result" || scenario == "fault-destroy") {
                         CHECK(!g_path_on && reports == 2);

@@ -330,11 +330,6 @@ void path_world_closed(uint32_t session) {
 // ---- the table ---------------------------------------------------------------------------------------------------------
 
 static KilnResult submit_params(KilnOwner owner, const KilnQueryPathRequest* request, KilnQueryPathAdmission* out, PathParams p) {
-    if (!out || out->size < sizeof(KilnQueryPathAdmission)) return KILN_ERR_INVALID_ARGUMENT;
-    const uint32_t size = out->size;
-    std::memset(out, 0, sizeof(KilnQueryPathAdmission));
-    out->size = size;
-    out->reason = KilnStr{"", 0};
     if (!owner || !request) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     // It reads realm 0's voxel grid box and the anchor's components below: not while the world is mid-step inside a
@@ -387,6 +382,11 @@ static KilnResult submit_params(KilnOwner owner, const KilnQueryPathRequest* req
 }
 
 KilnResult KILN_CALL t_path_submit(KilnOwner owner, const KilnQueryPathRequest* request, KilnQueryPathAdmission* out) {
+    if (!out || out->size < sizeof(KilnQueryPathAdmission)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof(KilnQueryPathAdmission));
+    out->size = size;
+    out->reason = KilnStr{"", 0};
     PathParams p;
     if (!request || request->size < sizeof *request || !path_params(*request, &p)) return KILN_ERR_INVALID_ARGUMENT;
     return submit_params(owner, request, out, p);
