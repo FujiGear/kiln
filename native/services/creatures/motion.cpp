@@ -68,7 +68,7 @@ const KilnGateApi* gate() {
     const auto* g = g_api && g_api->service ? static_cast<const KilnGateApi*>(g_api->service(kstr(KILN_GATE_SERVICE), 1)) : nullptr;
     return g && g->header.size >= offsetof(KilnGateApi, result) + sizeof(void*) && g->write && g->result ? g : nullptr;
 }
-struct Edit { uintptr_t address; uint32_t bytes; uint64_t value; };
+struct Edit { uintptr_t address; uint32_t bytes; uint64_t value; uint32_t mark; };
 // All addresses are derived from the running reflection and remain private to the service.
 bool location(kiln::movement::Fields& f, KilnEntity entity, const char* component_name, const std::string& path,
               uint32_t expected_size, uintptr_t& out) {
@@ -85,7 +85,8 @@ KilnResult KILN_CALL npc_motion_api(KilnEntity entity, KilnNpcMotionSnapshot* ou
     if (!out || out->size < sizeof *out || !entity) return KILN_ERR_INVALID_ARGUMENT;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     const auto* w = movement_world();
-    if (!w || (w->in_program && w->in_program()) || !world()) return KILN_ERR_UNAVAILABLE;
+    if (w && w->in_program && w->in_program()) return KILN_ERR_WRONG_THREAD;
+    if (!w || !world()) return KILN_ERR_UNAVAILABLE;
     const uint32_t size = out->size; *out = {}; out->size = size; out->entity = entity;
     std::snprintf(out->display_name,sizeof out->display_name,"Villager %u",entity);
     kiln::movement::Fields f(g_api,w,&seh_read);
@@ -220,7 +221,8 @@ KilnResult KILN_CALL calm_api(KilnOwner owner, KilnEntity entity, uint32_t scope
     if (!owner || !entity || scope > KILN_CREATURE_CALM_ALL || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     const auto* w=movement_world();
-    if (!w || !world() || (w->in_program && w->in_program())) return KILN_ERR_UNAVAILABLE;
+    if (w && w->in_program && w->in_program()) return KILN_ERR_WRONG_THREAD;
+    if (!w || !world()) return KILN_ERR_UNAVAILABLE;
     const uint32_t size=out->size; *out={}; out->size=size;
     kiln::movement::Fields f(g_api,w,&seh_read); f.name(entity,out->display_name,sizeof out->display_name,"Creature");
     auto no=[&](const std::string& why) { out->slots=0; out->dropped=0; out->reason=stable(why); report("creatures.calm",false,why); return KILN_ERR_UNAVAILABLE; };
@@ -233,29 +235,30 @@ KilnResult KILN_CALL calm_api(KilnOwner owner, KilnEntity entity, uint32_t scope
     const int64_t unknown=f.number("keen::ecs::AggroTargetState","Unknown"), combat=f.number("keen::enemy01::State","Combat"), idle=f.number("keen::enemy01::State","Idle");
     if (unknown < 0 || combat < 0 || idle < 0) return no("Aggro/enemy state enum unavailable");
     std::vector<Edit> edits;
-    auto add=[&](const char* comp,const std::string& path,uint32_t n,uint64_t value) {
+    auto add=[&](uint32_t mark,const char* comp,const std::string& path,uint32_t n,uint64_t value) {
         uintptr_t address=0; if (!location(f,entity,comp,path,n,address)) return false;
-        edits.push_back({address,n,value}); return true;
+        edits.push_back({address,n,value,mark}); return true;
     };
     auto eligible=[&](uint32_t id) { return id && (scope == KILN_CREATURE_CALM_ALL || f.has(id,"PlayerState")); };
     for (uint32_t i=0; i<bytes/stride; ++i) {
         const std::string p="targets["+std::to_string(i)+"]"; uint32_t id=0;
         if (!f.read(entity,"DynamicAggro",(p+".entityId.id").c_str(),id)) return no(f.why);
         if (!eligible(id)) continue;
-        if (!add("DynamicAggro",p+".state",1,static_cast<uint8_t>(unknown)) || !add("DynamicAggro",p+".aggro",4,0) ||
-            !add("DynamicAggro",p+".entityId.id",4,0)) return no(f.why);
+        if (!add(MK_AGGRO,"DynamicAggro",p+".state",1,static_cast<uint8_t>(unknown)) || !add(MK_AGGRO,"DynamicAggro",p+".aggro",4,0) ||
+            !add(MK_AGGRO,"DynamicAggro",p+".entityId.id",4,0)) return no(f.why);
         ++out->slots;
     }
     uint32_t selected=0;
     if (!f.read(entity,"SelectedTargets","targets[0].targetEntityId.id",selected)) return no(f.why);
     if (eligible(selected)) {
-        if (!add("SelectedTargets","targets[0].targetEntityId.id",4,0) || !add("SelectedTargets","targets[0].targetRootEntityId.id",4,0)) return no(f.why);
+        if (!add(MK_TARGETS,"SelectedTargets","targets[0].targetEntityId.id",4,0) || !add(MK_TARGETS,"SelectedTargets","targets[0].targetRootEntityId.id",4,0)) return no(f.why);
         out->dropped=selected; selected=0;
     }
     uint8_t state=0;
     if (!f.read(entity,"DynamicEnemy01BehaviorState","state",state)) return no(f.why);
-    if (!selected && state == combat && !add("DynamicEnemy01BehaviorState","state",1,static_cast<uint8_t>(idle))) return no(f.why);
+    if (!selected && state == combat && !add(MK_AI,"DynamicEnemy01BehaviorState","state",1,static_cast<uint8_t>(idle))) return no(f.why);
     // Preflight every layout before the first write. NOW receipts make synchronous refusal explicit; never fallback to raw memcpy.
+    uint32_t marks=0;
     for (const auto& e : edits) {
         char ref[80]; std::snprintf(ref,sizeof ref,"raw[addr:0x%llx:%u]",static_cast<unsigned long long>(e.address),e.bytes);
         KilnGateWrite write{}; write.size=sizeof write; write.kind=KILN_GATE_RAW_WRITE; write.ref=kstr(ref);
@@ -265,10 +268,16 @@ KilnResult KILN_CALL calm_api(KilnOwner owner, KilnEntity entity, uint32_t scope
         uint64_t ticket=0;
         const auto rc=gate()->write(owner,&write,&ticket);
         const auto receipt=rc == KILN_OK ? gate()->result(ticket,&r) : rc;
-        if (rc == KILN_OK) mark_request(entity,MK_AI | MK_AGGRO | MK_TARGETS);
-        if (rc != KILN_OK || receipt != KILN_OK || (r.outcome != KILN_GATE_APPLIED && r.outcome != KILN_GATE_CLAMPED)) return no("Synchronous calm refused; earlier writes may have applied");
+        const bool applied=rc == KILN_OK && receipt == KILN_OK &&
+            (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED);
+        // If Gate accepted the write but its receipt was lost, the bytes may already have changed.
+        if (applied || (rc == KILN_OK && receipt != KILN_OK)) marks |= e.mark;
+        if (!applied) {
+            if (marks) mark_request(entity,marks);
+            return no(marks ? "Synchronous calm refused; some writes may have applied" : "Synchronous calm refused by Gate");
+        }
     }
-    if (!edits.empty()) mark_request(entity,MK_AI | MK_AGGRO | MK_TARGETS);
+    if (marks) mark_request(entity,marks);
     out->reason=stable(""); report("creatures.calm",true,""); return KILN_OK;
 }
 } // namespace kcr

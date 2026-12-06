@@ -104,7 +104,13 @@ void calm(Fixture& f) {
     enemy(f);CHECK(calm_ready_api(&reason)==KILN_OK);
     KilnCreatureCalmResult r{};r.size=sizeof r;auto saved=f.records.at({20,"DynamicAggro",false});
     f.tick=false; CHECK(calm_api(7,20,KILN_CREATURE_CALM_PLAYERS,&r)==KILN_ERR_WRONG_THREAD && f.writes.empty()); f.tick=true;
-    f.world.in_program=[] {return 1u;}; CHECK(calm_api(7,20,KILN_CREATURE_CALM_PLAYERS,&r)!=KILN_OK && f.writes.empty()); f.world.in_program=nullptr;
+    f.world.in_program=[] {return 1u;}; CHECK(calm_api(7,20,KILN_CREATURE_CALM_PLAYERS,&r)==KILN_ERR_WRONG_THREAD && f.writes.empty()); f.world.in_program=nullptr;
+    // Production Gate returns an OK ticket even for a refused write. No bytes changed: do not mark them.
+    auto write=f.gate.write;auto result=f.gate.result;
+    f.gate.write=[](KilnOwner,const KilnGateWrite*,uint64_t* ticket)->KilnResult{*ticket=42;return KILN_OK;};
+    f.gate.result=[](uint64_t,KilnGateResult* out)->KilnResult{out->outcome=KILN_GATE_REFUSED;return KILN_OK;};
+    CHECK(calm_api(7,20,KILN_CREATURE_CALM_PLAYERS,&r)==KILN_ERR_UNAVAILABLE && r.reason.len && marked.empty());
+    f.gate.write=write;f.gate.result=result;
     CHECK(calm_api(7,20,KILN_CREATURE_CALM_PLAYERS,&r)==KILN_OK);CHECK(r.slots==1 && r.dropped==100 && r.display_name[0]);
     CHECK(raw<uint32_t>(f,"DynamicAggro",20)==0 && raw<uint8_t>(f,"DynamicAggro",3)==17 && raw<float>(f,"DynamicAggro",8)==0);
     CHECK(raw<uint32_t>(f,"DynamicAggro",52)==101 && raw<float>(f,"DynamicAggro",40)==10);
@@ -118,7 +124,7 @@ void calm(Fixture& f) {
     CHECK(calm_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
     CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&r)==KILN_ERR_UNAVAILABLE && r.reason.len);
     CHECK(f.writes.size()==count);f.types.at("u8")->bytes=width;
-    f.fail_write=f.writes.size()+1;CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&r)==KILN_ERR_UNAVAILABLE && r.reason.len);CHECK(r.slots==0 && r.dropped==0);f.fail_write=-1;
+    marked.clear(); f.fail_write=f.writes.size()+1;CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&r)==KILN_ERR_UNAVAILABLE && r.reason.len);CHECK(r.slots==0 && r.dropped==0);CHECK(marked.size()==1 && marked[0].second==MK_AGGRO);f.fail_write=-1;
     f.types.erase("keen::ecs::AggroTargetState");CHECK(calm_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
 }
 }
