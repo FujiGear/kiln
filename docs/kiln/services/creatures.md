@@ -687,7 +687,7 @@ Commands have no request quota. Other owners' pending commands are not removed; 
 one step (the game consumes one); a full game buffer retries. Revoked owners, stale entities and world stop discard
 pending commands. Legacy `npc_command` and routine sleep/talk behavior are unchanged.
 
-`creatures.npc_motion` is reported after snapshot attempts, with missing-field reasons. GoTo additionally requires
+Motion and calm return their results synchronously. Their capability reports are coalesced until the next server Pre so subscribers cannot reenter the caller’s movement lock. Missing fields have refusal reasons. GoTo additionally requires
 the existing build-gated `creatures.commands` program. `creatures.calm` is reported by readiness and calls: every
 required location is preflighted, then bytes are written through attributed **Gate RAW_WRITE + NOW + SESSION**
 receipts under the caller's owner, removal KEEP; there is no untracked memcpy fallback. This is an immediate clear,

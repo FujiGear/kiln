@@ -25,6 +25,8 @@ using motion_fixture::Fixture;
 KilnWorldEventFn stopped=nullptr;
 KilnOwnerRetiringFn retired=nullptr;
 KilnHooksApi hooks{};
+KilnCapsApi caps{};
+int notifications=0;
 struct Vec3{float x,y,z;};
 void npc(Fixture& f,uint32_t e) {
     f.enumeration("keen::active_npc::State",{{"Invalid",30},{"Start",31},{"FindBed",32},{"Idle",33},{"DecideTask",34},{"FindTarget",35},{"GoToTarget",36},{"Roam",37},{"Sleep",38},{"Sitting",39},{"Interacting",40},{"NpcSocializing",41},{"Eating",42},{"WaitingCloseToPlayer",43},{"AvoidBuildingCursor",44},{"AvoidWater",45},{"InsideWater",46},{"FinishTask",47}});
@@ -40,16 +42,21 @@ void npc(Fixture& f,uint32_t e) {
     f.set(e,"DynamicPathWalker","targetPosition",Vec3{7,8,9});f.set(e,"DynamicPathWalker","originalTargetPosition",Vec3{10,11,12});
 }
 void boot(Fixture& f,KilnApi& core) {
+    caps.header={sizeof caps,1};
+    caps.report=[](KilnOwner,KilnStr,uint32_t,uint32_t,KilnStr)->KilnResult{++notifications;return KILN_OK;};
     hooks.header={sizeof hooks,1};
     hooks.subscribe_owner_retiring=[](KilnOwner,KilnOwnerRetiringFn fn,void*,KilnHandle* h)->KilnResult{retired=fn;*h=2;return KILN_OK;};
-    core.service=[](KilnStr name,uint32_t)->const void*{if(sv(name)==KILN_HOOKS_SERVICE)return &hooks; return Fixture::current->service(name);};
+    core.service=[](KilnStr name,uint32_t)->const void*{if(sv(name)==KILN_CAPS_SERVICE)return &caps; if(sv(name)==KILN_HOOKS_SERVICE)return &hooks; return Fixture::current->service(name);};
     core.post=[](KilnOwner o,KilnTaskFn,void*)->KilnResult{return o==Fixture::current->revoked?KILN_ERR_REVOKED:KILN_OK;};
     core.subscribe_world=[](KilnOwner,KilnWorldEventFn fn,void*,KilnHandle* h)->KilnResult{stopped=fn;*h=1;return KILN_OK;};
     g_api=&core;motion_ready();npc(f,10);
 }
 void snapshot(Fixture& f) {
     KilnNpcMotionSnapshot s{};s.size=sizeof s;
-    CHECK(npc_motion_api(10,&s)==KILN_OK);CHECK(s.npc_id==1010 && s.state==7 && s.previous_state==8 && s.decision==5);
+    CHECK(npc_motion_api(10,&s)==KILN_OK);
+    // A caps subscriber can call villager_moving. It must not start inside the movement model's locked snapshot.
+    CHECK(notifications==0);motion_pre();CHECK(notifications==1);
+    CHECK(s.npc_id==1010 && s.state==7 && s.previous_state==8 && s.decision==5);
     CHECK(s.walker_state==8 && s.path_result==2 && s.last_result_tick==123);CHECK(s.home.x==1 && s.home.z==3 && s.walker_target.y==8);
     CHECK(s.flags==3 && s.interaction_flags==0 && s.closest_player_distance==150 && s.roaming_range==12 && s.override_roaming_range);
     CHECK(std::string(s.display_name)=="Villager 10");

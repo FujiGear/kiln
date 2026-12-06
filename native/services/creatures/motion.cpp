@@ -16,11 +16,23 @@ const KilnWorldApi* movement_world() {
     const auto* w=g_api && g_api->service ? static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1)) : nullptr;
     return w && w->header.size >= offsetof(KilnWorldApi,template_component)+sizeof(void*) ? w : nullptr;
 }
+// Tick-thread only. Caps subscribers run synchronously and may call back into an order model
+// whose lock is held by the current snapshot/calm caller. Publish from Pre, never from that call.
+using Reports = std::map<std::string,std::pair<bool,std::string>>;
+Reports pending_reports;
 void report(const char* name, bool ok, const std::string& why) {
-    if (!g_api || !g_api->service) return;
+    pending_reports[name] = {ok,why};
+}
+void publish_reports() {
+    if (pending_reports.empty()) return;
+    Reports work; work.swap(pending_reports); // a reentrant call records the next tick's update
     const auto* c = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), 1));
-    if (c && c->report) c->report(g_owner, kstr(name), ok ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-        ok ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, kstr(why));
+    if (!c || c->header.size < offsetof(KilnCapsApi,report)+sizeof(void*) || !c->report) return;
+    for (const auto& [name,value] : work) {
+        const auto& [ok,why] = value;
+        c->report(g_owner, kstr(name), ok ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+            ok ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, kstr(why));
+    }
 }
 KilnStr stable(const std::string& s) {
     static std::mutex mu; static std::set<std::string> pool;
@@ -154,6 +166,7 @@ KilnResult KILN_CALL npc_go_to_drop_api(KilnOwner owner, KilnEntity entity) {
     std::lock_guard lock(queue_mu); return queue.erase({owner,entity}) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 void motion_pre() {
+    publish_reports(); // no queue or caller lock held
     std::lock_guard lock(queue_mu);
     std::erase_if(queue,[](const auto& item) { return !entity_exists(item.second.entity); });
 }
