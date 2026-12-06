@@ -365,6 +365,8 @@ fn the_installed_helper_gets_its_execute_bits_back() {
         &mut NoProgress,
     )
     .unwrap();
+    // A repair takes the persistent start/cook lock. Include it in the before snapshot too.
+    drop(kiln_manage::state::lock_game(&g, std::time::Duration::ZERO, &|| false).unwrap());
     let before = modes(&g);
     set_mode(&g.join(HELPER), 0o644);
     install::install(

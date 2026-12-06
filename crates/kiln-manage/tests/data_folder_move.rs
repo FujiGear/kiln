@@ -1311,8 +1311,8 @@ fn a_profile_without_an_activation_record_is_activated_again() {
     assert!(!lib_dir(&fx.dirs, &fx.mods.kiln).exists(), "the old copy went");
 }
 
-/// At the top of a data folder only `quick.lock` and `data-folder.lock` are lock files: another `*.lock` is an entry
-/// the launcher does not know (copied, kept).
+/// Known top-level lock files are not copied; another `*.lock` is an entry the launcher does not know (copied, kept).
+/// Profile reactivation may create a fresh destination `quick.lock`, so inspect the copy record rather than existence.
 #[test]
 fn only_the_two_lock_files_are_locks_at_the_top() {
     let fx = Fixture::build("locks");
@@ -1322,7 +1322,8 @@ fn only_the_two_lock_files_are_locks_at_the_top() {
     assert_eq!(std::fs::read(to.join("notes.lock")).unwrap(), b"the player's", "copied");
     assert_eq!(std::fs::read(fx.dirs.root.join("notes.lock")).unwrap(), b"the player's", "kept in the old folder");
     assert!(r.stayed.iter().any(|s| s.name == "notes.lock"));
-    assert!(!to.join("quick.lock").exists(), "a lock file is never copied");
+    let record: dfm::FileRecord = serde_json::from_slice(&std::fs::read(fx.dirs.root.join(df::FILE_RECORD)).unwrap()).unwrap();
+    assert!(record.files.iter().all(|f| !df::is_top_lock(&f.path, style())), "lock files are never copied");
     assert!(!fx.dirs.root.join("quick.lock").exists(), "and goes with the old copy");
 }
 
