@@ -310,7 +310,6 @@ void KILN_CALL on_unload(void*) {
     components_world_stopping();
     map_shutdown();
     windows_shutdown();
-    markers_shutdown();  // release_owner of every mod with markers (kiln.markers requires it before a publisher goes)
     write_status();
     io_stop(2000);  // the last emf.json (on_unload's own limit is 3 s)
 }
