@@ -169,6 +169,16 @@ int main(int argc, char **argv) {
     CHECK(t_door_lock(1, 2000, 1) == KILN_OK);
     run(2000);
     CHECK(bytes(2000, "InteractionOfferRuntime")[7] == 1);
+    // Nearby doors are distinct while live. Unlocking the neighbour cannot release this hold.
+    populate(2002);
+    int64_t next_x = (int64_t(10) << 32) + (int64_t(1) << 30);
+    std::memcpy(bytes(2002, "CurrentTransform").data(), &next_x, sizeof next_x);
+    CHECK(t_door_lock(1, 2002, 1) == KILN_OK);
+    run(2002);
+    CHECK(t_door_state(2002, &out) == KILN_OK && (out.state & KILN_DOOR_LOCKED));
+    CHECK(t_door_lock(1, 2002, 0) == KILN_OK);
+    run(2002);
+    CHECK(t_door_state(2000, &out) == KILN_OK && (out.state & KILN_DOOR_LOCKED));
     std::erase_if(memory, [](const auto &entry) { return entry.first.first == 2000; });
     populate(2001);
     door::tick(&time, nullptr);
@@ -228,6 +238,9 @@ int main(int argc, char **argv) {
     door::tick(&time, nullptr);
     run(3000);
     CHECK(t_door_state(3000, &out) == KILN_OK && !(out.state & KILN_DOOR_LOCKED));
+    CHECK(t_door_lock(1, 3000, 1) == KILN_OK);
+    run(3000);
+    CHECK(bytes(3000, "InteractionOfferRuntime")[7] == 1);
     CHECK(t_door_release_owner(1) == KILN_OK);
     run(3000);
     CHECK(bytes(3000, "InteractionOfferRuntime")[7] == 0);

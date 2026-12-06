@@ -341,14 +341,23 @@ void KILN_CALL each(KilnProgramCtx *ctx, uint64_t *iter, KilnEntity entity, void
         std::memcpy(t + changed.at, &time_ns, 8);
         d[side.at] = open ? (swing ? swing : 2) : 0;
     };
-    for (auto &h : holds)
-        if (active(h.key) && near(h.pos, pos) && (!h.entity || h.entity == entity)) {
-            if (!h.entity) {
-                h.entity = entity;
-                h.held = t[toggle.at];
-                h.side = d[side.at];
-            }
-        }
+    // Position identifies a streamed-out lock only. Never merge two live neighbours,
+    // or consume multiple saved locks of the same namespace on the first door back.
+    std::map<std::string_view, Hold *> candidates;
+    if (!writer && o) for (auto &h : holds) {
+        if (h.entity || !active(h.key) || !near(h.pos, pos)) continue;
+        auto &best = candidates[h.key];
+        auto distance = [&](const Hold &v) {
+            return std::hypot(v.pos.x - pos.x, v.pos.y - pos.y, v.pos.z - pos.z);
+        };
+        if (!best || distance(h) < distance(*best)) best = &h;
+    }
+    for (auto &[key, h] : candidates) {
+        if (std::any_of(holds.begin(), holds.end(), [&](const Hold &v) { return v.key == key && v.entity == entity; })) continue;
+        h->entity = entity;
+        h->held = t[toggle.at];
+        h->side = d[side.at];
+    }
     for (auto it = orders.begin(); it != orders.end();) {
         if (it->entity != entity) {
             ++it;
@@ -375,14 +384,14 @@ void KILN_CALL each(KilnProgramCtx *ctx, uint64_t *iter, KilnEntity entity, void
                 if (writer || !o)
                     continue;
                 auto found = std::find_if(holds.begin(), holds.end(),
-                                          [&](const Hold &h) { return h.key == key->second && near(h.pos, pos); });
+                                          [&](const Hold &h) { return h.key == key->second && h.entity == entity; });
                 if (found == holds.end()) {
                     holds.push_back({key->second, pos, entity, int(t[toggle.at]), d[side.at]});
                     dirty = true;
                 }
             } else {
                 const auto n = holds.size();
-                std::erase_if(holds, [&](const Hold &h) { return h.key == key->second && near(h.pos, pos); });
+                std::erase_if(holds, [&](const Hold &h) { return h.key == key->second && h.entity == entity; });
                 dirty |= n != holds.size();
             }
         }
