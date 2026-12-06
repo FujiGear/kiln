@@ -38,6 +38,30 @@ Source source() { Source s{}; s.cell_size=.5; s.read=&read; s.write=&write; s.me
 int total=0,fail=0;
 void check(bool b,const char* name) { ++total;if(!b){++fail;std::fprintf(stderr,"FAIL %s\n",name);} }
 KilnBuildBreak request() { KilnBuildBreak q{};q.size=sizeof q;q.flags=KILN_BUILD_BREAK_INSTANT;q.dims[0]=4;q.dims[1]=q.dims[2]=1;return q; }
+float carry[256]{};uint32_t dropped=0;bool drop_facts_ok=true,drop_ok=true;
+bool drop_facts(void*,uint8_t material,uint32_t* item,int32_t* rate){*item=material+1000;*rate=material>=128?2:1;return drop_facts_ok;}
+uint32_t drop_items(void*,uint32_t,uint32_t count,KilnVec3){if(!drop_ok)return 0;dropped+=count;return count;}
+void test_drops() {
+    auto s=source();s.drop_info=&drop_facts;s.drop=&drop_items;s.drop_carry=carry;
+    auto q=request();q.dims[0]=1;q.flags|=KILN_BUILD_BREAK_DROPS;
+    KilnBuildBreakResult r{};r.size=sizeof r;
+    cells.clear();cells[{0,0,0}]=KILN_VOXEL_MAKE(143,0);
+    check(break_box(s,&q,&r)==KILN_OK && r.removed==1 && r.dropped==0 && carry[143]==1,"drop yield carries one building toward its exchange rate");
+    cells[{0,0,0}]=KILN_VOXEL_MAKE(143,255);
+    check(break_box(s,&q,&r)==KILN_OK && r.dropped==1 && dropped==1 && carry[143]==0,"next building pays the carried item; paint is not volume");
+    q.flags|=KILN_BUILD_BREAK_TERRAIN;cells[{0,0,0}]=KILN_VOXEL_MAKE(2,128);
+    check(break_box(s,&q,&r)==KILN_OK && r.removed==1 && r.dropped==0,"partial terrain yields fractional volume, not a whole cell");
+    cells[{0,0,0}]=KILN_VOXEL_MAKE(2,127);
+    check(break_box(s,&q,&r)==KILN_OK && r.dropped==1 && dropped==2,"terrain fractions combine to the exchange yield");
+    const int before=writes;const auto paid=dropped;drop_facts_ok=false;cells[{0,0,0}]=KILN_VOXEL_MAKE(143,0);
+    check(break_box(s,&q,&r)==KILN_ERR_UNAVAILABLE && writes==before && cells[{0,0,0}] && dropped==paid,"unknown drop facts refuse before a write");drop_facts_ok=true;
+    q.build_flags=KILN_BUILD_F_DRY_RUN;
+    check(break_box(s,&q,&r)==KILN_OK && !r.dropped && dropped==paid && carry[143]==0,"drop dry run changes neither carry nor pickups");q.build_flags=0;
+    writer_verified=false;
+    check(break_box(s,&q,&r)==KILN_ERR_INTERNAL && r.removed==1 && !r.dropped && carry[143]==0,"unverified committed removal never fabricates drops or advances carry");writer_verified=true;
+    carry[143]=1;drop_ok=false;cells[{0,0,0}]=KILN_VOXEL_MAKE(143,0);
+    check(break_box(s,&q,&r)==KILN_ERR_UNAVAILABLE && r.refusal==25 && r.removed==1 && !r.dropped && (r.flags&KILN_BUILD_BREAK_R_VERIFIED),"failed pickup reports verified removal and actual zero drops");drop_ok=true;
+}
 }
 int main() {
     Source s=source(); KilnBuildBlockInfo b{};b.size=sizeof b;
@@ -185,5 +209,6 @@ int main() {
         check(break_box(s,&q,&r)==KILN_OK && r.removed==1,"sphere protection scan clips to valid cells at every grid face");
     }
     bounded_reads=false;
+    test_drops();
     std::printf("block ops: %d passed, %d failed\n",total-fail,fail);return fail?1:0;
 }

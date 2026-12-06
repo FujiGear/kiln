@@ -121,9 +121,9 @@ KilnResult break_box(const Source& s,const KilnBuildBreak* q,KilnBuildBreakResul
         return fail(KILN_ERR_INVALID_ARGUMENT,KILN_BUILD_BLOCK_INVALID);
     const bool instant=(q->flags&KILN_BUILD_BREAK_INSTANT)!=0;
     const bool damage_ready=s.damage_get && s.damage_add && std::isfinite(s.mining_factor) && s.mining_factor>0 && s.mining_factor<=100;
-    // Drops have no qualified grant path. Terrain uses the same guarded exact-cell writer as buildings,
-    // but always needs qualified baked-world provenance, even with WORLD.
-    if((!instant && !damage_ready) || (q->flags&KILN_BUILD_BREAK_DROPS) ||
+    // Every requested seam must be qualified before a damage mutator or writer is entered.
+    const bool drops=(q->flags&KILN_BUILD_BREAK_DROPS)!=0;
+    if((!instant && !damage_ready) || (drops && (!s.drop_info || !s.drop || !s.drop_carry)) ||
        !s.metadata || !s.read || !s.write ||
        ((!(q->flags&KILN_BUILD_BREAK_WORLD) || (q->flags&KILN_BUILD_BREAK_TERRAIN)) && !s.provenance))
         return fail(KILN_ERR_UNAVAILABLE,KILN_BUILD_BLOCK_SYMBOL_MISSING);
@@ -134,6 +134,9 @@ KilnResult break_box(const Source& s,const KilnBuildBreak* q,KilnBuildBreakResul
     bool default_damage=true;for(auto d:q->damage)default_damage&=d==0;
     const int32_t defaults[5]={100,100,95,60,50};
     std::vector<uint8_t> increments(count,0);
+    struct DropFact {uint32_t item=0;int32_t rate=0;bool read=false;};
+    DropFact loot[256]{};
+    float removed_volume[256]{};
     const bool sphere=(q->flags&KILN_BUILD_BREAK_PROTECTED_SPHERE)!=0;
     double building_radius=q->sphere_radius;
     if(sphere) {
@@ -214,6 +217,12 @@ KilnResult break_box(const Source& s,const KilnBuildBreak* q,KilnBuildBreakResul
             increments[i]=static_cast<uint8_t>(std::floor(255*std::min(1.0,hit*s.mining_factor/(hp*scale))));
             if(!increments[i])continue;
         }
+        if(drops && !loot[m].read) {
+            auto& f=loot[m];
+            if(!s.drop_info(s.context,m,&f.item,&f.rate) || f.rate<0 || !std::isfinite(s.drop_carry[m]) || s.drop_carry[m]<0)
+                return fail(KILN_ERR_UNAVAILABLE,KILN_BUILD_BLOCK_SYMBOL_MISSING);
+            f.read=true;
+        }
         mask[i]=1;after[i]=KILN_VOXEL_AIR;++selected;
     }
     if(!selected){r.flags=KILN_BUILD_BREAK_R_VERIFIED;*out=r;return KILN_OK;}
@@ -261,6 +270,8 @@ KilnResult break_box(const Source& s,const KilnBuildBreak* q,KilnBuildBreakResul
             if(back[j]!=(mask[j]?KILN_VOXEL_AIR:before[j]))exact=false;
         for(size_t j=0;j<count;++j)if(mask[j] && kind(back[j])==KILN_BUILD_BLOCK_AIR) {
             ++r.removed;
+            const auto material=KILN_VOXEL_MATERIAL(before[j]);
+            removed_volume[material]+=material>=128?1.f:KILN_VOXEL_FILL(before[j])/255.f;
             if(s.damage_forget) {
                 const auto x=j%q->dims[0],y=(j/q->dims[0])%q->dims[1],z=j/(static_cast<size_t>(q->dims[0])*q->dims[1]);
                 const int32_t c[3]={q->origin[0]+static_cast<int32_t>(x),q->origin[1]+static_cast<int32_t>(y),q->origin[2]+static_cast<int32_t>(z)};
@@ -272,6 +283,26 @@ KilnResult break_box(const Source& s,const KilnBuildBreak* q,KilnBuildBreakResul
     if(rc!=KILN_OK)return fail(rc,KILN_BUILD_BLOCK_FAULTED);
     if(!(r.flags&KILN_BUILD_BREAK_R_VERIFIED) || !exact || r.removed!=selected)return fail(KILN_ERR_INTERNAL,KILN_BUILD_BLOCK_UNVERIFIED);
     if(instant)r.damaged=r.removed;
+    if(drops) {
+        const KilnVec3 position=sphere?q->sphere_center:KilnVec3{
+            s.origin[0]+(q->origin[0]+q->dims[0]*.5)*s.cell_size,
+            s.origin[1]+(q->origin[1]+q->dims[1]*.5)*s.cell_size,
+            s.origin[2]+(q->origin[2]+q->dims[2]*.5)*s.cell_size};
+        for(uint32_t m=0;m<256;++m) {
+            const auto& f=loot[m];
+            if(!f.read || !f.item || !f.rate || removed_volume[m]<=0)continue;
+            const float total=removed_volume[m]+s.drop_carry[m];
+            const double whole=std::floor(static_cast<double>(total)/f.rate+1e-4);
+            if(!std::isfinite(whole) || whole<0 || whole>UINT32_MAX)return fail(KILN_ERR_UNAVAILABLE,KILN_BUILD_BLOCK_DROP_FAILED);
+            const auto count=static_cast<uint32_t>(whole);
+            // Commit the fraction before a spawn can re-enter a hook. Failed deliveries are never counted as loot.
+            s.drop_carry[m]=std::max(0.f,total-static_cast<float>(count)*f.rate);
+            if(!count)continue;
+            const uint32_t made=std::min(count,s.drop(s.context,f.item,count,position));
+            r.dropped+=made;
+            if(made!=count)return fail(KILN_ERR_UNAVAILABLE,KILN_BUILD_BLOCK_DROP_FAILED);
+        }
+    }
     *out=r;return KILN_OK;
 }
 } // namespace kb::blocks

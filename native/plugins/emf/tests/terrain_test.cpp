@@ -19,7 +19,8 @@ thread_local Context t_ctx;
 static Mod mod;
 Mod* caller_mod(const void*) { return &mod; }
 void unsupported(const Mod*, const char*, const char*) {}
-void refuse(const Mod*, const char*, const char*, bool) {}
+static std::string last_refusal;
+void refuse(const Mod*, const char*, const char* why, bool) { last_refusal = why; }
 void note_call(const char*) {}
 void mark_status_dirty() {}
 static uint64_t clock_ms = 100;
@@ -408,6 +409,21 @@ int main() {
     CHECK(t.break_blocks(w, &r, [](EmfWorld*, uint32_t, const EmfBreakResult*, void*) { throw 1; }, nullptr));
     CHECK(t.break_blocks(w, &r, &callback, nullptr));
     count = answers.size(); terrain_server_pre(); terrain_after_step(w, EMF_WORLD_SERVER); CHECK(answers.size() == count + 1);
+    // A failed pickup is not an uncertain voxel write: keep actual counts and continue later requests.
+    r = request(); r.flags |= EMF_BREAK_DROPS;
+    auto loot_failed = t.break_blocks(w, &r, &callback, nullptr);
+    auto loot_later = t.break_blocks(w, &r, &callback, nullptr);
+    break_rc = KILN_ERR_UNAVAILABLE; break_refusal = KILN_BUILD_BLOCK_DROP_FAILED;
+    break_result_flags = KILN_BUILD_BREAK_R_VERIFIED | KILN_BUILD_BREAK_R_MAY_HAVE_CHANGED;
+    before = break_calls; fail_on_call = before + 1;
+    terrain_server_pre(); terrain_after_step(w, EMF_WORLD_SERVER);
+    CHECK(break_calls == before + 2 && answers[answers.size()-2].id == loot_failed && answers[answers.size()-2].result.status == EMF_BREAK_FAILED);
+    CHECK(answers[answers.size()-2].result.removed == 2 && answers[answers.size()-2].result.dropped == 1);
+    CHECK(answers.back().id == loot_later && answers.back().result.status == EMF_BREAK_DONE);
+    CHECK(terrain_status_json().find("\"faulted\":false") != std::string::npos);
+    CHECK(last_refusal.find("pickup") != std::string::npos);
+    fail_on_call = 0; break_rc = KILN_OK; break_refusal = 0; break_result_flags = KILN_BUILD_BREAK_R_VERIFIED;
+    r = request();
     // Partial writer faults retain verified/lower-bound counts, explicitly log uncertainty and latch breaks off.
     for (int i = 0; i < 9; ++i) CHECK(t.break_blocks(w, &r, &callback, nullptr));
     before = break_calls;

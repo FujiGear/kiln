@@ -298,7 +298,8 @@ enum {
     KILN_BUILD_BLOCK_INVALID = 16, KILN_BUILD_BLOCK_WRONG_THREAD = 17, KILN_BUILD_BLOCK_NOT_LOADED = 18,
     KILN_BUILD_BLOCK_ZONE = 19, KILN_BUILD_BLOCK_BASE = 20, KILN_BUILD_BLOCK_FAULTED = 21,
     KILN_BUILD_BLOCK_UNVERIFIED = 22,
-    KILN_BUILD_BLOCK_DAMAGE_MAP_FULL = 24 /* retry after terrain damage expires; not an engine fault */
+    KILN_BUILD_BLOCK_DAMAGE_MAP_FULL = 24, /* retry after terrain damage expires; not an engine fault */
+    KILN_BUILD_BLOCK_DROP_FAILED = 25 /* cells verified removed, but not all loot pickups spawned; never retry the edit */
 };
 enum { KILN_BUILD_FIND_PLAYER_TERRAIN = 1u, KILN_BUILD_FIND_TERRAIN = 2u };
 typedef struct KilnBuildBlockInfo {
@@ -407,8 +408,11 @@ typedef struct KilnBuildBlockResult {
 
 /* Damage follows the game's mining setting: floor(255*damage[hardness]/health) per hit, healing after 20 seconds;
  * cracks and drops require their qualified engine seams. INSTANT still spares Unbreakable. Drops use each material's
- * item/rate, with remainders per server session. Any requested unavailable mode refuses ALL before mutation.
- * No compensation: once the writer starts, errors may leave committed blocks. Read flags/write before retrying.
+ * reflected item/rate, with fractional volume per owner and server session (legacy calls use the service owner).
+ * Building cells contribute 1; terrain contributes fill/255. Drops spawn at the protected sphere's centre or box centre
+ * only after exact verified success. Any requested unavailable mode refuses ALL before mutation. A pickup failure returns
+ * UNAVAILABLE/DROP_FAILED with verified removal and actual delivered item counts; later breaks remain enabled.
+ * No compensation: once the writer starts, errors may leave committed blocks. Never retry a DROP_FAILED edit.
  * Normal policy preflight refuses the complete box, not a best-effort subset. */
 typedef struct KilnBuildApi {
     KilnServiceHeader header; /* { sizeof(KilnBuildApi), KILN_BUILD_VERSION } */

@@ -47,8 +47,7 @@ public enum BlockRefusal
 {
     /// <summary>No refusal: the call went ahead. A query that ran and found nothing (a clear line) is also None.</summary>
     None = 0,
-    /// <summary>The requested mode has no qualified engine implementation on this build. Nothing was changed.
-    /// The drops mode (<see cref="BlockBreakFlags.Drops"/>) currently always refuses this way.</summary>
+    /// <summary>The requested mode has no qualified engine implementation on this build. Nothing was changed.</summary>
     SymbolMissing = 1,
     /// <summary>The <c>kiln.build</c> service is not loaded.</summary>
     ServiceMissing = 2,
@@ -82,6 +81,9 @@ public enum BlockRefusal
     Canceled = 23,
     /// <summary>The terrain damage map is full. Retry after damage heals; this is not an engine fault.</summary>
     DamageMapFull = 24,
+    /// <summary>Cells were verified removed, but not every loot pickup spawned. Inspect actual counts; do not retry
+    /// the edit. Further breaks remain enabled.</summary>
+    DropFailed = 25,
 }
 /// <summary>Additional terrain hits for a wall search. Since 0.2.0-dev.30.6.</summary>
 [Flags]
@@ -240,6 +242,7 @@ internal static class BlockReasons
         BlockRefusal.Unverified => "the requested edit could not be verified; partial or neighbouring changes may remain",
         BlockRefusal.Canceled => "a BuildEditingEvent handler canceled the edit",
         BlockRefusal.DamageMapFull => "the terrain damage map is full; retry after damage heals; earlier hits may remain",
+        BlockRefusal.DropFailed => "cells were removed but a loot pickup failed; actual counts retained; do not retry the edit",
         _ => r.ToString(),
     };
 }

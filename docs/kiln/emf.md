@@ -120,7 +120,11 @@ through `kiln.spawn` at creation, not a later teleport. `block_at` returns cell 
 provenance and raw material hardness/health;
 `find_wall_ex(..., EMF_FIND_TERRAIN)` includes only player-placed terrain. Breaks never remove natural/unknown terrain,
 even with `EMF_BREAK_WORLD`. Damage uses native building cracks and caller-configured terrain health ×250 / 20-second
-healing. `EMF_BREAK_DROPS` still refuses the whole request (id 0, the documented unavailable reason, no callback).
+healing. In the upcoming native-service pass, `EMF_BREAK_DROPS` uses reflected material yields and owned item pickups,
+with fractional volume carried per package/server session. Missing drop prerequisites still refuse the entire request
+before mutation. Pickup failures preserve actual delivery/removal counts and fail only that request, not future breaks.
+Column pickups appear at each sphere centre rather than EMF's request midpoint; this and exact-cell differences keep
+`break_blocks` partial.
 Since 0.2.0-dev.31.13 `EMF_MARKER_BAR` is drawn as ten cells after the marker's text (below). Kiln clears exactly selected cells, unlike EMF's possible isolated-terrain
 cleanup just outside the box. Ruin protection still shrinks building spheres as EMF does; terrain keeps the original
 radius and its own natural/unknown-cell protection. Spheres crossing a grid edge skip only the outside cells;
@@ -461,7 +465,8 @@ Use a disposable copied world and EMF Lua 1.40 or a small C API test mod; only t
 4. Repeat without instant mode: building cracks advance; player terrain uses material health ×250 and heals after
    20 seconds without a hit (`block_at.damage` remains -1 for terrain). Check Unbreakable cells never go. If a mode's
    capability is unavailable, expect id 0 with a reason, no callback and no partial damage.
-5. Ask for drops: expect id 0 and `not available on this game version`, no edit or callback. Queue more than eight
+5. Drops use qualified material item/rate facts and count delivered items; if prerequisites are unavailable, expect
+   id 0 and `not available on this game version`, no edit or callback. Queue more than eight
    spheres, then close the world; waiting requests cancel at the next server Post, without editing the next world.
 6. Optionally use Night Raids 1.3.0 with a disposable player-block and player-Stone wall: verify wall discovery and
    requests/callbacks. Any unavailable drop request is a refusal, not evidence that a raid broke a wall successfully.

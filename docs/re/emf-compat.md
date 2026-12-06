@@ -206,6 +206,13 @@ point.
     native give and drops at the original position +0.5 m if nothing fit, never into a later session.
     Host fixtures: `tests/remove_building_test.cpp`, `native/services/spawn/tests/gate_spawn_test.cpp`; native
     static-prop restrictions and offer-registry invalidation timing keep removal partial. No game/save check.
+- **Blocks:**
+  - The upcoming native-service pass enables `EMF_BREAK_DROPS` through `kiln.build.break_box_by`: reflected material
+    loot references and exchange rates, catalog validation, and owned `spawn_item_ex` pickups. Fractional yield is per
+    package/server session; buildings contribute one, terrain fill/255. Only exact verified removals yield loot. Pickup
+    failures preserve actual counts and fail only the request, without a voxel-fault latch. Drops appear at each sphere
+    centre rather than a column's request midpoint; Kiln still clears exact cells, without isolated-terrain cleanup.
+    Production host fixtures cover the policy, reflection, runtime and EMF adapter; no game/save/replication check.
 - **Combat:**
   - `attribute_get` / `attribute_add` (api_attributes.cpp) = `kiln.combat` v2 `attribute_get` / `attribute_add` for health,
     stamina, mana (and body heat, oxygen). EMF's ids are the game's: kiln.combat resolves the same numbers at run time

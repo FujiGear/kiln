@@ -263,7 +263,7 @@ void terrain_server_pre() {
             KilnBuildGrid grid{}; grid.size = sizeof grid;
             const char* unavailable = mode_unavailable(d.request.spec.flags);
             bool ok = !unavailable && S.build->grid(&grid) == KILN_OK;
-            bool capacity = false;
+            bool capacity = false, drop_failed = false;
             if (world_ended(expected)) d.result.status = EMF_BREAK_CANCELLED;
             std::string mod = "emf:" + (d.request.mod ? d.request.mod->id : std::string("unknown"));
             for (const auto& s : d.request.spheres) {
@@ -298,7 +298,9 @@ void terrain_server_pre() {
                 const bool partial = (result.flags & KILN_BUILD_BREAK_R_MAY_HAVE_CHANGED) &&
                                      (!ok || !(result.flags & KILN_BUILD_BREAK_R_VERIFIED));
                 capacity = result.refusal == KILN_BUILD_BLOCK_DAMAGE_MAP_FULL;
-                if (!capacity && (partial || result.refusal == KILN_BUILD_BLOCK_FAULTED || result.refusal == KILN_BUILD_BLOCK_UNVERIFIED)) {
+                drop_failed = result.refusal == KILN_BUILD_BLOCK_DROP_FAILED &&
+                              (result.flags & KILN_BUILD_BREAK_R_VERIFIED);
+                if (!capacity && !drop_failed && (partial || result.refusal == KILN_BUILD_BLOCK_FAULTED || result.refusal == KILN_BUILD_BLOCK_UNVERIFIED)) {
                     { std::lock_guard lock(g_mutex); g_faulted = true; if (partial) ++g_partial; }
                     refuse(d.request.mod, "break_blocks", "a write may have partially committed; reported removals are a lower bound; not retried", true);
                     // EMF block_service.cpp:100-105 fails the rest of the batch only after a kernel fault.
@@ -308,6 +310,7 @@ void terrain_server_pre() {
             if (!ok && d.result.status == EMF_BREAK_DONE) {
                 d.result.status = EMF_BREAK_FAILED;
                 refuse(d.request.mod, "break_blocks", capacity ? "terrain damage map is full; this request failed; retry after damage heals" :
+                    drop_failed ? "cells were removed but a loot pickup failed; actual counts retained; not retried" :
                     unavailable ? unavailable : "kiln.build refused the queued break; not retried", true);
             }
         }

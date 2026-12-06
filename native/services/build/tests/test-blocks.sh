@@ -9,6 +9,13 @@ mkdir -p "$out"
     -I"$here/../../../core/abi" "$here/block_ops_test.cpp" "$here/../block_ops.cpp" -o "$out/block-ops"
 "$out/block-ops"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../../../core/abi" "$here/drop_fields_test.cpp" -o "$out/drop-fields"
+"$out/drop-fields"
+# The pre-existing capability reporter uses MSVC-compatible mixed enum/integer conditionals.
+"${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-error=extra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../../../core/abi" "$here/block_drops_test.cpp" "$here/../block_ops.cpp" -o "$out/block-drops"
+"$out/block-drops"
+"${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/../../../core/abi" "$here/block_policy_test.cpp" "$here/../policy.cpp" -o "$out/block-policy"
 "$out/block-policy"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \

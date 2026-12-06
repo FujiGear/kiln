@@ -11,6 +11,9 @@ bool block_damage_apply(uintptr_t function, uintptr_t store, int64_t now, uint32
 KilnResult KILN_CALL block_at(KilnVec3, KilnBuildBlockInfo*);
 KilnResult KILN_CALL find_wall(KilnVec3, KilnVec3, uint32_t, KilnBuildBlockInfo*);
 KilnResult KILN_CALL break_box(const KilnBuildBreak*, KilnBuildBreakResult*);
+KilnResult break_box_owned(KilnOwner, const KilnBuildBreak*, KilnBuildBreakResult*);
+struct DropFields;
+bool block_drop_read(uintptr_t function, uintptr_t registry, uint8_t id, const DropFields&, uint8_t guid[16], int32_t* rate);
 struct BlockBaseFunctions { uintptr_t acquire=0, seek=0, decode=0, release=0; };
 // Returns 1=known copied brick, 0=unknown/not loaded, -1=fault (restart required; stop further writes).
 int block_base_brick(const BlockBaseFunctions&, uintptr_t editor, const int32_t brick[3], KilnVoxel out[512]);

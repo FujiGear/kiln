@@ -47,6 +47,7 @@ uintptr_t server_world(){return 123;}
 bool tick_thread(){return on_tick;}
 bool world_running(){return true;}
 void logf(int,const char*,...){}
+uint32_t fnv1a(std::string_view s,uint32_t h){for(unsigned char c:s)h=(h^c)*0x01000193u;return h;}
 void set_detail(const char* format,...){char b[256];va_list args;va_start(args,format);std::vsnprintf(b,sizeof b,format,args);va_end(args);detail=b;}
 void detail_copy(char* out,size_t n){std::snprintf(out,n,"%s",detail.c_str());}
 bool seh_copy(void* dst,const void* src,size_t n){if(src==base_list && !readable_bases)return false;std::memcpy(dst,src,n);return true;}

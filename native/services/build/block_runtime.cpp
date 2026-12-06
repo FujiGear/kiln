@@ -8,6 +8,8 @@
 #include <limits>
 #include "terrain_damage.h"
 #include "services/kiln_settings.h"
+#include "services/kiln_items.h"
+#include "drop_fields.h"
 
 namespace kb {
 namespace {
@@ -21,8 +23,28 @@ int64_t now_ns=0;uint32_t clock_tick=0;uint64_t damage_session=0;
 uintptr_t damage_world=0;
 blocks::TerrainDamage terrain_damage;
 const KilnSettingsApi* settings=nullptr;
+DropLayouts loot_layout;
+const KilnSpawnApi* loot_spawn=nullptr;
+const KilnItemsApi* loot_items=nullptr;
+bool drops_on=false;
+std::string drops_why="drop dependencies have not been resolved";
+std::map<KilnOwner,std::array<float,256>> loot_carry;
+void resolve_drops() {
+    if(!metadata_on){drops_on=false;drops_why="qualified per-material config lookups are missing";return;}
+    if(!loot_layout.ok())loot_layout=drop_layouts(kiln::game_enum::types(g_api));
+    if(!loot_spawn)loot_spawn=static_cast<const KilnSpawnApi*>(g_api->service(kstr(KILN_SPAWN_SERVICE),1));
+    if(!loot_items)loot_items=static_cast<const KilnItemsApi*>(g_api->service(kstr(KILN_ITEMS_SERVICE),1));
+    const bool spawn=loot_spawn && loot_spawn->header.size>=offsetof(KilnSpawnApi,spawn_item_ex)+sizeof(loot_spawn->spawn_item_ex) &&
+        loot_spawn->spawn_item_ex && loot_spawn->capabilities && (loot_spawn->capabilities()&KILN_SPAWN_CAP_PICKUP_RARITY);
+    const bool items=loot_items && loot_items->header.size>=offsetof(KilnItemsApi,item_info)+sizeof(loot_items->item_info) && loot_items->item_info;
+    drops_on=metadata_on && loot_layout.ok() && spawn && items;
+    drops_why=!metadata_on?"qualified per-material config lookups are missing":!loot_layout.ok()?loot_layout.why:
+        !spawn?"kiln.spawn rarity-aware item pickups are unavailable":!items?"kiln.items catalog reads are unavailable":"";
+}
 struct Context {
     uintptr_t registry=0,editor=0,damage_store=0;
+    KilnOwner owner=0;
+    KilnStr origin_mod{};
     std::array<uint64_t,3> maximum{};
     std::map<std::array<int32_t,3>,std::pair<bool,std::array<KilnVoxel,512>>> baked;
 };
@@ -74,6 +96,27 @@ bool metadata(void* p,uint8_t material,int32_t* h,int32_t* hp) {
     return c->registry && block_config_read(material>=128?building_config:terrain_config,c->registry,
         material>=128?static_cast<uint8_t>(material-128):material,hardness_offset,health_offset,h,hp);
 }
+bool drop_info(void* p,uint8_t material,uint32_t* item,int32_t* rate) {
+    const auto& c=*static_cast<const Context*>(p);uint8_t guid[16]{};
+    const auto& fields=material>=128?loot_layout.building:loot_layout.terrain;
+    if(!block_drop_read(material>=128?building_config:terrain_config,c.registry,
+        material>=128?static_cast<uint8_t>(material-128):material,fields,guid,rate))return false;
+    bool nonzero=false;for(auto b:guid)nonzero|=b!=0;
+    *item=nonzero?fnv1a(std::string_view(reinterpret_cast<const char*>(guid),sizeof guid)):0;
+    if(!*item || !*rate)return true;
+    KilnItemInfo known{};known.size=sizeof known;
+    return loot_items->item_info(*item,&known)==KILN_OK;
+}
+uint32_t spawn_drop(void* p,uint32_t item,uint32_t count,KilnVec3 at) {
+    const auto& c=*static_cast<const Context*>(p);uint32_t made=0;
+    while(count) {
+        const auto n=std::min(count,65535u);KilnEntity entity=0;
+        const auto rc=loot_spawn->spawn_item_ex(c.owner,item,n,at,0,0,KILN_SPAWN_NO_TRACK,kstr("build-drops"),c.origin_mod,&entity);
+        if(rc!=KILN_OK || !entity){KB_W("block drops: item %u x%u failed (%d); verified cells stay removed",item,n,rc);break;}
+        made+=n;count-=n;
+    }
+    return made;
+}
 bool damage_get(void* p,const int32_t* c,uint8_t material,uint8_t* out) {
     if(!clock_valid || damage_faulted)return false;
     if(material<128){*out=terrain_damage.get(now_ns,{c[0],c[1],c[2]},material);return true;}
@@ -108,6 +151,7 @@ KilnResult prepare(blocks::Source& src,Context& c,uint32_t& why) {
         c.registry=g_api->singleton(server_world(),kstr("TerraformingEfficiencyRegistry"));
         if(c.registry)src.metadata=&metadata;
     }
+    if(drops_on && c.registry && c.owner){src.drop_info=&drop_info;src.drop=&spawn_drop;src.drop_carry=loot_carry[c.owner].data();}
     if(provenance_on){c.editor=v->voxels;src.provenance=&provenance;}
     if(damage_on && clock_valid) {
         c.damage_store=g_api->singleton(server_world(),kstr("ServerVoxelDamageSystem"));
@@ -126,7 +170,7 @@ KilnResult prepare(blocks::Source& src,Context& c,uint32_t& why) {
 template<class T> KilnResult refused(T* out,KilnResult rc,uint32_t why) {
     const uint32_t size=out->size;*out={};out->size=size;out->refusal=why;return rc;
 }
-struct CapReport {bool valid=false;uint32_t state=0,reason=0;const char* text=nullptr;};
+struct CapReport {bool valid=false;uint32_t state=0,reason=0;std::string text;};
 std::array<CapReport,8> cap_reports{};
 const KilnCapsApi* reported_caps=nullptr;
 KilnOwner reported_owner=0;
@@ -139,14 +183,14 @@ void report(const KilnCapsApi* caps,size_t index,const char* name,bool qualified
         reason==KILN_BUILD_BLOCK_OFFLINE?"no game session provider in this process":
         reason==KILN_BUILD_BLOCK_NO_SESSION?"waiting for the running server world":"server tick only; loaded voxel cells";
     auto& old=cap_reports[index];
-    if(old.valid && !(session && new_session) && old.state==state && old.reason==reason && std::strcmp(old.text,text)==0)return;
+    if(old.valid && !(session && new_session) && old.state==state && old.reason==reason && old.text==text)return;
     // A rejected report was not delivered: retry it next tick, even if its desired state has not changed.
     old.valid=false;
     if(caps->report(g_owner,kstr(name),state,reason,kstr(text))==KILN_OK)old={true,state,reason,text};
 }
 }
 void block_world_closed() {
-    terrain_damage.clear();damage_session=0;damage_world=0;clock_valid=false;
+    terrain_damage.clear();loot_carry.clear();damage_session=0;damage_world=0;clock_valid=false;
     // Fault latches are process-wide: another hosted world cannot prove interrupted engine locks recovered.
 }
 void block_tick(const KilnTickInfo* tick) {
@@ -157,7 +201,7 @@ void block_tick(const KilnTickInfo* tick) {
     if(!g_api->session || g_api->session(&s)!=KILN_OK || !s.worlds[KILN_WORLD_SERVER] || !s.sessions[KILN_WORLD_SERVER]) {
         block_world_closed();return;
     }
-    if(damage_session!=s.sessions[KILN_WORLD_SERVER] || damage_world!=s.worlds[KILN_WORLD_SERVER])terrain_damage.clear();
+    if(damage_session!=s.sessions[KILN_WORLD_SERVER] || damage_world!=s.worlds[KILN_WORLD_SERVER]){terrain_damage.clear();loot_carry.clear();}
     damage_session=s.sessions[KILN_WORLD_SERVER];damage_world=s.worlds[KILN_WORLD_SERVER];
     now_ns=tick->clock_period*static_cast<int64_t>(tick->clock);clock_tick=tick->clock;clock_valid=true;
 }
@@ -179,6 +223,7 @@ void block_ready() {
     }
     damage_on=g_api->feature(kstr("build.block_damage")) && symbol("build/VoxelDamageGet",damage_get_fn) &&
         symbol("build/VoxelDamageAdd",damage_add_fn);
+    resolve_drops();
     settings=static_cast<const KilnSettingsApi*>(g_api->service(kstr(KILN_SETTINGS_SERVICE),1));
     if(!settings || settings->header.size<offsetof(KilnSettingsApi,get)+sizeof(void*) || !settings->get || !settings->find)settings=nullptr;
     // Mark session rows before mods load, including when their engine prerequisites are missing.
@@ -190,6 +235,7 @@ void block_ready() {
 }
 void block_caps() {
     if(!g_api || !g_api->service)return;
+    resolve_drops();
     const auto* caps=static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE),1));
     if(caps!=reported_caps || g_owner!=reported_owner){cap_reports={};reported_caps=caps;reported_owner=g_owner;}
     if(!caps || caps->header.size<offsetof(KilnCapsApi,report)+sizeof(void*) || !caps->report)return;
@@ -205,7 +251,7 @@ void block_caps() {
     row(3,"build.block_provenance",provenance_on,"qualified baked-world cell reader missing",false);
     row(4,"build.break_building",F.read && F.write && metadata_on,"qualified building metadata or writer missing",true);
     row(5,"build.break_damage",damage_on && settings,"qualified damage/crack-state writer or kiln.settings missing",true);
-    row(6,"build.break_drops",false,"qualified material drop/spawn path missing",false);
+    row(6,"build.break_drops",drops_on,drops_why.c_str(),drops_on);
     row(7,"build.break_terrain",F.read && F.write && metadata_on && provenance_on,"qualified provenance, metadata or guarded writer missing",false);
 }
 KilnResult KILN_CALL block_at(KilnVec3 p,KilnBuildBlockInfo* out) {
@@ -223,9 +269,19 @@ KilnResult KILN_CALL find_wall(KilnVec3 from,KilnVec3 to,uint32_t flags,KilnBuil
     }catch(...){return refused(out,KILN_ERR_INTERNAL,KILN_BUILD_BLOCK_FAULTED);}
 }
 KilnResult KILN_CALL break_box(const KilnBuildBreak* q,KilnBuildBreakResult* out) {
+    return break_box_owned(g_owner,q,out);
+}
+KilnResult break_box_owned(KilnOwner owner,const KilnBuildBreak* q,KilnBuildBreakResult* out) {
     if(!out || out->size<sizeof *out)return KILN_ERR_INVALID_ARGUMENT;
+    if(!tick_thread())return refused(out,KILN_ERR_WRONG_THREAD,KILN_BUILD_BLOCK_WRONG_THREAD);
     try {
-        blocks::Source src;Context c;uint32_t why=0;auto rc=prepare(src,c,why);
+        blocks::Source src;Context c;uint32_t why=0;
+        c.owner=owner?owner:g_owner;
+        if(q && q->size>=sizeof *q){
+            c.origin_mod=q->origin_mod;
+            if(q->flags&KILN_BUILD_BREAK_DROPS)resolve_drops();
+        }
+        auto rc=prepare(src,c,why);
         return rc==KILN_OK?blocks::break_box(src,q,out):refused(out,rc,why);
     }catch(...){
         // Allocation/readback may throw after a writer committed. Never assert that an exception rolled it back.

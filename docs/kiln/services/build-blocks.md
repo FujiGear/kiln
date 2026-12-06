@@ -76,8 +76,15 @@ values 100,100,95,60,50. Default flags request damage mode, **not** unrestricted
 - `PlayerTerrain` includes only PlayerPlaced terrain. **Natural and Unknown terrain are never removed**, even with
   `WorldBuildings`. Without it all terrain stays.
 - Unknown material facts and Unbreakable materials are always spared, including in Instant mode.
-- Any requested mode without a qualified implementation refuses the **entire call before mutation**. Drops remain
-  unavailable (`SymbolMissing`): no guessed item refunds or unrestricted edit is used.
+- Any requested mode without a qualified implementation refuses the **entire call before mutation**. Drops need
+  reflected material loot references/exchange rates, qualified config lookups, catalog validation and owned item pickups.
+- `Drops` uses each material's placing item and integer exchange rate. Each removed building contributes one cell,
+  irrespective of paint; terrain contributes fill/255. Fractional volume carries per caller and server session, clearing
+  on world closure or replacement. Legacy unowned calls share the build service's carry. Pickups appear at the box
+  centre (or `ProtectedSphere` centre), level/rarity zero, only after exact verified removal. No dry-run or unverified
+  writer generates loot. `Dropped` counts actual delivered items, not pickup entities or planned yield. A pickup failure
+  reports `DropFailed` with verified removals and actual delivery counts; **do not retry the edit**. Further breaks stay
+  enabled. Whole-item delivery failures are not refunded to carry; no compensation is promised.
 - Building damage uses native Get/Add crack state, `floor(255 * damage * miningDamageFactor / health)` per hit,
   capped at 255. The game owns its 20-second healing and crack replication. A required setting/clock/symbol that
   cannot be read refuses damage mode, never assumes a mining factor of one.
@@ -139,7 +146,7 @@ partially committed blocks after a fault acquired save-region bookkeeping.
 | `build.find_wall` | cell-stepped first-wall query, server-session row |
 | `build.break_building` | instant building removal with qualified metadata and guarded writer; default protection also needs provenance |
 | `build.break_damage` | native building damage/cracks, caller-policy terrain accumulation and mining settings; server-session row |
-| `build.break_drops` | qualified material drops; currently SymbolMissing |
+| `build.break_drops` | qualified reflected material loot, catalog validation and owned item pickups; server-session row |
 | `build.break_terrain` | instant player-terrain removal with provenance, metadata and guarded writer |
 
 Session rows report WrongSide for a joined client, Offline without a game provider and Session while waiting for a
@@ -167,7 +174,7 @@ The owner runs these checks in a disposable copied world; these APIs have not be
 5. Hit a player building repeatedly: byte damage floors per hit, native cracks replicate, incomplete damage heals
    after about 20 seconds, and removal occurs only at 255. Repeat with a changed miningDamageFactor. Protected zones
    must refuse before cracks change. For placed terrain use two different health scales/expiries: accumulation differs,
-   heals at the chosen interval, has no crack visuals and resets on world unload. Drops requests must still refuse
-   before any hit/removal. A remote joined client must refuse server operations; stopping/rehosting a world must not
+   heals at the chosen interval, has no crack visuals and resets on world unload. Qualified drops use reflected yields;
+   unavailable drop prerequisites refuse before any hit/removal. A remote joined client must refuse server operations; stopping/rehosting a world must not
    reuse old provenance copies or terrain damage. ProtectedSphere must spare player buildings beyond a ruin while
    terrain still receives the full original sphere.

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <cstring>
 #include "block_runtime.h"
+#include "drop_fields.h"
 namespace kb {
 namespace {
 template<class T> T field(const uint8_t* h,size_t offset) { T v{};std::memcpy(&v,h+offset,sizeof v);return v; }
@@ -66,6 +67,16 @@ bool block_damage_apply(uintptr_t function,uintptr_t store,int64_t now,uint32_t 
     using Fn=uint8_t (*)(uintptr_t,int64_t,uint32_t,const uint32_t*,uint8_t);
     const uint32_t c[3]={static_cast<uint32_t>(cell[0]),static_cast<uint32_t>(cell[1]),static_cast<uint32_t>(cell[2])};
     __try{*out=reinterpret_cast<Fn>(function)(store,now,tick,c,amount);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+bool block_drop_read(uintptr_t function,uintptr_t registry,uint8_t id,const DropFields& layout,uint8_t guid[16],int32_t* rate) {
+    if(!function || !registry || !layout.valid)return false;
+    using Lookup=const uint8_t* (*)(uintptr_t,uint8_t);
+    __try {
+        const auto* config=reinterpret_cast<Lookup>(function)(registry,id);
+        const auto base=reinterpret_cast<uintptr_t>(config);
+        if(!base || base>UINTPTR_MAX-layout.bytes)return false;
+        return copy_drop_fields(layout,config,layout.bytes,guid,rate);
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 bool block_config_read(uintptr_t function,uintptr_t registry,uint8_t id,int64_t hardness_offset,
                        int64_t health_offset,int32_t* hardness,int32_t* health) {

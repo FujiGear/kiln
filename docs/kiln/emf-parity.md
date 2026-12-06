@@ -295,7 +295,7 @@ unverified; the probe is non-destructive for these calls.
 | EMF function (since) | On Kiln | Status | Tested |
 |---|---|---|---|
 | `player_permissions` (43) | Since 0.2.0-dev.32.17. `kiln.players.get`: `EMF_PERM_KICK_BAN` ("the game's admin") is the BasicPlayerInfos admin bit EMF and the game's own `IsAdmin` read (`is_admin` with `KILN_PLAYER_HAS_ADMIN`), in both directions; without that bit, the record's `KILN_PLAYER_CAN_KICK_BAN`. The other five are the record's user-group rights (on a dedicated server the same bits EMF reads). A known zero mask succeeds. Only the current server world on its own thread, an in-game player and `KILN_PLAYER_HAS_PERMISSIONS` are accepted. No such player: `false`, `*perms` 0, no log. Unknown rights/service unavailable: the same answer plus a once-per-mod unsupported log. EMF's chat-admin list is never consulted. | partial: the last server Pre snapshot, at most one step old (EMF reads BasicPlayerInfos at the call), so a change made during a step shows from the next one; joining/leaving players answer `false` (EMF's "no player here"; EMF's own read may still answer from a leaving player's entry); a host's mid-session change of the other five rights is unverified | host (`tests/permissions_test.cpp`); no in-game check |
-| `break_blocks` (44) | Adapter-owned async queue → `kiln.build.break_box` / `Build.BreakBox`: sphere/column masks, copied material list, damage table, instant/world/player-terrain flags. 64 waiting, FIFO whole columns, at most eight spheres per server step; guarded result callback on server Post, once. Short (<160-byte) requests untouched. Unsupported modes refuse synchronously with EMF's `why`, without mutation or callback. | partial: drops unavailable; exact-cell difference below | host; native Windows stand-in; in-game check pending |
+| `break_blocks` (44) | Adapter-owned async queue → `kiln.build.break_box` / `Build.BreakBox`: sphere/column masks, copied material list, damage table, instant/world/player-terrain flags. 64 waiting, FIFO whole columns, at most eight spheres per server step; guarded result callback on server Post, once. Short (<160-byte) requests untouched. Unsupported modes refuse synchronously with EMF's `why`, without mutation or callback. | partial: qualified material drops now work; per-sphere placement, caller-scoped carry and exact-cell differences below | production `tests/terrain_test.cpp`; native build `block_ops_test.cpp`, `drop_fields_test.cpp`, `block_drops_test.cpp` (ASan/UBSan); managed terrain suite; game check pending |
 | `block_at`, `find_wall` (44) | `kiln.build.block_at` / `find_wall` (`Build.BlockAt` / `FindWall`), inside a callback on the server world. Raw building id minus 128; fill/paint retained, optional metadata unknown → hardness/health 0, damage -1. DDA in cell order, first building up to 64 m. False leaves output untouched; 40-byte v44 and 44-byte v45+ records retain their size. | full | host; native Windows stand-in; in-game check pending |
 | `villager_move` (46) | Answer: 0 with `why` "not available on Kiln yet"; no callback. The same with `hold_seconds` or `EMF_MOVE_HOLD`. An order smaller than 128 bytes, or none, is refused untouched. | not yet | host; probe (not run yet) |
 | `villager_move_cancel`, `villager_moving` (46) | Answer: `false` / 0. | not yet | host; probe (not run yet) |
@@ -328,10 +328,16 @@ EMF's unchanged MIT header below Kiln's licence preface. No earlier slot or stru
   (EMF 0.6.19 `src/core/block_rules.h:110,121`, `block_rules.cpp:185-198,201-214`). Queries return **raw** health,
   not ×250. Unknown facts are hardness/health 0 and damage -1, as EMF does. Material health and exchange rate are
   integer fields in upstream `MaterialFacts` (`block_rules.h:22-23`, `block_glue.cpp:767-768,789-790`).
-- **Drops remain unavailable.** `EMF_BREAK_DROPS` refuses the **whole** request synchronously: id 0, `why` =
-  `not available on this game version`, no callback, no damage or removals. No fabricated zero-yield success.
-  A successful no-drops callback reports `dropped = 0`. Other missing requested seams likewise refuse the whole
-  request (`EMF_BREAK_TERRAIN` alone uses `breaking terrain is not available on this game version`).
+- **Qualified material drops:** `EMF_BREAK_DROPS` uses native build's reflected loot GUID and integer exchange rate,
+  catalog validation and owned rarity-aware pickups. Buildings contribute one cell regardless of paint; terrain
+  contributes fill/255. Only exact verified removals yield loot; counts are actually delivered items. Missing prerequisites
+  still refuse the whole request synchronously with id 0 and `not available on this game version`, without a callback
+  or mutation. No-drops requests report `dropped = 0`. Other missing requested seams likewise refuse the whole request
+  (`EMF_BREAK_TERRAIN` alone uses `breaking terrain is not available on this game version`).
+  **Differences:** fractional volume is per package owner/server session rather than shared between EMF packages;
+  a column's drops appear at each sphere centre rather than EMF's request midpoint. A pickup failure fails only that
+  request, retaining verified removals and actual delivered counts, without a voxel-fault latch or retry. Whole-item
+  failures are not returned to carry. Save/replication and real pickup behaviour remain unverified in this lane.
 - **Exact cells, not terrain cleanup.** EMF may also clear isolated terrain just outside the box; Kiln clears exactly
   the selected cells. EMF's `VoxelBoxFillAir(grow=0)` disables geometric expansion but still runs isolated-terrain
   cleanup over its widened staging buffer; Kiln uses its guarded writer, readback, save and replication path
@@ -448,7 +454,7 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.door`, `emf.door_open`, `emf.door_close`, `emf.door_lock` | v38 | not yet: managed read-only door discovery is not a native door state/toggle/lock service (same gap as C). |
 | `emf.enemy_order`, `emf.enemy_order_cancel`, `emf.enemy_target`, `emf.enemy_move`, `emf.enemy_move_cancel`, `emf.enemy_moving` | v39, v40 | as C (since 0.2.0-dev.31.13): cancels and `enemy_moving` full; `enemy_order` partial (no `damage`), `enemy_target` partial (server world only), `enemy_move` partial (the peaceful and clear options are refused with their reason) |
 | `world:permissions` (1.36) | v43 `player_permissions` | since 0.2.0-dev.32.17: carried, partial as C (last server Pre snapshot); `admin` is the game's admin bit when known; unknown rights return nil |
-| `emf.break_blocks`, `emf.block_at`, `emf.find_wall` (1.37; a block's `world` and the break option `world`, 1.38) | v44, v45 | queries full; breaking partial (as C) |
+| `emf.break_blocks`, `emf.block_at`, `emf.find_wall` (1.37; a block's `world` and the break option `world`, 1.38) | v44, v45 | queries full; breaking partial (as C), including qualified material drops and actual delivery counts; per-sphere position/caller carry/exact-cell differences remain. Lua binding traced, DLL not executed. |
 | `emf.villager_move`, `emf.villager_move_cancel`, `emf.villager_moving` (1.39) | v46 | not yet |
 | `emf.spawn(..., components, {yaw = degrees})` (1.40) | v47 `spawn_facing` through `kiln.spawn` | full |
 | `emf.find_wall(..., {terrain = true})`, `emf.break_blocks` terrain option (1.40) | v47 block additions above | query full; breaking partial (as C) |
@@ -487,8 +493,10 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
   expose the reflected pickup rarity under the caller's owner. The v36 adapter now checks removal facts, refunds
   the placing item and can drop forced contents through these native services. Host tests and managed compilation
   only, with existing slots/structs preserved and no API-version constant bumped in this lane.
-  Counts: **94 full / 31 partial / 19 not yet**. Door and combat/other damage services, item-aware buff application
-  and block drops have not been implemented in this pass; their unavailable answers remain.
+  Native build also enables qualified material drops with owner/session fractional carry; EMF's `break_blocks` forwards
+  the mode and treats pickup failure separately from uncertain writes. Its per-sphere drop position and exact-cell
+  differences keep it partial. Counts: **94 full / 31 partial / 19 not yet**. Door and combat/other damage services and
+  item-aware buff application have not been implemented in this pass; their unavailable answers remain.
 
 - **Unreleased, after 0.2.0-dev.32.21 (emf-world):** v19/v30 chat speaker and SYSTEM-mode translation now use
   `kiln.chat`'s typed/private and notice sends, under the EMF package's owner; the local host gets the existing

@@ -384,14 +384,33 @@
         "server"
       ],
       "producer": "kiln.build",
-      "class": 1,
-      "game": false,
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.block_metadata",
+          "kiln.types",
+          "kiln.items",
+          "kiln.spawn"
+        ]
+      },
+      "writes": [
+        {
+          "what": "after exact verified removal, the owned spawn_item_ex path creates material-item pickups; reflected config GUIDs and exchange rates decide the yield",
+          "via": [
+            "build/BuildingConfigFind",
+            "tools/TerrainConfigLookup"
+          ],
+          "at": "native/services/build/block_runtime.cpp:98-117"
+        }
+      ],
       "evidence": [
-        "native/services/build/block_runtime.cpp:208",
-        "native/plugins/emf/src/api_terrain.cpp:61"
+        "native/services/build/drop_fields.h:21-48",
+        "native/services/build/block_engine_win.cpp:71-79",
+        "native/services/build/block_ops.cpp:285-304",
+        "native/services/build/tests/block_drops_test.cpp"
       ],
       "confidence": "checked",
-      "note": "always reported unavailable (qualified is the literal false): no drop/spawn path exists"
+      "note": "requires qualified material lookup functions, reflected 16-byte loot references and i32 exchange rates, catalog validation and rarity-aware owned pickups; fractional yield is per owner/server session; partial delivery reports DropFailed without disabling future edits"
     },
     "build.break_terrain": {
       "kind": "service-row",
