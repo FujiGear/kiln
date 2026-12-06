@@ -632,7 +632,7 @@ existing measured entry/stride/type guards. The independent name-tag read uses `
 client display are reserved for the merged pass. Host coverage: `game_rows_test`, `MapRowDetailsTests`, and EMF's
 `test_game_markers` / `test_types`.
 
-## Current pointer (native optional tail, 0.2.0-dev.32.22)
+## Current pointer (native optional tail, 0.2.0-dev.32.23)
 
 `KilnMapApi.cursor(double* x, double* z)` (slot offset 80, table size at least 88) projects the current OS pointer in
 foreground game-window client pixels through the latest map rectangle, viewport and UI scale. It reads no game memory
@@ -643,3 +643,17 @@ capture gives `UNAVAILABLE`. `view().cursor_*` remains the game's cursor **at th
 
 C#: `Map.CursorPosition` is the thin nullable counterpart (mod API 0.2.47); height is zero, not a ground lookup.
 Host evidence: `ui_map_test.cpp` cursor cases, `MapCursorTests`, and EMF `map_test.cpp::test_current_cursor`.
+
+## Exact explored-map extent (native optional tail, 0.2.0-dev.32.23)
+
+`KilnMapApi.fog_extent(KilnMapFogExtent*)` (offset 88, table size at least 96) returns the unrounded east/north
+world extent from the explored map's `float2` size, captured alongside `fog()` at the UI tick. This is not
+`width * texel_metres`, which includes the eastern tile's padding. The read uses `map.fog`'s existing measured-build
+qualification and its captured second-float offset; other layouts yield no extent, never a guessed width.
+Evidence for the header: [creative-mode-146.md, Part 3.1](../../re/creative-mode-146.md#1-map-reveal-client-only).
+
+Any thread. Set the 24-byte record's size first. `KILN_OK` copies the extent and client session. `NOT_FOUND` means no
+current-session extent was captured, `UNAVAILABLE` a server/unavailable fog read, and `INVALID_ARGUMENT` a null or short
+output. Failure leaves output untouched; a larger record keeps its tail. C#: the thin `MapFog.WorldExtent` returns a
+nullable `Vector2` (X east, Y north). Existing `KilnMapFog` and `MapFogGrid` members keep their contracts and layouts.
+Host evidence: `ui_map_native_test.inc` unrounded-width case, `map_test::test_fog_extent`, and `MapCursorTests` extent case.

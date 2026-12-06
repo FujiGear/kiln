@@ -219,6 +219,26 @@ static void test_fog(const EmfApi& t) {
     g_side = KILN_SIDE_CLIENT;
 }
 
+static KilnResult KILN_CALL exact_extent(KilnMapFogExtent* out) {
+    *out = {sizeof *out, 0, fog.session, 50, fog.world_depth}; return KILN_OK;
+}
+static void test_fog_extent(const EmfApi& t) {
+    map_api.fog_extent = &exact_extent;
+    fog_bytes[7] = 255; // x=52 is inside the padded grid, outside the exact width=50
+    clock_ms += 500;
+    map_client_step();
+    float value = 0;
+    CHECK(t.fog_at(52, 48, &value) && value == 0);
+    CHECK(t.fog_at(49, 48, &value) && value == 1);
+    map_api.fog_extent = +[](KilnMapFogExtent*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    clock_ms += 500; map_client_step(); value = 7;
+    CHECK(!t.fog_at(16, 48, &value) && value == 7);
+    map_api.fog_extent = &exact_extent;
+    clock_ms += 500; map_client_step();
+    CHECK(t.fog_at(16, 48, &value));
+    map_api.fog_extent = nullptr;
+}
+
 static void test_fog_lifetime(const EmfApi& t) {
     float value = 8;
     const int before = fog_reads;
@@ -341,6 +361,7 @@ int main() {
     test_current_cursor(t);
     test_clicks(t);
     test_fog(t);
+    test_fog_extent(t);
     test_fog_lifetime(t);
     test_game_markers(t);
     map_shutdown();

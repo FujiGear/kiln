@@ -102,6 +102,26 @@ void fog_read_and_reveal() {
               f.range_scale == 1.0f && f.zoom_steps_room == 5 && f.reason[0] == 0,
           "fog(): the grid of the client world's explored map (%s)", f.reason);
 
+    const auto extent = t->fog_extent;
+    CHECK(extent, "fog_extent: optional native slot is published");
+    if (extent) {
+        KilnMapFogExtent e{}; e.size = sizeof e;
+        g_fog.width = 500; // grid still padded to 512 metres
+        fake::tick();
+        CHECK(extent(&e) == KILN_OK && e.world_width == 500 && e.world_depth == 512 && e.session == f.session,
+              "fog_extent: exact unrounded width, not padded texels");
+        CHECK(extent(nullptr) == KILN_ERR_INVALID_ARGUMENT, "fog_extent: null output refused");
+        const auto saved = e;
+        ++fake::client.session;
+        CHECK(extent(&e) == KILN_ERR_NOT_FOUND && e.world_width == saved.world_width && e.session == saved.session,
+              "fog_extent: another session leaves output untouched");
+        --fake::client.session;
+        g_fog.width = std::nanf(""); fake::tick();
+        CHECK(extent(&e) == KILN_ERR_NOT_FOUND && e.world_width == saved.world_width,
+              "fog_extent: unreadable or invalid unrounded width is not guessed from tiles");
+        g_fog.width = 512; fake::tick();
+    }
+
     // a rectangle across the four tiles: the bytes of Worst Map's formula
     uint8_t out[8 * 6] = {};
     CHECK(t->fog_read(28, 30, 8, 6, out, 8) == KILN_OK, "fog_read across four tiles");

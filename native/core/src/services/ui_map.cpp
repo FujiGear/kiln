@@ -1366,7 +1366,7 @@ KilnResult KILN_CALL map_request(KilnOwner owner, const KilnMapRequest* req, Kil
 
 const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view, &map_state, &map_request,
                                &map_fog, &map_fog_read, &map_fog_reveal, &map_fog_range, &map_zoom_steps,
-                               &map_invalidate_markers, &map_cursor};
+                               &map_invalidate_markers, &map_cursor, &map_fog_extent};
 
 }  // namespace
 

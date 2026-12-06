@@ -144,6 +144,7 @@ struct FogSnapshot {
     KilnMapFog info{};
     uint32_t generation = 0;
     uint64_t taken_ms = 0;
+    double world_width = 0;
     std::vector<uint8_t> bytes;
 };
 std::mutex g_fog_mu;
@@ -165,7 +166,7 @@ bool api_fog_at(double x, double z, float* explored) {
     if (!snap || snap->generation != st.generation || snap->info.session != st.client_session) return false;
     const auto& f = snap->info;
     float value = 0;
-    const double width = double(f.width) * f.texel_metres;
+    const double width = snap->world_width;
     if (std::isfinite(x) && std::isfinite(z) && x >= 0 && z >= 0 && x < width && z <= f.world_depth) {
         const double row = (f.world_depth - z) / f.texel_metres;
         const double col = x / f.texel_metres;
@@ -231,6 +232,16 @@ void map_client_step() {
         g_fog.reset();
         return;
     }
+    next->world_width = double(f.width) * f.texel_metres; // legacy hosts lack the exact extent tail
+    const bool exact = api->header.size >= offsetof(KilnMapApi, fog_extent) + sizeof(api->fog_extent) && api->fog_extent;
+    if (exact) {
+        KilnMapFogExtent extent{}; extent.size = sizeof extent;
+        if (api->fog_extent(&extent) != KILN_OK || extent.session != f.session || extent.world_depth != f.world_depth ||
+            !std::isfinite(extent.world_width) || !(extent.world_width > 0) || extent.world_width > next->world_width) {
+            std::lock_guard lock(g_fog_mu); g_fog.reset(); return;
+        }
+        next->world_width = extent.world_width;
+    }
     next->bytes.resize(size_t(f.width) * f.height);
     // fog_read's format limit is 4096 texels a side per request, not a limit on a mod's map.
     for (uint32_t y = 0; y < f.height; y += std::min(4096u, f.height - y))
@@ -243,6 +254,11 @@ void map_client_step() {
     if (!current_client(&after) || after.generation != st.generation || after.client_session != st.client_session ||
         api->fog(&check) != KILN_OK || check.session != f.session || check.width != f.width || check.height != f.height ||
         check.texel_metres != f.texel_metres || check.world_depth != f.world_depth) return;
+    if (exact) {
+        KilnMapFogExtent after{}; after.size = sizeof after;
+        if (api->fog_extent(&after) != KILN_OK || after.session != f.session || after.world_width != next->world_width ||
+            after.world_depth != f.world_depth) return;
+    }
     next->generation = st.generation;
     next->taken_ms = now;
     std::lock_guard lock(g_fog_mu);

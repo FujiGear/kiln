@@ -50,6 +50,22 @@ internal static unsafe class MapNative
         // Optional v3 tail, native map/markers bridge only; header size must cover it before it is read.
         public delegate* unmanaged[Cdecl]<uint, int> InvalidateMarkers;
         public delegate* unmanaged[Cdecl]<double*, double*, int> Cursor;
+        public delegate* unmanaged[Cdecl]<FogExtent*, int> ReadFogExtent;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FogExtent
+    {
+        public uint Size, Reserved;
+        public ulong Session;
+        public float WorldWidth, WorldDepth;
+    }
+
+    internal static System.Numerics.Vector2? ReadFogExtentFrom(Table* table)
+    {
+        if (table == null || table->Header.Size < 96 || table->ReadFogExtent == null) return null;
+        FogExtent extent = default; extent.Size = (uint)sizeof(FogExtent);
+        return table->ReadFogExtent(&extent) == Ok ? new System.Numerics.Vector2(extent.WorldWidth, extent.WorldDepth) : null;
     }
 
     internal static WorldPosition? ReadCursorFrom(Table* table)

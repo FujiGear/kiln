@@ -178,6 +178,16 @@ pub struct KilnMapReveal {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMapFogExtent {
+    pub size: u32,
+    pub reserved: u32,
+    pub session: u64,
+    pub world_width: f32,
+    pub world_depth: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMapApi {
     pub header: KilnServiceHeader,
     pub view: Option<unsafe extern "C" fn(*mut KilnMapView) -> KilnResult>,
@@ -190,4 +200,5 @@ pub struct KilnMapApi {
     pub zoom_steps: Option<unsafe extern "C" fn(KilnOwner, *const f32, u32) -> KilnResult>,
     pub invalidate_markers: Option<unsafe extern "C" fn(u32) -> KilnResult>,
     pub cursor: Option<unsafe extern "C" fn(*mut f64, *mut f64) -> KilnResult>,
+    pub fog_extent: Option<unsafe extern "C" fn(*mut KilnMapFogExtent) -> KilnResult>,
 }
