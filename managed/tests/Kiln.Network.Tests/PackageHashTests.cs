@@ -53,6 +53,7 @@ public sealed class PackageHashTests
                 var files = ModPackage.Read(source).CreateFiles(source, "Package");
                 files.PhysicalDirectory = cache;
                 files.Register();
+                Assert.True(NetAdvertise.Counts(ModState.Loaded, null, source), "a file inside an active package cannot disable its advertisement");
                 Assert.Equal(expected, DirHash.ModIdentity(source));
                 GC.KeepAlive(files);
             }

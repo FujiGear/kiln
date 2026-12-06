@@ -341,7 +341,8 @@ internal static partial class NetAdvertise
     internal static bool Counts(ModState state, string? error, string? directory) =>
         !string.IsNullOrEmpty(directory) && state != ModState.Failed
         && !(state == ModState.Skipped && error is { } e && e.StartsWith(DisabledInProfile, StringComparison.Ordinal))
-        && !File.Exists(Path.Combine(ModFiles.ContentDirectory(directory), ".disabled"));
+        // Match host discovery: this switch belongs to an installed folder, never to ZIP contents.
+        && !File.Exists(Path.Combine(directory, ".disabled"));
 
     /// <summary>The <c>clients</c> a manifest states itself, without a default; null when it says nothing.</summary>
     internal static string? DeclaredClients(string manifest)

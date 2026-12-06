@@ -36,6 +36,7 @@
       "files": {
         "kiln.mod.json": "{}",
         "zero": "",
+        ".disabled": "ignored",
         "other/.cache/index": "ignored",
         "assets/cooked/a": "ignored",
         "Assets/Cooked/B": "count",
