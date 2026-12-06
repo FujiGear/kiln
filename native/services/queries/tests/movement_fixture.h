@@ -73,7 +73,7 @@ struct Fixture {
             if(!p)return KILN_ERR_NOT_FOUND;
             auto& t=*reinterpret_cast<const Type*>(p);const auto size=out->size;*out={};out->size=size;
             out->type_size=t.bytes;out->kind=static_cast<uint8_t>(t.kind);out->inner=reinterpret_cast<const KilnType*>(t.inner);
-            out->field_count=t.kind==KILN_TYPE_ENUM?t.values.size():t.kind==KILN_TYPE_STATIC_ARRAY?t.count:t.fields.size();return KILN_OK;
+            out->field_count=t.kind==KILN_TYPE_ENUM?t.values.size():t.fields.size();return KILN_OK;
         };
         api.type_field=[](const KilnType* p,uint32_t i,KilnTypeField* out)->KilnResult {auto& t=*reinterpret_cast<const Type*>(p);if(i>=t.fields.size())return KILN_ERR_NOT_FOUND;auto& f=t.fields[i];*out={{f.name.data(),f.name.size()},reinterpret_cast<KilnType*>(f.type),f.offset};return KILN_OK;};
         api.type_enum=[](const KilnType* p,uint32_t i,KilnStr* name,int64_t* value)->KilnResult {auto& t=*reinterpret_cast<const Type*>(p);if(i>=t.values.size())return KILN_ERR_NOT_FOUND;*name={t.values[i].first.data(),t.values[i].first.size()};*value=t.values[i].second;return KILN_OK;};

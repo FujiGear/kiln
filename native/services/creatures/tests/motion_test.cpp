@@ -96,6 +96,8 @@ void calm(Fixture& f) {
     KilnStr reason{};f.tick=false;CHECK(calm_ready_api(&reason)==KILN_ERR_WRONG_THREAD);f.tick=true;
     enemy(f);CHECK(calm_ready_api(&reason)==KILN_OK);
     KilnCreatureCalmResult r{};r.size=sizeof r;auto saved=f.records.at({20,"DynamicAggro",false});
+    f.tick=false; CHECK(calm_api(7,20,KILN_CREATURE_CALM_PLAYERS,&r)==KILN_ERR_WRONG_THREAD && f.writes.empty()); f.tick=true;
+    f.world.in_program=[] {return 1u;}; CHECK(calm_api(7,20,KILN_CREATURE_CALM_PLAYERS,&r)!=KILN_OK && f.writes.empty()); f.world.in_program=nullptr;
     CHECK(calm_api(7,20,KILN_CREATURE_CALM_PLAYERS,&r)==KILN_OK);CHECK(r.slots==1 && r.dropped==100 && r.display_name[0]);
     CHECK(raw<uint32_t>(f,"DynamicAggro",20)==0 && raw<uint8_t>(f,"DynamicAggro",3)==17 && raw<float>(f,"DynamicAggro",8)==0);
     CHECK(raw<uint32_t>(f,"DynamicAggro",52)==101 && raw<float>(f,"DynamicAggro",40)==10);

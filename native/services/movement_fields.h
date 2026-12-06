@@ -68,9 +68,10 @@ public:
                 if (digits.empty() || digits.find_first_not_of("0123456789") != std::string::npos) return false;
                 const uint64_t index = std::stoull(digits);
                 const auto* element = ti.inner;
-                const auto count = ti.field_count;
+                const auto array_bytes = ti.type_size;
                 t = info(element, ti);
-                if (!t || index >= count) return false;
+                if (!t || !ti.type_size || array_bytes % ti.type_size || index >= array_bytes / ti.type_size)
+                    return why = q + "." + path + ": invalid reflected array extent", false;
                 offset += index * ti.type_size;
                 pos = close + 1;
             }
