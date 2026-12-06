@@ -352,6 +352,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.cursor` @80 `upcoming` — Optional tail (0.2.0-dev.32.23): current OS pointer projected through the last map frame.
 - kiln_map.h `KilnMapApi.fog_extent` @88 `upcoming` — Optional tail (0.2.0-dev.32.23): unrounded FogOfWar float2 extent, captured with fog() under map.fog's...
 
+## services/kiln_map_actions.h — service `kiln.map.actions`
+### KilnMapActionsApi — 40 bytes
+- kiln_map_actions.h `KilnMapActionsApi.set` @8 `upcoming` — Add or replace only this owner's id.
+- kiln_map_actions.h `KilnMapActionsApi.remove` @16 `upcoming` — NOT_FOUND: no such action owned by this owner.
+- kiln_map_actions.h `KilnMapActionsApi.visit` @24 `upcoming` — Immutable declaration snapshot in registration order, callbacks outside registry lock, with its revision....
+- kiln_map_actions.h `KilnMapActionsApi.dispatch` @32 `upcoming` — Trusted host bridge, not a network endpoint.
+
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 160 bytes
 - kiln_markers.h `KilnMarkersApi.bind_owner` @8 `0.2.17` — bind_owner: KILN_OK (also again with the same namespace); KILN_ERR_INVALID_ARGUMENT: owner 0, a namespace...

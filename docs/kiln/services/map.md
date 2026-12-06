@@ -8,6 +8,7 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 
 | Part | Where | What |
 |---|---|---|
+| `kiln.map.actions` v1 | kiln-core (`kiln_map_actions.h`, `src/services/map_actions.cpp`) | owner-scoped server declarations, snapshots and guarded dispatch; no registration-count limit |
 | `kiln.map` v1 | the core (`native/core/abi/services/kiln_map.h`, `src/services/ui_map.cpp`) | the view of each UI frame, read only |
 | `kiln.map` v2 | the same table's tail (since 0.2.0-dev.32.11, GitHub issue 178) | the map's screen state; close, open, the menu's tab |
 | `kiln.map` v3 | the same table's tail (since 0.2.0-dev.32.13, lane gel-native-map) | the explored map (fog of war): read, reveal, discovery range; the map's zoom steps |
@@ -657,3 +658,44 @@ current-session extent was captured, `UNAVAILABLE` a server/unavailable fog read
 output. Failure leaves output untouched; a larger record keeps its tail. C#: the thin `MapFog.WorldExtent` returns a
 nullable `Vector2` (X east, Y north). Existing `KilnMapFog` and `MapFogGrid` members keep their contracts and layouts.
 Host evidence: `ui_map_native_test.inc` unrounded-width case, `map_test::test_fog_extent`, and `MapCursorTests` extent case.
+
+## Native server map actions (`kiln.map.actions`, 0.2.0-dev.32.23)
+
+The independent v1 table in `native/core/abi/services/kiln_map_actions.h` changes no existing slot. Native API reference:
+[generated native rows](../../../agent/skills/kiln-modding/references/api-index/native.md).
+
+| Function | Contract |
+|---|---|
+| `set(owner, spec, callback, user)` | Copy the id, display name and hold duration; add or replace only this owner's id. A missing/empty display name uses the id, never null. Any thread. |
+| `remove(owner, id)` | Remove only that owner's id; `NOT_FOUND` for none, `REVOKED` for a retired owner. Any thread. |
+| `visit(visitor, user, revision)` | Snapshot declarations in registration order with a revision; visitor outside the lock, strings borrowed only during the call. A null visitor reads just the revision. Any thread. |
+| `dispatch(owner, id, request)` | Trusted host bridge: synchronous guarded callback, only on the current server world's tick thread; checks live owner/id, nonzero player and finite x/z. A fault removes that registration alone. No callback on refusal. |
+
+The service reads no game memory and needs no new sigdb qualification. Its `kiln.map.actions` capability row says
+whether its table is present on either side. Owner retirement removes all its declarations. There is no count cap.
+An id is 1–48 ASCII letters/digits/underscore/dot/dash/colon, matching the existing action wire field.
+
+Kiln.Map bridges native actions into its existing `MapActionServer.Serve`: identity is the authenticated network sender
+(or the host's own player), never fields a player claims. The existing shared 20 requests per player per ten seconds
+is remote-input flood protection, not a registration limit. Native handlers choose their own permission policy.
+The bridge uses a reserved `native-map:<owner in hex>` route, so an arbitrarily long owner name never exceeds the
+64-byte wire field and cannot collide with a managed mod's manifest namespace.
+
+`kiln:map.actions` v1 sends declarations one per message plus a final commit marker, in registration order, with no
+count cap. A partial/out-of-order snapshot never replaces the last complete list. Display labels alone are cut at a
+whole UTF-8 character to the wire's 512-byte field; ids and callback labels are unchanged. Removed declarations and
+owner retirement advance the revision; new peers receive the current snapshot. Disconnect/world stop clears it.
+The client uses the first declaration's hold, as EMF does, and routes completion through `kiln:map` v1. Both peers
+need this Kiln bridge; it does not speak EMF's map-action protocol.
+
+Shift-left over a fresh map owns the press and its eventual release. A ring fills at the original world point. Early
+release, another map/session, map closure, focus loss, ownership loss, input capture and world teardown cancel without
+calling the server action. Completion happens once and the release stays owned. The request is posted to the client
+thread, then the host's server service tick (or authenticated network transport); no game callback runs on the window
+or render thread. Existing C# `MapActions.Handle`/`Run` remain unchanged. A public programmable held-gesture definition
+is a follow-up rather than a thin service wrapper; no public C# API was changed here.
+
+Host evidence: `native/core/tests/test-map-actions.sh` (C11 header, production service and fault boundary),
+`native/plugins/emf/tests/actions_test.cpp` (production EMF adapter and registry), and
+`managed/tests/Kiln.Map.Tests/NativeActionsTests.cs` (authenticated dispatch, chunks and hold lifecycle).
+No Windows/game/client drawing or multiplayer run has been performed for this addition.
