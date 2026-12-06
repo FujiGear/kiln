@@ -13,6 +13,25 @@ public static unsafe partial class Players
         public delegate* unmanaged[Cdecl]<uint, byte*, uint, uint*, int> CharacterName;
     }
 
+    private static bool _characterNameLowered;
+
+    internal static void ReportCharacterNameCapability()
+    {
+        var t = T;
+        if (t == null || t->Header.Size < (uint)sizeof(TableCharacterName) || ((TableCharacterName*)t)->CharacterName == null)
+        {
+            ServiceCaps.Static("players.character_name", false,
+                t == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
+                "character names need a newer native kiln.players", PlayersCaps.Service);
+            _characterNameLowered = true;
+        }
+        else if (_characterNameLowered)
+        {
+            ServiceCaps.Static("players.character_name", true, CapabilityReason.None, "");
+            _characterNameLowered = false;
+        }
+    }
+
     /// <summary>The custom character name sent by this player's game, read now from the server's string table,
     /// not their platform name. Null until known, or for invalid display text. Text is UTF-8 validated and contains
     /// no controls or bidi controls. This is display text, never an identity key.</summary>

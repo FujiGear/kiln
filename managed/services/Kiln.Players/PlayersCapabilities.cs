@@ -58,6 +58,7 @@ internal static unsafe class PlayersCaps
     {
         PlayerAim.ReportCapability();  // players.aim (kiln.playerstate's aim functions)
         JumpNative.ReportCapability();  // players.jump_selection: installed, not just a resolved signature
+        Players.ReportCharacterNameCapability();
         var players = Players.TableHere;
         if (!players) ServiceCaps.LowerFeatures(Service, Features);
         if (!global::Kiln.Progression.TableHere) ServiceCaps.LowerFeatures(Progression, ProgressionFeatures);

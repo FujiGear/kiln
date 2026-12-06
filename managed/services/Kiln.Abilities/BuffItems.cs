@@ -12,6 +12,25 @@ public static partial class Abilities
         public delegate* unmanaged[Cdecl]<ulong, uint, Guid, uint, long, uint, uint*, int> Apply;
     }
 
+    private static bool _buffItemLowered;
+
+    internal static unsafe void ReportBuffItemCapability()
+    {
+        var t = AbilitiesNative.T;
+        if (t == null || t->Header.Size < (uint)sizeof(TableBuffItem) || ((TableBuffItem*)t)->Apply == null)
+        {
+            ServiceCaps.Static("abilities.buff_item", false,
+                t == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
+                "item-aware buffs need a newer native kiln.abilities", AbilitiesCaps.Service);
+            _buffItemLowered = true;
+        }
+        else if (_buffItemLowered)
+        {
+            ServiceCaps.Static("abilities.buff_item", true, CapabilityReason.None, "");
+            _buffItemLowered = false;
+        }
+    }
+
     /// <summary>Requests a buff with a catalog item's stats and default duration, without using or consuming an inventory
     /// item. The source becomes its impact root (target by default). A positive duration overrides the item's/type's
     /// default. Returns the short-lived impact entity, not proof the game's buff/faction/slot checks accepted it.</summary>

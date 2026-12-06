@@ -64,6 +64,7 @@ internal static class AbilitiesCaps
             ModLog.Warn($"kiln.abilities: its sigdb features were not lowered: {e.Message}");
         }
         RefreshBuffs();
+        Abilities.ReportBuffItemCapability();
         HarvestCaps.Refresh();  // abilities.harvest (since 0.2.0-dev.32.17): the buffs' route, aimed by the game's data
         ReportNatives();
         try
