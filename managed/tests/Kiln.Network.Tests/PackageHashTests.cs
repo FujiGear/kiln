@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
+using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Kiln.Host;
 using Xunit;
 
 namespace Kiln.Network.Tests;
@@ -13,26 +15,48 @@ public sealed class PackageHashTests
     [Fact]
     public void Package_and_folder_advertise_the_shared_logical_mod_identity()
     {
-        var root = Path.Combine(Path.GetTempPath(), "kiln-package-hash-" + Guid.NewGuid());
-        Directory.CreateDirectory(root);
-        try
+        using var vectors = JsonDocument.Parse(File.ReadAllText(Fixture()));
+        foreach (var vector in vectors.RootElement.GetProperty("cases").EnumerateArray().Prepend(vectors.RootElement))
         {
-            var fixture = Fixture();
-            using var vector = JsonDocument.Parse(File.ReadAllText(fixture));
-            foreach (var file in vector.RootElement.GetProperty("files").EnumerateObject())
+            var root = Directory.CreateTempSubdirectory("kiln-package-hash-").FullName;
+            try
             {
-                var path = Path.Combine(root, file.Name);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, file.Value.GetString());
+                var cache = Directory.CreateDirectory(Path.Combine(root, "cache")).FullName;
+                var source = Path.Combine(root, "source.kiln");
+                using (var zip = ZipFile.Open(source, ZipArchiveMode.Create))
+                {
+                    void Add(string name, Action<FileStream> write)
+                    {
+                        // A case-insensitive cache can materialize only one spelling of a common parent directory.
+                        var path = Path.Combine(cache, name.StartsWith("Assets/", StringComparison.Ordinal) ? "assets/" + name[7..] : name);
+                        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                        using var file = File.Create(path);
+                        write(file);
+                        file.Position = 0;
+                        using var entry = zip.CreateEntry(name).Open();
+                        file.CopyTo(entry);
+                    }
+                    foreach (var f in vector.GetProperty("files").EnumerateObject())
+                        Add(f.Name, s => s.Write(System.Text.Encoding.UTF8.GetBytes(f.Value.GetString()!)));
+                    if (vector.TryGetProperty("zeroBytes", out var zeroBytes))
+                        foreach (var f in zeroBytes.EnumerateObject()) Add(f.Name, s => s.SetLength(f.Value.GetInt64()));
+                }
+                if (vector.TryGetProperty("zipHex", out var raw)) File.WriteAllBytes(source, Convert.FromHexString(raw.GetString()!));
+                var expected = vector.GetProperty("hash").GetString();
+                if (!vector.TryGetProperty("name", out var name) || name.GetString() != "case-and-exclusions")
+                    Assert.Equal(expected, DirHash.ModIdentity(cache));
+                if (name.ValueKind == JsonValueKind.String && name.GetString() == "empty")
+                {
+                    Assert.Throws<InvalidDataException>(() => ModPackage.Read(source));
+                    continue;
+                }
+                var files = ModPackage.Read(source).CreateFiles(source, "Package");
+                files.PhysicalDirectory = cache;
+                files.Register();
+                Assert.Equal(expected, DirHash.ModIdentity(source));
+                GC.KeepAlive(files);
             }
-            var source = root + ".kiln";
-            var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])
-                { PhysicalDirectory = root };
-            files.Register();
-            Assert.Equal(vector.RootElement.GetProperty("hash").GetString(), DirHash.ModIdentity(root));
-            Assert.Equal(vector.RootElement.GetProperty("hash").GetString(), DirHash.ModIdentity(source));
-            GC.KeepAlive(files);
+            finally { Directory.Delete(root, true); }
         }
-        finally { Directory.Delete(root, true); }
     }
 }

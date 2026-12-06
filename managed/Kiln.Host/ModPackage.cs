@@ -114,7 +114,11 @@ internal sealed class ModPackage
             var nameLength = U16(at + 28); var extraLength = U16(at + 30);
             Zip64(at + 46 + nameLength, extraLength, ref unpacked, ref compressed, ref local);
             if (U16(at + 34) != 0) throw Bad("split entry");
-            var name = entry.FullName;
+            // Read the same ZIP name as the launcher: UTF-8 when valid, otherwise legacy CP437.
+            // ZipArchive's platform default can substitute U+FFFD, changing both lookup and the logical hash.
+            var rawName = _bytes.AsSpan(Index(at + 46, nameLength), nameLength);
+            var name = System.Text.Unicode.Utf8.IsValid(rawName) ? System.Text.Encoding.UTF8.GetString(rawName)
+                : System.Text.CodePagesEncodingProvider.Instance.GetEncoding(437)!.GetString(rawName);
             var key = (name.EndsWith('/') ? name[..^1] : name).Normalize();
             if (!key.Split('/').All(ModFiles.PortablePart)) throw Bad("unsafe entry path: " + name);
             if (name.EndsWith('/') && unpacked != 0) throw Bad("nonempty directory entry: " + name);

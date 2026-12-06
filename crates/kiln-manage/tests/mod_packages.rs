@@ -326,3 +326,32 @@ fn a_folder_mods_same_named_kiln_payload_is_not_a_packaged_mod() {
     assert_eq!(library::record(&target, &r).unwrap().content_hash, None);
     assert_eq!(std::fs::read_to_string(library::path_of(&target, &r).unwrap().join("pack-test.kiln")).unwrap(), "opaque example data");
 }
+
+#[test]
+fn logical_hash_edge_vectors() {
+    let s = scratch("logical-vectors");
+    let vector: serde_json::Value = serde_json::from_str(include_str!("../../../schema/fixtures/mod-package/logical-hash.json")).unwrap();
+    let package = s.0.join("vector.kiln");
+    for case in vector["cases"].as_array().unwrap() {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, data) in case["files"].as_object().unwrap() {
+            z.start_file(name.as_str(), options).unwrap();
+            z.write_all(data.as_str().unwrap().as_bytes()).unwrap();
+        }
+        for (name, length) in case["zeroBytes"].as_object().into_iter().flatten() {
+            use std::io::Read;
+            z.start_file(name.as_str(), options).unwrap();
+            std::io::copy(&mut std::io::repeat(0).take(length.as_u64().unwrap()), &mut z).unwrap();
+        }
+        drop(z.finish().unwrap());
+        if let Some(hex) = case["zipHex"].as_str() { // legacy CP437: both readers get the exact same ZIP
+            std::fs::write(&package, (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i+2], 16).unwrap()).collect::<Vec<_>>()).unwrap();
+        }
+        assert_eq!(kiln_manage::mod_package::logical_hash(&package).unwrap(), case["hash"], "{}", case["name"]);
+        if case["name"] == "empty" {
+            // The empty file set has a defined hash but cannot be installed as a mod.
+            assert!(library::import(&DataDirs::at(s.0.join("data")), &[package.clone()], &mut NoProgress).is_err());
+        }
+    }
+}

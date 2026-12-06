@@ -2,6 +2,7 @@
 // kdh1, Kiln's directory hash (docs/kiln/launcher/contracts.md 5.11; reference schema/fixtures/dirhash/dirhash.py, the
 // Rust port kiln_manage::hash::dirhash). The server advertises the identity of each mod players need (the kdh1 of the
 // files that are the mod: a Kiln mod's cook outputs are left out); the launcher checks a modpack's folders against it.
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -41,7 +42,41 @@ public static class DirHash
     /// what is in it on each machine from that machine's game, so it differs between a server and a player's game.
     /// Names are compared as kdh1 writes them (no case folding). Any other folder's identity is its kdh1. This is what
     /// a server advertises for a Kiln mod and what a modpack and the launcher's library record for it.</summary>
-    public static string ModIdentity(string root) => Hash(Files(root, mod: true));
+    public static string ModIdentity(string root) => PackageIdentity(root) ?? Hash(Files(root, mod: true));
+
+    // A Windows cache directory has only one spelling for e.g. Assets/ and assets/. Hash the admitted ZIP
+    // names and bytes instead. A reload registers a new immutable view, so even same-size replacements rehash.
+    private static readonly ConditionalWeakTable<ModFiles, string> PackageHashes = new();
+    private static string? PackageIdentity(string root) =>
+        string.Equals(Path.GetExtension(root), ".kiln", StringComparison.OrdinalIgnoreCase) && ModFiles.OfDirectory(root) is { IsPackage: true } files
+            ? PackageHashes.GetValue(files, HashPackage) : null;
+
+    private static string HashPackage(ModFiles files)
+    {
+        var entries = new List<(byte[] Key, string Name)>();
+        foreach (var name in files.Enumerate())
+        {
+            if (name.Split('/').Any(p => p.StartsWith('.')) || name.StartsWith(Cooked + "/", StringComparison.Ordinal)) continue;
+            var key = Nfc(name) ?? throw new DirHashException($"{name}: name is not valid Unicode");
+            entries.Add((Encoding.UTF8.GetBytes(key), name));
+        }
+        entries.Sort((a, b) => a.Key.AsSpan().SequenceCompareTo(b.Key));
+        using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[1 << 16];
+        byte[]? previous = null;
+        foreach (var (key, name) in entries)
+        {
+            if (key.AsSpan().SequenceEqual(previous)) throw new DirHashException($"{name}: two names are equal after NFC normalization");
+            previous = key;
+            using var stream = files.Open(name);
+            long size = 0;
+            int n;
+            while ((n = stream.Read(buffer)) > 0) { size += n; digest.AppendData(buffer, 0, n); }
+            AppendRecord(h, key, size, digest.GetHashAndReset());
+        }
+        return Prefix + Convert.ToHexStringLower(h.GetHashAndReset());
+    }
 
     /// <summary>kdh1 of a list of <see cref="Files(string)"/> (a folder without some of its files).</summary>
     internal static string HashOf(List<(byte[] Key, string Path)> files) => Hash(files);
@@ -58,14 +93,19 @@ public static class DirHash
                 size = fs.Length;
                 sha = SHA256.HashData(fs);
             }
-            h.AppendData(key);
-            h.AppendData("\0"u8);
-            h.AppendData(Encoding.ASCII.GetBytes(size.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            h.AppendData("\0"u8);
-            h.AppendData(Encoding.ASCII.GetBytes(Convert.ToHexStringLower(sha)));
-            h.AppendData("\n"u8);
+            AppendRecord(h, key, size, sha);
         }
         return Prefix + Convert.ToHexStringLower(h.GetHashAndReset());
+    }
+
+    private static void AppendRecord(IncrementalHash h, byte[] key, long size, byte[] sha)
+    {
+        h.AppendData(key);
+        h.AppendData("\0"u8);
+        h.AppendData(Encoding.ASCII.GetBytes(size.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        h.AppendData("\0"u8);
+        h.AppendData(Encoding.ASCII.GetBytes(Convert.ToHexStringLower(sha)));
+        h.AppendData("\n"u8);
     }
 
     /// <summary>A cheap fingerprint of the folder's tree (paths, sizes, write times) to know when to hash again.</summary>
@@ -74,6 +114,7 @@ public static class DirHash
     /// <summary><see cref="Signature(string)"/> over the files <see cref="ModIdentity"/> counts when <paramref name="mod"/> is set.</summary>
     internal static string Signature(string root, bool mod)
     {
+        if (mod && PackageIdentity(root) is { } identity) return identity;
         var sb = new StringBuilder();
         foreach (var (key, path) in Files(root, mod))
         {
