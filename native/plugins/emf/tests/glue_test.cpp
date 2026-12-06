@@ -451,8 +451,15 @@ static void test_level(KilnProgressionApi &prog) {
     tick_thread = true; // an intervening level write must not receive the old level's XP
 }
 static int live_images = 0, decoded = 0, free_images = 0;
+static bool publishers_released = false;
+void kemf::markers_shutdown() { CHECK(live_images > 0); publishers_released = true; }
+static uint32_t resolving_portrait = 0;
 static void test_images(KilnUiApi &ui) {
     ui.image_load = [](KilnOwner, const void *, size_t) -> KilnHandle {
+        if (resolving_portrait) {
+            KilnHandle image = 99;
+            CHECK(image_native(resolving_portrait, &image) && !image);
+        }
         ++decoded;
         if (decoded == 2)
             return 0;
@@ -474,7 +481,11 @@ static void test_images(KilnUiApi &ui) {
     const auto path = dir.string();
     CHECK(table.image_load(path.c_str()) == 0);
     CHECK(live_images == 0 && free_images == 1);
-    CHECK(table.image_load(path.c_str()) != 0);
+    const uint32_t loaded = table.image_load(path.c_str());
+    CHECK(loaded != 0);
+    KilnHandle native_image = 0;
+    CHECK(image_native(loaded, &native_image) && native_image == 13);
+    CHECK(!image_native(0, &native_image) && native_image == 0);
     CHECK(live_images == 2);
     const auto big = P.emf / "large.png";
     {
@@ -504,7 +515,9 @@ static void test_pending_portrait() {
     CHECK(handle != 0 && decoded == before && when_drawn); // a handle, nothing decoded yet
     CHECK(table.image_load("portrait:wolf") == handle);   // asked again: the same handle
     drawing_key.clear();
+    resolving_portrait = handle;
     when_drawn(); // the worker finished drawing
+    resolving_portrait = 0;
     CHECK(decoded == before + 2 && live_images == live + 2);
     CHECK(table.image_load("portrait:wolf") == handle);
     when_drawn(); // claimed once: a second run decodes nothing
@@ -1392,7 +1405,7 @@ int main(int argc, char **argv) {
     test_v46();
     test_v47();
     windows_shutdown();
-    CHECK(live_images == 0);
+    CHECK(publishers_released && live_images == 0);
     std::printf("glue_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

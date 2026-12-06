@@ -126,6 +126,33 @@ internal static unsafe class MarkersNative
         public delegate* unmanaged[Cdecl]<ulong, int> Unsubscribe;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SpecEx
+    {
+        public Spec Base;
+        public uint Appearance;
+        public float Bar;
+        public ulong Image;
+        public uint Shape, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct AppearanceTable
+    {
+        public Table Prefix;
+        public delegate* unmanaged[Cdecl]<ulong, SpecEx*, Result*, int> SetLocalEx;
+        public delegate* unmanaged[Cdecl]<ulong, uint, SpecEx*, Result*, int> SendEx;
+    }
+
+    internal static bool HasAppearance(MarkerSpec marker) => marker.ShowDistance || marker.Bar.HasValue || marker.Shape.HasValue;
+    internal static SpecEx Extend(Spec spec, MarkerSpec marker) => new()
+    {
+        Base = spec with { Size = (uint)sizeof(SpecEx) },
+        Appearance = (marker.ShowDistance ? 1u : 0u) | (marker.Bar.HasValue ? 2u : 0u) | (marker.Shape.HasValue ? 4u : 0u),
+        Bar = marker.Bar ?? 0,
+        Shape = (uint)(marker.Shape ?? MarkerShape.Diamond),
+    };
+
     // ---- kiln.markers.bridge (internal; used by the built-in receiver) ----
 
     [StructLayout(LayoutKind.Sequential)]

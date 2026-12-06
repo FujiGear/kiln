@@ -65,13 +65,17 @@ struct Record {
     uint32_t label_mode = 0;
     uint32_t text_style = 0;
     uint8_t show_icon = 1;
+    uint32_t appearance = 0, shape = 0;
+    float bar = 0;
+    KilnHandle image = 0;
     std::string_view text;  // interned (arena), or the caller's bytes before commit
     uint64_t follow = 0;    // the followed incarnation (the anchors' watch serial, never reused); 0 = fixed at x, y, z
     uint64_t sequence = 0;  // not part of the value: the logical sequence of the change that stored it
     bool same(const Record& o) const {
         return surfaces == o.surfaces && x == o.x && y == o.y && z == o.z && height == o.height && max_distance == o.max_distance &&
                icon == o.icon && rgba == o.rgba && priority == o.priority && label_mode == o.label_mode && text == o.text &&
-               follow == o.follow && text_style == o.text_style && show_icon == o.show_icon;
+               follow == o.follow && text_style == o.text_style && show_icon == o.show_icon &&
+               appearance == o.appearance && bar == o.bar && image == o.image && shape == o.shape;
     }
 };
 

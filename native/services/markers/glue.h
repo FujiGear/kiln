@@ -82,6 +82,7 @@ void surfaces_client_post(std::vector<Note>* notes);
 void surfaces_apply_deletes();
 // kiln.markers.map v2 (surfaces.cpp, lane gel-native-map): the rules on the game's own map rows and their snapshot
 KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t count);
+KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
 KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);  // admission, visibility notes (appended), the native map list, the frame snapshot
 
 // ---- S7, S8: the link (link.cpp) ----------------------------------------------------------------------------------------

@@ -1674,6 +1674,31 @@ void negotiated_styles_per_peer() {
     kmk_test::end("link.negotiated_styles_per_peer_and_old_peer_tail");
 }
 
+void negotiated_appearance_reaches_receiver() {
+    kmk_test::begin();
+    World w;
+    auto& old = w.client(); auto& modern = w.client();
+    w.net.join(&old, 0x81, 101);
+    auto& b = w.net.join(&modern, 0x82, 102);
+    auto p = peer(0, b.peer, kRouteNetwork, b.entity, kKiln, b.sgen);
+    p.record_schema = 3;
+    CHECK_EQ(up(*w.srv.bridge, p), KILN_OK); w.net.settle();
+    Spec base("health", "Rex", KILN_MARKER_WORLD);
+    KilnMarkerSpecEx ex{}; ex.base = *(&base); ex.base.size = sizeof ex;
+    ex.appearance = KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE;
+    ex.bar = .75f; ex.shape = 2;
+    auto r = res(); CHECK_EQ(w.srv.server->send(5, 0, &ex.base, &r), KILN_OK);
+    CHECK(r.committed); w.net.settle();
+    const auto* row = modern.row("health");
+    CHECK(row && row->rec.appearance == 7 && row->rec.bar == .75f && row->rec.shape == 2 && row->rec.image == 0);
+    CHECK(old.row("health") && old.row("health")->rec.appearance == 0 && old.row("health")->rec.bar == 0);
+    ex.bar = .25f; r = res(); CHECK_EQ(w.srv.server->send(5, 0, &ex.base, &r), KILN_OK); w.net.settle();
+    CHECK(modern.row("health") && modern.row("health")->rec.bar == .25f);
+    ex.image = 42; r = res(); CHECK_EQ(w.srv.server->send(5, 0, &ex.base, &r), KILN_ERR_INVALID_ARGUMENT);
+    CHECK(!r.committed && modern.row("health") && modern.row("health")->rec.bar == .25f);
+    kmk_test::end("link.appearance_schema_3_snapshot_delta_and_old_peer");
+}
+
 void schema_change_replaces_queued_controls() {
     kmk_test::begin();
     for (uint32_t initial : {1u, 2u}) {
@@ -1723,6 +1748,7 @@ int main(int argc, char** argv) {
     g_digest_hex = synthetic_catalog()->digest_hex();
     negotiated_styles_per_peer();
     schema_change_replaces_queued_controls();
+    negotiated_appearance_reaches_receiver();
     handshake_and_catalog();
     paired_client_builds();
     wrong_catalog();

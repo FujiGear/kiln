@@ -2,27 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_eml_archive.h — service `kiln.eml.archive`
-### KilnEmlArchiveApiV1 — 152 bytes
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.acquire` @8 `0.2.12` — Four-slot OFFSETS remain 8/16/24/32 (40-byte extent), NOT old call ABI.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.identity` @16 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.resource_json` @24 `0.2.12` — kiln.boot query grammar (boot_service.cpp:210-251): resource:\<lowercase canonical GUID>/\<8 hex qualified...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.release` @32 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.registry_metadata` @40 `0.2.12` — since sfi -- immutable read subset. limit=0: header only (types=[]). first/limit are ordered registry...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.find_resource` @48 `0.2.12` — since sfi -- find/read include finalized staged entries in this generation; list is reference-catalog...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.list_resources` @56 `0.2.12` — capacity/required in ELEMENTS; fixed sizeof(KilnAssetKey) stride.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.read_resource` @64 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.content_read_range` @72 `0.2.12` — Game-reference contents only, never new staged content or arbitrary files.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.list_contents` @80 `0.2.12` — Entire reference-catalog suffix from first, capacity/required in ELEMENTS, fixed sizeof(KilnContentHash)...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.value_decode` @88 `0.2.12` — since sfi -- stateless neutral-tree codecs; registry is an issued view.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.value_encode` @96 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.loaded_field` @104 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.attribute_catalog` @112 `0.2.12` — since sfi -- immutable metadata/calculation over caller-owned scalar bits. selector_json has its OWN...
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.attribute_resolve` @120 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.attribute_evaluate` @128 `0.2.12`
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.error_copy` @136 `0.2.12` — since sfi -- pure immutable error transport, never IO/codec replay.
-- kiln_eml_archive.h `KilnEmlArchiveApiV1.error_release` @144 `0.2.12`
-
 ## services/kiln_eml_startup.h
 ### KilnEmlStartupApiV1 — 56 bytes
 - kiln_eml_startup.h `KilnEmlStartupApiV1.attach` @8 `0.2.12`
@@ -360,7 +339,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_loot.h `KilnLootApi.status` @24 `0.2.35`
 
 ## services/kiln_map.h — service `kiln.map`
-### KilnMapApi — 80 bytes
+### KilnMapApi — 96 bytes
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 - kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
 - kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
@@ -370,9 +349,18 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.fog_range` @56 `0.2.41` — Scales the discovery range the game paints round the local player at each step by 'scale' (in...
 - kiln_map.h `KilnMapApi.zoom_steps` @64 `0.2.41` — The map's zoom steps (above): 'scales' in the order the zoom goes, from the widest view (the smallest...
 - kiln_map.h `KilnMapApi.invalidate_markers` @72 `0.2.41` — v3 optional tail (since 0.2.0-dev.32.13): header.size must cover this member.
+- kiln_map.h `KilnMapApi.cursor` @80 `upcoming` — Optional tail (0.2.0-dev.32.23): current OS pointer projected through the last map frame.
+- kiln_map.h `KilnMapApi.fog_extent` @88 `upcoming` — Optional tail (0.2.0-dev.32.23): unrounded FogOfWar float2 extent, captured with fog() under map.fog's...
+
+## services/kiln_map_actions.h — service `kiln.map.actions`
+### KilnMapActionsApi — 40 bytes
+- kiln_map_actions.h `KilnMapActionsApi.set` @8 `upcoming` — Add or replace only this owner's id.
+- kiln_map_actions.h `KilnMapActionsApi.remove` @16 `upcoming` — NOT_FOUND: no such action owned by this owner.
+- kiln_map_actions.h `KilnMapActionsApi.visit` @24 `upcoming` — Immutable declaration snapshot in registration order, callbacks outside registry lock, with its revision....
+- kiln_map_actions.h `KilnMapActionsApi.dispatch` @32 `upcoming` — Trusted host bridge, not a network endpoint.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
-### KilnMarkersApi — 144 bytes
+### KilnMarkersApi — 160 bytes
 - kiln_markers.h `KilnMarkersApi.bind_owner` @8 `0.2.17` — bind_owner: KILN_OK (also again with the same namespace); KILN_ERR_INVALID_ARGUMENT: owner 0, a namespace...
 - kiln_markers.h `KilnMarkersApi.release_owner` @16 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.catalog_count` @24 `0.2.17` — The icon catalog: 0 and 0 while it warms up. catalog_at: KILN_ERR_NOT_FOUND past the end. catalog_resolve...
@@ -390,6 +378,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers.h `KilnMarkersApi.suppress_sent` @120 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.subscribe` @128 `0.2.17` — subscribe: every change of every publisher, as immutable copies valid for the call.
 - kiln_markers.h `KilnMarkersApi.unsubscribe` @136 `0.2.17`
+- kiln_markers.h `KilnMarkersApi.set_local_ex` @144 `upcoming` — Optional tail: atomic appearance-bearing counterparts.
+- kiln_markers.h `KilnMarkersApi.send_ex` @152 `upcoming`
 ### KilnMarkersBridgeApi — 48 bytes
 - kiln_markers.h `KilnMarkersBridgeApi.attach` @8 `0.2.17`
 - kiln_markers.h `KilnMarkersBridgeApi.peer_up` @16 `0.2.17`
@@ -404,10 +394,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers_lab.h `KilnMarkersLabApi.create_raw` @24 `0.2.17` — The game's immediate create on the server world with requested_id (0: the engine picks one), the template...
 
 ## services/kiln_markers_map.h — service `kiln.markers.map`
-### KilnMarkersMapApi — 32 bytes
+### KilnMarkersMapApi — 40 bytes
 - kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.33`
 - kiln_markers_map.h `KilnMarkersMapApi.set_game_rules` @16 `0.2.41` — v2 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMarkersMapApi, game_rows) + sizeof(void*) ----...
 - kiln_markers_map.h `KilnMarkersMapApi.game_rows` @24 `0.2.41` — The game's rows of the normal map list at the last client step, as the game wrote them, with what the...
+- kiln_markers_map.h `KilnMarkersMapApi.game_rows_detail` @32 `upcoming` — v3 (upcoming mod API): check header.size before calling.
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes

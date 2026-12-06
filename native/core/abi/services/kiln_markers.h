@@ -166,6 +166,23 @@ typedef struct KilnMarkerSpec {
     uint8_t show_icon;       /* 0: hide the world diamond; 1: show it (default) */
 } KilnMarkerSpec;
 
+/* Optional appearance API (0.2.0-dev.32.23). Existing specs and slots keep their layout.
+ * Images are borrowed kiln.ui image_load handles: keep them alive while a local marker uses them. A process-local
+ * image is never put on the wire. DISTANCE and BAR draw below the world label; SHAPE selects the glyph instead of
+ * the legacy diamond (0 diamond, 1 circle, 2 square, 3 none). MINIMAP is retained for canvas renderers; no built-in
+ * minimap is supplied by this service. Other surfaces retain their existing presentation. */
+enum { KILN_MARKER_APPEAR_DISTANCE = 1, KILN_MARKER_APPEAR_BAR = 2, KILN_MARKER_APPEAR_SHAPE = 4,
+       KILN_MARKER_APPEAR_MINIMAP = 8 };
+typedef struct KilnMarkerSpecEx {
+    KilnMarkerSpec base; /* base.size = sizeof(KilnMarkerSpecEx) */
+    uint32_t appearance;
+    float bar;          /* finite [0,1] when BAR is set */
+    KilnHandle image;    /* world glyph: 0 = shape; local only (send_ex requires 0) */
+    uint32_t shape;
+    uint32_t reserved;   /* 0 */
+} KilnMarkerSpecEx;
+
+
 typedef struct KilnMarkerResult {
     uint32_t size;      /* set by the caller: sizeof(KilnMarkerResult) */
     uint32_t status;    /* KILN_MARKER_ACCEPTED, ... */
@@ -282,6 +299,12 @@ typedef struct KilnMarkersApi {
     KilnResult(KILN_CALL* subscribe)(KilnOwner owner, KilnMarkerChangedFn changed, KilnMarkerVisibilityFn visibility,
                                      KilnMarkerCatalogFn catalog, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);
+    /* Optional tail: atomic appearance-bearing counterparts. Same owners, thread rules, results and capabilities as
+     * set_local/send; no additional registration/count limits. Short specs/unknown flags/non-finite bar/shape > 3:
+     * INVALID_ARGUMENT, no change. Image is local-only: send_ex rejects nonzero image (handles are not portable).
+     * Network schema 3 carries appearance/bar/shape; older peers retain their legacy presentation. */
+    KilnResult(KILN_CALL* set_local_ex)(KilnOwner owner, const KilnMarkerSpecEx* spec, KilnMarkerResult* result);
+    KilnResult(KILN_CALL* send_ex)(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpecEx* spec, KilnMarkerResult* result);
 } KilnMarkersApi;
 
 /* Internal bridge of the built-in receiver (Kiln.Markers). No public managed member exposes this table. All bytes are
@@ -291,8 +314,8 @@ typedef struct KilnMarkersApi {
 typedef struct KilnMarkerPeer {
     uint32_t size, role, peer, route, entity, max_message_bytes, flags, reserved;
     uint64_t generation;
-    /* Since 0.2.0-dev.32.2: peer's markersSchema handshake property (2 or newer -> 2, else 1).
-     * Size below this field defaults to 1. Hosted loopback uses 2. Older consumers ignore this tail. */
+    /* Since 0.2.0-dev.32.2: peer's markersSchema handshake property (clamped to 1..3). New receivers advertise 3.
+     * Size below this field defaults to 1. Hosted loopback uses 3. Older consumers ignore this tail. */
     uint32_t record_schema;
 } KilnMarkerPeer;
 
@@ -330,7 +353,8 @@ KILN_MARKERS_SIZE(KilnMarkerIcon, 304);
 KILN_MARKERS_SIZE(KilnMarkerChange, 192);
 KILN_MARKERS_SIZE(KilnMarkerVisibility, 208);
 KILN_MARKERS_SIZE(KilnMarkerCatalogChange, 280);
-KILN_MARKERS_SIZE(KilnMarkersApi, 144);
+KILN_MARKERS_SIZE(KilnMarkersApi, 160);
+KILN_MARKERS_SIZE(KilnMarkerSpecEx, 128);
 KILN_MARKERS_SIZE(KilnMarkerPeer, 48);
 KILN_MARKERS_SIZE(KilnMarkerEnvelope, 40);
 KILN_MARKERS_SIZE(KilnMarkersBridgeApi, 48);

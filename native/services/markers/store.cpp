@@ -89,6 +89,16 @@ const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key
     Record r;
     if (s.size >= offsetof(KilnMarkerSpec, text_style) + sizeof(s.text_style)) r.text_style = s.text_style;
     if (s.size >= offsetof(KilnMarkerSpec, show_icon) + sizeof(s.show_icon)) r.show_icon = s.show_icon;
+    if (s.size >= sizeof(KilnMarkerSpecEx)) {
+        const auto& ex = reinterpret_cast<const KilnMarkerSpecEx&>(s);
+        if ((ex.appearance & ~15u) || ex.reserved) return "unknown appearance flags or reserved";
+        if (ex.shape > 3) return "shape must be diamond, circle, square or none";
+        if ((ex.appearance & KILN_MARKER_APPEAR_BAR) && !finite_in(ex.bar, 0, 1)) return "bar must be finite in [0,1]";
+        r.appearance = ex.appearance;
+        r.bar = (ex.appearance & KILN_MARKER_APPEAR_BAR) ? ex.bar : 0;
+        r.image = ex.image;
+        r.shape = (ex.appearance & KILN_MARKER_APPEAR_SHAPE) ? ex.shape : 0;
+    }
     if (r.text_style > 8) return "text_style must be in [0, 8]";
     if (r.show_icon > 1) return "show_icon must be 0 or 1";
     r.surfaces = s.surfaces;

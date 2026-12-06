@@ -122,7 +122,7 @@ provenance and raw material hardness/health;
 `find_wall_ex(..., EMF_FIND_TERRAIN)` includes only player-placed terrain. Breaks never remove natural/unknown terrain,
 even with `EMF_BREAK_WORLD`. Damage uses native building cracks and caller-configured terrain health ×250 / 20-second
 healing. `EMF_BREAK_DROPS` still refuses the whole request (id 0, the documented unavailable reason, no callback).
-Since 0.2.0-dev.31.13 `EMF_MARKER_BAR` is drawn as ten cells after the marker's text (below). Kiln clears exactly selected cells, unlike EMF's possible isolated-terrain
+Since 0.2.0-dev.31.13 `EMF_MARKER_BAR` used ten text cells; 0.2.0-dev.32.23 draws a graphical world-label bar (below). Kiln clears exactly selected cells, unlike EMF's possible isolated-terrain
 cleanup just outside the box. Ruin protection still shrinks building spheres as EMF does; terrain keeps the original
 radius and its own natural/unknown-cell protection. Spheres crossing a grid edge skip only the outside cells;
 wholly outside or unloaded spheres are successful no-ops. A non-fault refusal fails only that request, not later
@@ -187,16 +187,22 @@ Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
 - `villager_move`/cancel/moving, including HOLD and quiet hold endings, on typed native NPC motion/GoTo/drop.
   These are host-tested adapters, not a live route, villager or Lua gameplay check.
 
-Not yet: player join/leave/death events, item names and the game's language, character names, changing hits
-(`on_hit_before`, hit rules), map clicks and map actions, canvases and the rest of the minimap's parts (`fog_at`,
-`map_markers`), `remove_building`, doors and a player's game permissions. A mod that calls one of those gets
+For the next release after 32.21, map clicks and cursor queries, fog sampling and the game's map-marker list now
+use Kiln's native services. `marker_types` now lists the types observed in this world, not the entire icon catalog
+(and gives 0 on the dedicated server). Both enumerators use native v3 entity identity to omit entity-less rows,
+matching EMF's filter. 0.2.0-dev.32.23 adds local world-marker pictures, a distance line, shape glyphs and a native graphical bar (also carried by sent markers on schema-3 peers). Minimap drawing is still unavailable.
+The cursor reads the current OS pointer but needs the game window in front and a map frame at most 120 ms old. EMF can also read an unfocused map and accepts a map observation up to 250 ms old. Fog uses the exact unrounded width on 0.2.0-dev.32.23. See the differences and host-test evidence in
+[emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068). This is not a client gameplay check.
+
+Not yet: character names, changing hits (`on_hit_before`, hit rules), ground lookup, canvases,
+`remove_building` and doors. A mod that calls one of those gets
 EMF's documented "not available" answer, as on a game build EMF does not know: the rest of the mod runs. `kiln.log`
 says once per mod and function `emf: <mod> called <fn>, not supported (not available on Kiln yet)`, and
 `kiln/state/emf.json` lists the calls under `unsupported`.
 
 What that means for EMF's own mods of 0.6.8, read from their source (not seen with a player):
-- **minimap** draws nothing (`emf.canvas`, `emf.fog_at` and `emf.map_markers` are not carried; `emf.player_view` is
-  since 0.2.0-dev.31.13).
+- **minimap** still draws nothing: `emf.canvas` is not carried. The next release carries fog sampling and the
+  game-marker list (with the parity differences above); `emf.player_view` is carried since 0.2.0-dev.31.13.
 - **Beastmaster** (1.22.0): since 0.2.0-dev.31.13 it runs fully on Kiln alone, without EMF (read from its source; not
   yet seen with a player):
   - Taming: a tamed beast loses its debuffs (`emf.buffs` lists them, `emf.remove_buff` takes each one off through
@@ -204,7 +210,7 @@ What that means for EMF's own mods of 0.6.8, read from their source (not seen wi
   - `beastmaster.spawn` puts the beast 5 m in the camera's direction (`emf.player_view`; on the host's console thread
     from the server world's copy of the host's player).
   - Markers (`/beastmaster markers on`, `/beastmaster stable_markers on`): each beast you have out gets its name and
-    its health as ten cells (`Rex [########..]`) over its head, following it, on Kiln's compass strip (direction and
+    its health over its head (a native graphical bar in 0.2.0-dev.32.23; ten text cells on older Kiln), following it, on Kiln's compass strip (direction and
     distance) and on the map as one of the game's pin icons; the stables show on the map, and within 200 m in the
     world. Players who joined need Kiln 0.2.0-dev.31.12 or later on their own game (not EMF; Beastmaster there is
     not needed); a player without Kiln sees none.
@@ -220,8 +226,9 @@ What that means for EMF's own mods of 0.6.8, read from their source (not seen wi
     (a Kiln pet's follow lease) cannot be moved by an EMF mod: the move answers `nil` and "creature control: Busy:
     ...". Orders with `damage` and moves with the peaceful options are refused with their reason; see
     [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068).
-- **teleports**: the map action (Shift and hold on the map) is not offered and it cannot look the ground up for a
-  spot (`map_action`, `ground_at`); its commands work as before.
+- **teleports**: 0.2.0-dev.32.23 carries its map-action registration and Shift-left hold through `kiln.map.actions`
+  and Kiln.Map (the player also needs this Kiln bridge, not EMF alone). Ground lookup is still unavailable, so its map
+  teleport cannot complete a landing search yet; its commands work as before. Host tests only, no joined-client check.
 
 ### When EMF itself is installed
 - **kiln-emf steps aside** when EMF's real core runs in the same process: `emf_core.dll` is loaded, or EMF's loader

@@ -64,6 +64,7 @@ std::atomic<bool> g_open{false};
 struct Image {
     std::vector<KilnHandle> frames;
     uint32_t w = 0, h = 0;
+    bool resolving = false;  // claimed by the worker; still pending for marker retries
     std::string pending;  // a portrait key still being drawn: no frames yet, loaded when the drawing finishes
 };
 std::mutex g_img_mutex;
@@ -483,8 +484,10 @@ void resolve_portraits() {
         std::lock_guard lock(g_img_mutex);
         if (g_shutdown) return;
         for (size_t i = 0; i < g_images.size(); ++i)
-            if (!g_images[i].pending.empty() && !portraits_drawing(g_images[i].pending))
+            if (!g_images[i].pending.empty() && !portraits_drawing(g_images[i].pending)) {
                 todo.emplace_back(static_cast<uint32_t>(i + 1), std::exchange(g_images[i].pending, {}));
+                g_images[i].resolving = true;
+            }
         budget = v26::kMaxImageBytes - std::min<uint64_t>(g_image_bytes, v26::kMaxImageBytes);
     }
     for (const auto& [handle, key] : todo) {
@@ -493,6 +496,7 @@ void resolve_portraits() {
         std::string why;
         const bool ok = decode_image(portrait_folder(key), budget, &im, &bytes, &why);
         std::lock_guard lock(g_img_mutex);
+        if (handle <= g_images.size()) g_images[handle - 1].resolving = false;
         if (ok && !g_shutdown && handle <= g_images.size() && g_image_bytes + bytes <= v26::kMaxImageBytes) {
             g_image_bytes += bytes;
             budget -= std::min(budget, bytes);
@@ -568,6 +572,16 @@ uint32_t api_image_load(const char* path) {
 
 }  // namespace
 
+// Borrowed until plugin shutdown. Marker icons use the first decoded frame, as EMF does (no fps on a marker).
+bool image_native(uint32_t icon, KilnHandle* out) {
+    *out = 0;
+    std::lock_guard lock(g_img_mutex);
+    const Image* im = image_of(icon);
+    if (g_shutdown || !im) return false;
+    if (!im->frames.empty()) *out = im->frames.front();
+    return !im->frames.empty() || !im->pending.empty() || im->resolving;
+}
+
 bool windows_want_frame() { return g_open.load(); }
 
 void windows_after_step(EmfWorld* w, uint8_t kind) {
@@ -630,6 +644,8 @@ void windows_shutdown() {
     wheel_shutdown();
     windows_world_stopping(EMF_WORLD_SERVER);
     windows_world_stopping(EMF_WORLD_CLIENT);
+    // Close callbacks have now run. Remove marker records borrowing our images before freeing any frame.
+    markers_shutdown();
     if (S.ui) {
         std::lock_guard ui_lock(g_ui_mutex);
         if (g_frame) S.ui->unsubscribe(g_frame);

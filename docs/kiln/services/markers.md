@@ -120,10 +120,10 @@ Absent `textStyle` and `showIcon` use the same defaults as C#. `markers.text_sty
 labels can be drawn and the native render table has its styled-text tail. Without that tail, the label uses the old
 plain drawing call (the icon option still applies). An unreadable game style uses the render service's own plain fallback.
 
-A server selects the record schema **per peer**: clients announce handshake property `markersSchema: "2"` and receive
+A server selects the record schema **per peer**: clients before 0.2.0-dev.32.23 announce handshake property `markersSchema: "2"` and receive
 schema 2 records (the schema 1 record plus `u32 text_style` and `u8 show_icon`). A client without this Kiln receives
-byte-compatible schema 1 messages and shows the **old look**, including the diamond. New clients read both schemas;
-hosted/local clients use schema 2 for their marker link. Flags stay zero. Native `KilnMarkerSpec` and bridge peer structs
+byte-compatible schema 1 messages and shows the **old look**, including the diamond. New clients read all three schemas;
+hosted/local clients use schema 3 for their marker link. Flags stay zero. Native `KilnMarkerSpec` and bridge peer structs
 have independently size-checked tails: an old producer defaults to style None and a visible icon, and an old consumer
 ignores the extra fields.
 
@@ -368,3 +368,27 @@ nothing is drawn partly.
 ## Game tests
 Real-game checks for the owner's pass (machines L and W): `out/04-markers/CLIENT-CHECKS.md` of the dev.31 wave, and the
 `[ClientCheck]` fixtures in `mods/tests/client-pass/Dev31Markers.cs`. Until they pass, these rows are on but unconfirmed.
+
+## Marker appearance (0.2.0-dev.32.23)
+
+The optional native tail adds `KilnMarkersApi.set_local_ex` (offset 144) and `send_ex` (152). Check the table size
+(at least 160) and function pointer. `KilnMarkerSpecEx` (128 bytes) embeds the unchanged 104-byte `KilnMarkerSpec`;
+set `base.size` to 128. Both operations are atomic and retain the existing owner, thread, capability and result rules.
+No new registration or count limits are introduced. Invalid flags, a shape outside 0..3, nonzero reserved, or a BAR
+value not finite in [0,1] return `INVALID_ARGUMENT` without changing a record.
+
+`appearance` selects DISTANCE (1), BAR (2), SHAPE (4) and MINIMAP metadata (8). World labels draw the distance on a
+separate line (camera to marker point), a 56×6 scaled-pixel graphical bar, and a diamond/circle/square/no glyph (shape
+0..3). `image` borrows a `kiln.ui.image_load` handle and draws it as the local world's glyph; keep the image alive until
+the marker is removed. The map still uses its game catalog icon and the compass retains its strip presentation.
+MINIMAP metadata is retained, not drawn: the service does not supply a built-in minimap.
+
+Server `send_ex` requires `image == 0`: process-local image handles never go on the wire. Handshake property
+`markersSchema: "3"` negotiates schema 3 (schema 2 plus `u32 appearance`, `f32 bar`, `u32 shape`); older peers still get
+their byte-compatible schema 1/2 presentation. The built-in receiver copies the new fields into the same local render
+store. C# adds the thin `MarkerSpec.ShowDistance`, `Bar` and `Shape` properties (`MarkerShape`, mod API 0.2.47).
+The managed image-object counterpart needs Kiln.Ui integration and is follow-up; native images work now.
+
+Host evidence: `appearance_test`, `world_label.picture_distance_and_graphical_bar`, `wire.appearance_schema_3`,
+`link.appearance_schema_3_snapshot_delta_and_old_peer`, and EMF's `markers_test` and `glue_test` image-cache checks.
+No client rendering or joined-player test has run in this lane.

@@ -197,6 +197,12 @@ public static class MapFog
     [AnyThread]
     public static MapFogGrid? Grid => MapFogCalls.Info(out _) is { Present: true } f ? f.Grid : null;
 
+    /// <summary>The unrounded explored-map extent, X east and Y north in metres, or null before a current-session
+    /// native extent is captured. Unlike the allocated texel grid, excludes tile padding. Since mod API 0.2.47.</summary>
+    [AnyThread]
+    public static unsafe System.Numerics.Vector2? WorldExtent => MapNative.ReadFogExtentFrom(MapNative.T);
+
+
     /// <summary>The scale of the game's discovery range in force (1: the game's own; see
     /// <see cref="ScaleDiscoveryRange"/>).</summary>
     [AnyThread]

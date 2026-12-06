@@ -113,6 +113,9 @@ internal static class MapRuntime
             using var _ = AsKiln();  // Kiln's own channel, never the mod's whose call got here first
             try { Transport.Open(MapActionServer.OnRequest, MapActionClient.OnAnswer); }
             catch (Exception e) { MapCalls.Log(LogLevel.Warn, $"kiln:map could not be opened: {e.Message}"); }
+            try { NativeMapActionsRuntime.Start(); }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException)
+            { MapCalls.Log(LogLevel.Warn, $"native map-action transport could not start: {e.Message}"); }
             MapOfferRuntime.Start();  // kiln:map.offers (0.2.0-dev.32.17): a server's offers, opened before anyone joins
         }
     }
@@ -149,6 +152,7 @@ internal static class MapRuntime
         {
             _ = MapNative.ReadView();  // installs kiln.map's hooks, so the first press already has a view
             Client.Tick += (in TickInfo _) => ClientStep();
+            Events.On<RenderFrameEvent>(MapActionHold.Draw);
             if (Ui.Available)
             {
                 var l = KeyInput.Listen(OnKey, KeyListenFlags.Own | KeyListenFlags.Pointer | KeyListenFlags.Mouse);
@@ -173,6 +177,7 @@ internal static class MapRuntime
 
     private static bool OnKey(KeyPress k)
     {
+        if (MapActionHold.Input(k)) return true;
         if (!k.Down || k.Repeat || k.Owned || k.Captured || k.TextInput) return false;
         // Kiln's Map.Close runs (the game's close, then its fade): every mouse press is kept from the game with its
         // release, so nothing clicks the fading map and no press carries into the game's controls (GitHub issue 178)
@@ -252,6 +257,7 @@ internal static class MapRuntime
 
     private static void ClientStep()
     {
+        MapActionHold.Step(MapNativeActions.Captured() || MapPopup.IsOpen);
         MapActionClient.Expire(Transport.NowMs);
         MapOfferClient.Expire(Transport.NowMs);
         MapPopup.Step();
@@ -286,6 +292,7 @@ internal static class MapRuntime
             _clicked = [];
             _started = _clientStarted = false;
         }
+        MapActionHold.Cancel();
         MapGameMenu.ResetForTests();
         _listener = null;
         Queue.Clear();

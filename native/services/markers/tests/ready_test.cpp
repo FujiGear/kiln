@@ -51,6 +51,10 @@ void surfaces_world(const KilnWorldEvent&, std::vector<Note>*) {}
 void surfaces_client_post(std::vector<Note>*) {}
 void surfaces_apply_deletes() {}
 KilnResult game_rules_set(KilnOwner, const KilnMarkerGameRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail*, uint32_t, uint32_t* count, uint64_t*) {
+    if (count) *count = 0;
+    return KILN_ERR_UNAVAILABLE;
+}
 KilnResult game_rows_copy(KilnMarkerGameRow*, uint32_t, uint32_t* count, uint64_t*) {
     if (count) *count = 0;
     return KILN_ERR_UNAVAILABLE;

@@ -49,6 +49,30 @@ internal static unsafe class MapNative
         public delegate* unmanaged[Cdecl]<ulong, float*, uint, int> ZoomSteps;
         // Optional v3 tail, native map/markers bridge only; header size must cover it before it is read.
         public delegate* unmanaged[Cdecl]<uint, int> InvalidateMarkers;
+        public delegate* unmanaged[Cdecl]<double*, double*, int> Cursor;
+        public delegate* unmanaged[Cdecl]<FogExtent*, int> ReadFogExtent;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FogExtent
+    {
+        public uint Size, Reserved;
+        public ulong Session;
+        public float WorldWidth, WorldDepth;
+    }
+
+    internal static System.Numerics.Vector2? ReadFogExtentFrom(Table* table)
+    {
+        if (table == null || table->Header.Size < 96 || table->ReadFogExtent == null) return null;
+        FogExtent extent = default; extent.Size = (uint)sizeof(FogExtent);
+        return table->ReadFogExtent(&extent) == Ok ? new System.Numerics.Vector2(extent.WorldWidth, extent.WorldDepth) : null;
+    }
+
+    internal static WorldPosition? ReadCursorFrom(Table* table)
+    {
+        if (table == null || table->Header.Size < 88 || table->Cursor == null) return null;
+        double x = 0, z = 0;
+        return table->Cursor(&x, &z) == Ok ? new WorldPosition(x, 0, z) : null;
     }
 
     // ---- v2 ----
@@ -202,6 +226,7 @@ internal static unsafe class MapNative
         // v2 (0.2.0-dev.32.13, lane gel-native-map): check Header.Size first (MarkersV2Size)
         public delegate* unmanaged[Cdecl]<ulong, GameRule*, uint, int> SetGameRules;
         public delegate* unmanaged[Cdecl]<GameRow*, uint, uint*, ulong*, int> GameRows;
+        public delegate* unmanaged[Cdecl]<GameRowDetail*, uint, uint*, ulong*, int> GameRowsDetail;
     }
 
     public const int MarkersRulesMax = 256;
@@ -221,7 +246,15 @@ internal static unsafe class MapNative
     }
 
     /// <summary>kiln.markers.map's table size with its v2 members.</summary>
-    public static readonly int MarkersV2Size = sizeof(MarkersTable);
+    public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GameRowDetail
+    {
+        public uint Size, Entity;
+        public GameRow Marker;
+        public fixed byte DisplayName[256];
+    }
 
     /// <summary>kiln.markers.map's table when it has v2, else null.</summary>
     public static MarkersTable* M2

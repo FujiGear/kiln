@@ -112,6 +112,13 @@ public static partial class Map
     [AnyThread]
     public static MapView? View => MapRuntime.CurrentView();
 
+    /// <summary>The current foreground game-window pointer on the open map, in world metres (height zero), or null
+    /// outside the world/visible clip, without a pointer, or when the map frame is older than 120 ms. Unlike
+    /// <see cref="MapView.GameCursor"/>, reads the pointer at the call. Requires the native cursor tail of kiln.map.
+    /// Since mod API 0.2.47.</summary>
+    [AnyThread]
+    public static unsafe WorldPosition? CursorPosition => MapNative.ReadCursorFrom(MapNative.T);
+
     /// <summary>A click with any mouse button on the open map (on its visible part), on the game's main thread after the
     /// click. The game got the click too unless <see cref="MapClick.ReachedGame"/> says Kiln kept it (a mod cancelled or
     /// moved the game's map menu); <see cref="MapClick.OpenedMenu"/> says Kiln's menu took it. Owned by the subscribing mod

@@ -279,6 +279,13 @@ typedef struct KilnMapReveal {
     double radius;     /* metres: > 0 and <= KILN_MAP_REVEAL_RADIUS_MAX */
 } KilnMapReveal; /* 40 bytes */
 
+/* Unrounded world extent of the explored map, not its padded texel allocation. */
+typedef struct KilnMapFogExtent {
+    uint32_t size, reserved;
+    uint64_t session;
+    float world_width, world_depth;
+} KilnMapFogExtent;
+
 typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
     /* The view of the last completed UI frame (out->size set first). KILN_OK also when the map is closed (flags 0).
@@ -345,6 +352,16 @@ typedef struct KilnMapApi {
      * Any thread. INVALID_ARGUMENT: request > 1. UNAVAILABLE: server, map.view or map.markers.refresh unavailable,
      * its UI hook still pending, or a guarded write faulted (the capability row and kiln.log say why). */
     KilnResult(KILN_CALL* invalidate_markers)(uint32_t request);
+    /* Optional tail (0.2.0-dev.32.23): current OS pointer projected through the last map frame.
+     * Any thread. No game memory is read. Requires map.view and a fresh (<=120 ms), open, session-matching
+     * view with pixel mapping, and the game window in front. Outside the world/known clip, closed/stale view,
+     * or no pointer/window: NOT_FOUND; server/map.view unavailable: UNAVAILABLE. Null outputs: INVALID_ARGUMENT.
+     * Outputs are untouched on failure. Check header.size before use. */
+    KilnResult(KILN_CALL* cursor)(double* x, double* z);
+    /* Optional tail (0.2.0-dev.32.23): unrounded FogOfWar float2 extent, captured with fog() under map.fog's
+     * measured-build gate. Any thread. INVALID_ARGUMENT: null/short output. UNAVAILABLE: server/map.fog off.
+     * NOT_FOUND: no current-session extent yet. Failure leaves output untouched; larger structs retain their tail. */
+    KilnResult(KILN_CALL* fog_extent)(KilnMapFogExtent* out);
 } KilnMapApi;
 
 #ifdef __cplusplus
@@ -357,7 +374,7 @@ static_assert(offsetof(KilnMapView, map_x) == 40 && offsetof(KilnMapView, world_
               "KilnMapView v1 layout");
 static_assert(offsetof(KilnMapApi, view) == 8, "KilnMapApi v1 layout");
 static_assert(offsetof(KilnMapApi, state) == 16 && offsetof(KilnMapApi, request) == 24, "KilnMapApi v2 layout");
-static_assert(sizeof(KilnMapApi) == 80 && offsetof(KilnMapApi, invalidate_markers) == 72 &&
+static_assert(sizeof(KilnMapApi) == 96 && offsetof(KilnMapApi, cursor) == 80 && offsetof(KilnMapApi, fog_extent) == 88 && offsetof(KilnMapApi, invalidate_markers) == 72 &&
                   offsetof(KilnMapApi, fog) == 32 && offsetof(KilnMapApi, fog_read) == 40 &&
                   offsetof(KilnMapApi, fog_reveal) == 48 && offsetof(KilnMapApi, fog_range) == 56 &&
                   offsetof(KilnMapApi, zoom_steps) == 64,

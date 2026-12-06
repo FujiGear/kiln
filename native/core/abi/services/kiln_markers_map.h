@@ -28,7 +28,8 @@
  *     set; the sigdb feature with its measured-build qualification). Without markers.game_hidden, SHOW rules are taken
  *     and kept but show nothing (the game never lists the hidden rows).
  *   - The list holds KILN_MARKERS_MAP_ROWS_MAX entries; with SHOW rules the game also lists its hidden markers until
- *     the rules take them out again, and what does not fit is left out in the game's own order. */
+ *     the rules take them out again, and what does not fit is left out in the game's own order.
+ * v3 appends game_rows_detail: entity identity and a never-empty display name, without changing v2 rows. */
 #ifndef KILN_MARKERS_MAP_H
 #define KILN_MARKERS_MAP_H
 #include "../kiln_api.h"
@@ -37,7 +38,7 @@ extern "C" {
 #endif
 
 #define KILN_MARKERS_MAP_SERVICE "kiln.markers.map"
-#define KILN_MARKERS_MAP_VERSION 2u
+#define KILN_MARKERS_MAP_VERSION 3u
 #define KILN_MARKERS_MAP_ROWS_MAX 1024u
 
 typedef struct KilnMarkerMapRow {
@@ -91,6 +92,14 @@ typedef struct KilnMarkerGameRow {
     KilnVec3 position;   /* metres */
 } KilnMarkerGameRow; /* 48 bytes */
 
+/* v3: identity and player-facing name, without changing the v2 row or its stride. */
+typedef struct KilnMarkerGameRowDetail {
+    uint32_t size;                /* caller's stride; >= sizeof(KilnMarkerGameRowDetail) */
+    KilnEntity entity;            /* the game's entity; 0 for a row not attached to an entity */
+    KilnMarkerGameRow marker;     /* the original v2 values; marker.size = sizeof(KilnMarkerGameRow) */
+    char display_name[256];       /* never empty: game text, catalog alias, then a derived readable name */
+} KilnMarkerGameRowDetail;
+
 typedef struct KilnMarkersMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION } */
     KilnResult(KILN_CALL* rows)(KilnMarkerMapRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
@@ -111,6 +120,10 @@ typedef struct KilnMarkersMapApi {
      * last 2 s (the first call starts it: the next step has them). UNAVAILABLE: a dedicated server or
      * markers.game_rows off. Any thread. */
     KilnResult(KILN_CALL* game_rows)(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
+    /* ---- v3 (upcoming mod API): check header.size before calling. Any thread, same lazy snapshot and admission as
+     * game_rows, but the stride is KilnMarkerGameRowDetail. KILN_ERR_UNAVAILABLE when markers.game_identity is off
+     * (also needs markers.game_rows). No game pointers escape. Existing v1/v2 tables/rows retain their layouts. */
+    KilnResult(KILN_CALL* game_rows_detail)(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
 } KilnMarkersMapApi;
 
 #ifdef __cplusplus
@@ -119,9 +132,10 @@ static_assert(sizeof(KilnMarkerMapRow) == 176 && offsetof(KilnMarkerMapRow, posi
                   offsetof(KilnMarkerMapRow, owner) == 40 && offsetof(KilnMarkerMapRow, key) == 105,
               "KilnMarkerMapRow v1 layout");
 static_assert(offsetof(KilnMarkersMapApi, rows) == 8, "KilnMarkersMapApi v1 layout");
-static_assert(sizeof(KilnMarkersMapApi) == 32 && offsetof(KilnMarkersMapApi, set_game_rules) == 16 &&
+static_assert(sizeof(KilnMarkersMapApi) == 40 && offsetof(KilnMarkersMapApi, set_game_rules) == 16 &&
                   offsetof(KilnMarkersMapApi, game_rows) == 24,
-              "KilnMarkersMapApi v2 layout");
+              "KilnMarkersMapApi v2 prefix");
+static_assert(offsetof(KilnMarkersMapApi, game_rows_detail) == 32 && sizeof(KilnMarkerGameRowDetail) == 312, "map details v3 layout");
 static_assert(sizeof(KilnMarkerGameRule) == 16, "KilnMarkerGameRule v2 layout");
 static_assert(sizeof(KilnMarkerGameRow) == 48 && offsetof(KilnMarkerGameRow, loca_id) == 20 &&
                   offsetof(KilnMarkerGameRow, position) == 24,

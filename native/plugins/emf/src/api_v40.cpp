@@ -23,11 +23,12 @@
 // speaker), world_to_screen (kiln.render's camera, below), on_hit (api_hits.cpp, fill_hits; since 0.2.0-dev.30.3),
 // and since 0.2.0-dev.31.13: the seven v32 buff functions (api_buffs.cpp, fill_buffs), v35 player_view (api_view.cpp,
 // fill_view), the six v33 marker functions (api_markers.cpp, fill_markers) and the six v39/v40 order functions
-// (api_orders.cpp, fill_orders). fog_at, map_markers and the canvases answer "not yet" from api_view.cpp. Since
+// (api_orders.cpp, fill_orders). fill_map (api_map.cpp) replaces the cursor/click and fog/map snapshot fallbacks;
+// map_action, ground_at and canvases remain unavailable. Since
 // 0.2.0-dev.32.17: v28 on_player (api_players.cpp, fill_players) and v29 item_name and game_language (api_text.cpp,
 // fill_text).
 //
-// Not carried yet (16 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
+// Safe prefix defaults (the complete api_table replaces the carried families): each answers as
 // EMF's own core answers where a feature is off on a game build, so a mod meets a state it already has to handle: the
 // documented failure value, out buffers cleared, `why` filled where the request has one, a request whose `size` is too
 // small refused as EMF refuses it, and no callback ever called.
@@ -119,6 +120,8 @@ bool api_world_to_screen(double x, double y, double z, float* px, float* py) {
     return true;
 }
 
+// v34: fill_map replaces map_cursor and on_map_click in the complete table. Map actions need a native registry;
+// ground_at needs playable-area limits and shroud facts not exposed by the current native query table.
 // ---------------------------------------------------------------------------------------------- v34 -------------
 bool api_map_cursor(double*, double*) {
     KEMF_NOT_YET("map_cursor");

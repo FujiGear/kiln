@@ -54,6 +54,7 @@ pub mod kiln_launch;
 pub mod kiln_log;
 pub mod kiln_loot;
 pub mod kiln_map;
+pub mod kiln_map_actions;
 pub mod kiln_markers;
 pub mod kiln_markers_lab;
 pub mod kiln_markers_map;

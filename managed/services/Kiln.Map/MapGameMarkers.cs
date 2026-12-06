@@ -134,6 +134,25 @@ public sealed record MapGameMarkerRow(MarkerIcon Type, MarkerIcon ShownAs, MapGa
         DisplayNames.GameText(LocaId) is { } own ? (own, DisplayNameSource.Game) : MapGameMarkerCalls.TypeName(Type.Id);
 }
 
+/// <summary>A game-map marker with its entity identity and a nonempty display name, from the same native snapshot.
+/// A row without an entity (for example a player pin) has <see cref="EntityId.None"/>.</summary>
+public sealed class MapGameMarkerDetail
+{
+    internal MapGameMarkerDetail(MapGameMarkerRow marker, EntityId entity, string? name)
+    {
+        Marker = marker;
+        Entity = entity;
+        DisplayName = string.IsNullOrWhiteSpace(name) ? $"Map marker {marker.Type.Id:x8}" : name;
+    }
+
+    /// <summary>The game's original row and any presentation rules applied to it.</summary>
+    public MapGameMarkerRow Marker { get; }
+    /// <summary>The associated entity, or <see cref="EntityId.None"/> when it has none.</summary>
+    public EntityId Entity { get; }
+    /// <summary>Never null or empty: localized game text, catalog name, then a derived readable name.</summary>
+    public string DisplayName { get; }
+}
+
 /// <summary>The game's own markers on its world map, on this client: rules that hide a type, draw it with another type's
 /// icon or show the markers the game hides, and the game's markers as it wrote them. The rules change only what the map
 /// draws: nothing is saved and nothing changes in the world, and the game's own markers come back when the rules go (the
@@ -213,6 +232,11 @@ public static class MapGameMarkers
     /// <see cref="Available"/> is false. Any thread.</summary>
     [AnyThread]
     public static IReadOnlyList<MapGameMarkerRow> Current => MapGameMarkerCalls.Rows();
+
+    /// <summary>The same native snapshot with entity identities and nonempty display names. Empty without
+    /// <c>markers.game_identity</c> or on a native table older than v3. The first call starts the lazy snapshot.</summary>
+    [AnyThread]
+    public static IReadOnlyList<MapGameMarkerDetail> Details => MapGameMarkerCalls.Details();
 }
 
 internal static unsafe class MapGameMarkerCalls
@@ -365,6 +389,42 @@ internal static unsafe class MapGameMarkerCalls
                 ShownByRule = (r.Flags & MapNative.GameRowShown) != 0,
             });
         return list;
+    }
+
+    internal static IReadOnlyList<MapGameMarkerDetail> Details() => Can(RowsCap, out _)
+        ? DetailsFrom(MapNative.Markers) : [];
+
+    internal static IReadOnlyList<MapGameMarkerDetail> DetailsFrom(MapNative.MarkersTable* t)
+    {
+        if (t == null || t->Header.Size < sizeof(MapNative.MarkersTable) || t->GameRowsDetail == null) return [];
+        // Native map storage has 1024 rows. One snapshot copy avoids the count/copy race.
+        var rows = new MapNative.GameRowDetail[1024];
+        rows[0].Size = (uint)sizeof(MapNative.GameRowDetail);
+        uint count = 0;
+        ulong step = 0;
+        fixed (MapNative.GameRowDetail* p = rows)
+            if (t->GameRowsDetail(p, (uint)rows.Length, &count, &step) != MapNative.Ok) return [];
+        var result = new List<MapGameMarkerDetail>((int)Math.Min(count, (uint)rows.Length));
+        for (var i = 0; i < rows.Length && i < count; ++i)
+        {
+            var r = rows[i].Marker;
+            var marker = new MapGameMarkerRow(new MarkerIcon(r.Type), new MarkerIcon(r.ShownType),
+                (MapGameMarkerVisibility)r.Visibility, new WorldPosition(r.X, r.Y, r.Z), r.LocaId)
+            {
+                Removed = (r.Flags & MapNative.GameRowRemoved) != 0,
+                Retyped = (r.Flags & MapNative.GameRowRetyped) != 0,
+                ShownByRule = (r.Flags & MapNative.GameRowShown) != 0,
+            };
+            string name;
+            fixed (byte* text = rows[i].DisplayName)
+            {
+                var n = 0;
+                while (n < 256 && text[n] != 0) ++n;
+                name = System.Text.Encoding.UTF8.GetString(text, n);
+            }
+            result.Add(new MapGameMarkerDetail(marker, new EntityId(rows[i].Entity), name));
+        }
+        return result;
     }
 
     internal static void ResetForTests()

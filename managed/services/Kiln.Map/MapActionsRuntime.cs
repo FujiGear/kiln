@@ -191,6 +191,7 @@ internal static class MapActionServer
         if (from.Player.IsNone) return MapActionResult.Refuse("you have no character in this world yet");
         if (!Admit(from.Player, nowMs)) return MapActionResult.Refuse("too many map actions; wait a moment");
         var a = Find(w.Mod, w.Action);
+        if (a is null && MapNativeActions.Serve(w, from) is { } native) return native;
         if (a is null) return MapActionResult.Fail($"this server has no map action {w.Mod}:{w.Action} (is the mod installed on it?)");
         var req = new MapActionRequest(w.Action, w.Mod, from.Player, from.Name, from.AccountId, new WorldPosition(w.X, w.Height ?? 0, w.Z),
             w.Marker, w.Argument) { Height = w.Height, Hosted = from.Hosted, DeadlineMs = nowMs + MapActionClient.TimeoutMs - DeadlineMarginMs };
@@ -395,6 +396,6 @@ internal sealed class NetworkMapTransport : IMapTransport
     public void PostServer(ModContext? mod, Action work)
     {
         if (mod is not null) mod.Scheduler.Post(work);
-        else work();
+        else NativeMapActionsRuntime.PostServer(work);
     }
 }

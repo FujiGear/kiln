@@ -28,7 +28,8 @@
 //   api_hits.cpp  v31 on_hit: the server world's HitEvents through kiln-emf's event relay (hits_model.* without the game)
 //   api_buffs.cpp v32 buffs: kiln.playerstate reads, the BuffRegistry's types, kiln.abilities programs that run the
 //                 game's applyBuff / removeBuff, kiln.content texts (buffs_model.* without the game)
-//   api_view.cpp  v35 player_view through kiln.client and kiln.render; fog_at, map_markers, canvases answer "not yet"
+//   api_view.cpp  v35 player_view through kiln.client and kiln.render
+//   api_map.cpp   v34 map cursor/clicks and v35 fog/map snapshots through native map services
 //   v26_model.*   the v22-v26 logic without the game (host tests: tests/run.sh)
 //   seh.cpp       structured-exception guards around every call into a mod
 // Docs: docs/kiln/emf.md (users), docs/re/emf-compat.md (how each function maps onto Kiln).
@@ -369,7 +370,8 @@ bool wheel_is_open();                              // a wheel is open (any mod's
 void components_world_stopping();
 void components_world_started();
 bool server_requests_allowed();
-bool windows_want_frame();  // a mod window is open (kiln.ui demand)
+bool windows_want_frame();
+bool image_native(uint32_t icon, KilnHandle* out);  // a mod window is open (kiln.ui demand)
 // attribute_get / attribute_add of EMF_ATTR_XP* / EMF_ATTR_LEVEL (api_attributes.cpp hands them over)
 bool level_attribute_get(Mod* m, EmfWorld* w, uint32_t entity, uint32_t attr, int32_t* out);
 bool level_attribute_add(Mod* m, EmfWorld* w, uint32_t entity, uint32_t attr, int32_t delta);
@@ -403,7 +405,12 @@ void fill_text(EmfApi* t);
 // v32 buffs (api_buffs.cpp, since 0.2.0-dev.31.13): kiln.playerstate reads, kiln.abilities programs for giving and
 // removing, the players' buff events; v35 player_view (api_view.cpp). Both after fill_v40.
 void fill_buffs(EmfApi* t);
-void fill_view(EmfApi* t);  // player_view; fog_at, map_markers and the canvases answer "not yet" there
+void fill_view(EmfApi* t);  // player_view; fill_map overrides the fog/map snapshot fallbacks
+void fill_actions(EmfApi* t); // native owner-scoped map actions
+void fill_map(EmfApi* t);   // after fill_v40 and fill_view: map_cursor, on_map_click, fog_at, map_markers
+void map_client_step();    // client Post, before mod callbacks: lazy fog copy
+void map_world_stopping(uint8_t kind);
+void map_shutdown();
 void buffs_server_pre();                           // starts queued gives and removals (the server world's Pre)
 void buffs_after_step(EmfWorld* w, uint8_t kind);  // server: answers, on_buff; client: texts, the view's copy
 void buffs_world_stopping();                       // the server world's: waiting requests are refused at the next Post

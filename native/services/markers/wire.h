@@ -14,6 +14,7 @@
 //   a received record with the game's own map Remove; sent only when the server's WELCOME accepted kCapMapDelete, so a
 //   server without it never sees the id). MAP_DELETE: str16 namespace, u64 publisher generation, str16 key, u64 wire id.
 // Schema 2 appends u32 text_style + u8 show_icon inside each RECORD; schema 1 defaults to 0 / 1.
+// Schema 3 adds u32 appearance + f32 bar + u32 shape; local image handles never cross the wire.
 // The server selects 2 only for peers announcing markersSchema >= 2; otherwise the bytes stay v1.
 // A DELTA operation is a u8 op: 0 = upsert (a RECORD follows), 1 = remove (a u64 wire id follows).
 #ifndef KILN_MARKERS_WIRE_H
@@ -31,7 +32,7 @@ constexpr uint16_t kSchema = 1; // legacy; default for client control messages a
 constexpr uint16_t kStyleSchema = 2; // negotiated through markersSchema in the network handshake
 constexpr size_t kHeaderBytes = 44;
 constexpr size_t kMaxBody = 16384;         // whole body, header included
-constexpr size_t kMaxRecordBytes = 349;    // schema 2 adds five bytes to schema 1 (344-byte ceiling)
+constexpr size_t kMaxRecordBytes = 361;    // schema 2 adds five bytes to schema 1 (344-byte ceiling)
 constexpr uint32_t kChunkRecords = 32;     // records per SNAP_CHUNK
 constexpr uint32_t kSnapshotRecords = 512; // records per snapshot
 constexpr uint32_t kSnapshotChunks = 16;
@@ -88,6 +89,8 @@ struct Record {
     std::string text;
     uint32_t text_style = 0;
     uint8_t show_icon = 1;
+    uint32_t appearance = 0, shape = 0;
+    float bar = 0;
     bool operator==(const Record&) const = default;
 };
 

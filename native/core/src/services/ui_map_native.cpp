@@ -101,6 +101,7 @@ uint64_t g_window_gen = 0;
 bool g_window_desc = true;           // the view's order of the list (the game's own order, read at each take-over)
 std::vector<float> g_game_steps;     // the game's own steps the view held when the window took it
 
+KilnMapFogExtent g_extent_latest{};
 KilnMapFog g_fog_latest{};  // nmu: the last UI tick's
 
 // Shared map/markers invalidation (Worst Map RefreshMapMarkers / RebuildPinListsHook). The live map-state argument
@@ -169,7 +170,7 @@ std::string owner_text(KilnOwner owner) { return env().owner_name ? env().owner_
 
 // The client world's explored map now (main thread): its object and grid. False: no client world or no object; *bad:
 // an object whose header is not a measured shape (map.fog goes off).
-bool fog_now(uintptr_t* fow, FogGrid* g, uintptr_t* block, bool* bad) {
+bool fog_now(uintptr_t* fow, FogGrid* g, uintptr_t* block, bool* bad, float* world_width = nullptr) {
     *bad = false;
     const uintptr_t w = env().client_world ? env().client_world() : 0;
     const uintptr_t f = w && env().singleton ? env().singleton(w, "FogOfWar") : 0;
@@ -192,6 +193,14 @@ bool fog_now(uintptr_t* fow, FogGrid* g, uintptr_t* block, bool* bad) {
     if (!grid.valid()) {
         *bad = true;
         return false;
+    }
+    if (world_width) {
+        *world_width = 0;
+        // The qualified FogOfWar header starts with float2 size: docs/re/creative-mode-146.md Part 3.1.
+        // The captured depth must be its second float (4), not a guessed field of a new build's object.
+        float size[2]{};
+        if (p.depth == sizeof(float) && env().read(size, f, sizeof size) && std::isfinite(size[0]) && size[0] > 0 &&
+            size[0] <= double(grid.width()) * grid.texel && size[1] == depth) *world_width = size[0];
     }
     *fow = f;
     *g = grid;
@@ -402,11 +411,12 @@ void map_native_tick(bool installed) {
     f.size = sizeof f;
     f.session = session;
     bool present = false;
+    float world_width = 0;
     if (g_read_on.load()) {
         uintptr_t fow = 0, block = 0;
         FogGrid g;
         bool bad = false;
-        present = fog_now(&fow, &g, &block, &bad);
+        present = fog_now(&fow, &g, &block, &bad, &world_width);
         if (bad) read_off("the explored map's header could not be read or is not a measured shape");
         if (present) {
             f.flags |= KILN_MAP_FOG_PRESENT;
@@ -446,6 +456,9 @@ void map_native_tick(bool installed) {
                    (g_plan.zoom ? KILN_MAP_FOG_ZOOM_STEPS : 0u);
         f.range_scale = g_range.load();
         g_fog_latest = f;
+        g_extent_latest = {};
+        if (present && world_width > 0 && (f.flags & KILN_MAP_FOG_READ))
+            g_extent_latest = {sizeof(KilnMapFogExtent), 0, session, world_width, f.world_depth};
     }
     for (RevealEnd& e : ended) {
         if (env().owner_alive && !env().owner_alive(e.owner)) continue;
@@ -551,6 +564,7 @@ void map_native_reset_for_tests() {
     g_window_gen = 0;
     g_game_steps.clear();
     g_fog_latest = KilnMapFog{};
+    g_extent_latest = {};
     g_marker_rebuild_next = nullptr;
     g_marker_refresh_on = false;
     g_marker_revision = 0;
@@ -600,6 +614,19 @@ KilnResult KILN_CALL map_fog(KilnMapFog* out) {
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
+}
+
+KilnResult KILN_CALL map_fog_extent(KilnMapFogExtent* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    KilnMapFog f{}; f.size = sizeof f;
+    const auto rc = map_fog(&f);
+    if (rc != KILN_OK) return rc;
+    if (!(f.flags & KILN_MAP_FOG_READ) || !g_read_on.load()) return KILN_ERR_UNAVAILABLE;
+    const uint64_t session = client_session_now();
+    std::lock_guard lk(nmu());
+    if (!session || g_extent_latest.size == 0 || g_extent_latest.session != session) return KILN_ERR_NOT_FOUND;
+    std::memcpy(out, &g_extent_latest, sizeof *out);
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL map_fog_read(uint32_t column, uint32_t row, uint32_t width, uint32_t height, uint8_t* out,

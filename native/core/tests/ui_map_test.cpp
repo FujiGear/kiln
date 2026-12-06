@@ -350,6 +350,32 @@ void capture() {
           "the UI system's viewport and pixels per unit");
     CHECK(fake::draw_calls >= 0, "the game's draw ran");
 
+    // The pointer has moved since the frame's game cursor snapshot. Read it now, not from view.cursor_*.
+    const auto cursor = map_table()->cursor;
+    CHECK(cursor, "cursor: the optional native slot is published");
+    if (cursor) {
+        float px = 800, py = 400;
+        env().cursor_client = +[](float* x, float* y, float* w, float* h) {
+            *x = 800; *y = 400; *w = 2560; *h = 1440; return true;
+        };
+        double x = -1, z = -1;
+        const double ux = px / v.pixels_per_unit, uy = py / v.pixels_per_unit;
+        CHECK(cursor(&x, &z) == KILN_OK && std::fabs(x - (ux - v.map_x) / v.map_width * v.world_width) < .001 &&
+                  std::fabs(z - (1 - (uy - v.map_y) / v.map_height) * v.world_depth) < .001,
+              "cursor: fresh pointer projected through viewport, scale and map rect");
+        CHECK(cursor(nullptr, &z) == KILN_ERR_INVALID_ARGUMENT, "cursor: null output refused");
+        const double before = x;
+        fake::ticks += 121;
+        CHECK(cursor(&x, &z) == KILN_ERR_NOT_FOUND && x == before, "cursor: stale view leaves outputs untouched");
+        fake::ticks -= 121;
+        ++fake::client.session;
+        CHECK(cursor(&x, &z) == KILN_ERR_NOT_FOUND && x == before, "cursor: another session is refused");
+        --fake::client.session;
+        env().cursor_client = +[](float*, float*, float*, float*) { return false; };
+        CHECK(cursor(&x, &z) == KILN_ERR_NOT_FOUND && x == before, "cursor: no foreground game pointer is refused");
+    }
+
+
     // the next frame without the map: closed
     g_draw_map = false;
     run_frame(g, 42);

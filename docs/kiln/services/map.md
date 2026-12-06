@@ -8,10 +8,12 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 
 | Part | Where | What |
 |---|---|---|
+| `kiln.map.actions` v1 | kiln-core (`kiln_map_actions.h`, `src/services/map_actions.cpp`) | owner-scoped server declarations, snapshots and guarded dispatch; no registration-count limit |
 | `kiln.map` v1 | the core (`native/core/abi/services/kiln_map.h`, `src/services/ui_map.cpp`) | the view of each UI frame, read only |
 | `kiln.map` v2 | the same table's tail (since 0.2.0-dev.32.11, GitHub issue 178) | the map's screen state; close, open, the menu's tab |
 | `kiln.map` v3 | the same table's tail (since 0.2.0-dev.32.13, lane gel-native-map) | the explored map (fog of war): read, reveal, discovery range; the map's zoom steps |
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
+| `kiln.markers.map` v3 | appended `game_rows_detail` (upcoming native API) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
 | `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers` |
 
@@ -608,3 +610,92 @@ closer zooms, a pan clamp, and the explored map's colour and alpha: Worst Map sh
 sites are not measured on the three clients Kiln supports yet (or need code Worst Map does not show), so they are not
 in 0.2.0-dev.32.13. They read more of the same view block; `MapView`, `MapClick` and `MapFog` gain members, nothing
 changes.
+
+### Detailed native game-map rows (upcoming)
+
+`KilnMarkersMapApi.game_rows_detail` is appended after the v2 slots, at byte 32 of
+`native/core/abi/services/kiln_markers_map.h`. The v2 `KilnMarkerGameRow` stays 48 bytes. The new
+`KilnMarkerGameRowDetail` is 312 bytes: a caller-sized stride, the entity (0 for an entity-less row), the unchanged
+v2 values, and a NUL-terminated `display_name[256]` that is never empty. Names prefer the game's localized text
+when its name-tag field is qualified, then the icon catalog's readable alias, then `Map marker <type id>`.
+The new managed counterpart is `MapGameMarkers.Details` (`MapGameMarkerDetail.Marker`, `.Entity`, `.DisplayName`).
+
+The call is read-only and any-thread, from the same lazy, session-only snapshot as v2. It sets `*count` to the total
+rows, copies up to capacity at `rows[0].size`, and accepts a null buffer with capacity 0 to count. Short strides or a
+null count are `KILN_ERR_INVALID_ARGUMENT`; the dedicated server or missing `markers.game_identity` /
+`markers.game_rows` returns `KILN_ERR_UNAVAILABLE`, never fabricated entity-zero rows. World teardown clears both
+views. Existing v1/v2 callers remain valid. No new owner quota or request limit is introduced; the normal game list
+has its existing physical capacity of 1024 entries.
+
+Identity reads are gated by `qualified/markers.game_identity` and its `markers/entry.entity` constant, plus the
+existing measured entry/stride/type guards. The independent name-tag read uses `qualified/map.hover` and
+`map/entry.loca`. This lane reused the recorded static MapEntry evidence; real-executable/fptool qualification and
+client display are reserved for the merged pass. Host coverage: `game_rows_test`, `MapRowDetailsTests`, and EMF's
+`test_game_markers` / `test_types`.
+
+## Current pointer (native optional tail, 0.2.0-dev.32.23)
+
+`KilnMapApi.cursor(double* x, double* z)` (slot offset 80, table size at least 88) projects the current OS pointer in
+foreground game-window client pixels through the latest map rectangle, viewport and UI scale. It reads no game memory
+and installs no additional hooks: capability `map.view` gates the existing frame capture. Any thread. `KILN_OK` writes
+world metres; `NOT_FOUND` leaves outputs untouched for a closed or >120 ms-old frame, a changed session, no foreground
+pointer, or a point outside the world/known clip. Null outputs give `INVALID_ARGUMENT`; a server or unavailable map
+capture gives `UNAVAILABLE`. `view().cursor_*` remains the game's cursor **at the frame**, unchanged.
+
+C#: `Map.CursorPosition` is the thin nullable counterpart (mod API 0.2.47); height is zero, not a ground lookup.
+Host evidence: `ui_map_test.cpp` cursor cases, `MapCursorTests`, and EMF `map_test.cpp::test_current_cursor`.
+
+## Exact explored-map extent (native optional tail, 0.2.0-dev.32.23)
+
+`KilnMapApi.fog_extent(KilnMapFogExtent*)` (offset 88, table size at least 96) returns the unrounded east/north
+world extent from the explored map's `float2` size, captured alongside `fog()` at the UI tick. This is not
+`width * texel_metres`, which includes the eastern tile's padding. The read uses `map.fog`'s existing measured-build
+qualification and its captured second-float offset; other layouts yield no extent, never a guessed width.
+Evidence for the header: [creative-mode-146.md, Part 3.1](../../re/creative-mode-146.md#1-map-reveal-client-only).
+
+Any thread. Set the 24-byte record's size first. `KILN_OK` copies the extent and client session. `NOT_FOUND` means no
+current-session extent was captured, `UNAVAILABLE` a server/unavailable fog read, and `INVALID_ARGUMENT` a null or short
+output. Failure leaves output untouched; a larger record keeps its tail. C#: the thin `MapFog.WorldExtent` returns a
+nullable `Vector2` (X east, Y north). Existing `KilnMapFog` and `MapFogGrid` members keep their contracts and layouts.
+Host evidence: `ui_map_native_test.inc` unrounded-width case, `map_test::test_fog_extent`, and `MapCursorTests` extent case.
+
+## Native server map actions (`kiln.map.actions`, 0.2.0-dev.32.23)
+
+The independent v1 table in `native/core/abi/services/kiln_map_actions.h` changes no existing slot. Native API reference:
+[generated native rows](../../../agent/skills/kiln-modding/references/api-index/native.md).
+
+| Function | Contract |
+|---|---|
+| `set(owner, spec, callback, user)` | Copy the id, display name and hold duration; add or replace only this owner's id. A missing/empty display name uses the id, never null. Any thread. |
+| `remove(owner, id)` | Remove only that owner's id; `NOT_FOUND` for none, `REVOKED` for a retired owner. Any thread. |
+| `visit(visitor, user, revision)` | Snapshot declarations in registration order with a revision; visitor outside the lock, strings borrowed only during the call. A null visitor reads just the revision. Any thread. |
+| `dispatch(owner, id, request)` | Trusted host bridge: synchronous guarded callback, only on the current server world's tick thread; checks live owner/id, nonzero player and finite x/z. A fault removes that registration alone. No callback on refusal. |
+
+The service reads no game memory and needs no new sigdb qualification. Its `kiln.map.actions` capability row says
+whether its table is present on either side. Owner retirement removes all its declarations. There is no count cap.
+An id is 1–48 ASCII letters/digits/underscore/dot/dash/colon, matching the existing action wire field.
+
+Kiln.Map bridges native actions into its existing `MapActionServer.Serve`: identity is the authenticated network sender
+(or the host's own player), never fields a player claims. The existing shared 20 requests per player per ten seconds
+is remote-input flood protection, not a registration limit. Native handlers choose their own permission policy.
+The bridge uses a reserved `native-map:<owner in hex>` route, so an arbitrarily long owner name never exceeds the
+64-byte wire field and cannot collide with a managed mod's manifest namespace.
+
+`kiln:map.actions` v1 sends declarations one per message plus a final commit marker, in registration order, with no
+count cap. A partial/out-of-order snapshot never replaces the last complete list. Display labels alone are cut at a
+whole UTF-8 character to the wire's 512-byte field; ids and callback labels are unchanged. Removed declarations and
+owner retirement advance the revision; new peers receive the current snapshot. Disconnect/world stop clears it.
+The client uses the first declaration's hold, as EMF does, and routes completion through `kiln:map` v1. Both peers
+need this Kiln bridge; it does not speak EMF's map-action protocol.
+
+Shift-left over a fresh map owns the press and its eventual release. A ring fills at the original world point. Early
+release, another map/session, map closure, focus loss, ownership loss, input capture and world teardown cancel without
+calling the server action. Completion happens once and the release stays owned. The request is posted to the client
+thread, then the host's server service tick (or authenticated network transport); no game callback runs on the window
+or render thread. Existing C# `MapActions.Handle`/`Run` remain unchanged. A public programmable held-gesture definition
+is a follow-up rather than a thin service wrapper; no public C# API was changed here.
+
+Host evidence: `native/core/tests/test-map-actions.sh` (C11 header, production service and fault boundary),
+`native/plugins/emf/tests/actions_test.cpp` (production EMF adapter and registry), and
+`managed/tests/Kiln.Map.Tests/NativeActionsTests.cs` (authenticated dispatch, chunks and hold lifecycle).
+No Windows/game/client drawing or multiplayer run has been performed for this addition.

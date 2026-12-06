@@ -4,6 +4,7 @@
 // lookup happens once).
 #include "emf_internal.h"
 #include "services/kiln_markers.h"
+#include "services/kiln_markers_map.h"
 
 #include <algorithm>
 #include <cmath>
@@ -42,6 +43,7 @@ void refuse(const Mod* m, const char* fn, const char* why, bool) {
 }
 void note_call(const char*) {}
 void mark_status_dirty() {}
+bool image_native(uint32_t icon, KilnHandle* out) { *out = icon == 7 ? 42 : 0; return icon == 7; }
 static uint64_t clock_ms = 1000;
 uint64_t now_ms() { return clock_ms; }
 void logf(int, const char*, ...) {}
@@ -62,9 +64,12 @@ struct Rec {
     float height = 0, max_distance = 0;
     uint32_t icon = 0, rgba = 0;
     std::string text;
+    uint32_t appearance = 0, shape = 0;
+    float bar = 0;
+    KilnHandle image = 0;
     bool operator==(const Rec& o) const {
         return surfaces == o.surfaces && pos.x == o.pos.x && pos.y == o.pos.y && pos.z == o.pos.z && follow == o.follow &&
-               height == o.height && max_distance == o.max_distance && icon == o.icon && rgba == o.rgba && text == o.text;
+               height == o.height && max_distance == o.max_distance && icon == o.icon && rgba == o.rgba && text == o.text && appearance == o.appearance && shape == o.shape && bar == o.bar && image == o.image;
     }
 };
 using LKey = std::pair<KilnOwner, std::string>;
@@ -136,6 +141,10 @@ static const char* invalid(const KilnMarkerSpec& s, Rec* out) {
     r.icon = s.icon_type;
     r.rgba = s.rgba;
     r.text = text;
+    if (s.size >= sizeof(KilnMarkerSpecEx)) {
+        const auto& ex = reinterpret_cast<const KilnMarkerSpecEx&>(s);
+        r.appearance = ex.appearance; r.bar = ex.bar; r.shape = ex.shape; r.image = ex.image;
+    }
     *out = r;
     return nullptr;
 }
@@ -354,6 +363,15 @@ static KilnResult KILN_CALL f_unsubscribe(KilnHandle h) {
     return KILN_OK;
 }
 
+static KilnMarkersMapApi fake_map{};
+static std::vector<KilnMarkerGameRowDetail> game_rows;
+static uint32_t rows_capacity;
+static KilnResult KILN_CALL f_game_rows(KilnMarkerGameRowDetail* out, uint32_t cap, uint32_t* n, uint64_t*) {
+    rows_capacity = cap;
+    *n = static_cast<uint32_t>(game_rows.size());
+    for (uint32_t i = 0; out && i < cap && i < *n; ++i) out[i] = game_rows[i];
+    return KILN_OK;
+}
 static KilnMarkersApi fake{};
 static bool service_present = true;
 static int lookups = 0;
@@ -362,6 +380,7 @@ static bool KILN_CALL on_tick_thread() { return tick_thread; }
 static uintptr_t KILN_CALL world_of(uint32_t kind) { return kind < 3 ? worlds[kind] : 0; }
 static const void* KILN_CALL service(KilnStr name, uint32_t version) {
     ++lookups;
+    if (service_present && str(name) == KILN_MARKERS_MAP_SERVICE) return &fake_map;
     return service_present && str(name) == KILN_MARKERS_SERVICE && version == KILN_MARKERS_VERSION ? &fake : nullptr;
 }
 
@@ -412,6 +431,7 @@ static void fresh() {
     markers_shutdown();
     local.clear();
     sent.clear();
+    game_rows.clear();
     suppressed.clear();
     calls.clear();
     bound.clear();
@@ -569,24 +589,30 @@ static void test_ids_and_text(const EmfApi& t) {
     CHECK(t.marker_set(&e) && local_of(mod_a, "text")->text == sixty3);
     e.text = "a\tb\nc\x7f" "d\xff" "e\xc2\x85" "f";
     CHECK(t.marker_set(&e) && local_of(mod_a, "text")->text == "a b c de f");
-    // v47 bar: EMF_MARKER_BAR with `bar` 0..1 is drawn as ten cells after the text (Kiln's labels have no bar)
+    // v47 bar now travels as a graphical native field, not text cells.
     EmfMarker bar = marker("bar", EMF_MARKER_WORLD | EMF_MARKER_BAR);
     bar.text = "Rex";
     bar.bar = 0.75f;
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex [########..]");
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex" && local_of(mod_a, "bar")->bar == .75f && (local_of(mod_a, "bar")->appearance & KILN_MARKER_APPEAR_BAR));
     bar.bar = 0;
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex [..........]");
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex" && local_of(mod_a, "bar")->bar == 0);
     bar.bar = 7;  // past 1: full
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex [##########]");
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "Rex" && local_of(mod_a, "bar")->bar == 1);
     bar.text = nullptr;
     bar.bar = 0.5f;
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == "[#####.....]");
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text.empty() && local_of(mod_a, "bar")->bar == .5f);
     bar.flags = EMF_MARKER_WORLD;  // no flag: no bar, whatever `bar` holds
     CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text.empty());
+    EmfMarker picture = marker("picture", EMF_MARKER_WORLD | EMF_MARKER_DISTANCE | EMF_MARKER_MINIMAP);
+    picture.icon = 7; picture.shape = EMF_MARKER_SQUARE;
+    CHECK(t.marker_set(&picture));
+    const auto* decorated = local_of(mod_a, "picture");
+    CHECK(decorated && decorated->image == 42 && decorated->shape == EMF_MARKER_SQUARE &&
+          decorated->appearance == (KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_SHAPE | KILN_MARKER_APPEAR_MINIMAP));
     const std::string sixty4(64, 'y');
     bar.text = sixty4.c_str();
     bar.flags |= EMF_MARKER_BAR;
-    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == sixty4 + " [#####.....]");  // 77 bytes, under Kiln's 128
+    CHECK(t.marker_set(&bar) && local_of(mod_a, "bar")->text == sixty4);  // 77 bytes, under Kiln's 128
 }
 
 static void test_ownership(const EmfApi& t) {
@@ -705,17 +731,46 @@ static void test_degrade(const EmfApi& t) {
 
 static void test_types(const EmfApi& t) {
     fresh();
-    // the catalog's types usable on the map (fast-travel types are refused on Kiln's map: not listed)
-    CHECK(t.marker_types(nullptr, 0) == 4);
-    EmfMapMarkerType out[8];
+    // EMF lists types seen on this world's own map, not the whole icon catalog; upstream fills only the ids.
+    CHECK(t.marker_types(nullptr, 0) == 0);
+    CHECK(rows_capacity == 0); // the empty-map client tick must not allocate a full 1024-detail buffer
+    for (const uint32_t type : {0x20000001u, 0xffe5e444u, 0x20000001u}) {
+        KilnMarkerGameRowDetail row{};
+        row.size = sizeof row;
+        row.entity = 400;
+        row.marker.type = type;
+        game_rows.push_back(row);
+    }
+    CHECK(t.marker_types(nullptr, 0) == 2);
+    EmfMapMarkerType out[4];
     std::memset(out, 0x5a, sizeof out);
-    CHECK(t.marker_types(out, 2) == 4);
-    CHECK(out[0].size == sizeof(EmfMapMarkerType) && out[0].id == 0x10000001u && out[0].flags == EMF_MAP_TYPE_CUSTOM &&
-          std::string(out[0].name) == "custom_a" && out[1].id == 0x10000002u);
-    CHECK(out[2].size == 0x5a5a5a5au);  // past cap: untouched
-    CHECK(t.marker_types(out, 8) == 4 && out[3].id == 0xffe5e444u && out[3].flags == 0 && std::string(out[3].name) == "well_plant");
-    catalog.clear();
-    CHECK(t.marker_types(out, 8) == 0);
+    CHECK(t.marker_types(out, 1) == 2);
+    CHECK(out[0].size == sizeof *out && out[0].id == 0x20000001u && out[0].flags == 0 && out[0].name[0] == 0);
+    CHECK(out[1].size == 0x5a5a5a5au);
+    CHECK(t.marker_types(out, 4) == 2 && out[1].id == 0xffe5e444u);
+    // A type stays known after its last marker leaves the map. A step captures types before anyone queries them.
+    game_rows.clear();
+    CHECK(t.marker_types(nullptr, 0) == 2);
+    KilnMarkerGameRowDetail row{};
+    row.size = sizeof row;
+        row.entity = 400;
+    row.marker.type = 123;
+    game_rows.push_back(row);
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    game_rows.clear();
+    CHECK(t.marker_types(out, 4) == 3 && out[0].id == 123);
+    // EMF samples the first 256 entity-backed rows of each pass, before deduplicating types.
+    game_rows.assign(256, row);
+    row.marker.type = 987; game_rows.push_back(row);
+    CHECK(t.marker_types(nullptr, 0) == 3);
+    game_rows.clear();
+    catalog.clear();  // marker_types does not depend on the icon catalog's readiness
+    CHECK(t.marker_types(nullptr, 0) == 3);
+    g_side = KILN_SIDE_SERVER;
+    CHECK(t.marker_types(nullptr, 0) == 0);
+    g_side = KILN_SIDE_CLIENT;
+    markers_world_stopping(KILN_WORLD_CLIENT);
+    CHECK(t.marker_types(nullptr, 0) == 0);
 }
 
 // ---------------------------------------------------------------------------------------------- server markers ---
@@ -737,7 +792,7 @@ static void test_send(const EmfApi& t) {
     CHECK(one(t, 5, beast) == 1);
     const Rec* r = sent_of(lua, 5, "beastmaster:beast.900");
     CHECK(r && r->surfaces == (KILN_MARKER_MAP | KILN_MARKER_COMPASS | KILN_MARKER_WORLD) && r->follow == 900 &&
-          r->icon == 0x10000001u && r->text == "Rex [########..]" && r->height == 1.7f);
+          r->icon == 0x10000001u && r->text == "Rex" && r->bar == .75f && (r->appearance & KILN_MARKER_APPEAR_DISTANCE) && r->height == 1.7f);
     CHECK(count_calls("capture server 900") == 1 && released.size() == 1 && bound[lua.owner] == "emf:lua");
     // the same again: nothing changes, still "1 player"
     CHECK(one(t, 5, beast) == 1);
@@ -883,7 +938,7 @@ static int test_no_service() {
     EmfMapMarkerType mt{};
     CHECK(!t.marker_set(&m) && !t.marker_remove("m") && t.marker_clear() == 0 && t.marker_types(&mt, 1) == 0);
     CHECK(t.marker_send(0, &m, 1) == 0 && t.marker_unsend(0, "m") == 0);
-    CHECK(!unsupported_log.empty() && lookups == 1);
+    CHECK(!unsupported_log.empty() && lookups == 2);
     std::printf("markers_test (no kiln.markers): %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
@@ -894,6 +949,8 @@ int main(int argc, char** argv) {
     api.world = &world_of;
     api.service = &service;
     g_api = &api;
+    fake_map.header = {sizeof fake_map, KILN_MARKERS_MAP_VERSION};
+    fake_map.game_rows_detail = &f_game_rows;
     fake.header.size = sizeof fake;
     fake.header.version = KILN_MARKERS_VERSION;
     fake.bind_owner = &f_bind;
@@ -905,6 +962,8 @@ int main(int argc, char** argv) {
     fake.capture_anchor = &f_capture;
     fake.release_anchor = &f_release_anchor;
     fake.set_local = &f_set_local;
+    fake.set_local_ex = +[](KilnOwner o, const KilnMarkerSpecEx* s, KilnMarkerResult* r) -> KilnResult { return f_set_local(o, &s->base, r); };
+    fake.send_ex = +[](KilnOwner o, KilnEntity to, const KilnMarkerSpecEx* s, KilnMarkerResult* r) -> KilnResult { return f_send(o, to, &s->base, r); };
     fake.remove_local = &f_remove_local;
     fake.clear_local = &f_clear_local;
     fake.send = &f_send;

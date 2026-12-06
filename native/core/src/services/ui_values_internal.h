@@ -237,6 +237,7 @@ void map_native_draw(uintptr_t view, const MapZoomFields& f);  // MapCanvasDraw 
 void map_native_owner_retired(KilnOwner owner);
 void map_native_reset_for_tests();
 KilnResult KILN_CALL map_fog(KilnMapFog* out);
+KilnResult KILN_CALL map_fog_extent(KilnMapFogExtent* out);
 KilnResult KILN_CALL map_fog_read(uint32_t column, uint32_t row, uint32_t width, uint32_t height, uint8_t* out,
                                   uint32_t stride);
 KilnResult KILN_CALL map_fog_reveal(KilnOwner owner, const KilnMapReveal* req, KilnMapDoneFn done, void* user,

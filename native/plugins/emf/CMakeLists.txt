@@ -37,6 +37,8 @@ kiln_plugin(emf
     src/api_text.cpp
     src/api_buffs.cpp
     src/api_view.cpp
+    src/api_map.cpp
+    src/api_actions.cpp
     src/buffs_model.cpp
     src/net/net_service.cpp
     src/net/net_link.cpp
@@ -139,3 +141,16 @@ set_target_properties(emf-text-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE
 add_executable(emf-bundled-lua-test tests/bundled_lua_wine.cpp)
 target_include_directories(emf-bundled-lua-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi")
 set_target_properties(emf-bundled-lua-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
+
+# v34/v35 native map adapter with fake services; host runner also uses ASan/UBSan.
+add_executable(emf-map-test tests/map_test.cpp src/api_map.cpp)
+target_include_directories(emf-map-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players")
+set_target_properties(emf-map-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
+
+# Native map-action adapter and owner registry, without any engine calls.
+add_executable(emf-actions-test tests/actions_test.cpp src/api_v40.cpp src/api_actions.cpp)
+target_include_directories(emf-actions-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players"
+    "${CMAKE_SOURCE_DIR}/core/src/services")
+set_target_properties(emf-actions-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")

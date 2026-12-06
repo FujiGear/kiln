@@ -98,11 +98,15 @@ enum: None, NativeTooltip
 - `static Status { get; } -> PinsStatus` — kiln.pins' state now: what works (`PinsStatus.Capabilities`) and why not (`PinsStatus.Detail`).
 - `static Subscribe(Action<PinEvent> handler) -> IDisposable` — Calls `handler` with each change of the player's pins, once per client step after the game's update, on the client's...
 
+## MarkerShape `upcoming` — The world-label glyph.
+enum: Diamond, Circle, Square, None
+
 ## MarkerSource `0.2.17` — Whose record a marker is.
 enum: Local, ServerBroadcast, ServerTarget, Received
 
 ## MarkerSpec `0.2.17` — One marker, by key.
 - `MarkerSpec(string Id, WorldPosition Position, string Text, MarkerIcon Icon, MarkerSurface Surfaces = MarkerSurface.Map | MarkerSurface.Compass, MarkerAnchor? Follow = null, float Height = 0, float MaxDistance = 0, int Priority = 0, uint Rgba = 4294967295, MarkerMapLabel MapLabel = MarkerMapLabel.None)`
+- `Bar { get; init; } -> float?` `upcoming` — A graphical world-label bar in [0,1], or null for none.
 - `Follow { get; init; } -> MarkerAnchor?` — An entity to follow instead of a fixed position (a lease from `CaptureAnchorAsync`); null for a fixed marker.
 - `static FromJson(Json.JsonElement json) -> MarkerSpec` — Reads a marker from a JSON element (one object of a larger document); the rules of `MarkerSpec.FromJson`.
 - `static FromJson(string json) -> MarkerSpec` — Reads a marker from JSON, for example...
@@ -114,6 +118,8 @@ enum: Local, ServerBroadcast, ServerTarget, Received
 - `Position { get; init; } -> WorldPosition` — Where it is, in metres: x and z in [-1000, 12000], y in [-1000, 5000].
 - `Priority { get; init; } -> int` — Higher first when a surface has no room, in [-32768, 32767].
 - `Rgba { get; init; } -> uint` — Colour of the compass glyph, the world label and a custom-pin map icon, 0xRRGGBBAA (other map icons keep the game's...
+- `Shape { get; init; } -> MarkerShape?` `upcoming` — The world glyph, or null for the legacy diamond.
+- `ShowDistance { get; init; } -> bool` `upcoming` — Show distance below the world label (camera to point, metres).
 - `ShowIcon { get; init; } -> bool` `0.2.35` — Whether the world label draws its diamond (default true).
 - `Surfaces { get; init; } -> MarkerSurface` — Where it is shown (default map and compass).
 - `Text { get; init; } -> string` — The text drawn on the compass and world surfaces, and with `MarkerMapLabel.NativeTooltip` in the map's tooltip: at...

@@ -54,7 +54,7 @@ internal static unsafe class MarkersBridge
     internal const string SchemaProperty = "markersSchema";
     internal static uint SchemaOf(IReadOnlyDictionary<string, string> properties) =>
         properties.TryGetValue(SchemaProperty, out var value) &&
-        uint.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var schema) && schema >= 2 ? 2u : 1u;
+        uint.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var schema) ? Math.Clamp(schema, 1u, 3u) : 1u;
     internal const int MaxBody = 16384;
     private const uint RoleServer = 0, RoleClient = 1, RouteNetwork = 1, RouteLoopback = 2;
     private const uint ServerPeer = 0xFFFFFFFF, LoopbackPeer = 0;
@@ -427,7 +427,7 @@ internal sealed class NetworkMarkersTransport : IMarkersTransport
 
     public int Open(MarkerRawHandler onRaw)
     {
-        Network.SetHandshakeProperty(MarkersBridge.SchemaProperty, static () => "2");
+        Network.SetHandshakeProperty(MarkersBridge.SchemaProperty, static () => "3");
         _channel = Network.Channel(MarkersBridge.ChannelName, MarkersBridge.ChannelVersion, required: false, maxMessageBytes: MarkersBridge.MaxBody);
         _channel.OnRaw((ctx, message, body) => onRaw(ctx.Sender, ctx.Direction == NetDirection.ToServer, message, body));
         return _channel.MaxMessageBytes;

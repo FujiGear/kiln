@@ -37,7 +37,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -I"$abi" "$here/abi_test.cpp" -o "$out/abi_t
 src=$here/..
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/store_test.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" -o "$out/store_test"
+
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
+  "$here/appearance_test.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" -o "$out/appearance_test"
+"$out/appearance_test"
 "$out/store_test"
+
 
 # The icon catalog on synthetic resources (M13 client half): readers and bounds, keys and aliases, the digest, resolve,
 # warm-up, the fast-travel refusal, the build pair's question. (tests/catalog_offline.cpp reads a client's dumped resources; it is
@@ -119,4 +124,5 @@ if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
 else
   python3 -I "$here/map_delete_sigdb_test.py" --no-exe || fail=1
 fi
+python3 -I "$here/map_identity_sigdb_test.py" || fail=1
 exit "$fail"
