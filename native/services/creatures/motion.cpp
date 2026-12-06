@@ -7,6 +7,7 @@
 #include "internal.h"
 #include "../movement_fields.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_hooks.h"
 #include "services/kiln_gate.h"
 
 namespace kcr {
@@ -38,10 +39,17 @@ struct Pending { KilnOwner owner; KilnEntity entity; uint32_t npc; KilnVec3 posi
 std::mutex queue_mu;
 std::map<std::pair<KilnOwner,KilnEntity>,Pending> queue;
 uint64_t sequence = 0;
+bool cleanup_ready = false, closing = false;
+void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+    std::lock_guard lock(queue_mu);
+    std::erase_if(queue, [owner](const auto& item) { return item.second.owner == owner; });
+}
 void KILN_CALL noop(void*) {}
 void KILN_CALL world_event(const KilnWorldEvent* event, void*) {
-    if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) {
-        std::lock_guard lock(queue_mu); queue.clear();
+    if (event && event->kind == KILN_WORLD_SERVER) {
+        std::lock_guard lock(queue_mu);
+        if (event->event == KILN_WORLD_STOPPING) { closing = true; queue.clear(); }
+        else if (event->event == KILN_WORLD_STARTED) closing = false;
     }
 }
 const KilnGateApi* gate() {
@@ -128,10 +136,11 @@ KilnResult KILN_CALL npc_go_to_api(KilnOwner owner, KilnEntity entity, KilnVec3 
         std::abs(position.x) >= 2147483648.0 || std::abs(position.y) >= 2147483648.0 || std::abs(position.z) >= 2147483648.0) return KILN_ERR_INVALID_ARGUMENT;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     if (!program_commands_active()) return KILN_ERR_UNAVAILABLE;
-    if (g_api->post(owner,&noop,nullptr) == KILN_ERR_REVOKED) return KILN_ERR_REVOKED;
     KilnNpcMotionSnapshot s{}; s.size=sizeof s;
     auto rc=npc_motion_api(entity,&s); if (rc != KILN_OK) return rc;
     std::lock_guard lock(queue_mu);
+    if (!cleanup_ready || closing) return KILN_ERR_UNAVAILABLE;
+    if (const auto alive = g_api->post(owner,&noop,nullptr); alive != KILN_OK) return alive;
     auto key=std::make_pair(owner,entity); auto found=queue.find(key);
     const auto order=found == queue.end() ? ++sequence : found->second.sequence;
     KilnObjectRef ref{}; ref.size=sizeof ref;
@@ -146,7 +155,7 @@ KilnResult KILN_CALL npc_go_to_drop_api(KilnOwner owner, KilnEntity entity) {
 }
 void motion_pre() {
     std::lock_guard lock(queue_mu);
-    std::erase_if(queue,[](const auto& item) { return !entity_exists(item.second.entity) || g_api->post(item.second.owner,&noop,nullptr) == KILN_ERR_REVOKED; });
+    std::erase_if(queue,[](const auto& item) { return !entity_exists(item.second.entity); });
 }
 void motion_emit(const std::function<bool(const KilnNpcCommand&)>& emit) {
     std::lock_guard lock(queue_mu);
@@ -166,7 +175,11 @@ void motion_emit(const std::function<bool(const KilnNpcCommand&)>& emit) {
     }
 }
 void motion_ready() {
-    KilnHandle h=0; if (g_api->subscribe_world) g_api->subscribe_world(g_owner,&world_event,nullptr,&h);
+    KilnHandle h=0;
+    const auto* hooks=static_cast<const KilnHooksApi*>(g_api->service(kstr(KILN_HOOKS_SERVICE),1));
+    cleanup_ready = hooks && hooks->header.size >= offsetof(KilnHooksApi,subscribe_owner_retiring)+sizeof(void*) &&
+        hooks->subscribe_owner_retiring && hooks->subscribe_owner_retiring(g_owner,&owner_retiring,nullptr,&h)==KILN_OK &&
+        g_api->subscribe_world && g_api->subscribe_world(g_owner,&world_event,nullptr,&h)==KILN_OK;
 }
 
 KilnResult KILN_CALL calm_ready_api(KilnStr* reason) {

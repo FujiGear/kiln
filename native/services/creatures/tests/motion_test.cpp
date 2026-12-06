@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Production typed movement over shifted reflection, renumbered enums and attributed synchronous Gate writes.
+#include "services/kiln_hooks.h"
 #include "../motion.cpp"
 #include "../../queries/tests/movement_fixture.h"
 #include <cstdio>
@@ -22,6 +23,8 @@ int checks=0,failures=0;
 using namespace kcr;
 using motion_fixture::Fixture;
 KilnWorldEventFn stopped=nullptr;
+KilnOwnerRetiringFn retired=nullptr;
+KilnHooksApi hooks{};
 struct Vec3{float x,y,z;};
 void npc(Fixture& f,uint32_t e) {
     f.enumeration("keen::active_npc::State",{{"Invalid",30},{"Start",31},{"FindBed",32},{"Idle",33},{"DecideTask",34},{"FindTarget",35},{"GoToTarget",36},{"Roam",37},{"Sleep",38},{"Sitting",39},{"Interacting",40},{"NpcSocializing",41},{"Eating",42},{"WaitingCloseToPlayer",43},{"AvoidBuildingCursor",44},{"AvoidWater",45},{"InsideWater",46},{"FinishTask",47}});
@@ -37,7 +40,9 @@ void npc(Fixture& f,uint32_t e) {
     f.set(e,"DynamicPathWalker","targetPosition",Vec3{7,8,9});f.set(e,"DynamicPathWalker","originalTargetPosition",Vec3{10,11,12});
 }
 void boot(Fixture& f,KilnApi& core) {
-    core.service=[](KilnStr name,uint32_t)->const void*{return Fixture::current->service(name);};
+    hooks.header={sizeof hooks,1};
+    hooks.subscribe_owner_retiring=[](KilnOwner,KilnOwnerRetiringFn fn,void*,KilnHandle* h)->KilnResult{retired=fn;*h=2;return KILN_OK;};
+    core.service=[](KilnStr name,uint32_t)->const void*{if(sv(name)==KILN_HOOKS_SERVICE)return &hooks; return Fixture::current->service(name);};
     core.post=[](KilnOwner o,KilnTaskFn,void*)->KilnResult{return o==Fixture::current->revoked?KILN_ERR_REVOKED:KILN_OK;};
     core.subscribe_world=[](KilnOwner,KilnWorldEventFn fn,void*,KilnHandle* h)->KilnResult{stopped=fn;*h=1;return KILN_OK;};
     g_api=&core;motion_ready();npc(f,10);
@@ -67,8 +72,9 @@ void commands(Fixture& f) {
     motion_emit(emit);CHECK(emitted.size()==2 && emitted.back().position.x==10);
     CHECK(npc_go_to_api(5,10,{1,0,0})==KILN_OK);motion_emit([](const auto&){return false;});motion_emit(emit);CHECK(emitted.size()==3);
     CHECK(npc_go_to_api(5,10,{1,0,0})==KILN_OK);++f.generations[10];motion_emit(emit);CHECK(emitted.size()==3);CHECK(npc_go_to_drop_api(5,10)==KILN_ERR_NOT_FOUND);
-    CHECK(npc_go_to_api(5,10,{1,0,0})==KILN_OK);f.revoked=5;motion_pre();motion_emit(emit);CHECK(emitted.size()==3);CHECK(npc_go_to_api(5,10,{1,0,0})==KILN_ERR_REVOKED);f.revoked=0;
+    CHECK(npc_go_to_api(5,10,{1,0,0})==KILN_OK);f.revoked=5;CHECK(retired);if (retired) retired(5,nullptr);motion_emit(emit);CHECK(emitted.size()==3);CHECK(npc_go_to_api(5,10,{1,0,0})==KILN_ERR_REVOKED);f.revoked=0;
     CHECK(npc_go_to_api(5,10,{1,0,0})==KILN_OK);KilnWorldEvent stop{sizeof stop,KILN_WORLD_STOPPING,KILN_WORLD_SERVER,1,1};stopped(&stop,nullptr);motion_emit(emit);CHECK(emitted.size()==3);
+    CHECK(npc_go_to_api(5,10,{1,0,0})==KILN_ERR_UNAVAILABLE);stop.event=KILN_WORLD_STARTED;stopped(&stop,nullptr);
     for(uint32_t o=20;o<70;++o)CHECK(npc_go_to_api(o,10,{double(o),0,0})==KILN_OK);
     for(int i=0;i<50;++i)motion_emit(emit);
     CHECK(emitted.size()==53); // no request quota, one command/NPC/step
