@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 
 namespace Kiln.Host;
 
@@ -15,12 +17,12 @@ internal sealed partial class ModManager
 
     private string ReloadSource(string id, string fallback)
     {
-        var candidates = Discover().Select(ModCandidate.Read).ToList();
+        var candidates = Discover();
         // Folder precedence also applies when a folder arrived after the package was loaded.
-        if (candidates.FirstOrDefault(c => Directory.Exists(c.Directory) && c.Manifest?.Id == id) is { } folder) return folder.Directory;
+        if (candidates.Where(Directory.Exists).Select(ReadCandidate).FirstOrDefault(c => c.Manifest?.Id == id) is { } folder) return folder.Directory;
         if (_options.Profile.Folders.FirstOrDefault(f => f.Id == id) is { } profile) return profile.Directory;
         if (File.Exists(fallback) || Directory.Exists(fallback)) return fallback;
-        return candidates.FirstOrDefault(c => c.Manifest?.Id == id)?.Directory ?? fallback;
+        return candidates.Where(ModPackage.IsPackage).Select(ReadCandidate).FirstOrDefault(c => c.Manifest?.Id == id)?.Directory ?? fallback;
     }
 
     private Dictionary<string, ModCandidate> PackageReloadSnapshot(IEnumerable<string> directories, out string? error)
@@ -30,14 +32,27 @@ internal sealed partial class ModManager
         foreach (var directory in directories)
         {
             if (Directory.Exists(directory) || !ModPackage.IsPackage(directory)) continue;
-            var candidate = ModCandidate.Read(directory);
+            var candidate = ReadCandidate(directory);
             var previous = _mods.FirstOrDefault(m => SourceComparer.Equals(m.Directory, directory));
             if (candidate.Manifest is null) error = candidate.Error ?? "unreadable package manifest";
             else if (previous is not null && candidate.Id != previous.Id) error = $"the replacement declares id '{candidate.Id}', not '{previous.Id}'";
             else
             {
-                try { _ = ContentFiles(candidate); snapshots[directory] = candidate; }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { error = "package cache: " + e.Message; }
+                try
+                {
+                    // A valid zip can still be an incomplete deploy. Check the entry image without loading any
+                    // assembly or running constructors, before unloading this mod and its dependents.
+                    if (candidate.Manifest.HasCode)
+                    {
+                        using var image = new PEReader(new MemoryStream(candidate.Package!.ReadBytes(candidate.Manifest.EntryAssembly)));
+                        if (!image.HasMetadata || !image.GetMetadataReader().IsAssembly)
+                            throw new BadImageFormatException("entry is not a managed assembly");
+                        _ = image.GetMetadataReader().GetAssemblyDefinition();
+                    }
+                    snapshots[directory] = candidate;
+                }
+                catch (BadImageFormatException e) { error = "unreadable entry assembly: " + e.Message; }
+                catch (Exception e) when (e is IOException or InvalidOperationException) { error = "unreadable entry assembly: " + e.Message; }
             }
             if (error is null) continue;
             error = $"mod package {Path.GetFileName(directory)} refused: {error}";
@@ -60,11 +75,12 @@ internal sealed partial class ModManager
 
     private void RefreshPackageConflicts()
     {
-        var folders = Discover().Where(Directory.Exists).Select(ModCandidate.Read).Where(c => c.Manifest is not null)
+        var folders = Discover().Where(Directory.Exists).Select(ReadCandidate).Where(c => c.Manifest is not null)
             .Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        if (folders.Count == 0) return;
         foreach (var path in Discover().Where(p => !Directory.Exists(p) && ModPackage.IsPackage(p)))
         {
-            var candidate = ModCandidate.Read(path);
+            var candidate = ReadCandidate(path);
             if (candidate.Manifest is null || !folders.Contains(candidate.Id)) continue;
             var reason = PackageConflict(candidate.Id);
             SetRecord(candidate, ModState.Skipped, reason);
@@ -112,22 +128,37 @@ internal sealed partial class ModManager
     {
         if (_packageWatchingStopped) return;
         if (Interlocked.Exchange(ref _rescanPackages, 0) != 0)
-            foreach (var path in Discover().Where(ModPackage.IsPackage)) PackageChanged(Path.GetFullPath(path));
+            foreach (var path in Discover().Concat(_mods.Select(m => m.Directory)).Where(ModPackage.IsPackage)) PackageChanged(Path.GetFullPath(path));
         foreach (var change in _packageChanges.ToArray())
         {
             // Only marshal paths on the watcher thread. All validation, code and registry work stays on the tick thread.
             if (Stopwatch.GetElapsedTime(change.Value) < TimeSpan.FromMilliseconds(200) || !_packageChanges.TryRemove(change)) continue;
             var path = change.Key;
-            if (!PackageSourceAllowed(path) || !File.Exists(path)) continue; // deletion alone does not tear down a running instance
-            var candidate = ModCandidate.Read(path);
+            if (!PackageSourceAllowed(path)) continue;
             var previous = _mods.FirstOrDefault(m => SourceComparer.Equals(m.Directory, path));
+            if (!File.Exists(path))
+            {
+                // A rename also queues the new filename. Keep serving accepted bytes until that path is admitted.
+                if (previous is not null) ReportPackageFailure(path, $"mod package {Path.GetFileName(path)} was removed; the loaded version stays in use");
+                else if (_records.RemoveAll(r => r.Mod is null && SourceComparer.Equals(r.Directory, path)) > 0) PublishSnapshot();
+                continue;
+            }
+            var candidate = ReadCandidate(path);
+            var profile = _options.Profile.Folders.FirstOrDefault(f => SourceComparer.Equals(Path.GetFullPath(f.Directory), path));
+            if (profile is { Enabled: false }) continue;
+            if (profile is not null && candidate.Manifest is not null && profile.Id != candidate.Id)
+            {
+                ReportPackageFailure(path, $"mod package {candidate.Folder} refused: the profile lists '{profile.Id}', not '{candidate.Id}'");
+                continue;
+            }
+            if (profile is null && _options.Profile.Folders.Any(f => f.Id == candidate.Manifest?.Id)) continue;
             if (previous is not null && candidate.Manifest?.Id != previous.Id)
             {
                 ReportPackageFailure(path, $"mod package {Path.GetFileName(path)} refused: {candidate.Error ?? $"the replacement declares a different id (expected '{previous.Id}')"}");
                 continue;
             }
             if (candidate.Manifest is null) { TryLoad(path, out _); continue; }
-            if (Discover().Where(Directory.Exists).Select(ModCandidate.Read).Any(c => c.Manifest?.Id == candidate.Id))
+            if (Discover().Where(Directory.Exists).Select(ReadCandidate).Any(c => c.Manifest?.Id == candidate.Id))
             {
                 if (Find(candidate.Id) is { PackageHash: not null })
                 {
@@ -141,7 +172,11 @@ internal sealed partial class ModManager
             }
             if (Find(candidate.Id) is { } loaded)
             {
-                if (SourceComparer.Equals(loaded.Directory, path) && loaded.PackageHash == candidate.Package?.Hash) continue;
+                if (SourceComparer.Equals(loaded.Directory, path) && loaded.PackageHash == candidate.Package?.Hash)
+                {
+                    if (_packageFailures.Remove(path) && RecordById(loaded.Id) is { } record) { record.Error = null; PublishSnapshot(); }
+                    continue;
+                }
                 var result = ReloadCore(candidate.Id);
                 if (!result.Ok) ReportPackageFailure(path, result.Message);
             }

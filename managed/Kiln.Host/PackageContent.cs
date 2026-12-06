@@ -7,19 +7,33 @@ internal sealed partial class ModManager
 {
     internal void PreparePackageFiles() => PublishContentSources();
 
-    private readonly Dictionary<string, ModFiles> _contentFiles = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ModCandidate> _cacheSources = new(StringComparer.Ordinal);
+    // This state moves from file-only preflight into the real manager. It has no reference to a mod
+    // instance or load context. Keep just one compressed snapshot, not a second copy for native startup.
+    internal sealed class PreparedPackages
+    {
+        internal readonly Dictionary<string, ModFiles> Files = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, ModCandidate> Sources = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, FileStream> Leases = new(StringComparer.Ordinal);
+    }
+    private PreparedPackages _packages = new();
+    internal PreparedPackages TakePackages() => Interlocked.Exchange(ref _packages, new());
+
+    // Hash a previously accepted snapshot rather than repeatedly allocating and inflating the entire
+    // archive in each boot/registry scan. Never use size/mtime as identity for a replacement.
+    private ModCandidate ReadCandidate(string path) => ModCandidate.Read(path,
+        ModPackage.IsPackage(path) ? _packages.Sources.Values.FirstOrDefault(c => SourceComparer.Equals(c.Directory, path))?.Package : null);
 
     private ModFiles ContentFiles(ModCandidate candidate)
     {
         if (candidate.Package is not { } package) return new ModFiles(candidate.Directory, candidate.Manifest!.Name);
-        var root = ModPackageCache.Materialize(package, Path.Combine(_dataDirectory, candidate.Id));
-        _cacheSources[root] = candidate;
-        if (!_contentFiles.TryGetValue(root, out var files))
+        var root = Path.Combine(_dataDirectory, candidate.Id, ModPackageCache.Folder, package.Hash);
+        if (!_packages.Leases.ContainsKey(root)) _packages.Leases[root] = ModPackageCache.Materialize(package, root);
+        if (!_packages.Files.TryGetValue(root, out var files) || !SourceComparer.Equals(_packages.Sources[root].Directory, candidate.Directory))
         {
+            _packages.Sources[root] = candidate;
             files = package.CreateFiles(candidate.Directory, candidate.Manifest!.Name);
             files.PhysicalDirectory = root;
-            _contentFiles[root] = files;
+            _packages.Files[root] = files;
         }
         // Reading a replacement for admission checks must not switch the running mod's service readers to it.
         if (Find(candidate.Id) is null) files.Register();
@@ -28,8 +42,8 @@ internal sealed partial class ModManager
 
     private string CurrentContentDirectory(string directory)
     {
-        if (_cacheSources.ContainsKey(directory)) return directory;
-        var candidate = ModCandidate.Read(directory);
+        if (_packages.Sources.ContainsKey(directory)) return directory;
+        var candidate = ReadCandidate(directory);
         return candidate.Manifest is not null ? ContentFiles(candidate).PhysicalDirectory : directory;
     }
 
@@ -37,9 +51,9 @@ internal sealed partial class ModManager
     {
         try
         {
+            foreach (var old in _packages.Files.Keys.Where(k => Path.GetDirectoryName(k) == Path.GetDirectoryName(root) && k != root).ToArray())
+            { _packages.Files.Remove(old); _packages.Sources.Remove(old); _packages.Leases[old].Dispose(); _packages.Leases.Remove(old); }
             ModPackageCache.RetireOtherHashes(root);
-            foreach (var old in _contentFiles.Keys.Where(k => Path.GetDirectoryName(k) == Path.GetDirectoryName(root) && k != root).ToArray())
-            { _contentFiles.Remove(old); _cacheSources.Remove(old); }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { _host.Log(LogLevel.Warn, $"package cache: old content could not be removed: {e.Message}"); }
@@ -51,13 +65,12 @@ internal sealed partial class ModManager
 
     private void PublishContentSources(IEnumerable<ModCandidate>? replacements = null)
     {
-        var candidates = BootCandidates();
-        var file = Path.Combine(Path.GetDirectoryName(_modsDirectory)!, "state", "mod-files.json");
-        if (_cacheSources.Count == 0 && !File.Exists(file)) return; // folder-only installations keep their discovery unchanged
+        var file = Path.Combine(Path.GetDirectoryName(_modsDirectory)!, "state", $"mod-files-{Environment.ProcessId}.json");
+        if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))) return; // folder-only installations keep their discovery unchanged
         var rows = new List<NativeContentRow>();
-        foreach (var c in candidates)
+        foreach (var c in BootCandidates())
             if (rows.All(r => r.Id != c.Manifest.Id)) rows.Add(new(c.Manifest.Id, c.Directory,
-                _cacheSources.TryGetValue(c.Directory, out var source) ? source.Directory : c.Directory));
+                _packages.Sources.TryGetValue(c.Directory, out var source) ? source.Directory : c.Directory));
         void Set(NativeContentRow row)
         {
             var at = rows.FindIndex(r => r.Id == row.Id);

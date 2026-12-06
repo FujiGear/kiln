@@ -24,6 +24,7 @@
 #include "boot_with_chain.h"
 #include "chain_status.h"
 #include "clr.h"
+#include "kiln_mod_files.hpp"
 #include "compat.h"
 #include "config.h"
 #include "debug_descriptor.h"
@@ -1050,6 +1051,8 @@ void boot() {
             KLOG_W("feature %s unavailable on this build", feature.c_str());
     // Package files must exist before the native plugins' on_ready, including ordinary (non-OnBoot) mods.
     // Load only the file preflight here; Host.Init and all mod code retain their later startup point.
+    // PIDs can be reused. Never consume an index left by a previous process with our PID.
+    { std::error_code ec; std::filesystem::remove(mod_files::index_path(paths().state), ec); }
     if (allow_mods && config().clr && clr::packages_present()) {
         progress_state::step("dotnet", {}, "Preparing mod package files");
         if (!clr::prepare_mod_files(api())) KLOG_E("packages: native file views could not be prepared before plugins");

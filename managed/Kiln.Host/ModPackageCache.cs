@@ -6,47 +6,97 @@ internal static class ModPackageCache
 {
     internal const string Folder = ".kiln-content";
 
-    public static string Materialize(ModPackage package, string dataDirectory)
+    // Serialize publication, repair and retirement for this mod, including between processes. A shared
+    // file handle additionally pins each published hash while a native reader may still use its path.
+    private sealed class CacheLock : IDisposable
     {
-        var parent = Path.Combine(dataDirectory, Folder);
-        NoLinks(dataDirectory);
+        private readonly Mutex _mutex;
+        public CacheLock(string parent)
+        {
+            var key = Path.GetFullPath(parent);
+            if (OperatingSystem.IsWindows()) key = key.ToUpperInvariant();
+            _mutex = new Mutex(false, "kiln-cache-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))));
+            try { _mutex.WaitOne(); } catch (AbandonedMutexException) { } // previous publisher died; validate the tree below
+        }
+        public void Dispose() { _mutex.ReleaseMutex(); _mutex.Dispose(); }
+    }
+
+    public static FileStream Materialize(ModPackage package, string root)
+    {
+        var parent = Path.GetDirectoryName(root)!;
+        using var gate = new CacheLock(parent);
         NoLinks(parent);
         Directory.CreateDirectory(parent);
-        var root = Path.Combine(parent, package.Hash);
-        NoLinks(root);
-        NoLinks(root + ".ready");
-        if (Directory.Exists(root) && File.Exists(root + ".ready")) return root;
-        if (Directory.Exists(root)) Delete(root);
-        var staging = Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(staging);
-        try
+        NoLinks(root + ".use");
+        if (!Complete(package, root))
         {
-            foreach (var name in package.Names)
+            var staging = Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(staging);
+            try
             {
-                var path = Path.Combine(staging, name.Replace('/', Path.DirectorySeparatorChar));
-                if (name.EndsWith('/')) { Directory.CreateDirectory(path); continue; }
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                using (var source = package.Open(name))
-                using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
-                File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+                foreach (var name in package.Names)
+                {
+                    var path = Path.Combine(staging, name.Replace('/', Path.DirectorySeparatorChar));
+                    if (name.EndsWith('/')) { Directory.CreateDirectory(path); continue; }
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    using (var source = package.Open(name))
+                    using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
+                    File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+                }
+                // Never expose a partially populated tree. Move a damaged one aside only once staging is complete.
+                var damaged = staging + ".old";
+                if (Directory.Exists(root)) Directory.Move(root, damaged);
+                else if (File.Exists(root) || new FileInfo(root).LinkTarget is not null) File.Delete(root);
+                Directory.Move(staging, root);
+                if (Directory.Exists(damaged)) Delete(damaged);
             }
-            Directory.Move(staging, root);
-            File.WriteAllText(root + ".ready", package.Hash);
-            return root;
+            finally { if (Directory.Exists(staging)) Delete(staging); }
         }
-        finally { if (Directory.Exists(staging)) Delete(staging); }
+        return new FileStream(root + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
+    }
+
+    private static bool Complete(ModPackage package, string root)
+    {
+        if (!Directory.Exists(root) || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return false;
+        var expected = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in package.Names)
+        {
+            var key = name.TrimEnd('/');
+            while (expected.Add(key) && key.LastIndexOf('/') is var i && i >= 0) key = key[..i];
+        }
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new DirectoryInfo(root));
+        while (pending.TryPop(out var directory))
+            foreach (var info in directory.EnumerateFileSystemInfos())
+            {
+                var name = Path.GetRelativePath(root, info.FullName).Replace(Path.DirectorySeparatorChar, '/');
+                if (!expected.Remove(name) || (info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                if (info is DirectoryInfo dir) { if (package.Exists(name)) return false; pending.Push(dir); }
+                else
+                {
+                    if ((info.Attributes & FileAttributes.ReadOnly) == 0) return false;
+                    using var file = File.OpenRead(info.FullName);
+                    if (!package.Matches(name, file)) return false;
+                }
+            }
+        return expected.Count == 0;
     }
 
     public static void RetireOtherHashes(string root)
     {
         var parent = Path.GetDirectoryName(root)!;
+        using var gate = new CacheLock(parent);
         NoLinks(parent);
         foreach (var old in Directory.EnumerateDirectories(parent))
         {
             var name = Path.GetFileName(old);
             if (old == root || name.Length != 64 || !name.All(Uri.IsHexDigit)) continue;
+            NoLinks(old + ".use");
+            try { using var exclusive = new FileStream(old + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.None); }
+            catch (IOException) { continue; } // another host is still serving this hash
             Delete(old);
-            File.Delete(old + ".ready");
+            File.Delete(old + ".ready"); // previous cache format
+            File.Delete(old + ".use");
         }
     }
 

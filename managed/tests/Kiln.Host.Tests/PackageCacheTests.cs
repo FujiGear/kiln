@@ -33,9 +33,38 @@ public sealed class PackageCacheTests : ModsFixture
         PackageContentBootstrap.Prepare(host, ModsDir, DataDir, HostProfile.Legacy);
         Assert.Empty(host.OwnerIds);
         Assert.False(host.Has("Hello"));
-        using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "state", "mod-files.json")));
+        using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "state", $"mod-files-{Environment.ProcessId}.json")));
         var row = Assert.Single(index.RootElement.GetProperty("mods").EnumerateArray());
         Assert.True(File.Exists(Path.Combine(row.GetProperty("directory").GetString()!, "Hello.dll")));
+    }
+
+    [Fact]
+    public void Warm_cache_checks_contents_and_unexpected_files()
+    {
+        Package();
+        string root;
+        using (var first = NewManager(new FakeHost())) root = Assert.Single(first.BootCandidates()).Directory;
+        var file = Path.Combine(root, "assets", "cooked", "model.bin");
+        File.SetAttributes(file, FileAttributes.Normal);
+        File.WriteAllText(file, "two"); // same size and original attributes
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+        File.WriteAllText(Path.Combine(root, "extra"), "not in the archive");
+        using var next = NewManager(new FakeHost());
+        Assert.Equal(root, Assert.Single(next.BootCandidates()).Directory);
+        Assert.Equal("one", File.ReadAllText(file));
+        Assert.False(File.Exists(Path.Combine(root, "extra")));
+    }
+
+    [Fact]
+    public void Update_does_not_retire_a_hash_in_use_by_another_host()
+    {
+        Package();
+        using var other = NewManager(new FakeHost());
+        var root = Assert.Single(other.BootCandidates()).Directory;
+        Package("1.1.0", "two");
+        using var current = NewManager(new FakeHost());
+        current.LoadAll();
+        Assert.True(File.Exists(Path.Combine(root, Manifest.FileName)));
     }
 
     [Fact]
@@ -74,7 +103,7 @@ public sealed class PackageCacheTests : ModsFixture
         Assert.StartsWith(Path.Combine(DataDir, "cache-test", ".kiln-content"), boot.Directory);
         Assert.Equal(64, Path.GetFileName(boot.Directory).Length);
         Assert.Equal(FileAttributes.ReadOnly, File.GetAttributes(Path.Combine(boot.Directory, "assets", "assets.json")) & FileAttributes.ReadOnly);
-        using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "state", "mod-files.json")));
+        using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "state", $"mod-files-{Environment.ProcessId}.json")));
         Assert.Equal(Environment.ProcessId, index.RootElement.GetProperty("pid").GetInt32());
         var row = Assert.Single(index.RootElement.GetProperty("mods").EnumerateArray());
         Assert.Equal(path, row.GetProperty("source").GetString());

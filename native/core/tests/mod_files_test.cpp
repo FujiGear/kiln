@@ -7,7 +7,7 @@ int main(int argc, char** argv) {
     assert(argc == 2);
     const std::filesystem::path state = argv[1];
     std::filesystem::create_directories(state);
-    const auto file = state / "mod-files.json";
+    const auto file = state / "mod-files-42.json";
     const auto modpack = state / "pack.kilnpack";
     std::ofstream(modpack) << "not a mod";
     assert(!kiln::mod_files::has_packages({}, state, true));

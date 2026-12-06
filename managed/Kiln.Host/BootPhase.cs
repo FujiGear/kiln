@@ -536,12 +536,12 @@ internal sealed partial class ModManager
         var list = new List<(Manifest, string)>();
         var profile = _options.Profile;
         if (profile.LoadsNothing) return list;
-        var dropins = DropinSources().Select(ModCandidate.Read).ToList();
-        var profiles = profile.Folders.Select(f => (Folder: f, Candidate: ModCandidate.Read(f.Directory))).ToList();
+        var dropins = DropinSources().Select(ReadCandidate).ToList();
+        var profiles = profile.Folders.Select(f => (Folder: f, Candidate: ReadCandidate(f.Directory))).ToList();
         var folderIds = dropins.Concat(profiles.Select(p => p.Candidate)).Where(c => Directory.Exists(c.Directory) && c.Manifest is not null)
             .Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         bool Conflict(ModCandidate c) => c.Package is not null && folderIds.Contains(c.Id);
-        var listed = profiles.Where(p => !Conflict(p.Candidate)).Select(p => p.Folder.Id).ToHashSet(StringComparer.Ordinal);
+        var listed = profiles.Where(p => p.Folder.Id != p.Candidate.Id || !Conflict(p.Candidate)).Select(p => p.Folder.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var (f, c) in profiles)
             if (f.Enabled && c.Manifest is { } m && m.Id == f.Id && !Conflict(c)) Add(c);
         foreach (var c in dropins)
@@ -596,7 +596,7 @@ internal sealed partial class ModManager
     private readonly Dictionary<string, IReadOnlyList<Kiln.Config.BootValues>> _bootConfigs = new(StringComparer.Ordinal);
 
     /// <summary>A boot mod's inputs as they are now: its folder without the folders written while the game runs.</summary>
-    internal BootInputs ReadBootInputs(string directory) => BootInputs.Read(CurrentContentDirectory(_cacheSources.TryGetValue(directory, out var source) ? source.Directory : directory), _dataDirectory, KilnPaths.Config);
+    internal BootInputs ReadBootInputs(string directory) => BootInputs.Read(CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory), _dataDirectory, KilnPaths.Config);
 
     /// <summary>A boot mod's frozen inputs (BootInputs.cs): what a later runtime load of it compares, set when its generation commits;
     /// with the configs its OnBoot read.</summary>
@@ -611,10 +611,11 @@ internal sealed partial class ModManager
     /// <summary>The configs a boot mod's OnBoot read, against the values their files give now (null: all the same). The settings types
     /// come from a throwaway load of the mod's assemblies (its files are unchanged: the caller compared them first), so the values are
     /// read, validated and clamped exactly as OnBoot read them; nothing is registered, written or logged.</summary>
-    private static string? BootConfigRefusal(Manifest m, string directory, IReadOnlyList<Kiln.Config.BootValues> configs)
+    private string? BootConfigRefusal(Manifest m, string directory, IReadOnlyList<Kiln.Config.BootValues> configs)
     {
         if (configs.Count == 0) return null;
-        var alc = new ModLoadContext(m.Id + ":boot-config", directory);
+        var source = _packages.Sources.GetValueOrDefault(directory);
+        var alc = new ModLoadContext(m.Id + ":boot-config", source?.Directory ?? directory, package: source?.Package);
         try
         {
             var now = typeof(Kiln.Config).GetMethod(nameof(Kiln.Config.ValuesNow), BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -671,7 +672,7 @@ internal sealed partial class ModManager
         why = "";
         if (!manifest.HasCode) return true;  // a data-only boot mod: its files only
         uint gameplayRequested = 0;
-        var source = _cacheSources.GetValueOrDefault(directory);
+        var source = _packages.Sources.GetValueOrDefault(directory);
         var sourceDirectory = source?.Directory ?? directory;
         var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
@@ -739,11 +740,12 @@ internal sealed partial class ModManager
             if (frozen.ChangedDuringBoot)
                 return $"RestartRequiredBoot: mod {m.Id}'s files changed while this process's boot phase ran, so its boot content matches no version " +
                        "of it; restart the game (or the server) to load it";
-            var now = ReadBootInputs(directory);
+            var physical = CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory);
+            var now = BootInputs.Read(physical, _dataDirectory, KilnPaths.Config);
             if (now.Error != null)
                 return $"RestartRequiredBoot: mod {m.Id}'s files cannot be read to compare them with its boot content ({now.Error}); " +
                        "restart the game (or the server) to load it";
-            if (now.Hash == frozen.Hash) return BootConfigRefusal(m, directory, frozen.Configs);
+            if (now.Hash == frozen.Hash) return BootConfigRefusal(m, physical, frozen.Configs);
             var changes = now.Differences(frozen);
             return $"RestartRequiredBoot: mod {m.Id} changed since this process's boot generation committed its boot content " +
                    $"({string.Join(", ", changes.Take(3))}{(changes.Count > 3 ? $", {changes.Count - 3} more" : "")}); " +

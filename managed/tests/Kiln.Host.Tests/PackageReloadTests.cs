@@ -40,6 +40,62 @@ public sealed class PackageReloadTests : ModsFixture
         Assert.Equal(folder, Kiln.Mods.Get("hello")!.Directory);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unreadable_entry_assembly_does_not_unload_the_working_version(bool nativeImage)
+    {
+        var path = Pack();
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var old = mods.Find("hello");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            zip.GetEntry("Hello.dll")!.Delete();
+            using var entry = zip.CreateEntry("Hello.dll").Open();
+            if (!nativeImage) entry.WriteByte(0);
+            else
+            {
+                // Use the fixture assembly's valid PE headers with no CLI directory.
+                var bytes = File.ReadAllBytes(typeof(PackageReloadTests).Assembly.Location);
+                using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(bytes));
+                var headers = pe.PEHeaders;
+                var directories = headers.PEHeaderStartOffset + (headers.PEHeader!.Magic == System.Reflection.PortableExecutable.PEMagic.PE32 ? 96 : 112);
+                Array.Clear(bytes, directories + 14 * 8, 8);
+                entry.Write(bytes);
+            }
+        }
+        Assert.False(mods.Reload("hello", out _));
+        Assert.Same(old, mods.Find("hello"));
+    }
+
+    [Fact]
+    public void Watcher_does_not_load_a_replacement_for_a_different_profile_id()
+    {
+        var path = Pack();
+        using var mods = NewManager(new FakeHost(), new ModManagerOptions {
+            Profile = new HostProfile { Mode = ProfileMode.Active, Dropins = false, Folders = [new("another-id", null, path, true)] },
+        });
+        mods.LoadAll();
+        Pack("1.1.0");
+        Run(mods, () => mods.Find("hello") != null, max: 180, sleepMs: 5);
+        Assert.Null(mods.Find("hello"));
+    }
+
+    [Fact]
+    public void Deleted_package_keeps_its_running_snapshot_and_reports_why()
+    {
+        var path = Pack();
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var old = mods.Find("hello");
+        File.Delete(path);
+        Run(mods, () => host.Has("removed"), max: 200, sleepMs: 5);
+        Assert.True(host.Has("removed"), host.Dump());
+        Assert.Same(old, mods.Find("hello"));
+    }
+
     [Fact]
     public void A_later_disk_update_does_not_change_the_accepted_reload_snapshot()
     {
@@ -55,7 +111,7 @@ public sealed class PackageReloadTests : ModsFixture
         Assert.Equal("1.1.0", context.Info.Version);
         Assert.Contains("1.1.0", context.Files.ReadText(Manifest.FileName));
         Assert.Equal(context.Files.PhysicalDirectory, ModFiles.ContentDirectory(path));
-        var index = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "state", "mod-files.json")))!;
+        var index = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "state", $"mod-files-{Environment.ProcessId}.json")))!;
         Assert.Equal(context.Files.PhysicalDirectory, index["mods"]![0]!["directory"]!.GetValue<string>());
     }
 
@@ -123,7 +179,7 @@ public sealed class PackageReloadTests : ModsFixture
         Assert.True(mods.Reload("hello", out var error), error);
         Assert.Equal(next, mods.Find("hello")!.Directory);
         Assert.Equal("1.1.0", mods.Find("hello")!.Manifest.Version);
-        var index = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "state", "mod-files.json")))!;
+        var index = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "state", $"mod-files-{Environment.ProcessId}.json")))!;
         Assert.Equal(next, index["mods"]![0]!["source"]!.GetValue<string>());
         Assert.NotEqual(old, index["mods"]![0]!["directory"]!.GetValue<string>());
     }

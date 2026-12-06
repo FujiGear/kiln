@@ -152,8 +152,11 @@ bool packages_present() {
     const auto& state = profile::state();
     if (state.mode == KILN_PROFILE_NO_MODS || state.mode == KILN_PROFILE_INVALID) return false;
     std::vector<std::filesystem::path> sources;
-    for (const auto& entry : state.mods[KILN_PROFILE_KIND_KILN]) if (entry.enabled) sources.emplace_back(to_wide(entry.path));
-    return mod_files::has_packages(sources, paths().mods, profile::dropins(KILN_PROFILE_KIND_KILN));
+    const bool dropins = profile::dropins(KILN_PROFILE_KIND_KILN);
+    // Even a switched-off package can share its id with an independent, enabled drop-in folder.
+    // Let the host publish the folder winner rather than letting native readers mask it by profile id.
+    for (const auto& entry : state.mods[KILN_PROFILE_KIND_KILN]) if (entry.enabled || dropins) sources.emplace_back(to_wide(entry.path));
+    return mod_files::has_packages(sources, paths().mods, dropins);
 }
 
 bool prepare_mod_files(const KilnApi* api) {

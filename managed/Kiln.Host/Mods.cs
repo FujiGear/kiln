@@ -241,6 +241,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         Events.HandlerFaulted -= OnHandlerFaulted;
         _registry?.Dispose(); _registry = null;
         StopTeardowns();
+        foreach (var lease in _packages.Leases.Values) lease.Dispose();
+        _packages.Leases.Clear();
     }
 
     /// <summary>Loaded mods (including disabled ones), in load order.</summary>
@@ -291,13 +293,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var disabled = new HashSet<string>(StringComparer.Ordinal);
         var clashes = new List<ModCandidate>();
         var folderIds = (profile.LoadsNothing ? [] : profile.Folders.Select(f => f.Directory)).Concat(DropinFolders())
-            .Where(Directory.Exists).Select(ModCandidate.Read).Where(c => c.Manifest is not null)
+            .Where(Directory.Exists).Select(ReadCandidate).Where(c => c.Manifest is not null)
             .Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         var packageClashes = new List<ModCandidate>();
         foreach (var f in profile.LoadsNothing ? [] : profile.Folders)
         {
             _sources[f.Directory] = "profile";
-            var c = ModCandidate.Read(f.Directory);
+            var c = ReadCandidate(f.Directory);
             if (c.Package is not null && c.Manifest is { } pm && pm.Id == f.Id && folderIds.Contains(pm.Id))
             {
                 packageClashes.Add(c);
@@ -326,12 +328,12 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _sources[dir] = "dropin";
             if (File.Exists(System.IO.Path.Combine(dir, ".disabled")))
             {
-                var c = ModCandidate.Read(dir);
+                var c = ReadCandidate(dir);
                 SetRecord(c, ModState.Skipped, "disabled by a .disabled file");
                 _host.Log(LogLevel.Info, $"mod folder {System.IO.Path.GetFileName(dir)} is disabled (.disabled file)");
                 continue;
             }
-            var d = ModCandidate.Read(dir);
+            var d = ReadCandidate(dir);
             if (d.Package is not null && d.Manifest is { } pm && folderIds.Contains(pm.Id))
             {
                 packageClashes.Add(d);
@@ -401,11 +403,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         error = "";
         affected = [];
-        var c = ModCandidate.Read(directory);
+        var c = ReadCandidate(directory);
         if (c.Manifest is null && ModPackage.IsPackage(directory) && _mods.Any(m => SourceComparer.Equals(m.Directory, directory)))
         { error = c.Error ?? "unreadable package"; ReportPackageFailure(directory, error); return false; }
         if (c.Package is not null && c.Manifest is { } packaged && Discover().Where(Directory.Exists)
-            .Select(ModCandidate.Read).Any(f => f.Manifest?.Id == packaged.Id))
+            .Select(ReadCandidate).Any(f => f.Manifest?.Id == packaged.Id))
         {
             error = PackageConflict(packaged.Id);
             SetRecord(c, ModState.Skipped, error);
@@ -422,7 +424,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var candidates = new List<ModCandidate> { c };
         foreach (var r in FailedDependents([c.Id]))
             if (candidates.TrueForAll(x => x.Directory != r.Directory))
-                candidates.Add(ModCandidate.Read(r.Directory));
+                candidates.Add(ReadCandidate(r.Directory));
         PublishContentSources(candidates);
         affected = LoadSet(candidates);
         if (affected.Contains(c.Id)) { PublishContentSources(); EnsurePackageWatchers(); return true; }
@@ -1151,6 +1153,17 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
                 return new ModOperationResult(false, message, [id]);
             }
+            // Materialize only after admission. Repeated refused updates must not pin rejected archives.
+            foreach (var c in packageSnapshots.Values)
+            {
+                try { _ = ContentFiles(c); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    var reason = $"mod package {c.Folder} refused: package cache: {e.Message}";
+                    ReportPackageFailure(c.Directory, reason);
+                    return new ModOperationResult(false, reason, []);
+                }
+            }
             WarnGenerationChange(directories, packageSnapshots);
             mod = null;
             // the Gate (review of G2): from here to FinishReload the old owners' Gate holds and one-time writes are a reload's, not
@@ -1189,7 +1202,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private string? NewSideRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
-            if ((snapshots?.GetValueOrDefault(dir) ?? ModCandidate.Read(dir)).Manifest is { } m && SideRefusal(m) is { } refusal)
+            if ((snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir)).Manifest is { } m && SideRefusal(m) is { } refusal)
                 return refusal;
         return null;
     }
@@ -1201,7 +1214,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private void WarnGenerationChange(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
-            if ((snapshots?.GetValueOrDefault(dir) ?? ModCandidate.Read(dir)).Manifest is { } m && _startGenerations.TryGetValue(m.Id, out var was) && GateGeneration.Of(m) is var now && now != was)
+            if ((snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir)).Manifest is { } m && _startGenerations.TryGetValue(m.Id, out var was) && GateGeneration.Of(m) is var now && now != was)
                 _host.Log(LogLevel.Warn, $"reload {m.Id}: its new build is generation {now} ({(now == 1 ? "built for the Gate: its relative edits stack on the value beneath" : "built before the Gate: its relative edits keep the game's value as their base")}); " +
                                          $"its registry edits keep generation {was} until the game (or the server) restarts");
     }
@@ -1233,7 +1246,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         foreach (var dir in directories)
         {
-            if ((snapshots?.GetValueOrDefault(dir) ?? ModCandidate.Read(dir)).Manifest is not { Boot: not ManifestBoot.None } m) continue;
+            if ((snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir)).Manifest is not { Boot: not ManifestBoot.None } m) continue;
             if (BootGeneration.Report(m.Id) is { State: BootModState.Committed })
             {
                 if (BootLoadRefusal(m, dir) is { } changed) return changed;
@@ -1275,7 +1288,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _registryReload = true;
         try
         {
-            var candidates = directories.Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ModCandidate.Read(d)).ToList();
+            var candidates = directories.Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ReadCandidate(d)).ToList();
             PublishContentSources(candidates);
             loaded = LoadSet(candidates);
         }
@@ -1343,10 +1356,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             .Select(r => r.Directory).Distinct().ToList();
         if (dirs.Count == 0) return [];
         var sw = Stopwatch.StartNew();
-        var loaded = LoadSet(dirs.Select(ModCandidate.Read).ToList());
+        var loaded = LoadSet(dirs.Select(ReadCandidate).ToList());
         // Client and both mods that require a server mod failed in the menu ("dependency ... did not load"): now.
         var dependents = FailedDependents(loaded).Select(r => r.Directory).Where(d => !dirs.Contains(d)).Distinct().ToList();
-        if (dependents.Count > 0) loaded.AddRange(LoadSet(dependents.Select(ModCandidate.Read).ToList()));
+        if (dependents.Count > 0) loaded.AddRange(LoadSet(dependents.Select(ReadCandidate).ToList()));
         _host.Log(LogLevel.Info, $"hosting: {loaded.Count} of {dirs.Count} server-side mod folder(s) loaded for the hosted world " +
                                  $"in {sw.Elapsed.TotalMilliseconds:F1} ms{(loaded.Count > 0 ? ": " + string.Join(", ", loaded) : "")}" +
                                  (dependents.Count > 0 ? $" (with {dependents.Count} mod(s) that need them)" : ""));

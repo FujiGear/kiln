@@ -12,11 +12,13 @@ internal sealed class ModCandidate
     public string Folder => System.IO.Path.GetFileName(Directory.TrimEnd('/', '\\'));
     public string Id => Manifest?.Id ?? Folder;
 
-    public static ModCandidate Read(string directory)
+    public static ModCandidate Read(string directory) => Read(directory, null);
+
+    internal static ModCandidate Read(string directory, ModPackage? previous)
     {
         try
         {
-            var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? ModPackage.Read(directory) : null;
+            var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? ModPackage.Read(directory, previous) : null;
             return new ModCandidate { Directory = directory, Package = package,
                 Manifest = package is null ? Manifest.Read(directory) : Manifest.Parse(package.ReadText(Manifest.FileName)) };
         }

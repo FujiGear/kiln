@@ -8,11 +8,15 @@ namespace Kiln.Host;
 /// <summary>File-only preflight before native plugins' on_ready. It never binds a mod, allocates a mod owner or calls mod code.</summary>
 internal static unsafe class PackageContentBootstrap
 {
+    private static ModManager.PreparedPackages? _prepared;
+    internal static ModManager.PreparedPackages? TakePrepared() => Interlocked.Exchange(ref _prepared, null);
+
     [MethodImpl(MethodImplOptions.NoInlining)] // resolve host dependencies before this method's ModManager is JIT-compiled
-    internal static void Prepare(IHostServices host, string mods, string data, HostProfile profile)
+    internal static void Prepare(IHostServices host, string mods, string data, HostProfile profile, bool pin = false)
     {
         using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, new ModManagerOptions { Profile = profile });
         manager.PreparePackageFiles();
+        if (pin) _prepared = manager.TakePackages();
     }
 
     internal static void Prepare(KilnApi* api)
@@ -30,7 +34,7 @@ internal static unsafe class PackageContentBootstrap
         try
         {
             Prepare(new PreflightHost((nint)api), NativeCalls.Path(api, KilnAbi.PathMods),
-                NativeCalls.Path(api, KilnAbi.PathData), HostProfile.Read(api));
+                NativeCalls.Path(api, KilnAbi.PathData), HostProfile.Read(api), pin: true);
         }
         finally { context.Resolving -= Resolve; }
     }

@@ -34,11 +34,32 @@ inline int process_id() {
     return static_cast<int>(getpid());
 #endif
 }
+inline std::filesystem::path index_path(const std::filesystem::path& state, int pid = process_id()) {
+    return state / ("mod-files-" + std::to_string(pid) + ".json");
+}
 inline bool read(const std::filesystem::path& state, std::vector<std::filesystem::path>& out, int pid = process_id()) {
     try {
-        std::ifstream input(state / "mod-files.json", std::ios::binary);
+        const auto file = index_path(state, pid);
+#ifdef _WIN32
+        // MSVC's ifstream does not share deletion. A reader must not block the host's atomic replacement.
+        struct Input { HANDLE h; ~Input() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); } };
+        Input input{CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+        if (input.h == INVALID_HANDLE_VALUE) return false;
+        std::string text;
+        char buffer[8192];
+        for (;;) {
+            DWORD count = 0;
+            if (!ReadFile(input.h, buffer, sizeof buffer, &count, nullptr)) return false;
+            if (!count) break;
+            text.append(buffer, count);
+        }
+        const auto j = nlohmann::json::parse(text);
+#else
+        std::ifstream input(file, std::ios::binary);
         if (!input) return false;
         const auto j = nlohmann::json::parse(input);
+#endif
         if (!j.is_object() || j.value("format", 0) != 1 || j.value("pid", 0) != pid || !j.contains("mods") || !j["mods"].is_array()) return false;
         std::vector<std::filesystem::path> dirs;
         for (const auto& row : j["mods"]) {

@@ -73,6 +73,23 @@ public sealed class PackageDiscoveryTests : ModsFixture
         Assert.Contains(mods.Records, r => r.Directory == package && r.Error!.Contains("folder wins"));
         var record = Assert.Single(mods.Records, r => r.Directory == folder);
         Assert.Equal(disabled ? ModState.Skipped : ModState.Loaded, record.State);
+        using var index = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "state", $"mod-files-{Environment.ProcessId}.json")));
+        var rows = index.RootElement.GetProperty("mods").EnumerateArray().ToArray();
+        if (disabled) Assert.Empty(rows); else Assert.Equal(folder, Assert.Single(rows).GetProperty("directory").GetString());
+    }
+
+    [Fact]
+    public void Switching_off_a_package_does_not_switch_off_an_independent_dropin_folder()
+    {
+        var path = Path.Combine(Root, "selected.kiln");
+        File.Move(Package(), path);
+        var folder = WriteManifest("dev", Json);
+        using var mods = NewManager(new FakeHost(), new ModManagerOptions { Profile = new HostProfile {
+            Mode = ProfileMode.Active, Dropins = true, Folders = [new("packed", null, path, false)] } });
+        Assert.Equal(folder, Assert.Single(mods.BootCandidates()).Directory);
+        mods.LoadAll();
+        Assert.Equal(folder, Assert.Single(mods.Mods).Directory);
+        Assert.Contains(mods.Records, r => r.Directory == path && r.Error!.Contains("folder wins"));
     }
 
     [Fact]
@@ -91,6 +108,10 @@ public sealed class PackageDiscoveryTests : ModsFixture
     }
 
     [Theory]
+    [InlineData("pictures/AUX.txt")]
+    [InlineData("image:stream")]
+    [InlineData("bad\0name")]
+    [InlineData("empty//")]
     [InlineData("../outside")]
     [InlineData("/absolute")]
     [InlineData("C:/absolute")]

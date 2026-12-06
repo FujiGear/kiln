@@ -2248,7 +2248,7 @@ static void package_scan_case() {
     fs::create_directories(t_paths.state);
     const auto cache = t_root / "data" / "packedboot" / ".kiln-content" / "hash";
     write_mod(cache, {{"id", "packedboot"}, {"version", "1.0.0"}, {"side", "server"}, {"boot", true}});
-    std::ofstream(t_paths.state / "mod-files.json") << json({{"format", 1}, {"pid", kiln::mod_files::process_id()},
+    std::ofstream(kiln::mod_files::index_path(t_paths.state)) << json({{"format", 1}, {"pid", kiln::mod_files::process_id()},
         {"mods", {{{"id", "packedboot"}, {"source", (t_root / "packedboot.kiln").string()}, {"directory", cache.string()}}}}}).dump();
     const auto found = kiln::boot_svc::scan(KILN_SIDE_SERVER);
     CHECK(found.size() == 1 && found[0].id == "packedboot");
