@@ -42,5 +42,6 @@ done
 
 # Directional doors: real production glue and persisted sidecar I/O over fake world leaves.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
-    -I"$here/../../../core/abi" "$here/doors_test.cpp" -o "$KILN_OUT/queries-tests/doors-test"
-"$KILN_OUT/queries-tests/doors-test" "$KILN_OUT/queries-tests"
+    -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/doors_test.cpp" -o "$KILN_OUT/queries-tests/doors-test"
+"$KILN_OUT/queries-tests/doors-test" "$KILN_OUT/queries-tests" \
+    "$here/../../../../sigdb/types/server/f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2.json"
