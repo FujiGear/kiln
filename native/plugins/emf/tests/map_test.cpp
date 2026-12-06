@@ -127,6 +127,9 @@ static void test_current_cursor(const EmfApi& t) {
     map_api.cursor = &current_cursor;
     double x = 0, z = 0;
     CHECK(t.map_cursor(&x, &z) && x == 32 && z == 48); // not the last frame's (24, 40)
+    // With a native tail, a stale/unfocused rejection is final, even when the saved frame still has a cursor.
+    map_api.cursor = +[](double*, double*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    CHECK(!t.map_cursor(&x, &z) && x == 32 && z == 48);
     map_api.cursor = nullptr;
 }
 
