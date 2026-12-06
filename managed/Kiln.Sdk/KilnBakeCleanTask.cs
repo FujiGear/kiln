@@ -39,7 +39,7 @@ public static class BakedOutputs
     /// <summary>A file the bake wrote: its "comment" is the marker (read bounded, as the game reads baked files).</summary>
     public static bool IsBaked(string folder, string relative)
     {
-        if (BakedFiles.Read(folder, relative) is not { } text) return false;
+        if (BakedFiles.Read(folder, relative, followLinks: false) is not { } text) return false;
         try
         {
             using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });

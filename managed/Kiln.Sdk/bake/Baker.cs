@@ -296,7 +296,7 @@ internal static class Baker
             }
             return;
         }
-        if (ours && BakedFiles.Read(folder, relative) == text)
+        if (ours && BakedFiles.Read(folder, relative, followLinks: false) == text)
         {
             result.Unchanged.Add(shown);
             return;
@@ -317,7 +317,7 @@ internal static class Baker
     {
         try
         {
-            return BakedFiles.Read(folder, relative) is { } text && JsonNode.Parse(text, documentOptions: Relaxed) is JsonObject o && (string?)o["comment"] == Comment;
+            return BakedFiles.Read(folder, relative, followLinks: false) is { } text && JsonNode.Parse(text, documentOptions: Relaxed) is JsonObject o && (string?)o["comment"] == Comment;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
