@@ -463,10 +463,10 @@ The step rate is within the host's noise; other labs ran at the same time. The P
 - `NOTIFY_READY`, the HUD layout (positions are estimates of EMF's corners) and `notify` styling are approximations.
 
 
-### Native movement services, part 2 (0.2.0-dev.32.23 target)
+### Native movement services, part 2 (upcoming mod API 0.2.47)
 
 `api_paths.cpp` now forwards extended movement/profile requests to kiln.queries, preserving used values and copied
-per-point doors. Native creation is deferred to its command program (an explicit remaining timing difference).
+per-point doors. Upstream also creates in `PathService::step`, not in `request`. Unlike upstream, native admission checks realm-0 bounds and imposes no request-count or per-step create limit.
 `api_villagers.cpp` supplies the ported MIT EMF 0.6.22 villager rules with canonical typed views from kiln.creatures;
 no game component layout is compiled into that adapter. Native replace/drop commands withdraw pending destinations
 on cancel/replacement/world stop/shutdown. HOLD keeps one arrival callback and then ends quietly; paused sleep,

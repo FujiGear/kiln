@@ -138,7 +138,7 @@ path as a given creature walks, `EmfPathQuery` 52 to 56 bytes) and results the v
 says `"emf": 48` loads and `emf::has_v48()` answers true; mods built with EMF 0.6.19's and 0.6.20's SDK both start (the
 table size is the same). `path_find` carries used values, creature `as_entity`, calm/Guard state and jump/door/swim options through
 the extended native service. Lua options are traced onto those C slots; the upstream Lua DLL was not executed.
-Native query creation occurs a step later than upstream inline creation, so path_find remains partial.
+Both hosts create the game query in a world program. `path_find` remains partial: Kiln checks the realm grid and anchor at admission and does not impose EMF’s 32-open/eight-creates-per-step limits.
 See [the v48 section](emf-parity.md#v48-emf-0620).
 
 EMF 0.6.22 (API v49, Lua host 1.43) adds **no C function slots**: the table remains 1160 bytes. The adapter
@@ -182,7 +182,7 @@ Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
   attacks or walks; peaceful move flags use synchronous player-only/all-target calm. An order with `damage` remains
   refused here pending integration with emf-world's before-hit service.
 - `path_find`/`path_cancel` on extended `kiln.queries`: creature calm/Guard, jumps/doors/swim, used plan and door IDs;
-  results after server Post, with the remaining one-step native creation difference documented in parity. Former
+  results at server Post, with the native admission differences documented in parity. Former
   native request quotas are gone; EMF's output formatting and caller-selected timeout remain.
 - `villager_move`/cancel/moving, including HOLD and quiet hold endings, on typed native NPC motion/GoTo/drop.
   These are host-tested adapters, not a live route, villager or Lua gameplay check.
