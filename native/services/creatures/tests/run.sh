@@ -29,3 +29,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/../../../core/abi" \
     "$here/stats_values_test.cpp" -o "$KILN_OUT/creatures-tests/stats-values-test"
 "$KILN_OUT/creatures-tests/stats-values-test"
+
+# Typed NPC snapshots/replace-drop commands and synchronous calm over shifted reflected records.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/motion_test.cpp" -o "$KILN_OUT/creatures-tests/motion-test"
+"$KILN_OUT/creatures-tests/motion-test"

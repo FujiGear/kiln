@@ -323,6 +323,48 @@ typedef struct KilnVillagerBrainsStatus {
     char detail[160];         /* in words, NUL-terminated */
 } KilnVillagerBrainsStatus;
 
+/* Movement facts (0.2.47): stable Kiln names/values, not game layouts. State/decision numbers are translated from
+ * this build's reflected enum names. Snapshot only: no routine, sleep or talk behaviour is changed. */
+#define KILN_NPC_STATE_START 1u
+#define KILN_NPC_STATE_FIND_BED 2u
+#define KILN_NPC_STATE_IDLE 3u
+#define KILN_NPC_STATE_DECIDE 4u
+#define KILN_NPC_STATE_FIND_TARGET 5u
+#define KILN_NPC_STATE_GO_TO_TARGET 6u
+#define KILN_NPC_STATE_ROAM 7u
+#define KILN_NPC_STATE_SLEEP 8u
+#define KILN_NPC_STATE_SITTING 9u
+#define KILN_NPC_STATE_INTERACTING 10u
+#define KILN_NPC_STATE_SOCIALIZING 11u
+#define KILN_NPC_STATE_WAIT_PLAYER 13u
+#define KILN_NPC_STATE_WATER 16u
+#define KILN_NPC_STATE_FINISH 17u
+#define KILN_NPC_DECISION_SOCIALIZE 4u
+#define KILN_NPC_DECISION_SLEEP 5u
+#define KILN_NPC_WALK_REACHED 8u
+#define KILN_NPC_WALK_UNREACHABLE 9u
+#define KILN_CREATURE_CALM_PLAYERS 0u
+#define KILN_CREATURE_CALM_ALL 1u
+
+typedef struct KilnNpcMotionSnapshot {
+    uint32_t size;
+    KilnEntity entity;
+    uint32_t npc_id, state, previous_state, decision, walker_state, path_result, last_result_tick;
+    uint32_t interaction_flags, override_roaming_range, flags; /* bit 0: NpcCommon present; bit 1: walker present */
+    float roaming_range, roaming_radius, target_radius, bed_radius, closest_player_distance;
+    KilnVec3 position, home, current_target, walker_target, original_walker_target;
+    char display_name[128]; /* never empty: localized text, catalog, else Villager <npc id> */
+    char reason[192]; /* empty on success, exact missing field/capability on failure */
+} KilnNpcMotionSnapshot;
+
+typedef struct KilnCreatureCalmResult {
+    uint32_t size, slots;
+    KilnEntity dropped;
+    uint32_t reserved;
+    char display_name[128]; /* never empty */
+    KilnStr reason; /* process-lifetime text, empty on success */
+} KilnCreatureCalmResult;
+
 typedef struct KilnCreaturesApi {
     KilnServiceHeader header; /* { sizeof(KilnCreaturesApi), KILN_CREATURES_VERSION } */
 
@@ -470,6 +512,20 @@ typedef struct KilnCreaturesApi {
     /* The value beneath the Gate's layer: the top owner layer, else the value before the first change, else the value
      * now (no layer at all). Tick. */
     KilnResult(KILN_CALL* gate_below)(KilnEntity entity, uint32_t field, uint32_t index, KilnCreatureValue* out);
+    /* 0.2.47. Tick thread, between steps; exact reflected field sizes/layouts required, otherwise UNAVAILABLE.
+     * NOT_FOUND: no villager or required home/template. No pointers to game memory escape. */
+    KilnResult(KILN_CALL* npc_motion)(KilnEntity entity, KilnNpcMotionSnapshot* out);
+    /* Tick thread. Latest pending GoTo for this owner/NPC replaces its previous one, without a quota. Another owner's
+     * pending command is not replaced. Does not force Idle/awake, widen the leash, or move the home. */
+    KilnResult(KILN_CALL* npc_go_to)(KilnOwner owner, KilnEntity entity, KilnVec3 position);
+    /* Tick thread. Withdraw this owner's pending command (OK), or NOT_FOUND. Already emitted events cannot be recalled.
+     * Requests are dropped at world stop and owner retirement. No command of another owner is removed. */
+    KilnResult(KILN_CALL* npc_go_to_drop)(KilnOwner owner, KilnEntity entity);
+    /* Synchronous, tick thread between steps: clear player-only/all fights through attributed synchronous Gate writes and
+     * leave Combat when no target remains. No delayed pretend-success; unavailable tracked writes refuse. */
+    KilnResult(KILN_CALL* calm)(KilnOwner owner, KilnEntity entity, uint32_t scope, KilnCreatureCalmResult* out);
+    /* Tick thread: readiness of calm, with a process-lifetime reason. No writes. */
+    KilnResult(KILN_CALL* calm_ready)(KilnStr* reason);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))

@@ -46,7 +46,7 @@ const MarkName kMarks[] = {
     {MK_FACTION, "Faction"},           {MK_SCALE, "ScaleComponent"},     {MK_TRANSFORM, "CurrentTransform"},
     {MK_LEVEL, "Level"},               {MK_XP, "ExperienceSource"},      {MK_LOOT, "RandomLoot"},
     {MK_LOOT_SLOTS, "RandomLootSlotCount"}, {MK_RESIST, "DamageSusceptibility"}, {MK_DAMAGE, "DamageMod"},
-    {MK_MOVEMENT, "Movement"},         {MK_AI, "DynamicEnemy01BehaviorState"},
+    {MK_MOVEMENT, "Movement"},         {MK_AI, "DynamicEnemy01BehaviorState"}, {MK_AGGRO, "DynamicAggro"}, {MK_TARGETS, "SelectedTargets"},
 };
 constexpr size_t kMarkCount = sizeof kMarks / sizeof kMarks[0];
 int32_t g_mark_slot[kMarkCount];
@@ -99,6 +99,13 @@ void send_npc_commands(KilnProgramCtx* ctx, uint64_t* iter) {
 
 void KILN_CALL cmd_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
     send_npc_commands(ctx, iter);
+    motion_emit([&](const KilnNpcCommand& c) {
+        uint8_t* e=nullptr; if (!emit(ctx,iter,EV_NPC,&e)) return false;
+        e[8]=static_cast<uint8_t>(c.type); std::memcpy(e+0xc,&c.npc_id,4);
+        const int64_t pos[3]={m_to_fixed(c.position.x),m_to_fixed(c.position.y),m_to_fixed(c.position.z)};
+        std::memcpy(e+0x10,pos,24); std::memcpy(e+0x28,c.rotation,16);
+        const float scale[3]={1,1,1}; std::memcpy(e+0x38,scale,12); ++g_sent; return true;
+    });
     std::vector<KilnCreatureCommand> q;
     {
         std::lock_guard lock(g_mu);
