@@ -393,7 +393,7 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
         let stem = Path::new(file_name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| shown.clone());
         Detected { kind: DetectKind::Eml, path: path.clone(), id: None, version: None, name: Some(stem),
             reason: "a .zip in EML's folder".into(), items: vec![], asi_omit: vec![], engine: Some(Engine::Eml) }
-    } else if too_large(abs) {
+    } else if !crate::mod_package::is_package(abs) && too_large(abs) {
         return found(shown, path, FoundState::CannotRun, format!("A DLL here is larger than {} MiB, too large to inspect.", MAX_DLL >> 20));
     } else {
         match crate::library::detect(abs) {
@@ -691,7 +691,8 @@ pub fn scan(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> FoundR
                 }
             } else if t.is_file() {
                 let dll = lower.ends_with(".dll");
-                if !((dll && root.files.dll) || (is_zip && root.files.zip)) {
+                if !((dll && root.files.dll) || (is_zip && root.files.zip)
+                    || (root.kinds.contains(&ModKind::Kiln) && crate::mod_package::is_package(&abs))) {
                     continue;
                 }
                 if root.kinds.contains(&ModKind::Plugin)
@@ -706,6 +707,7 @@ pub fn scan(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> FoundR
             rep.mods.push(entry(&cx, &root, &abs, &name, is_zip));
         }
     }
+    crate::mod_package::mark_folder_conflicts(&mut rep.mods);
     rep
 }
 

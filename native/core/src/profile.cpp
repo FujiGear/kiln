@@ -227,9 +227,15 @@ void parse(const std::string& text) {
         for (auto& e : mods[k]) {
             const fs::path p = resolve(e.path);
             e.path = u8(p);
-            // a Shroudtopia entry may name the mod DLL itself
+            // Managed packages are .kiln only, never Crucible's .kilnpack or native plugins. A Shroudtopia entry
+            // may still name its mod DLL itself. Archive integrity and same-id conflict reporting belong to the host.
+            auto extension = u8(p.extension());
+            std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) {
+                return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : static_cast<char>(c);
+            });
+            const bool package = k == KILN_PROFILE_KIND_KILN && extension == ".kiln" && fs::is_regular_file(p, ec);
             const bool present = k == KILN_PROFILE_KIND_PLUGIN ? fs::is_regular_file(p, ec)
-                                 : fs::is_directory(p, ec) || (std::string_view(kind_name(k)) == "shroudtopia" && fs::is_regular_file(p, ec));
+                                 : package || fs::is_directory(p, ec) || (std::string_view(kind_name(k)) == "shroudtopia" && fs::is_regular_file(p, ec));
             if (!present) {
                 // A mod that is off needs no folder, and its game-folder copy is gone by design (the launcher removes a
                 // switched-off mod's copy, so its own loader cannot run it): nothing to warn about, nothing missing.
@@ -243,6 +249,11 @@ void parse(const std::string& text) {
             else g_state.engine_mods[k - KILN_PROFILE_KINDS].push_back(std::move(e));
         }
     }
+    auto& managed = g_state.mods[KILN_PROFILE_KIND_KILN];
+    std::stable_partition(managed.begin(), managed.end(), [](const Entry& e) {
+        std::error_code error;
+        return fs::is_directory(fs::u8path(e.path), error);
+    }); // folder-first for duplicate ids, retaining both so the host can report the skipped package
 }
 
 void read_profile(const fs::path& file, uint32_t mode) {

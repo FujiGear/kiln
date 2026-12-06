@@ -254,6 +254,15 @@ export function DropAnywhere({ add }: { add: (paths: string[]) => void }) {
     return () => { clearTimeout(idle); window.removeEventListener("dragover", dragover); window.removeEventListener("dragleave", leave); window.removeEventListener("drop", drop); };
   }, []);
 
+  useEffect(() => {
+    if (!game) return;
+    let live = true;
+    const take = () => { void api.modPackageFiles().then((paths) => { if (live && paths.length) cb.current(paths); }).catch(() => {}); };
+    take();
+    const timer = setInterval(take, 1000);
+    return () => { live = false; clearInterval(timer); };
+  }, [game?.id]);
+
   if (!over) return null;
   // (only whether there is one matters here: "My mods" is the profile a first add makes)
   const name = profiles.data?.find((p) => p.id === active.data?.profileId)?.name ?? (profiles.data?.length ? null : "My mods");

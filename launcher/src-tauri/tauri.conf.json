@@ -34,6 +34,7 @@
   },
   "bundle": {
     "active": true,
+    "fileAssociations": [{ "ext": ["kiln"], "name": "Kiln", "mimeType": "application/vnd.kiln.mod+zip", "role": "Editor" }],
     "targets": [
       "appimage",
       "deb",

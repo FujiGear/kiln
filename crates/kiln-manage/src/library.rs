@@ -236,7 +236,7 @@ pub struct ImportRecord {
     pub side: Option<Side>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clients: Option<Clients>,
-    /// Plugins: the DLL's file name inside the folder.
+    /// Plugins: the DLL's file name. Packaged Kiln mods: mod.kiln, inside the Library metadata folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     /// Engine mods: the id the mod's own manifest gives, when `id` (a Kiln id made from it) is not that. The files
@@ -1155,6 +1155,12 @@ fn children(dir: &Path, depth: usize, top_name: Option<&str>) -> Vec<Detected> {
             } else if d.kind != DetectKind::Unknown || !is_junk_folder(&name) {
                 out.push(d);
             }
+        } else if crate::mod_package::is_package(&e) {
+            match detect(&e) {
+                Ok(d) => out.push(d),
+                Err(err) => out.push(Detected { kind: DetectKind::Unknown, path: e.display().to_string(), id: None,
+                    version: None, name: None, reason: err.message, items: vec![], asi_omit: vec![], engine: None }),
+            }
         } else if name.to_lowercase().ends_with(".dll") {
             let mut d = detect_dll(&e);
             if native.as_ref() == Some(&e) {
@@ -1210,6 +1216,12 @@ pub fn detect(path: &Path) -> Result<Detected> {
     let lower = path.to_string_lossy().to_lowercase();
     if lower.ends_with(".dll") {
         return Ok(detect_dll(path));
+    }
+    if crate::mod_package::is_package(path) {
+        let tmp = crate::mod_package::stage(path, &std::env::temp_dir())?;
+        let mut d = detect_folder_at(tmp.path(), 0, None);
+        d.path = path.display().to_string();
+        return Ok(d);
     }
     if is_archive(path) {
         let tmp = unpack_to_temp(path, &std::env::temp_dir())?;
@@ -2232,6 +2244,9 @@ fn import_native_folder(dirs: &DataDirs, d: &Detected, src: &Path, dlls: Vec<Str
 fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, report: &mut ImportReport) -> Result<()> {
     let staging_parent = dirs.library();
     std::fs::create_dir_all(&staging_parent).map_err(io(&staging_parent, "creating"))?;
+    if d.kind == DetectKind::Kiln && src.is_file() && crate::mod_package::is_package(src) {
+        return crate::mod_package::import(dirs, src, from, report);
+    }
     let now = crate::util::now_rfc3339();
     let skip = |report: &mut ImportReport, why: String| report.skipped.push(Skipped { path: d.path.clone(), reason: why });
     match d.kind {

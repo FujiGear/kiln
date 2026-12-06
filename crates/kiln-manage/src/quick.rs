@@ -59,6 +59,8 @@ pub fn validate_import_path(path: &Path) -> Result<()> {
                     return Err(Error::new(ErrorCode::Refused, "Too many files in this mod (limit: 10000 entries)."));
                 }
             }
+        } else if crate::mod_package::is_package(&p) {
+            crate::mod_package::validate(&p)?;
         } else {
             bytes = bytes.saturating_add(m.len());
             if m.len() > MAX_IMPORT_FILE || bytes > MAX_IMPORT_BYTES {

@@ -4,7 +4,7 @@
 import { t } from "../i18n";
 
 /** The file dialog's extensions, without the dot. */
-export const MOD_FILE_EXTENSIONS = ["zip", "7z", "rar", "dll"];
+export const MOD_FILE_EXTENSIONS = ["zip", "7z", "rar", "dll", "kiln"];
 
 /** "zip" → "[zZ][iI][pP]": the extension in any letter case, as a glob. */
 export const anyCase = (ext: string) => [...ext].map((c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toLowerCase()}${c.toUpperCase()}]`)).join("");

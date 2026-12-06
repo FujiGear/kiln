@@ -86,6 +86,7 @@ pub const NAMES: &[&str] = &[
     "activation_notices",
     "notices_unseen",
     "notices_shown",
+    "mod_package_files",
     "library_list",
     "library_detect",
     "library_icon",

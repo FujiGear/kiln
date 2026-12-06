@@ -20,11 +20,11 @@ test("the dialog offers every archive kind the Library unpacks, and DLLs", () =>
 // then NightOwl.Zip or mod.Rar stayed hidden; a class per letter takes every case (GTK 3 and 4 checked by hand)
 test("on Linux each extension is one glob that takes every letter case; Windows and macOS get the plain extensions", () => {
   const linux = modFileFilters(false)[0].extensions;
-  expect(linux).toEqual(["[zZ][iI][pP]", "7[zZ]", "[rR][aA][rR]", "[dD][lL][lL]"]);
+  expect(linux).toEqual(["[zZ][iI][pP]", "7[zZ]", "[rR][aA][rR]", "[dD][lL][lL]", "[kK][iI][lL][nN]"]);
   // the glob "*.<ext>" as rfd builds it, read as GTK reads it (character classes, no case folding)
   const re = linux.map((e) => new RegExp(`^.*\\.${e}$`));
   const shown = (name: string) => re.some((r) => r.test(name));
   for (const n of ["NightOwl.Zip", "a.zip", "B.ZIP", "mod.Rar", "x.rAR", "c.7Z", "d.7z", "Plug.Dll"]) expect(shown(n)).toBe(true);
   for (const n of ["notes.txt", "a.zipx", "zip"]) expect(shown(n)).toBe(false);
-  expect(modFileFilters(true)[0].extensions).toEqual(["zip", "7z", "rar", "dll"]);
+  expect(modFileFilters(true)[0].extensions).toEqual(["zip", "7z", "rar", "dll", "kiln"]);
 });

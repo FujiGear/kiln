@@ -334,6 +334,7 @@ function foundWord(state: FoundMod["state"]): { text: string; tone: NoteTone } {
   }
 }
 function foundNote(f: FoundMod): ModNote {
+  if (f.reason === "package-folder-conflict") return { text: t("shell.mods.folderWins"), tone: "warn", title: t("shell.mods.folderWins") };
   return { ...foundWord(f.state), title: f.reason };
 }
 

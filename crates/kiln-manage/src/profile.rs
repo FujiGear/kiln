@@ -1419,6 +1419,9 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
                 _ if mode == PathMode::Copy && crate::engine_mods::run_folder(k).is_some() => run_folder_copy_rel(profile, install, k, m, &folder)?,
                 _ => game_or_copy(&folder, install, mode, || copy_rel(pid, k, &copy_name(profile, k, m, game_path.as_deref())))?,
             };
+            let path = if k == ModKind::Kiln && crate::library::record(dirs, &lref(k, m))?.file.as_deref() == Some(crate::mod_package::LIBRARY_FILE) {
+                format!("{path}/{}", crate::mod_package::LIBRARY_FILE)
+            } else { path };
             let enabled = m.enabled && !(k == ModKind::Native && crate::engines::own_loader_in(&folder)
                 .is_some_and(|(engine, _)| engine == crate::engines::Engine::Set));
             let fm = FolderMod { id: m.id.clone(), version: Some(m.version.clone()), path, hash: Some(m.hash.clone()), enabled };

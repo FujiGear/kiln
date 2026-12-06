@@ -4322,7 +4322,7 @@
     },
     "modFiles": {
       "filterName": "モッド",
-      "words": "zip、7z、rar、フォルダー、DLL"
+      "words": ".kiln, zip、7z、rar、フォルダー、DLL"
     },
     "mods": {
       "emberNoAbi": "Ember はまだモッド ABI を公開していません",
@@ -4356,6 +4356,7 @@
       "olderGameBuilds": "古いゲームバージョン向けに作られています。",
       "olderGameUpdate": "ゲームのビルド: {date}。",
       "olderGameUpdateBuild": "ゲームのビルド: {date}（ビルド {build}）。",
+      "folderWins": "この .kiln パッケージよりフォルダーが優先されます",
       "foundLoads": "ゲームフォルダーから読み込み",
       "foundOff": "読み込まない",
       "foundInProfile": "コピーがリストにあります",
