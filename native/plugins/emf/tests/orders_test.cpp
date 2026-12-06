@@ -16,10 +16,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 static int checks = 0, failures = 0;
@@ -196,6 +198,7 @@ static std::map<KilnHandle, FakeLease> leases;
 static std::map<KilnEntity, uint64_t> bound;  // entity -> generation
 static uint64_t next_lease = 900, next_gen = 1, next_req = 1, seq_counter = 10;
 static std::string refuse_next;  // the broker refuses the next admission with this reason
+static std::function<void()> lease_hit;  // run a worker hit while the tick is inside lease admission/renewal
 static int unbinds = 0, releases = 0;
 static uint32_t live_leases(KilnEntity e) {
     uint32_t n = 0;
@@ -225,6 +228,7 @@ static void fill_state(KilnHandle h, const FakeLease& l, KilnControlState* out) 
 }
 static KilnResult KILN_CALL cc_acquire(KilnOwner owner, const KilnControlRequest* r, KilnControlState* out) {
     CHECK(owner == g_owner && r->size == sizeof *r && r->request_id != 0);
+    if (lease_hit) std::thread(lease_hit).join();
     if (!refuse_next.empty()) {
         FakeLease l;
         l.state = KILN_CONTROL_FAILED;
@@ -253,6 +257,7 @@ static KilnResult KILN_CALL cc_acquire(KilnOwner owner, const KilnControlRequest
     return KILN_OK;
 }
 static KilnResult KILN_CALL cc_query(KilnOwner, KilnHandle h, KilnControlState* out) {
+    if (lease_hit) std::thread(lease_hit).join();
     auto it = leases.find(h);
     if (it == leases.end()) return KILN_ERR_NOT_FOUND;
     fill_state(h, it->second, out);
@@ -416,7 +421,7 @@ static void before_hit(EmfWorld* w, EmfHit* h, void*) {
     ++before_calls;
     before_amount = h->amount;
 }
-static int32_t hit(uint32_t attacker, uint32_t target, int32_t amount = 10) {
+static int32_t hit(uint32_t attacker, uint32_t target, int32_t amount = 10, int32_t stamina_after = 7) {
     if (!inline_hit) return amount;  // the red test reports the missing bonus without crashing
     KilnInlineHit facts{};
     facts.size = sizeof facts;
@@ -431,7 +436,7 @@ static int32_t hit(uint32_t attacker, uint32_t target, int32_t amount = 10) {
     change.stamina = 7;
     change.reaction = 2;
     inline_hit(&facts, &change, inline_user);
-    CHECK(change.stamina == 7 && change.reaction == 2 && change.cancel == 0);
+    CHECK(change.stamina == stamina_after && change.reaction == 2 && change.cancel == 0);
     return change.amount;
 }
 
@@ -568,11 +573,35 @@ static void test_order_damage(EmfApi& t) {
     CHECK(!t.enemy_order_cancel(retained) && hit(enemy, target) == 10);
     CHECK(t.enemy_order_cancel(zero_full));
     for (uint32_t id : full) CHECK(t.hit_rule_remove(id));
-    // A failed lease admission must roll back the newly added hit rule.
+    // A worker inside lease admission cannot see a refused bonus. On renewal it sees the old OR new
+    // order, never both. An intervening scale rule from the same mod keeps its registration order.
+    int32_t during = -1;
+    lease_hit = [&] { during = hit(enemy, target); };
     refuse_next = "Busy: another owner holds the body (PetFollow)";
     req = order_req(enemy, target, 0, 0, 25);
     CHECK(t.enemy_order(W(), &req) == 0 && std::string(req.why).find("creature control: Busy:") == 0);
-    CHECK(hit(enemy, target) == 10);
+    lease_hit = {};
+    CHECK(during == 10 && hit(enemy, target) == 10);
+    const uint32_t original = start(enemy, target, 25);
+    EmfHitRule scale{};
+    scale.size = sizeof scale;
+    scale.attacker = enemy;
+    scale.target = target;
+    scale.scale = 2;
+    const uint32_t scale_id = t.hit_rule_add(&scale);
+    CHECK(scale_id && hit(enemy, target, 10, 14) == 70);
+    during = -1;
+    uint32_t worker_rule = 0;
+    lease_hit = [&] {
+        during = hit(enemy, target, 10, 14);
+        worker_rule = t.hit_rule_add(&scale);
+    };
+    const uint32_t renewed = start(enemy, target, 40);
+    lease_hit = {};
+    CHECK(during == 70 && worker_rule && hit(enemy, target, 10, 28) == 120);  // (10 * 2 + 40) * 2, by rule ID
+    CHECK(t.hit_rule_remove(worker_rule) && hit(enemy, target, 10, 14) == 60);
+    CHECK(!t.enemy_order_cancel(original) && t.enemy_order_cancel(renewed) && hit(enemy, target, 10, 14) == 20);
+    CHECK(t.hit_rule_remove(scale_id) && hit(enemy, target) == 10);
     // More lifetimes than the shared pool has slots catch any cleanup leak.
     for (int i = 0; i < 70; ++i) {
         const uint32_t id = start(enemy, target);

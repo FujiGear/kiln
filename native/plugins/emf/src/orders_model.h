@@ -85,9 +85,9 @@ struct Deps {
     std::function<uint64_t(uint32_t entity, bool combat, std::string* why)> lease;
     std::function<LeaseView(uint64_t lease)> lease_view;  // Active only while the broker says the lease may drive
     std::function<void(uint64_t lease)> release;
-    // The shared EMF hit-rule path: a per-hit bonus for this enemy/target, 0 if no rule can be installed.
-    std::function<uint32_t(uint32_t enemy, uint32_t target, int32_t damage, const void* tag)> add_rule;
-    std::function<void(uint32_t rule)> remove_rule;
+    // Reserve a shared rule slot before lease admission. Finish atomically drops/publishes IDs (0: neither).
+    std::function<uint32_t(uint32_t enemy, uint32_t target, int32_t damage, const void* tag)> reserve_rule;
+    std::function<void(uint32_t drop, uint32_t publish)> finish_rule;
     // kiln.creatures
     std::function<void(uint32_t enemy, uint32_t target, double seconds)> prefer;  // target 0: let go
     std::function<void(uint32_t enemy, uint32_t target)> threat;

@@ -86,7 +86,7 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
         // As upstream, all refusals precede replacement. Even a renewal needs a free shared rule slot before its
         // old rule is removed; damage 0 needs none (and still works when the pool or native seam is unavailable).
         if (r.damage > 0) {
-            o.rule = d_.add_rule ? d_.add_rule(r.enemy, r.target, r.damage, r.tag) : 0;
+            o.rule = d_.reserve_rule ? d_.reserve_rule(r.enemy, r.target, r.damage, r.tag) : 0;
             if (!o.rule)
                 return no("no hit rule for its damage: all 64 shared ones are in use, or hit rules are off on this build");
         }
@@ -96,9 +96,13 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
         std::string lease_why;
         o.lease = reuse ? old->lease : d_.lease(r.enemy, true, &lease_why);
         if (!o.lease) {
-            if (o.rule) d_.remove_rule(o.rule);
+            if (o.rule) d_.finish_rule(o.rule, 0);
             if (why) *why = lease_why;
             return 0;
+        }
+        if (o.rule) {
+            d_.finish_rule(old != orders_.end() ? old->rule : 0, o.rule);
+            if (old != orders_.end()) old->rule = 0;
         }
         if (old != orders_.end()) {
             if (reuse) {
@@ -124,7 +128,7 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
 }
 
 void Orders::end_order(Order& o) {
-    if (o.rule) d_.remove_rule(o.rule);
+    if (o.rule) d_.finish_rule(o.rule, 0);
     o.rule = 0;
     if (o.asserted) d_.prefer(o.enemy, 0, 0);
     o.asserted = 0;
@@ -485,7 +489,7 @@ void Orders::world_reset(bool callbacks) {
             if (callbacks) done.push_back({m.done, m.id, EMF_MOVE_CANCELLED, true});
         moves_.clear();
         for (const Order& o : orders_)
-            if (o.rule) d_.remove_rule(o.rule);  // no world access, including shutdown after the native drain
+            if (o.rule) d_.finish_rule(o.rule, 0);  // no world access, including shutdown after the native drain
         orders_.clear();
     }
     call(done);
