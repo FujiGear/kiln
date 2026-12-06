@@ -32,6 +32,7 @@ static KilnTypesApi types{};
 static KilnSavesApi saves_api{};
 static std::map<std::pair<KilnEntity, uint32_t>, std::vector<uint8_t>> memory;
 static std::string config;
+static uint8_t guid_byte = 1;
 static bool tick_thread = true, inside = false, program_refused = false;
 static int marks = 0;
 static uint32_t hash(std::string_view s) {
@@ -95,7 +96,7 @@ int main(int argc, char **argv) {
     };
     saves_api.status = [](KilnSavesStatus *out) -> KilnResult {
         out->has_guid = 1;
-        std::memset(out->world_guid, 1, 16);
+        std::memset(out->world_guid, guid_byte, 16);
         return KILN_OK;
     };
     world.header.size = sizeof world;
@@ -266,6 +267,20 @@ int main(int argc, char **argv) {
         if (r.path == recovery)
             recovered = r.text.find("test") != std::string::npos;
     CHECK(recovered);
+    // A world whose sidecar cannot be read fails closed; an unrelated GUID must still load.
+    doors_closed();
+    door::disk.idle();
+    ++fake_session;
+    guid_byte = 0xab;
+    const auto broken = std::filesystem::path(oldfile).parent_path() / "abababababababababababababababab.txt";
+    std::filesystem::create_directory(broken);
+    door::tick(&time, nullptr); door::disk.idle(); door::tick(&time, nullptr);
+    CHECK(t_door_lock(2, 3000, 1) == KILN_ERR_UNAVAILABLE);
+    doors_closed();
+    ++fake_session;
+    guid_byte = 0xcd;
+    door::tick(&time, nullptr); door::disk.idle(); door::tick(&time, nullptr);
+    CHECK(t_door_lock(2, 3000, 1) == KILN_OK);
     program_refused = true;
     door::tick(&time, nullptr);
     CHECK(t_door_state(3000, &out) == KILN_ERR_UNAVAILABLE);

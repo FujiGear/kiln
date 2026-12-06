@@ -72,13 +72,14 @@ class Disk {
     struct Loaded {
         std::string path, text;
         uint32_t epoch;
+        bool ok;
     };
     std::mutex mutex_;
     std::condition_variable cv_;
     std::deque<Job> jobs_;
     std::deque<Loaded> results_;
     std::thread worker_;
-    bool stop_ = false, busy_ = false, failed_ = false;
+    bool stop_ = false, busy_ = false;
     void run() {
         for (;;) {
             Job j;
@@ -145,10 +146,8 @@ class Disk {
             }
             {
                 std::lock_guard l(mutex_);
-                if (!ok)
-                    failed_ = true;
-                if (j.load && ok)
-                    results_.push_back({j.path, std::move(text), j.epoch});
+                if (j.load || !ok)
+                    results_.push_back({j.path, std::move(text), j.epoch, ok});
                 busy_ = false;
                 cv_.notify_all();
             }
@@ -169,10 +168,6 @@ class Disk {
         auto r = std::move(results_);
         results_.clear();
         return r;
-    }
-    bool failed() {
-        std::lock_guard l(mutex_);
-        return failed_;
     }
     void idle() {
         std::unique_lock l(mutex_);
@@ -442,6 +437,7 @@ void KILN_CALL tick(const KilnTickInfo *t, void *) {
     if (c.session != session) {
         save();
         session = c.session;
+        disk_ok = true;
         holds.clear();
         orders.clear();
         applied.clear();
@@ -467,8 +463,12 @@ void KILN_CALL tick(const KilnTickInfo *t, void *) {
         file = std::string(dir, n) + "/kiln.doors/" + guid + ".txt";
         disk.enqueue(file, {}, true);
     }
-    for (auto &[path, text, epoch] : disk.results())
-        if (path == file && epoch == session && !loaded) {
+    for (auto &[path, text, epoch, ok] : disk.results()) {
+        if (path != file || epoch != session) continue;
+        if (!ok) {
+            disk_ok = false;
+            logf(KILN_LOG_ERROR, "queries: persisted door I/O failed; new locks are unavailable in this world");
+        } else if (!loaded && disk_ok) {
             std::istringstream in(text);
             std::string line;
             std::getline(in, line);
@@ -492,9 +492,6 @@ void KILN_CALL tick(const KilnTickInfo *t, void *) {
                 loaded = true;
             }
         }
-    if (disk.failed() && disk_ok) {
-        disk_ok = false;
-        logf(KILN_LOG_ERROR, "queries: persisted door I/O failed; new door locks are unavailable");
     }
     if (t && t->clock_period > 0 && t->clock <= uint64_t(INT64_MAX) / uint64_t(t->clock_period))
         time_ns = int64_t(t->clock) * t->clock_period;
