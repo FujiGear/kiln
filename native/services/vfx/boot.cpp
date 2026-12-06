@@ -6,6 +6,7 @@
 //
 // Order matters to the game. A blob is served before anything names it, and a VFX is put after the meshes and textures it names: a missing
 // blob is fatal ("error streaming vfx mesh data", "error streaming vfx pipeline").
+#include "kiln_mod_files.hpp"
 #include <windows.h>
 
 #include <algorithm>
@@ -432,6 +433,7 @@ bool read_mod(const std::string& dir, const fs::path& pending_root, kvb::ModInpu
 // Every mod folder in the load order: the profile's, and kiln/mods when no profile says otherwise. The rule kiln.assets uses for manifests.
 std::vector<std::string> mod_folders() {
     std::vector<std::string> out;
+    if (kiln::mod_files::read_strings(g_api, out)) return out;
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
     bool scan_dropins = true;
     if (prof && prof->header.size >= sizeof(KilnProfileApi)) {

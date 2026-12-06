@@ -1,5 +1,11 @@
 # Mod icons
 
+## Folder and package installs
+
+A `.kiln` package puts its declared icon (or `mod-icon.png`) at the same path relative to `kiln.mod.json`. The in-game Mods and Settings readers use the package’s read-only content view. A folder with the same id wins, and the Mods page keeps the skipped package’s conflict reason.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 Since 0.2.0-dev.32.2 every mod can have an icon: the Kiln Launcher's mod list shows it next to the mod's name, and
 Kiln's in-game menu shows it on its Mods page (the list and the mod's page) and in Settings
 ([kiln-menu.md](../kiln-menu.md)). It works for mods of every framework Kiln runs: Kiln, ShroudForge, EML, XHL, EMF,

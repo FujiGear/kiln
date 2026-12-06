@@ -379,7 +379,7 @@ internal static class BuildStructures
         return new ContentSectionResult(p.Rules.Count, p.Errors, warnings);
     }
 
-    private static string? ModDirectory(string mod) => Kiln.Mods.Get(mod) is { Directory.Length: > 0 } m ? m.Directory : null;
+    private static string? ModDirectory(string mod) => Kiln.Mods.Get(mod) is { Directory.Length: > 0 } m ? ModFiles.ContentDirectory(m.Directory) : null;
 
     // A pack's re-application (any pack file edited) reads every section again: the schematics are read again only when
     // their file changed.

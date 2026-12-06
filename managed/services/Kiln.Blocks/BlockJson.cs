@@ -76,6 +76,7 @@ internal static class BlockJson
     /// blocks from its first <see cref="Blocks.Define{T}"/> on, and a data block can name a block its code defined before.</summary>
     public static void Read(ModBlocks mod, string directory)
     {
+        directory = ModFiles.ContentDirectory(directory);
         if (mod.Data != null) return;
         var data = mod.Data = new DataFiles();
         var dir = Path.Combine(directory, "blocks");
@@ -197,6 +198,7 @@ internal static class BlockJson
     /// shape counts 0; any failure of the whole, out of memory included, is the caller's to catch (BlocksStartup: no total).</summary>
     internal static ulong CountEntries(string directory)
     {
+        directory = ModFiles.ContentDirectory(directory);
         var dir = Path.Combine(directory, "blocks");
         if (!Directory.Exists(dir)) return 0;
         var names = new List<string>();
@@ -424,7 +426,7 @@ internal static class BlocksStartup
     internal static bool PassDue => Mods.All.Any(Due);
 
     private static bool Due(ModEntry m) =>
-        m.IsLoaded && m.Directory.Length > 0 && !Done.Contains(m.Id) && Directory.Exists(Path.Combine(m.Directory, "blocks"));
+        m.IsLoaded && m.Directory.Length > 0 && !Done.Contains(m.Id) && Directory.Exists(Path.Combine(ModFiles.ContentDirectory(m.Directory), "blocks"));
 
     // progress.json's step "content" for the start: the blocks of every mod due at the first pass, counted once (best effort), and
     // carried over the passes until every one of those mods was attempted (a mod whose files throw stops a pass, and the mods after

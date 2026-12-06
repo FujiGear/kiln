@@ -38,7 +38,7 @@ internal static class BlockIcons
     public static string? ItemIcon(BlockContext ctx, string icon, string path, string? owner = null)
     {
         if (!icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return icon;
-        var dir = ctx.Mod.DirectoryOf(owner ?? ctx.Mod.Id);
+        var dir = ModFiles.ContentDirectory(ctx.Mod.DirectoryOf(owner ?? ctx.Mod.Id));
         var file = Path.Combine(dir, icon.Replace('\\', '/'));
         try
         {
@@ -153,7 +153,7 @@ internal static class BlockIcons
         try { file = CheckPng(ctx, icon, path); }
         catch (BlockError e)
         {
-            file = Path.Combine(ctx.Mod.DirectoryOf(ctx.Mod.Id), icon.Replace('\\', '/'));
+            file = Path.Combine(ModFiles.ContentDirectory(ctx.Mod.DirectoryOf(ctx.Mod.Id)), icon.Replace('\\', '/'));
             try { file = Path.GetFullPath(file); }
             catch (Exception invalid) when (invalid is ArgumentException or NotSupportedException or IOException) { }
             Refused(ctx, path, file, e.Problem);

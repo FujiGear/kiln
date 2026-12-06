@@ -1,5 +1,11 @@
 # Materials
 
+## Folder and package installs
+
+Material JSON and its PNG texture paths are relative to the mod root in both folder and `.kiln` installs. Kiln gives native material readers a read-only content cache, so texture paths do not point inside a zip.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 A material is a surface for a model: its colour, how metal and rough it is, what glows. You write one from PNGs and numbers, in `blocks/*.json` or C#. There is no game material to start from, no GUID to type and no compiler to install. It draws with the game's own shaders.
 
 **Status:** the bytes pass every check below, and the game's own G-buffer shader reads them correctly on real GPUs, offscreen. It has not been seen in the game yet.

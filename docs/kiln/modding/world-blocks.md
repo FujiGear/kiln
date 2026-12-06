@@ -1,5 +1,11 @@
 # World blocks
 
+## Folder and package installs
+
+World, station and prop blocks retain the same JSON and asset paths in `.kiln` packages. Kiln reads block files and native model/material inputs through the installed content view.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 Things a player builds into the world: props that stand there, stations that make things, furniture that does something, building materials and shapes. They're blocks like the rest ([blocks.md](blocks.md)): C# records, the same shape in `blocks/*.json`, no `base` to name, no GUIDs.
 
 ## Props and stations

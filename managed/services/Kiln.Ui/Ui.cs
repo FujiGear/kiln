@@ -1053,7 +1053,7 @@ public static unsafe partial class Ui
     /// <summary>A PNG file (absolute, or relative to the calling mod's folder).</summary>
     public static UiImage? LoadImage(string path)
     {
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory, path);
+        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory), path);
         return File.Exists(full) ? LoadImage(File.ReadAllBytes(full)) : null;
     }
 

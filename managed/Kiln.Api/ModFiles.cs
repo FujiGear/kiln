@@ -22,7 +22,7 @@ public sealed class ModFiles
         DisplayName = name.Length > 0 ? name + " files" : "Mod files";
         _open = open; _exists = exists; _names = names;
         PhysicalDirectory = directory;
-        if (directory.Length > 0 && open is not null) Views[Path.GetFullPath(directory)] = new(this);
+
     }
 
     /// <summary>A never-null name for this mod's content, suitable for diagnostics.</summary>
@@ -33,6 +33,7 @@ public sealed class ModFiles
     public Stream Open(string path)
     {
         path = Relative(path);
+        if (_open is null && _directory.Length == 0) throw new FileNotFoundException("the mod has no install directory", path);
         return _open is not null ? _open(path) : new FileStream(FolderPath(path), FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete);
     }
@@ -50,7 +51,7 @@ public sealed class ModFiles
     public bool Exists(string path)
     {
         path = Relative(path);
-        return _exists?.Invoke(path) ?? File.Exists(FolderPath(path));
+        return _exists?.Invoke(path) ?? (_directory.Length > 0 && File.Exists(FolderPath(path)));
     }
 
     /// <summary>Lists files recursively beneath a relative directory (empty means the mod root). Results are
@@ -58,6 +59,7 @@ public sealed class ModFiles
     public IReadOnlyList<string> Enumerate(string directory = "")
     {
         var prefix = Relative(directory, allowEmpty: true);
+        if (_names is null && _directory.Length == 0) return [];
         if (prefix.Length > 0) prefix += "/";
         IEnumerable<string> names;
         if (_names is not null) names = _names();
@@ -71,6 +73,11 @@ public sealed class ModFiles
         }
         return names.Where(p => !p.EndsWith('/') && p.StartsWith(prefix, StringComparison.Ordinal))
             .Order(StringComparer.Ordinal).ToArray();
+    }
+
+    internal void Register()
+    {
+        if (_directory.Length > 0 && IsPackage) Views[Path.GetFullPath(_directory)] = new(this);
     }
 
     internal bool IsPackage => _open is not null;

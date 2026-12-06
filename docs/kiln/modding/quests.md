@@ -1,5 +1,11 @@
 # Quests, dialogue and quest NPCs
 
+## Folder and package installs
+
+`quests/` and quest/dialogue blocks in `blocks/` keep the same layout inside a `.kiln` package. Both the managed quest reader and native journal/NPC readers resolve the package’s content view.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 A mod can add quest chains: objectives, rewards, a giver, dialogue with choices. You write them once, and the game shows them with its own UI: the journal and the
 tracked-quest line, its notifications, step counters, map markers, the NPC menu with its voice playback. The server runs them, per character on each world. There is no flag to ask for
 any of that, and Kiln draws no window of its own.

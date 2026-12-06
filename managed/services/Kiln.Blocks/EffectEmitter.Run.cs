@@ -123,7 +123,7 @@ internal static class RunNatives
     {
         why = null;
         var dir = Kiln.Mods.Get(mod)?.Info?.Directory;
-        var file = dir is null ? null : Path.Combine(dir, "impact", "natives.json");
+        var file = dir is null ? null : Path.Combine(ModFiles.ContentDirectory(dir), "impact", "natives.json");
         if (file is null || !File.Exists(file)) return null;
         using var doc = JsonDocument.Parse(File.ReadAllText(file));
         if (!doc.RootElement.TryGetProperty("natives", out var natives)) return null;

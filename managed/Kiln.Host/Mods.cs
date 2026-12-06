@@ -351,6 +351,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             foreach (var (id, _, side) in RegistryOrder()) _startSides.TryAdd(id, side);
             foreach (var (manifest, _) in BootCandidates()) _startGenerations.TryAdd(manifest.Id, GateGeneration.Of(manifest));
         }
+        PublishContentSources();
         _reportStart = true;
         List<string> loaded;
         try { loaded = LoadSet(candidates); }
@@ -368,6 +369,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _host.Log(failed > 0 ? LogLevel.Warn : LogLevel.Info,
             $"mods: {loaded.Count} loaded, {failed} failed, {skipped} skipped; load order: {(loaded.Count > 0 ? string.Join(", ", loaded) : "-")}");
         ReportContent(loaded);
+        PublishContentSources();
     }
 
     // progress.json while LoadAll runs (StartProgress: kiln.progress v2): step "mods" counts the mods up to its total.
@@ -378,7 +380,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// follows at once.</summary>
     private void ReportContent(List<string> loaded)
     {
-        var withBlocks = loaded.Select(Find).Where(m => m is not null && Directory.Exists(System.IO.Path.Combine(m.Directory, "blocks")))
+        var withBlocks = loaded.Select(Find).Where(m => m is not null && m.ModContext.Files.Enumerate("blocks").Count > 0)
             .Select(m => m!.Id).ToList();
         StartProgress.Step("content", "", withBlocks.Count > 0 ? $"the blocks of {string.Join(", ", withBlocks)}" : "");
         if (withBlocks.Count == 0) StartProgress.Step("game", StartProgress.GameLabel(_options.Side == ManifestSide.Client));
@@ -572,7 +574,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         Features = m.Features,
         Advanced = m.Advanced,
         SteamMessages = m.SteamMessages,
-        Icon = m.Icon is { } icon ? Path.GetFullPath(Path.Combine(directory, icon)) : null,
+        Icon = m.Icon is { } icon ? Path.GetFullPath(Path.Combine(ModFiles.ContentDirectory(directory), icon)) : null,
     };
 
     // LoadCore's last split, for the "loaded in" line: Kiln's checks before any of the mod's code loads (boot refusal,
@@ -585,6 +587,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var directory = candidate.Directory;
         var manifest = candidate.Manifest!;
         error = "";
+        ModFiles files;
+        try { files = ContentFiles(candidate); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { error = $"package cache: {e.Message}"; _host.Log(LogLevel.Error, error); return false; }
         var phase = Stopwatch.StartNew();
         _loadSplit = default;
         // a boot mod loads only with its boot content in this process (chapter 08 §4.4): RestartRequiredBoot otherwise
@@ -640,7 +646,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 instance = (Kiln.Mod)Activator.CreateInstance(type)!;
             }
             var context = HostAccess.CreateContext(Info(manifest, directory), owner, System.IO.Path.Combine(_dataDirectory, manifest.Id));
-            if (candidate.Package is { } package) context.Files = package.CreateFiles(directory, manifest.Name);
+            context.Files = files;
+            files.Register();
             // the Gate's generation the start composes this mod in (G11b): ModContext's one source for the services' front-ends
             context.GateGeneration = _startGenerations.TryGetValue(manifest.Id, out var startGeneration) ? startGeneration : GateGeneration.Of(manifest);
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
@@ -666,7 +673,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (invoked)
             {
                 mod.Loaded = true;
-                _registry?.Loaded(instance, context, directory, _registryReload);
+                if (files.IsPackage) RetireContent(files.PhysicalDirectory);
+                _registry?.Loaded(instance, context, files.PhysicalDirectory, _registryReload);
                 // a committed boot mod's runtime activation: its definitions' runtime parts and BootDefinitionsCommittedEvent (Kiln.Blocks)
                 if (manifest.Boot != ManifestBoot.None && BootGeneration.Report(manifest.Id) is { State: BootModState.Committed })
                     ActivateBoot(manifest.Id);

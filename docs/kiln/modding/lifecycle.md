@@ -175,7 +175,7 @@ when the game gave it its id, one world closed and another loaded on Kiln.Saves'
 (the watcher works under Wine). Not yet run in a game client: hosting a second world after the first.
 
 ## Mod texts (locales)
-A mod ships its strings in `locales/<language>.json` beside `kiln.mod.json`. `Mod.Text` answers in the language of the game.
+A mod ships its strings in `locales/<language>.json` beside `kiln.mod.json`, in a folder or inside a `.kiln` package. `Mod.Text` and `Context.Locale` read the installed content and answer in the language of the game. Packages use the immutable [`Context.Files`](mod-files.md) snapshot; folder locales retain their existing filesystem and linked-file behaviour. Package locale files change on mod reload; calling `Locale.Reload()` alone only re-reads the current snapshot.
 ```json
 // locales/en.json                      // locales/de.json
 { "greeting": "Hello {name}",           { "greeting": "Hallo {name}",

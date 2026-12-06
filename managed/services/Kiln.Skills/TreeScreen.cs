@@ -269,7 +269,7 @@ internal static class SkillsStartup
             var n = 0;
             foreach (var m in Mods.All)
             {
-                if (!m.IsLoaded || m.Directory.Length == 0 || !Directory.Exists(Path.Combine(m.Directory, "skills"))) continue;
+                if (!m.IsLoaded || m.Directory.Length == 0 || !Directory.Exists(Path.Combine(ModFiles.ContentDirectory(m.Directory), "skills"))) continue;
                 n += Skills.LoadTreesOf(m.Directory, skipRegistered: true).Count;
             }
             SkillsInternals.Info($"started: {n} talent tree(s) from loaded mods' skills/*.json (data-only), {Skills.Trees.Count} in all");

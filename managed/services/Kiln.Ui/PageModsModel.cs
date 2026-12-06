@@ -663,6 +663,7 @@ internal sealed class ModAboutCache
     /// <summary>Reads one mod's manifest (a worker): <see cref="ModAbout.None"/> when there is none or it cannot be read.</summary>
     public static ModAbout Read(string engine, string folder)
     {
+        if (engine == "kiln") folder = ModFiles.ContentDirectory(folder);
         var file = engine == "kiln" ? "kiln.mod.json" : "mod.json";
         try
         {

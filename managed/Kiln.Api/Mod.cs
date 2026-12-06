@@ -86,7 +86,7 @@ public abstract class Mod
 /// <param name="Id">Unique id (<c>[a-z0-9][a-z0-9._-]*</c>, at most 64 characters).</param>
 /// <param name="Name">Display name.</param>
 /// <param name="Version">The mod's version (semantic versioning).</param>
-/// <param name="Directory">The mod's folder (<c>kiln/mods/&lt;folder&gt;</c>).</param>
+/// <param name="Directory">The installed folder or <c>.kiln</c> filename. Read content through <see cref="ModContext.Files"/>, not paths beneath this value.</param>
 public sealed record ModInfo(string Id, string Name, string Version, string Directory)
 {
     /// <summary>Where the mod runs: <c>server</c> (default), <c>client</c> or <c>both</c>.</summary>

@@ -358,7 +358,7 @@ internal static class PetClearance
     private static string? ModDirectory(string id)
     {
         foreach (var m in Mods.All)
-            if (string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)) return m.Directory;
+            if (string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)) return ModFiles.ContentDirectory(m.Directory);
         return null;
     }
 

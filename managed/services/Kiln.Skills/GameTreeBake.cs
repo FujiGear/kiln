@@ -68,7 +68,7 @@ public static unsafe partial class GameTree
         var copy = (JsonObject)node.DeepClone();
         copy.Remove("mod");
         if (copy["iconFile"]?.GetValue<string>() is not { Length: > 0 } icon) return copy;
-        var root = Path.GetFullPath(modDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var root = Path.GetFullPath(ModFiles.ContentDirectory(modDirectory)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var full = Path.GetFullPath(Path.IsPathRooted(icon) ? icon : Path.Combine(kilnDirectory, icon));
         if (!full.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return null;
         copy["iconFile"] = full[root.Length..].Replace('\\', '/');
@@ -117,7 +117,7 @@ public static unsafe partial class GameTree
         try
         {
             // bounded: at most 4 MiB, no link on the way, nothing outside the mod's folder (BakedFiles)
-            if (BakedFiles.Read(modDirectory, Path.Combine("skills", BakedFileName(mod))) is not { } text ||
+            if (BakedFiles.Read(ModFiles.ContentDirectory(modDirectory), Path.Combine("skills", BakedFileName(mod))) is not { } text ||
                 JsonNode.Parse(text) is not JsonObject o || (string?)o["comment"] != BakedComment) return map;
             if (o["gameTree"]?["nodes"] is JsonArray a)
                 foreach (var n in a.OfType<JsonObject>())

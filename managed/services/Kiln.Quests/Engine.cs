@@ -383,7 +383,7 @@ public static partial class Quests
         foreach (var m in Mods.All)
         {
             if (!m.IsLoaded || m.Directory.Length == 0) continue;
-            if (!Directory.Exists(Path.Combine(m.Directory, "quests")) && !JsonMods.Contains(m.Id)) continue;
+            if (!Directory.Exists(Path.Combine(ModFiles.ContentDirectory(m.Directory), "quests")) && !JsonMods.Contains(m.Id)) continue;
             n += LoadMod(m.Id, m.Directory);
         }
         CheckMods();
@@ -395,7 +395,7 @@ public static partial class Quests
     {
         var m = Mods.All.FirstOrDefault(x => x.Id == id);
         if (m is not { IsLoaded: true, Directory.Length: > 0 }) return;
-        if (Directory.Exists(Path.Combine(m.Directory, "quests")) || JsonMods.Contains(id)) LoadMod(id, m.Directory);
+        if (Directory.Exists(Path.Combine(ModFiles.ContentDirectory(m.Directory), "quests")) || JsonMods.Contains(id)) LoadMod(id, m.Directory);
     }
 
     /// <summary>Definitions from a mod that is no longer loaded go away (every ~5 s).</summary>
@@ -413,7 +413,7 @@ public static partial class Quests
                 known = JsonMods.Contains(m.Id);
                 if (known) JsonLoads.TryGetValue(m.Id, out was);
             }
-            if (!known && m.IsLoaded && m.Directory.Length > 0 && Directory.Exists(Path.Combine(m.Directory, "quests"))) LoadMod(m.Id, m.Directory);
+            if (!known && m.IsLoaded && m.Directory.Length > 0 && Directory.Exists(Path.Combine(ModFiles.ContentDirectory(m.Directory), "quests"))) LoadMod(m.Id, m.Directory);
             else if (known && m.IsLoaded && m.Directory.Length > 0 && was != 0 && LoadOf(m) is var load && load != 0 && load != was)
             {
                 // an unload and a load since the last check (no ModReloadedEvent): this load's files, not the last one's
@@ -1028,7 +1028,7 @@ internal static class QuestsStartup
             var n = 0;
             foreach (var m in Mods.All)
             {
-                if (!m.IsLoaded || m.Directory.Length == 0 || !Directory.Exists(Path.Combine(m.Directory, "quests"))) continue;
+                if (!m.IsLoaded || m.Directory.Length == 0 || !Directory.Exists(Path.Combine(ModFiles.ContentDirectory(m.Directory), "quests"))) continue;
                 n += Quests.LoadMod(m.Id, m.Directory);
             }
             QuestsInternals.Info($"started: {n} quest(s) from loaded mods' quests/*.json, {Quests.Definitions.Count} in all");

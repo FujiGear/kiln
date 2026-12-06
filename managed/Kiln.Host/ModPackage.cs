@@ -11,7 +11,8 @@ internal sealed class ModPackage
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private sealed record Entry(int Offset, int Compressed, long Size, ushort Method);
     public IEnumerable<string> Names => _entries.Keys;
-    private ModPackage(byte[] bytes) => _bytes = bytes;
+    public string Hash { get; }
+    private ModPackage(byte[] bytes) { _bytes = bytes; Hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)); }
     public static bool IsPackage(string path) => Path.GetExtension(path).Equals(".kiln", StringComparison.OrdinalIgnoreCase);
 
     public static ModPackage Read(string path)

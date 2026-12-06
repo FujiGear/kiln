@@ -26,6 +26,7 @@ internal static class QuestJson
 
     public static QuestPack LoadDirectory(string modDirectory)
     {
+        modDirectory = ModFiles.ContentDirectory(modDirectory);
         var pack = new QuestPack();
         var dir = Path.Combine(modDirectory, "quests");
         if (!Directory.Exists(dir)) return pack;

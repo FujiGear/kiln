@@ -521,6 +521,7 @@ public static unsafe partial class Assets
     [RequiresCapability(Caps.Service)]
     public static string LoadManifest(string modDirectory)
     {
+        modDirectory = ModFiles.ContentDirectory(modDirectory);
         var t = Require();
         var owner = Owner();
         var u = new AssetsNative.Utf8(modDirectory);

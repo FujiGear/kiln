@@ -19,6 +19,7 @@
 //             reader; copied for consistency)
 //   perks     perkReferences[i] + perkIds[i] (perkId = FNV-1a(perk GUID): the PerkRegistry's key)
 // Evidence and the consumers of each field: docs/re/content.md section 8.
+#include "kiln_mod_files.hpp"
 #include <windows.h>
 
 #include <algorithm>
@@ -266,6 +267,7 @@ json read_jsonc(const fs::path& path) {
 // The mod folders Kiln.Host loads from: kiln.profile's managed mods, then kiln/mods (no .disabled marker).
 std::vector<fs::path> mod_folders() {
     std::vector<fs::path> out;
+    if (kiln::mod_files::read(g_api, out)) return out;
     std::error_code ec;
     bool dropins = true;
     if (const auto* pr = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{KILN_PROFILE_SERVICE, std::strlen(KILN_PROFILE_SERVICE)}, 1));
@@ -290,6 +292,16 @@ std::vector<fs::path> mod_folders() {
 
 fs::path folder_of(const std::string& id) {
     std::error_code ec;
+    std::vector<fs::path> current;
+    if (kiln::mod_files::read(g_api, current)) {
+        g_mod_folders.clear();
+        for (const auto& dir : current) {
+            const auto m = read_jsonc(dir / "kiln.mod.json");
+            if (m.is_object() && m.contains("id") && m["id"].is_string()) g_mod_folders.emplace(m["id"].get<std::string>(), dir);
+        }
+        const auto it = g_mod_folders.find(id);
+        return it == g_mod_folders.end() ? fs::path() : it->second;
+    }
     if (auto it = g_mod_folders.find(id); it != g_mod_folders.end() && fs::exists(it->second / "kiln.mod.json", ec)) return it->second;
     g_mod_folders.clear();
     for (const fs::path& d : mod_folders()) {

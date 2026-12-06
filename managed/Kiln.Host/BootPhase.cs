@@ -536,17 +536,21 @@ internal sealed partial class ModManager
         var list = new List<(Manifest, string)>();
         var profile = _options.Profile;
         if (profile.LoadsNothing) return list;
-        var listed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var f in profile.Folders)
+        var dropins = DropinSources().Select(ModCandidate.Read).ToList();
+        var profiles = profile.Folders.Select(f => (Folder: f, Candidate: ModCandidate.Read(f.Directory))).ToList();
+        var folderIds = dropins.Concat(profiles.Select(p => p.Candidate)).Where(c => Directory.Exists(c.Directory) && c.Manifest is not null)
+            .Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        bool Conflict(ModCandidate c) => c.Package is not null && folderIds.Contains(c.Id);
+        var listed = profiles.Where(p => !Conflict(p.Candidate)).Select(p => p.Folder.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var (f, c) in profiles)
+            if (f.Enabled && c.Manifest is { } m && m.Id == f.Id && !Conflict(c)) Add(c);
+        foreach (var c in dropins)
+            if (c.Manifest is not null && !listed.Contains(c.Id) && !Conflict(c) && !File.Exists(Path.Combine(c.Directory, ".disabled"))) Add(c);
+        void Add(ModCandidate c)
         {
-            listed.Add(f.Id);
-            if (!f.Enabled) continue;
-            if (ModCandidate.Read(f.Directory).Manifest is { } m && m.Id == f.Id) list.Add((m, f.Directory));
-        }
-        foreach (var dir in DropinFolders())
-        {
-            if (File.Exists(System.IO.Path.Combine(dir, ".disabled"))) continue;
-            if (ModCandidate.Read(dir).Manifest is { } m && !listed.Contains(m.Id)) list.Add((m, dir));
+            try { list.Add((c.Manifest!, ContentFiles(c).PhysicalDirectory)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { _host.Log(LogLevel.Error, $"mod {c.Id}: package cache: {e.Message}"); }
         }
         return list;
     }
@@ -592,7 +596,7 @@ internal sealed partial class ModManager
     private readonly Dictionary<string, IReadOnlyList<Kiln.Config.BootValues>> _bootConfigs = new(StringComparer.Ordinal);
 
     /// <summary>A boot mod's inputs as they are now: its folder without the folders written while the game runs.</summary>
-    internal BootInputs ReadBootInputs(string directory) => BootInputs.Read(directory, _dataDirectory, KilnPaths.Config);
+    internal BootInputs ReadBootInputs(string directory) => BootInputs.Read(CurrentContentDirectory(_cacheSources.TryGetValue(directory, out var source) ? source.Directory : directory), _dataDirectory, KilnPaths.Config);
 
     /// <summary>A boot mod's frozen inputs (BootInputs.cs): what a later runtime load of it compares, set when its generation commits;
     /// with the configs its OnBoot read.</summary>
@@ -667,21 +671,24 @@ internal sealed partial class ModManager
         why = "";
         if (!manifest.HasCode) return true;  // a data-only boot mod: its files only
         uint gameplayRequested = 0;
-        var alc = new ModLoadContext(manifest.Id, directory, loaded: assembly => {
+        var source = _cacheSources.GetValueOrDefault(directory);
+        var sourceDirectory = source?.Directory ?? directory;
+        var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
             if (demand!=0) {
                 gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
             }
-        });
+        }, package: source?.Package);
         try
         {
-            var assembly = alc.LoadFile(System.IO.Path.Combine(directory, manifest.EntryAssembly));
+            var assembly = alc.LoadFile(System.IO.Path.Combine(sourceDirectory, manifest.EntryAssembly));
             var type = manifest.EntryType is { } name
                 ? assembly.GetType(name, throwOnError: true)!
                 : assembly.GetExportedTypes().SingleOrDefault(t => t.IsSubclassOf(typeof(Kiln.Mod)) && !t.IsAbstract)
                   ?? throw new InvalidDataException($"{manifest.EntryAssembly} has no public Kiln.Mod subclass (or set entryType)");
             var instance = (Kiln.Mod)Activator.CreateInstance(type)!;
-            var context = HostAccess.CreateContext(Info(manifest, directory), owner, System.IO.Path.Combine(_dataDirectory, manifest.Id));
+            var context = HostAccess.CreateContext(Info(manifest, sourceDirectory), owner, System.IO.Path.Combine(_dataDirectory, manifest.Id));
+            if (source is not null) { context.Files = ContentFiles(source); context.Files.Register(); }
             context.GateGeneration = GateGeneration.Of(manifest);  // G11b: the mod's Gate generation (ModContext.GateGeneration)
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
             HostAccess.Bind(instance, context);

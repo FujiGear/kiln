@@ -1,5 +1,11 @@
 # UI as blocks: windows, HUD lines and keys
 
+## Folder and package installs
+
+UI block JSON and included images/fonts can live in a folder or a `.kiln` package. Kiln’s relative image/font readers resolve the installed content view; custom mod code should not build paths from `Context.Info.Directory`.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 A settings window, a status line on the HUD, a key that opens the window: three kinds of block, in C# and in `blocks/*.json`, with the same
 shape. They bind to your mod's own config and to a few read-only values of the game. No draw code, no threads, no input handling.
 

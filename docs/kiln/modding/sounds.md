@@ -1,5 +1,11 @@
 # Custom sounds, music and voice-over
 
+## Folder and package installs
+
+Sound recipes, included cooked files and `assets/cooked/audio.json` keep their mod-relative paths in a `.kiln` package. Managed sound-name lookup and native asset readers use the same content view, without opening the archive as a directory.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 A mod can:
 - add new sounds and **cues**, the things the game and code play: UI sounds, 3D sounds, loops, ambience, music;
 - replace a vanilla sound, or change a vanilla cue (its takes, volume, distances);

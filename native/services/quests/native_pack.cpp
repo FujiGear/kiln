@@ -15,6 +15,7 @@
 // StartStop::Content), as long as an enabled mod ships such content: a world loaded without it drops the mods'
 // progress at its next save. One mod's own errors (its manifest entry ok: false, a file of its own that throws when
 // read) leave that mod out, and the start goes on (docs/kiln/services/npcs.md).
+#include "kiln_mod_files.hpp"
 #include <windows.h>
 
 #include <algorithm>
@@ -620,27 +621,32 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
             kiln::boot::entry_error(boot, current, "knowledge", "", std::string("kiln.knowledge: reading its files failed (") + e.what() + ")");
         }
     };
-    const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
-    bool scan_dropins = true;
-    if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
-        const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
-        for (uint32_t i = 0; i < n; ++i) {
-            KilnProfileMod m{sizeof m};
-            if (prof->get(KILN_PROFILE_KIND_KILN, i, &m) == KILN_OK && m.enabled) read_one(std::string(m.path.ptr, m.path.len));
+    std::vector<std::string> content_dirs;
+    if (kiln::mod_files::read_strings(g_api, content_dirs)) {
+        for (const auto& dir : content_dirs) read_one(dir);
+    } else {
+        const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
+        bool scan_dropins = true;
+        if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+            const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
+            for (uint32_t i = 0; i < n; ++i) {
+                KilnProfileMod m{sizeof m};
+                if (prof->get(KILN_PROFILE_KIND_KILN, i, &m) == KILN_OK && m.enabled) read_one(std::string(m.path.ptr, m.path.len));
+            }
+            if (prof->mode() == KILN_PROFILE_ACTIVE || prof->mode() == KILN_PROFILE_ONCE)
+                scan_dropins = (prof->dropins() & (1u << KILN_PROFILE_KIND_KILN)) != 0;
         }
-        if (prof->mode() == KILN_PROFILE_ACTIVE || prof->mode() == KILN_PROFILE_ONCE)
-            scan_dropins = (prof->dropins() & (1u << KILN_PROFILE_KIND_KILN)) != 0;
-    }
-    if (scan_dropins) {
-        const std::string root = path_of(KILN_PATH_MODS);
-        std::error_code ec;
-        std::vector<fs::path> dirs;
-        for (auto it = fs::directory_iterator(widen(root), ec); !ec && it != fs::directory_iterator(); it.increment(ec))
-            if (it->is_directory(ec) && !fs::exists(it->path() / L".disabled", ec)) dirs.push_back(it->path());
-        std::sort(dirs.begin(), dirs.end());
-        for (const fs::path& d : dirs) {
-            const std::u8string u = d.u8string();
-            read_one(std::string(u.begin(), u.end()));
+        if (scan_dropins) {
+            const std::string root = path_of(KILN_PATH_MODS);
+            std::error_code ec;
+            std::vector<fs::path> dirs;
+            for (auto it = fs::directory_iterator(widen(root), ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+                if (it->is_directory(ec) && !fs::exists(it->path() / L".disabled", ec)) dirs.push_back(it->path());
+            std::sort(dirs.begin(), dirs.end());
+            for (const fs::path& d : dirs) {
+                const std::u8string u = d.u8string();
+                read_one(std::string(u.begin(), u.end()));
+            }
         }
     }
     // the lab switch: a read that fails after every mod was read, so no one mod's (only when a mod ships such content)

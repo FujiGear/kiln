@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Reserve real scheduler declarations before worlds finalize. Managed OnLoad only binds callbacks later.
+#include "kiln_mod_files.hpp"
 #include <filesystem>
 #include <fstream>
 #include <cstdio>
@@ -137,6 +138,12 @@ void boot_programs_init() {
             std::sort(dirs.begin(),dirs.end());
             for (const auto& dir : dirs) candidates.push_back({dir, {"",!fs::exists(dir/L".disabled",error),false,true,candidates.size()}});
         }
+    }
+    std::vector<fs::path> content_dirs;
+    if (kiln::mod_files::read(g_api, content_dirs)) {
+        candidates.clear();
+        dropins = true; // the host has already applied profile enablement and folder-wins precedence
+        for (const auto& dir : content_dirs) candidates.push_back({dir, {"",true,false,true,candidates.size()}});
     }
     std::vector<BootCandidate> policies;
     for (auto& item : candidates) {

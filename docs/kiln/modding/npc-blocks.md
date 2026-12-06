@@ -1,5 +1,11 @@
 # Creature and NPC blocks
 
+## Folder and package installs
+
+NPC blocks, bodies, animation assets and icons retain their relative paths in a `.kiln` package. Kiln’s native boot readers use a read-only cache of the package, not a path inside the zip.
+
+For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
+
 A creature is four parts: a **body** (what it is), an **animation** (how it moves), an **AI** (how it notices and chases) and a **behaviour** (what
 it does). Each part is a block you can define once and reuse, or write inline. The premades (`Bodies.Vukah`, `Animations.Vukah`, `AIs.Vukah`,
 `Behaviours.VukahMelee`) are plain instances of the same blocks. An NPC is a body with a conversation, wares and a place in the roster.

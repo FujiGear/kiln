@@ -125,6 +125,7 @@ internal sealed partial class ModManager
 {
     internal void PrepareGameplayHooks()
     {
+        PublishContentSources();
         // Zero is an ABI-pinned announcement, not demand. Old tables ignore it through the size-checked adapter.
         GameplayBuildDemand.Request(_host,0,GameplayBuildDemand.HostReady);
         var timer=Stopwatch.StartNew();

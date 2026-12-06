@@ -130,6 +130,7 @@ internal static class ModValuesAuthoring
     /// across the mod's files must differ.</summary>
     internal static IReadOnlyList<Def> ReadMod(string owner, string directory, Action<string> error)
     {
+        directory = ModFiles.ContentDirectory(directory);
         var dir = Path.Combine(directory, Folder);
         var list = new List<Def>();
         if (!Directory.Exists(dir)) return list;
@@ -174,7 +175,7 @@ internal static class ModValuesAuthoring
             if (!m.IsLoaded || m.Directory.Length == 0) continue;
             var owner = m.Id.ToLowerInvariant();
             if (!ModValueRules.IsOwner(owner)) continue;
-            if (!Directory.Exists(Path.Combine(m.Directory, Folder))) continue;
+            if (!Directory.Exists(Path.Combine(ModFiles.ContentDirectory(m.Directory), Folder))) continue;
             seen.Add(owner);
             var generation = m.Info is { } info ? ModContext.FindLive(info) : null;
             if (!Mods_.TryGetValue(owner, out var l) || !ReferenceEquals(l.Generation, generation) || l.Directory != m.Directory)

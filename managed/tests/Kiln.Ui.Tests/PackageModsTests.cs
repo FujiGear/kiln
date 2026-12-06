@@ -7,6 +7,30 @@ namespace Kiln.PackageModsTests;
 public sealed class PackageModsTests
 {
     [Fact]
+    public void Package_icons_and_about_use_the_host_content_view()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kiln-package-ui-" + Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "kiln.mod.json"), """{"id":"packed","authors":["Maker"],"description":"Package description","icon":"mod-icon.png"}""");
+            File.WriteAllBytes(Path.Combine(root, "mod-icon.png"), Kiln.ModIconsTests.ModIconsTests.Png(256, 256));
+            var source = root + ".kiln";
+            var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])
+                { PhysicalDirectory = root };
+            files.Register();
+#pragma warning disable KILNX033
+            Assert.False(ModIcons.For("kiln", source).IsDefault);
+#pragma warning restore KILNX033
+            var about = ModAboutCache.Read("kiln", source);
+            Assert.Equal("Maker", about.Authors);
+            Assert.Equal("Package description", about.Description);
+            GC.KeepAlive(files);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void Mods_page_keeps_the_folder_and_conflicting_package_and_shows_the_reason()
     {
         var snapshot = ModCatalog.Read(new CatalogSources

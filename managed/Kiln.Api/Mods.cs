@@ -90,7 +90,7 @@ public sealed class ModEntry
     public string Name { get; }
     /// <summary>The mod's version.</summary>
     public string Version { get; }
-    /// <summary>The mod's folder.</summary>
+    /// <summary>The installed folder or <c>.kiln</c> filename; use <see cref="ModContext.Files"/> to read its content.</summary>
     public string Directory { get; }
     /// <summary>Where the mod runs.</summary>
     public ModSide Side { get; }

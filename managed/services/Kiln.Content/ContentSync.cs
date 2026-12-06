@@ -1013,7 +1013,7 @@ public static unsafe class ContentSync
             if (prop?.GetValue(e.Info) is { } v) kiln = string.Equals(v.ToString(), "kiln", StringComparison.OrdinalIgnoreCase);
             else
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(e.Directory, "kiln.mod.json")),
+                using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(ModFiles.ContentDirectory(e.Directory), "kiln.mod.json")),
                     new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
                 kiln = doc.RootElement.TryGetProperty("clients", out var cl) && cl.ValueKind == JsonValueKind.String &&
                        string.Equals(cl.GetString(), "kiln", StringComparison.OrdinalIgnoreCase);

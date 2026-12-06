@@ -89,6 +89,7 @@ public static class DirHash
     /// <summary>The files kdh1 counts; with <paramref name="mod"/>, the files that are the mod (<see cref="ModIdentity"/>).</summary>
     internal static List<(byte[] Key, string Path)> Files(string root, bool mod)
     {
+        root = ModFiles.ContentDirectory(root);
         if (!Directory.Exists(root)) throw new DirHashException($"{root}: not a folder");
         var list = new List<(byte[] Key, string Path)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);

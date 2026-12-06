@@ -421,6 +421,7 @@ public static unsafe class PlayerAnimStates
     /// <summary>The table's define_json input: {"format": 1, "mod", "dir", "states": {name: {...}}}, the state as in the file.</summary>
     internal static byte[] DefinitionJson(string mod, string dir, PlayerAnimState state)
     {
+        dir = ModFiles.ContentDirectory(dir);
         var buffer = new ArrayBufferWriter<byte>();
         using (var w = new Utf8JsonWriter(buffer))
         {
