@@ -25,9 +25,9 @@ internal static class ModPackageCache
     {
         var parent = Path.GetDirectoryName(root)!;
         using var gate = new CacheLock(parent);
-        NoLinks(parent);
+        NoLinks(parent, parent);
         Directory.CreateDirectory(parent);
-        NoLinks(root + ".use");
+        NoLinks(root + ".use", parent);
         if (!Complete(package, root))
         {
             var staging = Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
@@ -86,12 +86,12 @@ internal static class ModPackageCache
     {
         var parent = Path.GetDirectoryName(root)!;
         using var gate = new CacheLock(parent);
-        NoLinks(parent);
+        NoLinks(parent, parent);
         foreach (var old in Directory.EnumerateDirectories(parent))
         {
             var name = Path.GetFileName(old);
             if (old == root || name.Length != 64 || !name.All(Uri.IsHexDigit)) continue;
-            NoLinks(old + ".use");
+            NoLinks(old + ".use", parent);
             try { using var exclusive = new FileStream(old + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.None); }
             catch (IOException) { continue; } // another host is still serving this hash
             Delete(old);
@@ -100,13 +100,17 @@ internal static class ModPackageCache
         }
     }
 
-    private static void NoLinks(string path)
+    private static void NoLinks(string path, string cacheFolder)
     {
+        var boundary = Path.GetFullPath(cacheFolder);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         for (var at = Path.GetFullPath(path); at is not null; at = Path.GetDirectoryName(at))
         {
             FileSystemInfo info = Directory.Exists(at) ? new DirectoryInfo(at) : new FileInfo(at);
             if (info.LinkTarget is not null || (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0))
                 throw new IOException("the host's package cache crosses a link: " + at);
+            // Kiln owns .kiln-content and its children, not the game's data directory or its ancestors.
+            if (string.Equals(at, boundary, comparison)) break;
         }
     }
 
