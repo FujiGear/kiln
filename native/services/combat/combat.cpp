@@ -3173,7 +3173,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KilnStr{kName, std::strlen(kName)};
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
-    info->on_unload = [](void*) { kc::environment::shutdown(); };
+    info->on_unload = [](void*) { g_inline_on = false; g_inline_callbacks.close(); kc::environment::shutdown(); };
     resolve();
     if (g_hits_ok && !install_hooks()) g_hits_ok = false;
     install_mid_hooks();

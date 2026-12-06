@@ -44,6 +44,30 @@ template <class Facts, class Change, class Function> class Subscriptions {
     std::mutex writers_;
     std::unordered_set<KilnOwner> retired_;
     KilnHandle next_ = 1;
+    bool closed_ = false;
+    std::atomic<size_t> live_{0};
+
+    void deactivate(Entry &e) {
+        if (e.active.exchange(false)) live_.fetch_sub(1);
+    }
+    // Keep inactive entries discoverable until drained. A concurrent owner release or
+    // service close must join an unsubscribe that is already waiting on a worker.
+    template<class Match> KilnResult drain(std::unique_lock<std::mutex> lock, Match match, bool require_match) {
+        const auto snapshot = list_.load();
+        bool found = false;
+        for (const auto &e : *snapshot) if (match(*e)) {
+            deactivate(*e);
+            found = true;
+        }
+        if (!found) return require_match ? KILN_ERR_NOT_FOUND : KILN_OK;
+        lock.unlock();
+        for (const auto &e : *snapshot) if (match(*e)) e->drain();
+        lock.lock();
+        auto next = std::make_shared<List>();
+        for (const auto &e : *list_.load()) if (!match(*e)) next->push_back(e);
+        list_.store(next);
+        return KILN_OK;
+    }
 
   public:
     KilnResult add(KilnOwner owner, Function fn, void *user, KilnHandle *out) {
@@ -54,6 +78,7 @@ template <class Facts, class Change, class Function> class Subscriptions {
         if (inside)
             return KILN_ERR_WRONG_THREAD;
         std::lock_guard lock(writers_);
+        if (closed_) return KILN_ERR_UNAVAILABLE;
         if (retired_.contains(owner))
             return KILN_ERR_REVOKED;
         if (!next_)
@@ -65,6 +90,7 @@ template <class Facts, class Change, class Function> class Subscriptions {
         entry->user = user;
         auto next = std::make_shared<List>(*list_.load());
         next->push_back(entry);
+        live_.fetch_add(1);
         list_.store(next);
         *out = entry->handle;
         return KILN_OK;
@@ -72,66 +98,21 @@ template <class Facts, class Change, class Function> class Subscriptions {
     KilnResult remove(KilnOwner owner, KilnHandle handle) {
         if (inside)
             return KILN_ERR_WRONG_THREAD;
-        std::shared_ptr<Entry> removed;
-        {
-            std::lock_guard lock(writers_);
-            auto next = std::make_shared<List>();
-            for (const auto &e : *list_.load()) {
-                if (e->owner == owner && e->handle == handle) {
-                    e->active = false;
-                    removed = e;
-                } else
-                    next->push_back(e);
-            }
-            if (!removed)
-                return KILN_ERR_NOT_FOUND;
-            list_.store(next);
-        }
-        removed->drain();
-        return KILN_OK;
+        return drain(std::unique_lock(writers_), [=](const Entry &e) { return e.owner == owner && e.handle == handle; }, true);
     }
     KilnResult retire(KilnOwner owner) {
-        if (inside)
-            return KILN_ERR_WRONG_THREAD;
-        List removed;
-        {
-            std::lock_guard lock(writers_);
-            retired_.insert(owner);
-            auto next = std::make_shared<List>();
-            for (const auto &e : *list_.load()) {
-                if (e->owner == owner) {
-                    e->active = false;
-                    removed.push_back(e);
-                } else
-                    next->push_back(e);
-            }
-            list_.store(next);
-        }
-        for (const auto &e : removed)
-            e->drain();
-        return KILN_OK;
+        if (inside) return KILN_ERR_WRONG_THREAD;
+        std::unique_lock lock(writers_);
+        retired_.insert(owner);
+        return drain(std::move(lock), [=](const Entry &e) { return e.owner == owner; }, false);
     }
     KilnResult close() {
-        if (inside)
-            return KILN_ERR_WRONG_THREAD;
-        std::shared_ptr<const List> removed;
-        {
-            std::lock_guard lock(writers_);
-            removed = list_.load();
-            for (const auto &e : *removed)
-                e->active = false;
-            list_.store(std::make_shared<List>());
-        }
-        for (const auto &e : *removed)
-            e->drain();
-        return KILN_OK;
+        if (inside) return KILN_ERR_WRONG_THREAD;
+        std::unique_lock lock(writers_);
+        closed_ = true;
+        return drain(std::move(lock), [](const Entry &) { return true; }, false);
     }
-    bool any() const {
-        for (const auto &e : *list_.load())
-            if (e->active.load())
-                return true;
-        return false;
-    }
+    bool any() const { return live_.load() != 0; }
     template <class Guard> void run(const Facts &facts, Change &change, Guard guard) {
         const auto snapshot = list_.load();
         struct Restore {
@@ -145,7 +126,7 @@ template <class Facts, class Change, class Function> class Subscriptions {
             const auto before = change;
             if (!guard(e->fn, &facts, &change, e->user)) {
                 change = before;
-                e->active = false;
+                deactivate(*e);
             }
             change.size = sizeof change;
             e->leave();

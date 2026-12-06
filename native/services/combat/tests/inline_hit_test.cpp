@@ -252,6 +252,11 @@ int main() {
     auto removed = std::async(std::launch::async, [&] { return draining.remove(7, token); });
     check(removed.wait_for(std::chrono::milliseconds(5)) == std::future_status::timeout,
           "unsubscribe waits while a callback still owns its function/user pointer");
+    // Observe admission closing, not just the unsubscribe thread starting.
+    while (draining.any()) std::this_thread::yield();
+    auto retired = std::async(std::launch::async, [&] { return draining.retire(7); });
+    check(retired.wait_for(std::chrono::milliseconds(30)) == std::future_status::timeout,
+          "owner retirement joins an unsubscribe already draining its worker");
     {
         std::lock_guard lock(block.mu);
         block.release = true;
@@ -260,6 +265,9 @@ int main() {
     worker.join();
     check(removed.get() == KILN_OK && !draining.any(),
           "unsubscribe drains the callback before returning to an unloading owner");
+    check(retired.get() == KILN_OK, "owner retirement completes after its worker");
+    check(draining.close() == KILN_OK && draining.add(8, &plus_one, nullptr, &token) == KILN_ERR_UNAVAILABLE,
+          "closed service cannot admit a racing subscription");
     Once once;
     int candidate = 0;
     check(!once.should_fire(&candidate, 1, 7, 0, false), "non-handling part keeps the callback available");
