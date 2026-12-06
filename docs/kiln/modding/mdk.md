@@ -57,8 +57,9 @@ copied); copies NuGet dependencies next to the mod (they load into the mod's own
 | `KilnTestsAutoRun`, `KilnTestTimeoutSeconds` | | `tests` |
 | `KilnServices` | | (references) Players, Chat, World, Items, Spawn, Time, Settings, … and `Testing`; `Stations` (since 0.2.0-dev.29.15) references Kiln.Blocks for `Stations` and `Bases` alone, without `Blocks`' side and clients defaults ([stations.md](../services/stations.md)). Names may be separated by `;`, `,`, spaces or line breaks; `Stations`, `Testing`, `Game` and `Blocks` are recognised in any case (since 0.2.0-dev.29.15) |
 | `KilnServer` / `KilnModsDir` | | deploy target: a server folder / its `kiln/mods` |
+| `KilnDeployPackage` | false | true: deploy one `<id>.kiln` instead of a development folder; leaves an existing folder alone (the folder wins) |
 | `KilnReload` | false | KilnDeploy also writes `kiln/control/deploy-<id>.cmd` = `reload <id>` |
-| `KilnPackageOutputPath` | next to the output folder | where KilnPack writes the zip; a relative path is relative to the project folder, wherever the build runs from (since 0.2.0-dev.32.17; before, a build run from another folder wrote the zip there) |
+| `KilnPackageOutputPath` | next to the output folder | where KilnPack writes the `.kiln` and its release ZIP; a relative path is relative to the project folder, wherever the build runs from (since 0.2.0-dev.32.17; before, a build run from another folder wrote the zip there) |
 | `KilnModFolders` | `content;assets;skills;quests;blocks;icons;impact;audio;vfx;models` | data folders copied into the mod folder |
 | `KilnIncludeModFolders` | true | false: copy none of them automatically |
 | `KilnPackExclude` | `assets/cooked/**` | globs KilnPack leaves out, relative to the mod folder. Cooked files are made from the player's own game, so they never ship |
@@ -94,7 +95,10 @@ game compatibility and do not trigger launcher warnings ([manifest.md](manifest.
 - `dotnet build -t:KilnDeploy -p:KilnServer=<server>`: copies the mod's files (not Kiln.*, not deps/runtimeconfig
   files) into `<server>/kiln/mods/<id>/`, replacing old dlls/pdbs. With `-p:KilnReload=true` the running server
   reloads it within a second (a mod that was not loaded yet is loaded: `reload` falls back to the folder).
-- `dotnet build -t:KilnPack`: `<id>-<version>.zip` containing `<id>/…`; unzip it into `kiln/mods`.
+- `dotnet build -t:KilnPack`: `<id>-<version>.kiln` (manifest at root, build-time bakes inside), plus a release ZIP
+  containing only that package. Install the `.kiln` with the launcher or copy it into `kiln/mods`. See [packages.md](packages.md).
+- `dotnet build -t:KilnDeploy -p:KilnServer=<server> -p:KilnDeployPackage=true`: deploy the package as `<id>.kiln`;
+  the default `KilnDeploy` folder loop and `KilnReload` stay supported.
 
 ## Using the feed
 ```sh

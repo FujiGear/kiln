@@ -7,6 +7,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | Page | What |
 |---|---|
 | [mdk.md](mdk.md) | The MDK: `dotnet new kiln-mod`, Kiln.Sdk, build, deploy, pack, local NuGet feed |
+| [packages.md](packages.md) | Read-only `.kiln` mod packages, release ZIPs, install/update, `deploy --package`, and migrating own-file reads to `Context.Files` |
 | [baked.md](baked.md) | Definitions baked at build: quests, game-tree nodes, VFX and materials a mod defines in code, there at the first start |
 | [manifest.md](manifest.md) | `kiln.mod.json` v2: fields, version ranges, dependencies, load order, exports, sides |
 | [data-packs.md](data-packs.md) | Data-only changes, startup registry edits, and root/well/level skill-point rewards |

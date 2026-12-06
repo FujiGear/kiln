@@ -99,8 +99,15 @@ A separate, confirmed step: it makes that one draft public, only if it still car
 
 ## What a published zip may hold
 
-One mod: a folder named after the mod id with `kiln.mod.json` (or `native.json`) in it; a zip with the manifest at
-its top is rearranged into that form when it is frozen. At most 512 MiB, 4096 files, 256 MiB per file.
+One mod: a managed release ZIP containing one `.kiln`, or the existing folder-layout ZIP named after the mod id with
+`kiln.mod.json` (or `native.json`) in it. A loose root manifest in a legacy ZIP is rearranged into that folder form
+when it is frozen. The auditor reads inside the `.kiln` too; wrapping a mod does not bypass the publishing policy.
+The original release ZIP is kept unchanged, and its digest is the one bound to the release.
+
+The existing publisher policy remains: at most 512 MiB, 4096 files, 256 MiB per file, and the exclusions below.
+KilnPack includes symbols for runtime debugging by default; this publisher still excludes `.pdb` files. When using
+it, choose `KilnPackExclude` to leave symbols out of that release (`assets/cooked/**;**/*.pdb`). This is the existing
+publish audit, not a signature or a requirement for installing a `.kiln`. See [packages.md](packages.md).
 
 Refused, each with the file's name and a reason code (`--json` shows it):
 
