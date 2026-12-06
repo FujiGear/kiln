@@ -6,7 +6,7 @@
 //! `--selftest` mode.
 
 pub mod assets;
-pub mod mod_files;
+pub use commands::mod_files;
 // data-only build packs: the index on frostdev.io read every two hours for the game folders this launcher knows
 pub mod buildpacks;
 pub mod commands;
@@ -162,7 +162,7 @@ pub fn run() {
             commands::profile::activation_notices,
             commands::profile::notices_unseen,
             commands::profile::notices_shown,
-            mod_files::mod_package_files,
+            commands::mod_files::mod_package_files,
             commands::library::library_list,
             commands::library::library_detect,
             commands::library::library_icon,

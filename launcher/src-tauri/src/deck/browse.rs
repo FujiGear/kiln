@@ -231,6 +231,7 @@ fn folder_candidate(dir: &Path) -> bool {
 }
 
 fn file_candidate(path: &Path, size: u64) -> bool {
+    if kiln_manage::mod_package::is_package(path) { return true; }
     let lower = path.to_string_lossy().to_lowercase();
     if lower.ends_with(".dll") {
         return size <= MAX_DLL;
@@ -252,7 +253,8 @@ fn zip_lists_a_mod(path: &Path) -> bool {
     let Ok(a) = zip::ZipArchive::new(f) else { return false };
     a.file_names().filter_map(|n| n.ok()).any(|n| {
         let base = n.rsplit(['/', '\\']).next().unwrap_or(&n).to_lowercase();
-        MANIFESTS.contains(&base.as_str()) || base.ends_with(".dll") || kiln_manage::engines::detect_file(Path::new(&base)).is_some()
+        MANIFESTS.contains(&base.as_str()) || base.ends_with(".dll") || kiln_manage::mod_package::is_package(Path::new(&base))
+            || kiln_manage::engines::detect_file(Path::new(&base)).is_some()
     })
 }
 
@@ -393,6 +395,13 @@ mod tests {
         let src = t.0.join("src/night-sky");
         kiln_mod(&src, "night-sky", "0.9.0");
         zip_dir(&src, &dl.join("night-sky-0.9.0.zip"));
+        zip_dir(&src, &dl.join("night-sky-0.9.0.kiln"));
+        // The same bytes under Crucible's extension must never become a managed-mod picker entry.
+        zip_dir(&src, &dl.join("not-a-mod.kilnpack"));
+        let release = t.0.join("release");
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::copy(dl.join("night-sky-0.9.0.kiln"), release.join("night-sky-0.9.0.kiln")).unwrap();
+        zip_dir(&release, &dl.join("release.zip"));
         kiln_mod(&dl.join("big-stacks"), "big-stacks", "0.3.1");
         kiln_mod(&dl.join("Pack-1.0/weather-plus"), "weather-plus", "1.4.2");
         std::fs::write(dl.join("notes.txt"), "hi").unwrap();
@@ -408,20 +417,22 @@ mod tests {
         assert_eq!(ids, vec![
             ("Pack-1.0".into(), DetectKind::Unknown),
             ("big-stacks".into(), DetectKind::Kiln),
+            ("night-sky-0.9.0.kiln".into(), DetectKind::Kiln),
             ("night-sky-0.9.0.zip".into(), DetectKind::Kiln),
+            ("release.zip".into(), DetectKind::Unknown),
         ]);
-        let zip = f.mods.iter().find(|m| m.file.ends_with(".zip")).unwrap();
+        let zip = f.mods.iter().find(|m| m.file == "night-sky-0.9.0.zip").unwrap();
         assert_eq!(zip.detected.id.as_deref(), Some("night-sky"));
         assert!(!zip.folder && zip.size > 0);
         let pack = f.mods.iter().find(|m| m.file == "Pack-1.0").unwrap();
         assert_eq!(pack.detected.items.len(), 1);
         assert_eq!(f.folders.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["Screenshots"]);
-        assert_eq!(f.other, 2);
+        assert_eq!(f.other, 3);
         assert!(!f.has_game);
         assert_eq!(f.places[0].kind, "downloads");
         // the cache answers the same the second time
         let again = browse(Some(&dl), &e).unwrap();
-        assert_eq!(again.mods.len(), 3);
+        assert_eq!(again.mods.len(), f.mods.len());
     }
 
     #[test]

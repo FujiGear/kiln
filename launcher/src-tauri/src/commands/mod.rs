@@ -7,6 +7,7 @@ pub mod game;
 pub mod runtime;
 pub mod profile;
 pub mod library;
+pub mod mod_files;
 pub mod config;
 // Settings' ShroudForge card
 pub mod sfi_backend;
