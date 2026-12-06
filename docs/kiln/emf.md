@@ -2,7 +2,7 @@
 
 Kiln loads unmodified mods for **EMF** (Enshrouded Modding Framework, MIT; API versions through EMF 0.6.22 / v49)
 through the plugin `kiln/plugins/kiln-emf.dll`. It supplies an `EmfApi` v49 table built on Kiln's services:
-of 144 C slots, 103 are full, 38 partial, and 3
+of 144 C slots, the counts including enemy-order damage remain 103 full, 38 partial, and 3 that
 answer "not available on Kiln yet" ([what that means for a mod](#mods-built-for-emf-063-to-0622)). v41, v42, v45 and
 v48/v49 (EMF 0.6.10, 0.6.11, 0.6.14, 0.6.20 and 0.6.22) added no function. API coverage is not a guarantee for every mod
 pairing or player-facing feature. Every function and its evidence: [emf-parity.md](emf-parity.md). You keep your EMF
@@ -188,8 +188,11 @@ released later outside their program and unknown fog provenance remain explicit 
   marker service: a world label, Kiln's compass strip for the edge arrow, and the game's map with one of its icons;
   the mapping and what differs are in [emf-parity.md](emf-parity.md#markers-on-kiln-v33-and-v47s-bar);
 - enemy orders and move orders (`enemy_order` ... `enemy_moving`) on `kiln.creature_control` leases: the game's own AI
-  attacks or walks; peaceful move flags use synchronous player-only/all-target calm. An order with `damage` remains
-  refused: the order adapter does not yet install a rule through the shared before-hit service.
+  attacks or walks; peaceful move flags use synchronous player-only/all-target calm. Since 0.2.0-dev.32.23 an order's
+  positive `damage` adds that bonus to every hit on its target through kiln-emf's shared entity-hit rules; 0 adds no
+  rule. Cancel, replacement, timeout, death/despawn, world stop and mod disable/unload remove the rule. A full shared
+  rule pool or unavailable native seam refuses the request without replacing the old order. Lease timing and AI-state
+  differences keep `enemy_order` partial ([parity](emf-parity.md#v28-to-v40-emf-063-to-068)); host tests only.
 - `path_find`/`path_cancel` on extended `kiln.queries`: creature calm/Guard, jumps/doors/swim, used plan and door IDs;
   results at server Post, with the native admission differences documented in parity. Former
   native request quotas are gone; EMF's output formatting and caller-selected timeout remain.
@@ -211,7 +214,7 @@ native readers; no game check has run. [Exact differences and service requiremen
 0.2.0-dev.32.23 native-service pass: entity `on_hit_before` and hit rules now run inline through the multicast native combat
 service, without replacing managed combat events. Directional door state, queued open/close and persisted locks are also carried through native queries.
 Door sidecar startup/matching differences keep the three slots partial. Environment **before-hit rules** are still refused; environment observations are carried. See the
-[worker contract and order-integration shape](emf-parity.md#hits-on-kiln-v31). Host tests only.
+[worker contract and enemy-order damage integration](emf-parity.md#hits-on-kiln-v31). Host tests only.
 
 Not yet: `ground_at`, `canvas_set` and `canvas_draw`. A mod that calls one of those gets
 EMF's documented "not available" answer, as on a game build EMF does not know: the rest of the mod runs. `kiln.log`
@@ -243,7 +246,7 @@ What that means for EMF's own mods of 0.6.8, read from their source (not seen wi
     `nil`), so Beastmaster does not turn, settle, leash or send back a beast that another EMF mod walks somewhere.
   - Orders and moves are server-side, as on EMF: a host or a dedicated server. A beast another Kiln mod controls
     (a Kiln pet's follow lease) cannot be moved by an EMF mod: the move answers `nil` and "creature control: Busy:
-    ...". Orders with `damage` and moves with the peaceful options are refused with their reason; see
+    ...". Orders with `damage` now carry a per-hit bonus (0 adds no rule); see the remaining order/move differences in
     [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068).
 - **teleports**: 0.2.0-dev.32.23 carries its map-action registration and Shift-left hold through `kiln.map.actions`
   and Kiln.Map (the player also needs this Kiln bridge, not EMF alone). Ground lookup is still unavailable, so its map

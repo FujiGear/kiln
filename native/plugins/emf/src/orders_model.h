@@ -85,6 +85,9 @@ struct Deps {
     std::function<uint64_t(uint32_t entity, bool combat, std::string* why)> lease;
     std::function<LeaseView(uint64_t lease)> lease_view;  // Active only while the broker says the lease may drive
     std::function<void(uint64_t lease)> release;
+    // Reserve a shared rule slot before lease admission. Finish atomically drops/publishes IDs (0: neither).
+    std::function<uint32_t(uint32_t enemy, uint32_t target, int32_t damage, const void* tag)> reserve_rule;
+    std::function<void(uint32_t drop, uint32_t publish)> finish_rule;
     // kiln.creatures
     std::function<void(uint32_t enemy, uint32_t target, double seconds)> prefer;  // target 0: let go
     std::function<void(uint32_t enemy, uint32_t target)> threat;
@@ -146,7 +149,7 @@ public:
 
 private:
     struct Order {
-        uint32_t id = 0, enemy = 0, target = 0, flags = 0;
+        uint32_t id = 0, enemy = 0, target = 0, flags = 0, rule = 0;
         const void* tag = nullptr;
         uint64_t lease = 0, asserted = 0;  // the lease sequence the hold was written under (0: not written now)
         uint64_t until = 0, last_threat = 0;
@@ -171,7 +174,7 @@ private:
         bool closed;
     };
     bool alive(uint32_t entity) const;  // an entity with a position, not dead
-    void end_order(Order& o);           // the hold let go, the lease released
+    void end_order(Order& o);           // the hit rule removed, hold let go, lease released
     int tick_order(Order& o, uint64_t now);  // 1: it ended
     int tick_move(Move& m, uint64_t now);    // its EMF_MOVE_* status when it ends now, else -1
     bool place_waypoint(Move& m, uint64_t now, bool fresh);

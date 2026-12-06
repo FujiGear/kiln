@@ -55,7 +55,7 @@ bool rule_matches(const EmfHitRule &r, const EmfHit &h, uint8_t attacker_class, 
            side(r.target, h.target, h.part, target_class) && (h.flags & r.flags_all) == r.flags_all &&
            (!r.damage_types_any || (h.damage_types & r.damage_types_any)) && (!r.attacks || (h.attacks & r.attacks));
 }
-uint32_t Rules::add(const EmfHitRule &r, std::string *why) {
+uint32_t Rules::add(const EmfHitRule &r, std::string *why, bool reserved) {
     if (!rule_valid(r, why))
         return 0;
     std::unique_lock lock(mutex_);
@@ -72,16 +72,25 @@ uint32_t Rules::add(const EmfHitRule &r, std::string *why) {
     auto copy = r;
     copy.size = sizeof copy;
     const auto id = next_++;
-    rules_.emplace_back(id, copy);
+    rules_.push_back({id, copy, reserved});
     return id;
 }
 bool Rules::remove(uint32_t id) {
     std::unique_lock lock(mutex_);
-    const auto it = std::find_if(rules_.begin(), rules_.end(), [&](const auto &r) { return r.first == id; });
+    const auto it = std::find_if(rules_.begin(), rules_.end(), [&](const Entry &r) { return !r.reserved && r.id == id; });
     if (it == rules_.end())
         return false;
     rules_.erase(it);
     return true;
+}
+void Rules::finish_order(uint32_t drop, uint32_t publish) {
+    std::unique_lock lock(mutex_);
+    for (auto it = rules_.begin(); it != rules_.end();) {
+        // Publish in place: EMF composes rules in ID order, including user rules added during admission.
+        if (it->id == publish) it->reserved = false;
+        if (it->id == drop) it = rules_.erase(it);
+        else ++it;
+    }
 }
 size_t Rules::size() const {
     std::shared_lock lock(mutex_);
@@ -91,9 +100,9 @@ void Rules::apply(EmfHit &h, uint8_t attacker_class, uint8_t target_class) const
     const bool heal = (h.flags & EMF_HIT_HEALING) || h.amount < 0;
     int32_t floor = 0;
     std::shared_lock lock(mutex_);
-    for (const auto &[id, r] : rules_) {
-        (void)id;
-        if (!rule_matches(r, h, attacker_class, target_class))
+    for (const auto &entry : rules_) {
+        const auto &r = entry.rule;
+        if (entry.reserved || !rule_matches(r, h, attacker_class, target_class))
             continue;
         if (r.cancel)
             h.cancel = 1;

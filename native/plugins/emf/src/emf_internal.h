@@ -400,6 +400,8 @@ void environment_hits_world_stopping();
 void environment_hits_shutdown();
 void fill_hits(EmfApi* t);  // after fill_v40: on_hit plus native-backed before-hit callbacks and rules
 void fill_hit_rules(EmfApi* t);  // api_hit_rules.cpp: inline entity hits; no tick-only game reads
+uint32_t reserve_order_rule(const Mod *mod, const EmfHitRule &rule);
+void finish_order_rule(uint32_t drop, uint32_t publish);  // discard an order rule and/or publish its reserved successor
 void hit_rules_shutdown();  // drain the native worker subscription before plugin code can unload
 void fill_doors(EmfApi* t);
 void doors_on_ready();

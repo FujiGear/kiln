@@ -88,7 +88,7 @@ void KILN_CALL inline_hit(const KilnInlineHit *facts, KilnInlineHitChange *chang
         change->reaction = h.reaction;
     change->cancel = h.cancel ? 1 : 0;
 }
-bool bind(Mod *mod, const char *fn) {
+bool bind(const Mod *mod, const char *fn) {
     std::lock_guard lock(bind_mutex);
     if (stopping) {
         refuse(mod, fn, "the EMF host is stopping");
@@ -136,8 +136,7 @@ bool api_before(EmfHitBeforeCallback fn, void *user) {
              "hit facts, not tick-only world APIs; environment kinds are unavailable");
     return true;
 }
-uint32_t api_rule_add(const EmfHitRule *rule) {
-    Mod *mod = caller_mod(_ReturnAddress());
+uint32_t add_rule(const Mod *mod, const EmfHitRule *rule, bool reserved) {
     note_call("hit_rule_add");
     if (!rule) {
         refuse(mod, "hit_rule_add", "no rule");
@@ -156,16 +155,26 @@ uint32_t api_rule_add(const EmfHitRule *rule) {
     }
     if (!bind(mod, "hit_rule_add"))
         return 0;
-    const auto id = rules.add(*rule, &why);
+    const auto id = rules.add(*rule, &why, reserved);
     if (!id)
         refuse(mod, "hit_rule_add", why.c_str());
     return id;
+}
+uint32_t api_rule_add(const EmfHitRule *rule) {
+    return add_rule(caller_mod(_ReturnAddress()), rule, false);
 }
 bool api_rule_remove(uint32_t id) {
     note_call("hit_rule_remove");
     return rules.remove(id);
 }
 } // namespace
+uint32_t reserve_order_rule(const Mod *mod, const EmfHitRule &rule) {
+    return add_rule(mod, &rule, true);
+}
+void finish_order_rule(uint32_t drop, uint32_t publish) {
+    if (drop) note_call("hit_rule_remove");
+    rules.finish_order(drop, publish);
+}
 void fill_hit_rules(EmfApi *t) {
     t->on_hit_before = &api_before;
     t->hit_rule_add = &api_rule_add;

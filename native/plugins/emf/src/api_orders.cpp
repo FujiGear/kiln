@@ -262,6 +262,16 @@ orders::Orders& model() {
         d.lease = &take_lease;
         d.lease_view = &view_lease;
         d.release = &give_back;
+        d.reserve_rule = [](uint32_t enemy, uint32_t target, int32_t damage, const void* tag) {
+            EmfHitRule r{};
+            r.size = sizeof r;
+            r.attacker = enemy;
+            r.target = target;
+            r.scale = 1.0f;
+            r.add = damage;  // upstream's per-hit bonus; kinds 0 = entity hits, healing 0
+            return reserve_order_rule(static_cast<const Mod*>(tag), r);
+        };
+        d.finish_rule = &finish_order_rule;
         d.prefer = [](uint32_t e, uint32_t target, double seconds) {
             svc().creatures->target_prefer(g_owner, e, target, static_cast<float>(seconds));
         };

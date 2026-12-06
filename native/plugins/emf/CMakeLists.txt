@@ -98,7 +98,8 @@ set_target_properties(emf-path-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE
 
 # EmfApi v39 enemy orders and v40 move orders: the production adapter (api_orders.cpp, orders_model.cpp) against fake
 # kiln.creatures / kiln.creature_control / kiln.spawn / kiln.world (since 0.2.0-dev.31.13); headless native Windows test.
-add_executable(emf-orders-test tests/orders_test.cpp src/api_v40.cpp src/api_orders.cpp src/orders_model.cpp)
+add_executable(emf-orders-test tests/orders_test.cpp src/api_v40.cpp src/api_orders.cpp src/orders_model.cpp
+    src/api_hit_rules.cpp src/hit_rules_model.cpp)
 target_include_directories(emf-orders-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players")
 set_target_properties(emf-orders-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
