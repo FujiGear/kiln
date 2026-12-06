@@ -8,6 +8,21 @@ namespace Kiln.Host.Tests;
 
 public sealed class PackageFilesTests : ModsFixture
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Directory_views_read_regular_files_with_both_link_policies(bool followLinks)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Root, "directory-view")).FullName;
+        File.WriteAllText(Path.Combine(folder, "value"), "content");
+        // Runs on Windows too, without requiring permission to create a symbolic link.
+        using var view = ModFileDirectory.Open(Root, "directory-view", followLinks);
+        Assert.NotNull(view);
+        Assert.True(view.Named("value", directory: false));
+        using var reader = new StreamReader(view.Read("value")!);
+        Assert.Equal("content", reader.ReadToEnd());
+    }
+
     [Fact]
     public void A_folder_replacing_a_package_source_does_not_inherit_its_cache_view()
     {
