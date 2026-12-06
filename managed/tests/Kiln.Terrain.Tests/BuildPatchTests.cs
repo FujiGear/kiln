@@ -95,7 +95,7 @@ public sealed class BuildPatchTests : IDisposable
             return Build.Snapshot(box);
         });
         var tick = Environment.CurrentManagedThreadId;
-        var (thread, at, copy, sub) = await Task.Run(() =>
+        var (thread, at, copy, sub) = await Task.Factory.StartNew(() =>
         {
             Assert.Throws<InvalidOperationException>(() => Build.ReadInto(box, new Voxel[box.Count]));
             Assert.Throws<InvalidOperationException>(() => Build.Snapshot(box));
@@ -103,7 +103,7 @@ public sealed class BuildPatchTests : IDisposable
             snap.CopyTo(all);
             return (Environment.CurrentManagedThreadId, snap.At(new CellPos(66, 105, 65)), all,
                 snap.Expected(new CellBox(65, 105, 65, 2, 1, 1)));
-        });
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         Assert.NotEqual(tick, thread);
         Assert.Equal(Voxel.Of(5), at);
         Assert.Equal(kiln.Run(() => Build.Read(box)), copy);
