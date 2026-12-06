@@ -78,6 +78,11 @@ uint32_t default_anchor() {
     }
     return 0;
 }
+bool supports_ex(const KilnQueriesApi* q) {
+    return q->header.size >= offsetof(KilnQueriesApi,path_poll_ex)+sizeof(void*) && q->path_submit_ex && q->path_poll_ex;
+}
+bool needs_ex(const EmfPathQuery& q) { return q.as_entity || q.as_state || (q.moves & ~EMF_PATH_WALK); }
+constexpr char kNoEx[] = "extended path planning is not available in this kiln.queries";
 // Tick thread only. A refusal at admission makes no callback for a synchronous caller.
 std::string submit(Request& r, const KilnQueriesApi* q) {
     KilnQueryPathRequest in{};
@@ -94,7 +99,7 @@ std::string submit(Request& r, const KilnQueriesApi* q) {
     KilnQueryPathAdmission out{};
     out.size = sizeof out;
     KilnResult rc;
-    if (q->header.size >= offsetof(KilnQueriesApi,path_poll_ex)+sizeof(void*) && q->path_submit_ex && q->path_poll_ex) {
+    if (supports_ex(q)) {
         KilnQueryPathRequestEx ex{}; ex.size=sizeof ex; ex.path=in;
         ex.flags=KILN_PATH_EXCLUDE_CLOSED_DOORS | KILN_PATH_ANCHOR_EXISTENCE | KILN_PATH_CREATE_ONCE;
         ex.as_entity=r.query.as_entity; ex.as_state=r.query.as_state; ex.moves=r.query.moves;
@@ -102,8 +107,7 @@ std::string submit(Request& r, const KilnQueriesApi* q) {
         KilnQueryPathAdmissionEx admitted{}; admitted.size=sizeof admitted;
         rc=q->path_submit_ex(r.owner,&ex,&admitted); out=admitted.admission; r.plan=admitted.plan;
     } else {
-        if (r.query.as_entity || r.query.as_state || (r.query.moves & ~EMF_PATH_WALK))
-            return "extended path planning is not available in this kiln.queries";
+        if (needs_ex(r.query)) return kNoEx;
         rc=q->path_submit(r.owner,&in,&out);
     }
     if (rc != KILN_OK || !out.ok || !out.request) {
@@ -131,7 +135,7 @@ Done result(const Request& r, uint32_t status, const std::vector<KilnQueryPathPo
     auto& out = d.result;
     out.size = sizeof out;
     out.status = status;
-    out.moves = EMF_PATH_WALK;
+    out.moves = r.query.moves | EMF_PATH_WALK;
     out.jump_up = r.query.max_jump_up;
     out.jump_down = r.query.max_jump_down;
     out.width = std::ceil(r.query.width * 2.0f) * 0.5f;
@@ -201,6 +205,7 @@ uint32_t api_path_find(EmfWorld* w, const EmfPathQuery* input, EmfPathCallback c
     if (const auto why = check(r.query); !why.empty()) return no(why);
     if (r.query.as_entity && (!t_ctx.world_cb || t_ctx.world != w || !g_api->on_tick_thread()))
         return no("as_entity: call it from a world callback (on_tick, run_on_world, on_event) on the server world passed to it");
+    if (needs_ex(r.query) && !supports_ex(q)) return no(kNoEx);
     // Both snapshot services are any-thread. Keep the owner chosen now, even if native submission waits for Post.
     if (!r.query.owner) r.query.owner = r.query.as_entity ? r.query.as_entity : default_anchor();
     if (!r.query.owner) return no("no owner entity (the game ties a query to one; pass owner, or have a player in the world)");

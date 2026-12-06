@@ -214,6 +214,8 @@ int main() {
             auto q = query(); q.moves = moves;
             CHECK(t.path_find(W(), &q, &done, &results) == 0 && !why.empty());
         }
+        auto unsupported=query(); unsupported.moves=EMF_PATH_SWIM;
+        tick_thread=false; CHECK(!t.path_find(W(),&unsupported,nullptr,nullptr)); tick_thread=true;
         for (uint32_t state : {EMF_PATH_AS_CALM, EMF_PATH_AS_GUARD, 2u, UINT32_MAX}) {
             for (uint32_t entity : {0u, 4242u}) {
                 if (state == 0 && entity == 0) continue;
@@ -408,6 +410,14 @@ int main() {
         q=query();q.as_entity=909;const auto id=t.path_find(W(),&q,&done,&results);
         CHECK(id && t.path_cancel(id));paths_after_step(W(),EMF_WORLD_SERVER);
         CHECK(results.back().result.status==EMF_PATH_CANCELLED && results.back().result.width==1.5 && results.back().result.moves==(EMF_PATH_WALK|EMF_PATH_OPEN_DOOR));
+    }
+    // Cancelled before Post: the basic plan is still the requested one, without a native admission record.
+    {
+        auto q=query();q.moves=EMF_PATH_SWIM;q.max_jump_up=2;tick_thread=false;
+        auto id=t.path_find(W(),&q,&done,&results);CHECK(id && t.path_cancel(id));tick_thread=true;
+        paths_after_step(W(),EMF_WORLD_SERVER);
+        CHECK(results.back().id==id && results.back().result.status==EMF_PATH_CANCELLED &&
+              results.back().result.moves==(EMF_PATH_SWIM|EMF_PATH_WALK) && results.back().result.jump_up==2);
     }
     // Teardown answers once with a null world; stopped mods and shutdown receive nothing.
     {
