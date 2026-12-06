@@ -524,7 +524,8 @@ typedef struct KilnCreaturesApi {
      * now (no layer at all). Tick. */
     KilnResult(KILN_CALL* gate_below)(KilnEntity entity, uint32_t field, uint32_t index, KilnCreatureValue* out);
     /* 0.2.47. Tick thread, between steps; exact reflected field sizes/layouts required, otherwise UNAVAILABLE.
-     * NOT_FOUND: no villager or required home/template. No pointers to game memory escape. */
+     * NOT_FOUND: no villager/identity/position. UNAVAILABLE: required home/template fields cannot be read.
+     * No pointers to game memory escape. */
     KilnResult(KILN_CALL* npc_motion)(KilnEntity entity, KilnNpcMotionSnapshot* out);
     /* Tick thread. Latest pending GoTo for this owner/NPC replaces its previous one, without a quota. Another owner's
      * pending command is not replaced. Does not force Idle/awake, widen the leash, or move the home. */
