@@ -210,17 +210,26 @@ pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate:
     crate::library::commit_folder(dirs, tmp.path(), rec, report)
 }
 
+/// Only a canonical wrapper may pair a storage hash with the ZIP's logical identity. In particular the
+/// mirrored manifest/icons must describe this snapshot, not an earlier version replaced in place.
+pub(crate) fn wrapper_content_hash(folder: &Path, file: &str, storage_hash: &str) -> Result<String> {
+    let staged = stage(&folder.join(file), folder.parent().unwrap())?;
+    if crate::hash::mod_identity(staged.path())? != storage_hash {
+        return Err(Error::new(ErrorCode::HashMismatch, format!("{file}: Library metadata does not match the package. Import the .kiln file again.")));
+    }
+    logical_hash(&staged.path().join(file))
+}
+
 /// A verified modpack explicitly marks Library wrappers with their logical identity. Never infer package
 /// installation from a folder mod's payload names: it may legitimately carry an opaque <id>.kiln file.
 pub(crate) fn pack_import_path(kind: crate::manifest::ModKind, id: &str, folder: &Path,
     content_hash: Option<&str>) -> Result<std::path::PathBuf> {
     let Some(expected) = content_hash.filter(|_| kind == crate::manifest::ModKind::Kiln) else { return Ok(folder.to_path_buf()) };
-    let package = folder.join(filename(id));
-    let staged = stage(&package, folder.parent().unwrap())?;
-    if crate::hash::mod_identity(staged.path())? != crate::hash::mod_identity(folder)? || logical_hash(&package)? != expected {
-        return Err(Error::new(ErrorCode::HashMismatch, format!("{id}: package wrapper or logical identity differs from the modpack")));
+    let file = filename(id);
+    if wrapper_content_hash(folder, &file, &crate::hash::mod_identity(folder)?)? != expected {
+        return Err(Error::new(ErrorCode::HashMismatch, format!("{id}: package logical identity differs from the modpack")));
     }
-    Ok(package)
+    Ok(folder.join(file))
 }
 
 /// The Mods page keeps both rows and explains why a development folder takes precedence over a package of its id.

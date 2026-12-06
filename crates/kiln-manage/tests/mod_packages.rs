@@ -371,3 +371,27 @@ fn logical_hash_edge_vectors() {
         }
     }
 }
+
+#[test]
+fn library_detects_in_place_package_updates_without_adopting_stale_metadata() {
+    let s = scratch("changed-package");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let package = s.0.join("pack-test.kiln");
+    zip(&package, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"first")]);
+    let r = library::import(&dirs, &[package], &mut NoProgress).unwrap().imported.remove(0);
+    let folder = library::path_of(&dirs, &r).unwrap();
+    let file = folder.join("pack-test.kiln");
+    let updated = std::str::from_utf8(MANIFEST).unwrap().replace("1.2.3", "1.2.4");
+    zip(&file, &[("kiln.mod.json", updated.as_bytes()), ("Mod.dll", b"second")]);
+    // An in-place write changes the payload timestamp, not the parent directory or mirrored manifest.
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+    let noticed = library::list(&dirs, None).unwrap()[0].versions[0].changed;
+    let adopted = library::take_over_with(&dirs, &r, &mut |_, _| Ok(None)).is_ok();
+    assert_eq!((noticed, adopted), (true, false), "notice the edit but do not adopt the new ZIP as its old mirrored version");
+    // A code-only edit still has canonical metadata; both hashes must name the new content after take-over.
+    zip(&file, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"second")]);
+    let logical = kiln_manage::mod_package::logical_hash(&file).unwrap();
+    let new = library::take_over_with(&dirs, &r, &mut |_, _| Ok(None)).unwrap().to;
+    assert_ne!(new.hash, r.hash);
+    assert_eq!(library::record(&dirs, &new).unwrap().content_hash, Some(logical));
+}

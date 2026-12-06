@@ -2056,7 +2056,7 @@ fn record_of_changed(folder: &Path, rec: &ImportRecord, hash: String) -> Result<
         }
         _ => (rec.side, rec.clients),
     };
-    let content_hash = crate::mod_package::payload(rec).map(|name| crate::mod_package::logical_hash(&folder.join(name))).transpose()?;
+    let content_hash = crate::mod_package::payload(rec).map(|name| crate::mod_package::wrapper_content_hash(folder, name, &hash)).transpose()?;
     Ok(ImportRecord { content_hash, version, hash, imported: crate::util::now_rfc3339(), name, side, clients, ..rec.clone() })
 }
 
@@ -2088,6 +2088,7 @@ pub fn changed_on_disk(folder: &Path, rec: &ImportRecord) -> bool {
         (ModKind::Plugin, Some(f)) => files.push(folder.join(f)),
         _ => files.extend(MOD_MANIFESTS.iter().chain(&["shroudtopia.json", "src/mod.lua"]).map(|m| folder.join(m))),
     }
+    if let Some(name) = crate::mod_package::payload(rec) { files.push(folder.join(name)); }
     let keys: Vec<Option<FileKey>> = std::iter::once(Some(recorded)).chain(files.iter().map(|f| FileKey::of(f))).collect();
     if !keys[1..].iter().flatten().any(|k| k.mtime > recorded.mtime) {
         return false;
