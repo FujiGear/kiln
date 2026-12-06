@@ -302,7 +302,7 @@ internal static partial class NetAdvertise
             catch (Exception e) when (e is DirHashException or IOException or UnauthorizedAccessException)
             {
                 lock (Warned)
-                    if (Warned.Add(c.Dir)) NetEngine.Log(LogLevel.Warn, $"required mod {c.Id}: cannot hash {c.Dir}: {e.Message} (not advertised)");
+                    if (Warned.Add(c.Dir)) NetEngine.Log(LogLevel.Warn, $"server sync left out required mod {c.Id}: cannot hash {c.Dir}: {e.Message}");
                 continue;
             }
             list.Add(new NetRequiredMod(c.Id, c.Version, hash, c.Kind, c.Name));

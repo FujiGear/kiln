@@ -494,7 +494,7 @@ pub fn server_identity(server_dir: &Path) -> Result<ModpackServer> {
 /// its hash counts. A Kiln mod's cook outputs (`assets/cooked`) are left out: they are made from the server's game
 /// files, differ on a player's machine and are never shipped; each player's own cook makes them.
 fn mod_files(kind: ModKind, dir: &Path) -> Result<Vec<(String, PathBuf)>> {
-    fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>, skip_cooked: bool) -> Result<()> {
+    fn walk(root: &Path, dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>, skip_cooked: bool) -> Result<()> {
         for e in std::fs::read_dir(dir).map_err(crate::util::io_at(dir, "reading"))? {
             let e = e?;
             let name = e.file_name();
@@ -506,12 +506,12 @@ fn mod_files(kind: ModKind, dir: &Path) -> Result<Vec<(String, PathBuf)>> {
             let r = if rel.is_empty() { nfc } else { format!("{rel}/{nfc}") };
             let ft = std::fs::symlink_metadata(e.path())?.file_type();
             if ft.is_symlink() {
-                return Err(err(ErrorCode::Refused, format!("{}: symlinks are not packed", e.path().display())));
+                return Err(err(ErrorCode::Refused, format!("Mod {} was not packed: its folder contains links ({}), which server sync does not send. Install the mod as a normal copy instead: switch Vortex to hardlink deployment, or copy the folder.", root.display(), e.path().display())));
             } else if ft.is_dir() {
                 if skip_cooked && r == crate::hash::COOKED {
                     continue;
                 }
-                walk(&e.path(), &r, out, skip_cooked)?;
+                walk(root, &e.path(), &r, out, skip_cooked)?;
             } else if ft.is_file() {
                 out.push((r, e.path()));
             } else {
@@ -521,7 +521,7 @@ fn mod_files(kind: ModKind, dir: &Path) -> Result<Vec<(String, PathBuf)>> {
         Ok(())
     }
     let mut out = Vec::new();
-    walk(dir, "", &mut out, kind == ModKind::Kiln && crate::hash::is_kiln_mod(dir))?;
+    walk(dir, dir, "", &mut out, kind == ModKind::Kiln && crate::hash::is_kiln_mod(dir))?;
     out.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     Ok(out)
 }
