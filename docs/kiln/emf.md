@@ -223,7 +223,8 @@ shows one note: **"EMF's own loader is not needed: Kiln runs EMF mods itself"**.
   restore that original file. EMF mods and settings are not deleted.
 - Existing EMF entries in `kiln/chain.ini`, `kiln/chain/once.ini` and `dinput8-chain.ini` are commented with
   `; kiln: EMF loader not needed:`. The DLLs stay where they were. Removing that comment restores the entry for
-  another loader; Kiln itself still refuses to load EMF. Other entries and player comments are kept.
+  another loader; Kiln itself still refuses to load EMF. Other entries, player comments and the file encoding are kept.
+  A linked shared list, or one that would become too large to read, stays unchanged; Kiln still skips EMF at startup.
 - If another installer puts EMF back over Kiln's `dinput8.dll`, Play asks you to Repair Kiln first. The repair
   restores Kiln's loader and preserves EMF's file in a backup.
 - kiln-emf no longer steps aside when it detects EMF. Do not arrange for another tool to inject EMF's core alongside

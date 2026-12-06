@@ -417,6 +417,38 @@ fn repair_comments_emf_chain_entries_and_keeps_the_players_files() {
 }
 
 #[test]
+fn repair_keeps_chain_encoding_and_only_edits_live_loader_lines() {
+    let t = tmp("emf-chain-bytes");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let install = || install::install(&dirs, &client(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let mut receipt = install();
+    // The displaced original from a 32.22 receipt. Uninstall must still put it back.
+    let emf = build_test_dll(&["emf_loader_identity"], b"");
+    put(&game, "kiln/chain/displaced.dll", &emf);
+    receipt.replaced.push(install::ReplacedFile { path: "dinput8.dll".into(), sha256: hash::sha256_hex(&emf), size: Some(emf.len() as u64),
+        class: Some(install::ReplacedClass::Emf), action: install::ReplacedAction::Chained, chain_path: Some("kiln/chain/displaced.dll".into()),
+        engine: None, backup: None });
+    put(&game, "kiln/.install.json", &serde_json::to_vec(&receipt).unwrap());
+    let utf16 = |s: &str| [0xfeff].into_iter().chain(s.encode_utf16()).flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    let original = "[ Chain ]\r\nchain/displaced.dll\r\nother.dll\r\n[EMF]\r\nchain/displaced.dll";
+    let disabled = original.replacen("chain/displaced.dll", "; kiln: EMF loader not needed: chain/displaced.dll", 1);
+    put(&game, "kiln/chain.ini", &utf16(original));
+    let shared = b"; player note: \x96\r\n[profile]\r\nemf_core.dll\r\n[chain]\r\nemf_core.dll";
+    put(&game, "dinput8-chain.ini", shared);
+    for _ in 0..2 {
+        install();
+        assert_eq!(std::fs::read(game.join("kiln/chain.ini")).unwrap(), utf16(&disabled));
+        assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap(), b"; player note: \x96\r\n[profile]\r\nemf_core.dll\r\n[chain]\r\n; kiln: EMF loader not needed: emf_core.dll");
+        assert_eq!(std::fs::read(game.join("kiln/chain/displaced.dll")).unwrap(), emf);
+    }
+    install::uninstall(&dirs, &client(&game), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), emf);
+}
+
+#[test]
 fn install_backs_up_emf_without_chaining_and_uninstall_restores_it() {
     let t = tmp("emf");
     let dirs = DataDirs::at(t.0.join("data"));
@@ -2550,4 +2582,33 @@ fn play_refuses_emf_redeployed_over_kiln_until_repair() {
     assert!(install::ual_over_proxy(&game).is_none());
     assert!(chain::read(&game).unwrap().chain.is_empty());
     assert!(install::read_receipt(&game).unwrap().unwrap().replaced.iter().any(|r| r.class == Some(install::ReplacedClass::Emf)));
+}
+
+#[test]
+fn repair_does_not_push_other_loaders_over_the_proxy_list_size_limit() {
+    let t = tmp("emf-chain-full");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let mut ini = b"[chain]\nemf_core.dll\nother.dll\n;".to_vec();
+    ini.resize(chain::MAX_BYTES, b'!');
+    put(&game, "dinput8-chain.ini", &ini);
+    install::install(&dirs, &client(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap().len(), ini.len(), "leave a full list readable; the proxy still skips EMF");
+}
+
+#[cfg(unix)]
+#[test]
+fn repair_leaves_a_linked_shared_list_under_its_owners_control() {
+    let t = tmp("linked-shared-list");
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let bytes = b"[chain]\nother.dll\n";
+    put(&t.0, "shared.ini", bytes);
+    std::os::unix::fs::symlink(t.0.join("shared.ini"), game.join("dinput8-chain.ini")).unwrap();
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    install::install(&DataDirs::at(t.0.join("data")), &client(&game), &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(game.join("dinput8-chain.ini").is_symlink());
+    assert_eq!(std::fs::read(t.0.join("shared.ini")).unwrap(), bytes);
 }

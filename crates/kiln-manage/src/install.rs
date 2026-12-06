@@ -822,42 +822,60 @@ fn proxy_chain_slot(game_dir: &Path, class: &ProxyClass) -> Result<Option<(Strin
     Ok(Some((slot, existing)))
 }
 
+fn is_emf_chain_line(install: &GameInstall, base: &Path, shared: bool, line: &str) -> bool {
+    if line.starts_with([';', '#']) || line.starts_with("//") { return false; }
+    let value = if shared { crate::chain::shared_chain_value(line) }
+        else { line.split_once('=').map_or(line, |(_, v)| v.trim_start_matches([' ', '\t'])) };
+    if !value.to_ascii_lowercase().ends_with(".dll") { return false; }
+    let (path, relative) = crate::chain::game_path(value);
+    if shared && (path.starts_with('\\') || path.contains(':') || path.split('\\').any(|s| s == "..")) { return false; }
+    let host = if relative { base.join(path.replace('\\', "/")) }
+        else if let Ok(p) = crate::winpath::to_host(&path, install) { p } else { return false };
+    host.file_name().is_some_and(|n| n.eq_ignore_ascii_case("emf_core.dll")) ||
+        (host.is_file() && crate::pe::classify_proxy(&host).is_ok_and(|c| c.kind == ProxyKind::Emf))
+}
+
 // Disable entries, not DLLs: commenting preserves the exact player line and is reversible. The transaction
 // retains the original bytes too, so a later install failure restores encoding, comments and line endings.
 fn disable_emf_chain(install: &GameInstall, steps: &mut Vec<Step>, warnings: &mut Vec<String>) -> Result<()> {
     let game = &install.path;
     for rel in ["kiln/chain.ini", "kiln/chain/once.ini", "dinput8-chain.ini"] {
-        refuse_symlinks(game, rel)?;
         let path = game.join(rel);
-        let before = match std::fs::read(&path) {
-            Ok(b) => b, Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(io_at(&path, "reading")(e)),
-        };
+        // A shared list managed by another tool is not ours to replace. The proxy still checks its entries.
+        if path.is_symlink() { continue; }
+        refuse_symlinks(game, rel)?;
+        // The proxy ignores oversized lists. Never expand or normalize a player's file just to inspect it.
+        if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_CHAIN_BYTES) { continue; }
+        let before = std::fs::read(&path).map_err(io_at(&path, "reading"))?;
         let shared = rel == "dinput8-chain.ini";
         let base = if shared { game.to_path_buf() } else { game.join("kiln") };
-        let text = crate::chain::decode(&before);
+        let utf16 = before.starts_with(b"\xff\xfe");
+        let stride = if utf16 { 2 } else { 1 };
+        let bom = if utf16 { 2 } else if before.starts_with(b"\xef\xbb\xbf") { 3 } else { 0 };
+        let prefix = b"; kiln: EMF loader not needed: ";
+        let mut after = before[..bom].to_vec();
+        let mut rest = &before[bom..];
         let mut section = String::from("chain");
-        let mut changed = false;
-        let mut after = String::new();
-        for raw in text.split_inclusive('\n') {
-            let line = raw.trim();
-            if line.starts_with('[') && line.ends_with(']') { section = line[1..line.len()-1].to_ascii_lowercase(); }
-            let active = !line.is_empty() && !line.starts_with([';', '#', '[']) && !line.starts_with("//")
-                && matches!(section.as_str(), "chain" | "profile" | "late" | "emf");
-            let value = if shared { crate::chain::shared_chain_value(line) }
-                else { line.split_once('=').map_or(line, |(_, v)| v.trim()) };
-            let host = if crate::chain::game_path(value).1 { base.join(value.replace('\\', "/")) }
-                else { match crate::winpath::to_host(value, install) {
-                    Ok(p) => p, Err(_) => { after.push_str(raw); continue; }
-                }};
-            let emf = active && (host.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("emf_core.dll"))
-                || crate::pe::classify_proxy(&host).is_ok_and(|c| c.kind == ProxyKind::Emf));
-            if emf { after.push_str("; kiln: EMF loader not needed: "); changed = true; }
-            after.push_str(raw);
+        for raw in crate::chain::decode(&before).split_inclusive('\n') {
+            // Locate this line in the original bytes: retain BOM, ANSI bytes and even invalid code units verbatim.
+            let end = rest.chunks_exact(stride).position(|c| c == b"\n" || c == b"\n\0").map_or(rest.len(), |n| (n + 1) * stride);
+            let line = raw.trim_end_matches(['\r', '\n', ' ', '\t']).trim_start_matches([' ', '\t', '\u{feff}']);
+            if let Some(name) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                section = name.trim_matches([' ', '\t']).to_ascii_lowercase();
+            } else {
+                let used = section == "chain" || if shared { section == "emf" } else { section == "profile" || section == "late" };
+                if used && is_emf_chain_line(install, &base, shared, line) {
+                    for &ch in prefix { after.push(ch); if utf16 { after.push(0); } }
+                }
+            }
+            after.extend_from_slice(&rest[..end]);
+            rest = &rest[end..];
         }
-        if changed {
+        if after.len() > crate::chain::MAX_BYTES {
+            warnings.push(format!("{rel}: Left this list unchanged so the other mods can still load. Kiln skips EMF's loader at startup."));
+        } else if after.len() != before.len() {
             steps.push(Step::Edited { target: path.clone(), previous: Some(before) });
-            crate::config::atomic_write(&path, after.as_bytes())?;
+            crate::config::atomic_write(&path, &after)?;
             warnings.push(format!("{rel}: EMF's own loader is not needed: Kiln runs EMF mods itself. Its entries are commented out; its files are kept."));
         }
     }
