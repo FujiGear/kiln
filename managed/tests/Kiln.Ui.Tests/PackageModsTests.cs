@@ -7,6 +7,45 @@ namespace Kiln.PackageModsTests;
 public sealed class PackageModsTests
 {
     [Fact]
+    public void Reloaded_package_metadata_does_not_reuse_the_old_source_path_cache()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kiln-package-about-" + Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        try
+        {
+            var source = Path.Combine(root, "mod.kiln");
+            ModFiles View(string name, string version, string author)
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(root, version)).FullName;
+                File.WriteAllText(Path.Combine(dir, "kiln.mod.json"), $$"""{"id":"mod","name":"{{name}}","version":"{{version}}","authors":["{{author}}"]}""");
+                var files = new ModFiles(source, name, _ => throw new NotSupportedException(), _ => false, () => []) { PhysicalDirectory = dir };
+                files.Register(); return files;
+            }
+            var first = View("First", "1.0.0", "Maker One");
+            var mod = new CatalogMod { Engine = "kiln", Id = "mod", Name = "First", Folder = source };
+            var about = new ModAboutCache();
+            about.Want([mod]); about.WaitForReads();
+            Assert.Equal("Maker One", about.Get(mod)!.Authors);
+            Assert.Equal(("First", "1.0.0"), ModCatalog.Manifest(source));
+            var next = View("Next", "1.1.0", "Maker Two");
+            about.Want([mod]); about.WaitForReads();
+            Assert.Equal("Maker Two", about.Get(mod)!.Authors);
+            Assert.Equal(("Next", "1.1.0"), ModCatalog.Manifest(source));
+            GC.KeepAlive(first); GC.KeepAlive(next);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void Runtime_package_refusal_reaches_the_next_ui_frame_once()
+    {
+        while (PackageFileNotices.Pending.TryDequeue(out _)) { }
+        PackageFileNotices.Pending.Enqueue("sample.kiln refused: encrypted entry");
+        Assert.Equal("sample.kiln refused: encrypted entry", ModStartNotice.NextPackageNotice());
+        Assert.Null(ModStartNotice.NextPackageNotice());
+    }
+
+    [Fact]
     public void Package_icons_and_about_use_the_host_content_view()
     {
         var root = Path.Combine(Path.GetTempPath(), "kiln-package-ui-" + Guid.NewGuid());

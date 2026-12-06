@@ -151,6 +151,7 @@ internal sealed class LoadedMod
 {
     public required Manifest Manifest { get; init; }
     public required string Directory { get; init; }
+    public string? PackageHash { get; init; }
     public required ModLoadContext Context { get; init; }
     public required Kiln.Mod Instance { get; init; }
     public required ModContext ModContext { get; init; }
@@ -236,6 +237,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     public void Dispose()
     {
+        StopPackageWatchers();
         Events.HandlerFaulted -= OnHandlerFaulted;
         _registry?.Dispose(); _registry = null;
         StopTeardowns();
@@ -370,6 +372,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             $"mods: {loaded.Count} loaded, {failed} failed, {skipped} skipped; load order: {(loaded.Count > 0 ? string.Join(", ", loaded) : "-")}");
         ReportContent(loaded);
         PublishContentSources();
+        EnsurePackageWatchers();
     }
 
     // progress.json while LoadAll runs (StartProgress: kiln.progress v2): step "mods" counts the mods up to its total.
@@ -399,6 +402,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         error = "";
         affected = [];
         var c = ModCandidate.Read(directory);
+        if (c.Manifest is null && ModPackage.IsPackage(directory) && _mods.Any(m => SourceComparer.Equals(m.Directory, directory)))
+        { error = c.Error ?? "unreadable package"; ReportPackageFailure(directory, error); return false; }
         if (c.Package is not null && c.Manifest is { } packaged && Discover().Where(Directory.Exists)
             .Select(ModCandidate.Read).Any(f => f.Manifest?.Id == packaged.Id))
         {
@@ -418,8 +423,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         foreach (var r in FailedDependents([c.Id]))
             if (candidates.TrueForAll(x => x.Directory != r.Directory))
                 candidates.Add(ModCandidate.Read(r.Directory));
+        PublishContentSources(candidates);
         affected = LoadSet(candidates);
-        if (affected.Contains(c.Id)) return true;
+        if (affected.Contains(c.Id)) { PublishContentSources(); EnsurePackageWatchers(); return true; }
         error = _records.Find(r => r.Directory == directory)?.Error ?? $"mod folder {c.Folder} did not load";
         return false;
     }
@@ -449,7 +455,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             PublishSnapshot(writeFile: false);
             if (r.State == ModState.Skipped) _host.Log(LogLevel.Info, $"mod {r.Candidate} skipped: {reason}");
             else _host.Log(LogLevel.Error, $"mod {r.Candidate} not loaded: {reason}");
-            if (r.State == ModState.Failed) _options.Probation?.Failed(r.Candidate.Directory, reason);
+            if (r.State == ModState.Failed)
+            {
+                _options.Probation?.Failed(r.Candidate.Directory, reason);
+                if (!Directory.Exists(r.Candidate.Directory) && ModPackage.IsPackage(r.Candidate.Directory)) ReportPackageFailure(r.Candidate.Directory, reason);
+            }
         }
         var loaded = new List<string>();
         var position = 0UL;
@@ -497,6 +507,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (!LoadCore(c, out var error))
             {
                 SetRecord(c, ModState.Failed, error);
+                if (c.Package is not null) ReportPackageFailure(c.Directory, error);
                 _options.Probation?.Failed(c.Directory, error);
                 continue;
             }
@@ -522,6 +533,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         // A rejected package must not take the folder's primary id, even if it was recorded before that folder loaded.
         if (c.Package is not null && state == ModState.Skipped && error == PackageConflict(c.Id)) key += "@" + c.Folder;
         var existing = _records.Find(r => r.Key == key);
+        if (existing is not null && existing.Directory != c.Directory && existing.Mod is null && state == ModState.Pending)
+        {
+            existing.Key = $"{key}@{Path.GetFileName(existing.Directory)}";
+            existing = null; // a source replacement takes the primary id; its old source remains a separate record
+        }
         if (existing is not null && existing.Directory != c.Directory)
         {
             key = $"{key}@{c.Folder}";  // a duplicate id: keep the running one under its id
@@ -654,7 +670,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             HostAccess.Bind(instance, context);
             var mod = new LoadedMod
             {
-                Manifest = manifest, Directory = directory, Context = alc, Instance = instance, ModContext = context,
+                Manifest = manifest, Directory = directory, PackageHash = candidate.Package?.Hash, Context = alc, Instance = instance, ModContext = context,
                 Owner = owner, ResolvedDependencies = dependencies,
             };
             _ = mod.PreLabel; // prepare timing identity/UTF-8 at load, not at the first Pre
@@ -673,6 +689,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (invoked)
             {
                 mod.Loaded = true;
+                _packageFailures.Remove(directory);
                 if (files.IsPackage) RetireContent(files.PhysicalDirectory);
                 _registry?.Loaded(instance, context, files.PhysicalDirectory, _registryReload);
                 // a committed boot mod's runtime activation: its definitions' runtime parts and BootDefinitionsCommittedEvent (Kiln.Blocks)
@@ -1098,8 +1115,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         {
             // first deploy (KilnDeploy -p:KilnReload=true): nothing to reload, but the profile or kiln/mods/<id> may
             // hold it now
-            var folder = _options.Profile.Folders.FirstOrDefault(f => f.Id == id && f.Enabled)?.Directory ?? System.IO.Path.Combine(_modsDirectory, id);
-            if (!Manifest.IdPattern.IsMatch(id) || !File.Exists(System.IO.Path.Combine(folder, Manifest.FileName)))
+            var folder = ReloadSource(id, _options.Profile.Folders.FirstOrDefault(f => f.Id == id && f.Enabled)?.Directory ?? Path.Combine(_modsDirectory, id));
+            if (!Manifest.IdPattern.IsMatch(id) || !(File.Exists(Path.Combine(folder, Manifest.FileName)) || (ModPackage.IsPackage(folder) && File.Exists(folder))))
                 return NativeModNamed(id)
                     // a native mod (native.json): kiln-core loaded its DLLs at start and never unloads them
                     ? new ModOperationResult(false, $"RestartRequired: {id} is a native mod (native.json): Kiln loads its DLLs at start and never unloads them, " +
@@ -1110,28 +1127,31 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
         var directories = new List<string>();
         var cascade = new List<string>();
+        Dictionary<string, ModCandidate>? packageSnapshots = null;
         var begun = false;  // the Gate was told this reload begins (its end follows in FinishReload)
         if (mod is not null)
         {
             var dependents = Dependents(id);
-            directories.Add(mod.Directory);
-            directories.AddRange(dependents.Select(d => d.Directory));
+            directories.Add(ReloadSource(id, mod.Directory));
+            directories.AddRange(dependents.Select(d => ReloadSource(d.Id, d.Directory)));
+            packageSnapshots = PackageReloadSnapshot(directories, out var packageError);
+            if (packageError is not null) return new ModOperationResult(false, packageError, []);
             cascade.AddRange(dependents.Select(d => d.Id));
             // a new version that adds boot content can never load in this process: refused before anything unloads, so the
             // running versions stay (before, the reload unloaded them and the new one was refused, until a restart)
-            if (NewBootRefusal(directories) is { } boot)
+            if (NewBootRefusal(directories, packageSnapshots) is { } boot)
             {
                 _host.Log(LogLevel.Warn, $"reload {id}: {boot}");
                 return new ModOperationResult(false, boot, [id]);
             }
             // nor can one that changes its side: the side holds for the process (registry-fixes item 1)
-            if (NewSideRefusal(directories) is { } side)
+            if (NewSideRefusal(directories, packageSnapshots) is { } side)
             {
                 var message = side + ". The running version stays loaded";
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
                 return new ModOperationResult(false, message, [id]);
             }
-            WarnGenerationChange(directories);
+            WarnGenerationChange(directories, packageSnapshots);
             mod = null;
             // the Gate (review of G2): from here to FinishReload the old owners' Gate holds and one-time writes are a reload's, not
             // an unload's (RegistryHost.GateReload; the end comes with the new load, or when the reload is given up)
@@ -1143,7 +1163,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 // the new load waits for the old one's unload: same id, same folder
                 var dirs = directories.ToList();
-                _afterUnloads.Add((waiting, () => FinishReload(id, dirs, cascade, reloading: true)));
+                _afterUnloads.Add((waiting, () => FinishReload(id, dirs, cascade, reloading: true, packageSnapshots)));
                 _gateReloads[id] = [id, .. cascade];
                 return new ModOperationResult(true, $"reloading {id}: its unload waits for a call still inside " +
                     $"{string.Join(", ", waiting)}; it loads again when that call leaves", [id, .. cascade]);
@@ -1152,24 +1172,24 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         else
         {
             directories.Add(record!.Directory);
-            if (NewSideRefusal(directories) is { } side)
+            if (NewSideRefusal(directories, packageSnapshots) is { } side)
             {
                 var message = side + ". Nothing was loaded";
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
                 return new ModOperationResult(false, message, [id]);
             }
-            WarnGenerationChange(directories);
+            WarnGenerationChange(directories, packageSnapshots);
         }
-        return FinishReload(id, directories, cascade, reloading: begun);
+        return FinishReload(id, directories, cascade, reloading: begun, packageSnapshots);
     }
 
     /// <summary>A reload's refusal before anything unloads: the new <c>kiln.mod.json</c> in one of <paramref name="directories"/>
     /// (the mod's and its dependents' folders) names another side than the mod has in this process (<see cref="SideRefusal"/>).
     /// Null: the reload goes ahead (a manifest that does not read is the load's to report).</summary>
-    private string? NewSideRefusal(IEnumerable<string> directories)
+    private string? NewSideRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
-            if (ModCandidate.Read(dir).Manifest is { } m && SideRefusal(m) is { } refusal)
+            if ((snapshots?.GetValueOrDefault(dir) ?? ModCandidate.Read(dir)).Manifest is { } m && SideRefusal(m) is { } refusal)
                 return refusal;
         return null;
     }
@@ -1178,10 +1198,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// "gate", kilnBuild.api or a data-only apiVersion: GateGeneration.Of). The generation is a composition input of the start (its order
     /// row, the stage's partition, the store's band, the Gate's owner table), so the reloaded mod's registry edits keep the start's until
     /// a restart; kiln.log says so (the reload goes on: mechanism, not policy).</summary>
-    private void WarnGenerationChange(IEnumerable<string> directories)
+    private void WarnGenerationChange(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
-            if (ModCandidate.Read(dir).Manifest is { } m && _startGenerations.TryGetValue(m.Id, out var was) && GateGeneration.Of(m) is var now && now != was)
+            if ((snapshots?.GetValueOrDefault(dir) ?? ModCandidate.Read(dir)).Manifest is { } m && _startGenerations.TryGetValue(m.Id, out var was) && GateGeneration.Of(m) is var now && now != was)
                 _host.Log(LogLevel.Warn, $"reload {m.Id}: its new build is generation {now} ({(now == 1 ? "built for the Gate: its relative edits stack on the value beneath" : "built before the Gate: its relative edits keep the game's value as their base")}); " +
                                          $"its registry edits keep generation {was} until the game (or the server) restarts");
     }
@@ -1209,11 +1229,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// (the mod's and its dependents' folders) has boot content this process's boot phase did not commit, which LoadCore's
     /// BootLoadRefusal refuses after the unload (RestartRequiredBoot). A committed boot mod's new version is checked as its
     /// load checks it. Null: the reload goes ahead (a manifest that does not read is the load's to report).</summary>
-    private string? NewBootRefusal(IEnumerable<string> directories)
+    private string? NewBootRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
         {
-            if (ModCandidate.Read(dir).Manifest is not { Boot: not ManifestBoot.None } m) continue;
+            if ((snapshots?.GetValueOrDefault(dir) ?? ModCandidate.Read(dir)).Manifest is not { Boot: not ManifestBoot.None } m) continue;
             if (BootGeneration.Report(m.Id) is { State: BootModState.Committed })
             {
                 if (BootLoadRefusal(m, dir) is { } changed) return changed;
@@ -1245,14 +1265,20 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return false; }
     }
 
-    private ModOperationResult FinishReload(string id, List<string> directories, List<string> cascade, bool reloading)
+    private ModOperationResult FinishReload(string id, List<string> directories, List<string> cascade, bool reloading,
+        IReadOnlyDictionary<string, ModCandidate>? packageSnapshots = null)
     {
         foreach (var f in FailedDependents([id, .. cascade]))
             if (!directories.Contains(f.Directory))
                 directories.Add(f.Directory);
         List<string> loaded;
         _registryReload = true;
-        try { loaded = LoadSet(directories.Select(ModCandidate.Read).ToList()); }
+        try
+        {
+            var candidates = directories.Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ModCandidate.Read(d)).ToList();
+            PublishContentSources(candidates);
+            loaded = LoadSet(candidates);
+        }
         finally
         {
             _registryReload = false;
@@ -1263,6 +1289,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 GateReload([id, .. cascade], KilnRegistryHostApi.GateReloadEnd);
             }
         }
+        _records.RemoveAll(r => r.Mod is null && r.Manifest?.Id == id && Find(id) is not null && !Directory.Exists(r.Directory) && !File.Exists(r.Directory));
+        RefreshPackageConflicts();
+        PublishContentSources();
+        EnsurePackageWatchers();
         var ok = loaded.Contains(id) && cascade.TrueForAll(loaded.Contains);
         var version = RecordById(id)?.Manifest?.Version ?? "?";
         var others = loaded.Where(x => x != id).ToList();
@@ -1763,6 +1793,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// <summary>Runs queued mod operations; call on the tick thread outside any mod's code.</summary>
     public void ProcessRequests()
     {
+        PollPackageChanges();
         while (_requests.TryDequeue(out var r))
         {
             ModOperationResult result;

@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+using System.Collections.Concurrent;
+using System.Diagnostics;
+
+namespace Kiln.Host;
+
+internal sealed partial class ModManager
+{
+    private static readonly StringComparer SourceComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private readonly Dictionary<string, FileSystemWatcher> _packageWatchers = new(SourceComparer);
+    private readonly ConcurrentDictionary<string, long> _packageChanges = new(SourceComparer);
+    private readonly Dictionary<string, string> _packageFailures = new(SourceComparer);
+    private volatile bool _packageWatchingStopped;
+    private int _rescanPackages;
+
+    private string ReloadSource(string id, string fallback)
+    {
+        var candidates = Discover().Select(ModCandidate.Read).ToList();
+        // Folder precedence also applies when a folder arrived after the package was loaded.
+        if (candidates.FirstOrDefault(c => Directory.Exists(c.Directory) && c.Manifest?.Id == id) is { } folder) return folder.Directory;
+        if (_options.Profile.Folders.FirstOrDefault(f => f.Id == id) is { } profile) return profile.Directory;
+        if (File.Exists(fallback) || Directory.Exists(fallback)) return fallback;
+        return candidates.FirstOrDefault(c => c.Manifest?.Id == id)?.Directory ?? fallback;
+    }
+
+    private Dictionary<string, ModCandidate> PackageReloadSnapshot(IEnumerable<string> directories, out string? error)
+    {
+        var snapshots = new Dictionary<string, ModCandidate>(SourceComparer);
+        error = null;
+        foreach (var directory in directories)
+        {
+            if (Directory.Exists(directory) || !ModPackage.IsPackage(directory)) continue;
+            var candidate = ModCandidate.Read(directory);
+            var previous = _mods.FirstOrDefault(m => SourceComparer.Equals(m.Directory, directory));
+            if (candidate.Manifest is null) error = candidate.Error ?? "unreadable package manifest";
+            else if (previous is not null && candidate.Id != previous.Id) error = $"the replacement declares id '{candidate.Id}', not '{previous.Id}'";
+            else
+            {
+                try { _ = ContentFiles(candidate); snapshots[directory] = candidate; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { error = "package cache: " + e.Message; }
+            }
+            if (error is null) continue;
+            error = $"mod package {Path.GetFileName(directory)} refused: {error}";
+            ReportPackageFailure(directory, error);
+            return snapshots;
+        }
+        return snapshots;
+    }
+
+    private void ReportPackageFailure(string path, string error)
+    {
+        if (_packageFailures.TryGetValue(path, out var previous) && previous == error) return;
+        _packageFailures[path] = error;
+        _host.Log(LogLevel.Error, error);
+        // Retain the running instance, but show why its update did not take effect.
+        if (_records.Find(r => SourceComparer.Equals(r.Directory, path) && r.Mod is not null) is { } record)
+        { record.Error = error; PublishSnapshot(); }
+        if (!_reportStart && _options.Side == ManifestSide.Client) PackageFileNotices.Pending.Enqueue(error);
+    }
+
+    private void RefreshPackageConflicts()
+    {
+        var folders = Discover().Where(Directory.Exists).Select(ModCandidate.Read).Where(c => c.Manifest is not null)
+            .Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var path in Discover().Where(p => !Directory.Exists(p) && ModPackage.IsPackage(p)))
+        {
+            var candidate = ModCandidate.Read(path);
+            if (candidate.Manifest is null || !folders.Contains(candidate.Id)) continue;
+            var reason = PackageConflict(candidate.Id);
+            SetRecord(candidate, ModState.Skipped, reason);
+            _host.Log(LogLevel.Warn, $"mod package {candidate.Folder} skipped: {reason}");
+        }
+        PublishSnapshot();
+    }
+
+    private void EnsurePackageWatchers()
+    {
+        if (_packageWatchingStopped || _options.Profile.LoadsNothing) return;
+        var directories = _options.Profile.Folders.Where(f => f.Enabled && ModPackage.IsPackage(f.Directory) && !Directory.Exists(f.Directory))
+            .Select(f => Path.GetDirectoryName(Path.GetFullPath(f.Directory))!);
+        if (_options.Profile.Dropins) directories = directories.Append(Path.GetFullPath(_modsDirectory));
+        foreach (var directory in directories.Distinct(SourceComparer))
+        {
+            if (_packageWatchers.ContainsKey(directory) || !Directory.Exists(directory)) continue;
+            FileSystemWatcher? watcher = null;
+            try
+            {
+                watcher = new FileSystemWatcher(directory) { Filter = "*", NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
+                watcher.Changed += (_, e) => PackageChanged(e.FullPath);
+                watcher.Created += (_, e) => PackageChanged(e.FullPath);
+                watcher.Deleted += (_, e) => PackageChanged(e.FullPath);
+                watcher.Renamed += (_, e) => { PackageChanged(e.OldFullPath); PackageChanged(e.FullPath); };
+                watcher.Error += (_, _) => Interlocked.Exchange(ref _rescanPackages, 1);
+                watcher.EnableRaisingEvents = true;
+                _packageWatchers.Add(directory, watcher);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            { watcher?.Dispose(); _host.Log(LogLevel.Warn, $"package watch: {directory}: {e.Message}"); }
+        }
+    }
+
+    private void PackageChanged(string path)
+    {
+        if (!_packageWatchingStopped && ModPackage.IsPackage(path)) _packageChanges[path] = Stopwatch.GetTimestamp();
+    }
+
+    private bool PackageSourceAllowed(string path) =>
+        _options.Profile.Folders.Any(f => f.Enabled && SourceComparer.Equals(Path.GetFullPath(f.Directory), path)) ||
+        (_options.Profile.Dropins && !_options.Profile.LoadsNothing && SourceComparer.Equals(Path.GetDirectoryName(path), Path.GetFullPath(_modsDirectory)));
+
+    private void PollPackageChanges()
+    {
+        if (_packageWatchingStopped) return;
+        if (Interlocked.Exchange(ref _rescanPackages, 0) != 0)
+            foreach (var path in Discover().Where(ModPackage.IsPackage)) PackageChanged(Path.GetFullPath(path));
+        foreach (var change in _packageChanges.ToArray())
+        {
+            // Only marshal paths on the watcher thread. All validation, code and registry work stays on the tick thread.
+            if (Stopwatch.GetElapsedTime(change.Value) < TimeSpan.FromMilliseconds(200) || !_packageChanges.TryRemove(change)) continue;
+            var path = change.Key;
+            if (!PackageSourceAllowed(path) || !File.Exists(path)) continue; // deletion alone does not tear down a running instance
+            var candidate = ModCandidate.Read(path);
+            var previous = _mods.FirstOrDefault(m => SourceComparer.Equals(m.Directory, path));
+            if (previous is not null && candidate.Manifest?.Id != previous.Id)
+            {
+                ReportPackageFailure(path, $"mod package {Path.GetFileName(path)} refused: {candidate.Error ?? $"the replacement declares a different id (expected '{previous.Id}')"}");
+                continue;
+            }
+            if (candidate.Manifest is null) { TryLoad(path, out _); continue; }
+            if (Discover().Where(Directory.Exists).Select(ModCandidate.Read).Any(c => c.Manifest?.Id == candidate.Id))
+            {
+                if (Find(candidate.Id) is { PackageHash: not null })
+                {
+                    var switched = ReloadCore(candidate.Id);
+                    if (!switched.Ok) ReportPackageFailure(path, switched.Message);
+                    continue;
+                }
+                SetRecord(candidate, ModState.Skipped, PackageConflict(candidate.Id)); PublishSnapshot();
+                _host.Log(LogLevel.Warn, $"mod package {candidate.Folder} skipped: {PackageConflict(candidate.Id)}");
+                continue;
+            }
+            if (Find(candidate.Id) is { } loaded)
+            {
+                if (SourceComparer.Equals(loaded.Directory, path) && loaded.PackageHash == candidate.Package?.Hash) continue;
+                var result = ReloadCore(candidate.Id);
+                if (!result.Ok) ReportPackageFailure(path, result.Message);
+            }
+            else TryLoad(path, out _);
+        }
+    }
+
+    private void StopPackageWatchers()
+    {
+        _packageWatchingStopped = true;
+        foreach (var watcher in _packageWatchers.Values) watcher.Dispose();
+        _packageWatchers.Clear();
+        _packageChanges.Clear();
+    }
+}

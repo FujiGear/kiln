@@ -17,7 +17,10 @@ internal sealed class ModPackage
 
     public static ModPackage Read(string path)
     {
-        var package = new ModPackage(File.ReadAllBytes(path));
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var snapshot = new MemoryStream();
+        input.CopyTo(snapshot);
+        var package = new ModPackage(snapshot.ToArray());
         package.Validate();
         return package;
     }

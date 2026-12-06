@@ -60,6 +60,9 @@ internal static class ModStartNotice
         return texts;
     }
 
+    /// <summary>A runtime refusal from the host, consumed once on the UI thread (including failures after startup).</summary>
+    internal static string? NextPackageNotice() => PackageFileNotices.Pending.TryDequeue(out var text) ? text : null;
+
     /// <summary>Kiln.Ui started at this screen (pure: tests): the main menu, or a game build whose screens Kiln does not read
     /// (a client's mods load in the menu, so that is where it is).</summary>
     internal static bool AtStart(bool screensKnown, ScreenKind now) => !screensKnown || now == ScreenKind.MainMenu;

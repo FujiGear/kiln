@@ -23,3 +23,8 @@ cache. Do not use `Context.Info.Directory` or an assembly's `Location` to constr
 
 A `.kiln` is a standard zip with the unchanged `kiln.mod.json` at its root. Folder installs remain supported. When a
 folder and a package declare the same id, the folder wins; the log and Mods page explain the conflict.
+
+`reload <id>` resolves a package by its manifest id, not by its filename, and cascades to dependents. Kiln watches package
+files in the mods directory and enabled profile locations. Accepted updates use a memory snapshot and release the source
+file for replacement; replacing it again cannot change a reload already in progress. Invalid replacements retain the
+running instance and report a reason. Boot content and side changes still obey their existing restart requirements.

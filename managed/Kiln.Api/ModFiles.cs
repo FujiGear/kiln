@@ -86,7 +86,13 @@ public sealed class ModFiles
     internal string ReadText(string path) { using var reader = new StreamReader(Open(path)); return reader.ReadToEnd(); }
     internal static ModFiles OfDirectory(string directory) => Views.TryGetValue(Path.GetFullPath(directory), out var weak) &&
         weak.TryGetTarget(out var files) ? files : new ModFiles(directory, Path.GetFileName(directory));
-    internal static string ContentDirectory(string directory) => directory.Length == 0 ? directory : OfDirectory(directory).PhysicalDirectory;
+    internal static string ContentDirectory(string directory)
+    {
+        if (directory.Length == 0) return directory;
+        try { return OfDirectory(directory).PhysicalDirectory; }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        { return directory; } // preserve the caller's normal file/path error handling for malformed metadata
+    }
 
     private static string Relative(string path, bool allowEmpty = false)
     {

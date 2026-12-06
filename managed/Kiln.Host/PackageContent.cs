@@ -45,18 +45,37 @@ internal sealed partial class ModManager
 
     /// <summary>One process-bound source list for native readers that otherwise scan folders independently. Publish before
     /// HostReady (the native program reservation pass), before boot collectors, and after source changes. No stale-process fallback.</summary>
-    private void PublishContentSources()
+    private sealed record NativeContentRow(string Id, string Directory, string Source);
+
+    private void PublishContentSources(IEnumerable<ModCandidate>? replacements = null)
     {
         var candidates = BootCandidates();
         var file = Path.Combine(Path.GetDirectoryName(_modsDirectory)!, "state", "mod-files.json");
         if (_cacheSources.Count == 0 && !File.Exists(file)) return; // folder-only installations keep their discovery unchanged
+        var rows = new List<NativeContentRow>();
+        foreach (var c in candidates)
+            if (rows.All(r => r.Id != c.Manifest.Id)) rows.Add(new(c.Manifest.Id, c.Directory,
+                _cacheSources.TryGetValue(c.Directory, out var source) ? source.Directory : c.Directory));
+        void Set(NativeContentRow row)
+        {
+            var at = rows.FindIndex(r => r.Id == row.Id);
+            if (at < 0) rows.Add(row); else rows[at] = row;
+        }
+        // Disk can already contain a later update. Active instances keep their snapshot until the accepted reload replaces them.
+        foreach (var mod in _mods) Set(new(mod.Id, mod.ModContext.Files.PhysicalDirectory, mod.Directory));
+        if (replacements is not null)
+            foreach (var c in replacements.Where(c => c.Manifest is not null))
+            {
+                try { Set(new(c.Id, ContentFiles(c).PhysicalDirectory, c.Directory)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                { _host.Log(LogLevel.Error, $"mod {c.Id}: package cache: {e.Message}"); }
+            }
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             var json = JsonSerializer.Serialize(new {
                 format = 1, pid = Environment.ProcessId,
-                mods = candidates.Select(c => new { id = c.Manifest.Id, directory = c.Directory,
-                    source = _cacheSources.TryGetValue(c.Directory, out var source) ? source.Directory : c.Directory }),
+                mods = rows.Select(r => new { id = r.Id, directory = r.Directory, source = r.Source }),
             });
             File.WriteAllText(file + ".tmp", json);
             File.Move(file + ".tmp", file, true);
@@ -67,4 +86,5 @@ internal sealed partial class ModManager
             throw new IOException("the native mod file index could not be published: " + e.Message, e);
         }
     }
+
 }
