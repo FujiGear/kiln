@@ -46,8 +46,10 @@ void snapshot(Fixture& f) {
     KilnNpcMotionSnapshot s{};s.size=sizeof s;
     CHECK(npc_motion_api(10,&s)==KILN_OK);CHECK(s.npc_id==1010 && s.state==7 && s.previous_state==8 && s.decision==5);
     CHECK(s.walker_state==8 && s.path_result==2 && s.last_result_tick==123);CHECK(s.home.x==1 && s.home.z==3 && s.walker_target.y==8);
-    CHECK(s.flags==3 && s.interaction_flags==4 && s.closest_player_distance==150 && s.roaming_range==12 && s.override_roaming_range);
+    CHECK(s.flags==3 && s.interaction_flags==0 && s.closest_player_distance==150 && s.roaming_range==12 && s.override_roaming_range);
     CHECK(std::string(s.display_name)=="Villager 10");
+    f.set(10,"NpcCommon","interactionStates",uint8_t{2});
+    CHECK(npc_motion_api(10,&s)==KILN_OK && s.interaction_flags==1);
     f.tick=false;CHECK(npc_motion_api(10,&s)==KILN_ERR_WRONG_THREAD);f.tick=true;
     CHECK(npc_motion_api(999,&s)==KILN_ERR_NOT_FOUND && s.reason[0] && s.display_name[0]);
     auto& values=f.types.at("keen::active_npc::State")->values;auto saved=values;values.erase(values.begin()+8); // Sleep absent: never silently translate into moving/awake
@@ -97,6 +99,10 @@ void calm(Fixture& f) {
     CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&r)==KILN_OK && r.slots==1);CHECK(raw<uint32_t>(f,"DynamicAggro",52)==0);
     enemy(f);const auto count=f.writes.size();auto selected=f.types.at("SelectedTarget")->fields;f.types.at("SelectedTarget")->fields.pop_back();
     CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&r)==KILN_ERR_UNAVAILABLE && r.reason.len);CHECK(f.writes.size()==count);f.types.at("SelectedTarget")->fields=selected;
+    const auto width=f.types.at("u8")->bytes;f.types.at("u8")->bytes=2;
+    CHECK(calm_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
+    CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&r)==KILN_ERR_UNAVAILABLE && r.reason.len);
+    CHECK(f.writes.size()==count);f.types.at("u8")->bytes=width;
     f.fail_write=f.writes.size()+1;CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&r)==KILN_ERR_UNAVAILABLE && r.reason.len);CHECK(r.slots==0 && r.dropped==0);f.fail_write=-1;
     f.types.erase("keen::ecs::AggroTargetState");CHECK(calm_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
 }

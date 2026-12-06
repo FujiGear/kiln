@@ -325,6 +325,7 @@ typedef struct KilnVillagerBrainsStatus {
 
 /* Movement facts (0.2.47): stable Kiln names/values, not game layouts. State/decision numbers are translated from
  * this build's reflected enum names. Snapshot only: no routine, sleep or talk behaviour is changed. */
+#define KILN_NPC_STATE_INVALID 0u /* no recognized state */
 #define KILN_NPC_STATE_START 1u
 #define KILN_NPC_STATE_FIND_BED 2u
 #define KILN_NPC_STATE_IDLE 3u
@@ -336,11 +337,21 @@ typedef struct KilnVillagerBrainsStatus {
 #define KILN_NPC_STATE_SITTING 9u
 #define KILN_NPC_STATE_INTERACTING 10u
 #define KILN_NPC_STATE_SOCIALIZING 11u
+#define KILN_NPC_STATE_EATING 12u
 #define KILN_NPC_STATE_WAIT_PLAYER 13u
+#define KILN_NPC_STATE_AVOID_BUILD_CURSOR 14u
+#define KILN_NPC_STATE_AVOID_WATER 15u
 #define KILN_NPC_STATE_WATER 16u
 #define KILN_NPC_STATE_FINISH 17u
+#define KILN_NPC_DECISION_NONE 0u
+#define KILN_NPC_DECISION_ROAM 1u
+#define KILN_NPC_DECISION_SIT 2u
+#define KILN_NPC_DECISION_INTERACT 3u
 #define KILN_NPC_DECISION_SOCIALIZE 4u
 #define KILN_NPC_DECISION_SLEEP 5u
+#define KILN_NPC_DECISION_EAT 6u
+#define KILN_NPC_DECISION_IDLE 7u
+#define KILN_NPC_INTERACTION_TALKING 1u /* turning to talk, greeting or playing a conversation sequence */
 #define KILN_NPC_WALK_REACHED 8u
 #define KILN_NPC_WALK_UNREACHABLE 9u
 #define KILN_CREATURE_CALM_PLAYERS 0u
@@ -353,7 +364,7 @@ typedef struct KilnNpcMotionSnapshot {
     uint32_t interaction_flags, override_roaming_range, flags; /* bit 0: NpcCommon present; bit 1: walker present */
     float roaming_range, roaming_radius, target_radius, bed_radius, closest_player_distance;
     KilnVec3 position, home, current_target, walker_target, original_walker_target;
-    char display_name[128]; /* never empty: localized text, catalog, else Villager <npc id> */
+    char display_name[128]; /* never empty: localized text, catalog, else Villager <entity id> */
     char reason[192]; /* empty on success, exact missing field/capability on failure */
 } KilnNpcMotionSnapshot;
 

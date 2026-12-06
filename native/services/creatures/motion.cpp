@@ -53,9 +53,10 @@ struct Edit { uintptr_t address; uint32_t bytes; uint64_t value; };
 bool location(kiln::movement::Fields& f, KilnEntity entity, const char* component_name, const std::string& path,
               uint32_t expected_size, uintptr_t& out) {
     uint64_t offset = 0; uint32_t bytes = 0, n = 0;
-    if (!f.layout(component_name,path,offset,bytes) || bytes != expected_size) return false;
+    if (!f.layout(component_name,path,offset,bytes)) return false;
+    if (bytes != expected_size) { f.why=std::string(component_name)+"."+path+": field size differs"; return false; }
     const void* p = f.world->component(entity,f.world->component_hash(kstr(component_name)),&n);
-    if (!p || offset > n || bytes > n-offset) return false;
+    if (!p || offset > n || bytes > n-offset) { f.why=std::string(component_name)+"."+path+": component unavailable"; return false; }
     out = reinterpret_cast<uintptr_t>(p) + offset; return true;
 }
 }
@@ -77,7 +78,7 @@ KilnResult KILN_CALL npc_motion_api(KilnEntity entity, KilnNpcMotionSnapshot* ou
         (void)id;
         if (f.number("keen::active_npc::State",name) < 0) return no(std::string("Villager state enum unavailable: ")+name);
     }
-    for (const char* name : {"WantsToSocialize","WantsToSleep"})
+    for (const char* name : {"None","WantsToRoam","WantsToSitDown","WantsToInteract","WantsToSocialize","WantsToSleep","WantsToEat","WantsToIdle"})
         if (f.number("keen::active_npc::Decision",name) < 0) return no(std::string("Villager decision enum unavailable: ")+name);
     uint8_t state=0, previous=0, decision=0; bool override_range=false;
     Vec home{}, target{}, wt{}, original{};
@@ -93,13 +94,14 @@ KilnResult KILN_CALL npc_motion_api(KilnEntity entity, KilnNpcMotionSnapshot* ou
     if (!out->npc_id || w->position(entity,&out->position) != KILN_OK) return no("No villager identity/position",KILN_ERR_NOT_FOUND);
     out->state = translate(f,"keen::active_npc::State",state,states);
     out->previous_state = translate(f,"keen::active_npc::State",previous,states);
-    out->decision = translate(f,"keen::active_npc::Decision",decision,{{"WantsToSocialize",4},{"WantsToSleep",5}});
+    out->decision = translate(f,"keen::active_npc::Decision",decision,{{"WantsToRoam",1},{"WantsToSitDown",2},{"WantsToInteract",3},{"WantsToSocialize",4},{"WantsToSleep",5},{"WantsToEat",6},{"WantsToIdle",7}});
     out->override_roaming_range = override_range; out->home = vec(home);
     if (f.has(entity,"NpcCommon")) {
         uint8_t interaction=0;
         if (!f.read(entity,"NpcCommon","interactionStates",interaction) || !f.read(entity,"NpcCommon","closestPlayerDistance",out->closest_player_distance) ||
             !f.read(entity,"NpcCommon","currentTargetPosition",target)) return no(f.why);
-        out->flags |= 1; out->interaction_flags = interaction; out->current_target = vec(target);
+        // These unnamed engine bits are private: callers get one stable semantic flag.
+        out->flags |= 1; out->interaction_flags = (interaction & 0x0b) ? KILN_NPC_INTERACTION_TALKING : 0; out->current_target = vec(target);
     }
     if (f.has(entity,"DynamicPathWalker")) {
         for (const char* name : {"TargetReached","TargetNotReachable"})
@@ -174,12 +176,15 @@ KilnResult KILN_CALL calm_ready_api(KilnStr* reason) {
     if (why.empty()) {
         kiln::movement::Fields f(g_api,movement_world(),&seh_read);
         uint64_t offset=0; uint32_t size=0;
-        const std::pair<const char*,const char*> fields[] = {
-            {"DynamicAggro","targets[0].state"},{"DynamicAggro","targets[0].aggro"},{"DynamicAggro","targets[0].entityId.id"},
-            {"SelectedTargets","targets[0].targetEntityId.id"},{"SelectedTargets","targets[0].targetRootEntityId.id"},
-            {"DynamicEnemy01BehaviorState","state"}};
-        for (const auto& [component,path] : fields)
+        struct Field { const char* component; const char* path; uint32_t bytes; };
+        const Field fields[] = {
+            {"DynamicAggro","targets[0].state",1},{"DynamicAggro","targets[0].aggro",4},{"DynamicAggro","targets[0].entityId.id",4},
+            {"SelectedTargets","targets[0].targetEntityId.id",4},{"SelectedTargets","targets[0].targetRootEntityId.id",4},
+            {"DynamicEnemy01BehaviorState","state",1}};
+        for (const auto& [component,path,bytes] : fields) {
             if (!f.layout(component,path,offset,size)) { why=f.why.empty()?"Calm field layout unavailable":f.why; break; }
+            if (size != bytes) { why=std::string(component)+"."+path+": field size differs"; break; }
+        }
         if (why.empty() && (f.number("keen::ecs::AggroTargetState","Unknown") < 0 ||
             f.number("keen::enemy01::State","Combat") < 0 || f.number("keen::enemy01::State","Idle") < 0)) why="Aggro/enemy state enum unavailable";
     }
