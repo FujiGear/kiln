@@ -3338,6 +3338,9 @@ pub fn icon_of(dirs: &DataDirs, r: &LibraryRef) -> Result<Option<Vec<u8>>> {
         return Ok(None);
     }
     let dir = path_of(dirs, r)?;
+    if r.kind == ModKind::Kiln && !record(dirs, r).is_ok_and(|rec| crate::mod_package::payload(&rec).is_none()) {
+        return Ok(crate::mod_icons::read_package_mirror(&dir));
+    }
     Ok(crate::mod_icons::read(r.kind.as_str(), &dir))
 }
 

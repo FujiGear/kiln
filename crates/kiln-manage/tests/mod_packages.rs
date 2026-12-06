@@ -181,6 +181,22 @@ fn server_package_sync_places_updates_and_removes_only_its_file() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn package_links_in_mirrored_icons_are_refused() {
+    let s = scratch("linked-icon");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let package = s.0.join("packed.kiln");
+    let icon = include_bytes!("../../../launcher/src/assets/mod-icons/default-other.png");
+    zip(&package, &[("kiln.mod.json", MANIFEST), ("icons/mod.png", icon)]);
+    let mods = library::import(&dirs, &[package], &mut NoProgress).unwrap().imported;
+    let folder = library::path_of(&dirs, &mods[0]).unwrap();
+    let path = folder.join("icons/mod.png");
+    std::fs::rename(&path, folder.join("image")).unwrap();
+    std::os::unix::fs::symlink(folder.join("image"), path).unwrap();
+    assert!(library::icon_of(&dirs, &mods[0]).unwrap().is_none());
+}
+
 #[test]
 fn package_links_in_windows_archive_attributes_are_refused() {
     let s = scratch("reparse");
