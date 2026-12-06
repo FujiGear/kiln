@@ -104,7 +104,8 @@ internal sealed class ModFileDirectory : IDisposable
             var path = Path.Combine(_path, name);
             if (!path.StartsWith(@"\\?\", StringComparison.Ordinal))
                 path = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
-            var h = CreateFileW(path, directory ? 0x80u : 0x80000000u,
+            // Include FILE_LIST_DIRECTORY: attributes-only handles do not enforce delete sharing.
+            var h = CreateFileW(path, directory ? 0x81u : 0x80000000u,
                 directory ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete, 0, 3,
                 _followLinks ? 0x02000000u : 0x02200000u, 0);
             if (h.IsInvalid) { var e = Marshal.GetLastPInvokeError(); h.Dispose(); return MissingOrThrow(e, name); }
