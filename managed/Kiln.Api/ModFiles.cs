@@ -35,10 +35,9 @@ public sealed class ModFiles
         path = Relative(path);
         if (_open is null && _directory.Length == 0) throw new FileNotFoundException("the mod has no install directory", path);
         if (_open is not null) return _open(path);
-        var file = FolderPath(path);
-        if (!File.Exists(file)) throw new FileNotFoundException("no mod file", path);
-        try { return new FileStream(file!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
-        catch (DirectoryNotFoundException e) { throw new FileNotFoundException("no mod file", path, e); }
+        var slash = path.LastIndexOf('/');
+        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash]);
+        return parent?.Read(path[(slash + 1)..]) ?? throw new FileNotFoundException("no mod file", path);
     }
 
     /// <summary>Reads a file into a new byte array. The same path rules as <see cref="Open"/> apply.</summary>
@@ -54,7 +53,11 @@ public sealed class ModFiles
     public bool Exists(string path)
     {
         path = Relative(path);
-        return _exists?.Invoke(path) ?? (_directory.Length > 0 && File.Exists(FolderPath(path)));
+        if (_exists is not null) return _exists(path);
+        if (_directory.Length == 0) return false;
+        var slash = path.LastIndexOf('/');
+        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash]);
+        return parent?.Named(path[(slash + 1)..], directory: false) == true;
     }
 
     /// <summary>Lists files recursively beneath a relative directory (empty means the mod root). Results are
@@ -63,19 +66,27 @@ public sealed class ModFiles
     {
         var prefix = Relative(directory, allowEmpty: true);
         if (_names is null && _directory.Length == 0) return [];
-        if (prefix.Length > 0) prefix += "/";
-        IEnumerable<string> names;
-        if (_names is not null) names = _names();
-        else
+        if (_names is not null)
         {
-            var root = FolderPath(prefix.TrimEnd('/'));
-            if (!Directory.Exists(root)) return [];
-            names = Directory.EnumerateFiles(root!, "*", new EnumerationOptions {
-                RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false,
-            }).Select(p => Path.GetRelativePath(_directory, p).Replace(Path.DirectorySeparatorChar, '/'));
+            if (prefix.Length > 0) prefix += "/";
+            return _names().Where(p => !p.EndsWith('/') && p.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         }
-        return names.Where(p => (_names is not null || p.Split('/').All(PortablePart)) && !p.EndsWith('/') && p.StartsWith(prefix, StringComparison.Ordinal))
-            .Order(StringComparer.Ordinal).ToArray();
+        var paths = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(prefix);
+        while (pending.TryPop(out var current))
+        {
+            using var dir = ModFileDirectory.Open(_directory, current);
+            if (dir is null) continue;
+            foreach (var (name, attributes) in dir.Entries())
+            {
+                if (!PortablePart(name) || (attributes & FileAttributes.ReparsePoint) != 0) continue;
+                var child = current.Length == 0 ? name : current + "/" + name;
+                if ((attributes & FileAttributes.Directory) != 0) pending.Push(child); else paths.Add(child);
+            }
+        }
+        paths.Sort(StringComparer.Ordinal);
+        return paths;
     }
 
     internal void Register()
@@ -116,23 +127,4 @@ public sealed class ModFiles
             !(stem.Length == 4 && (stem[..3] is "COM" or "LPT") && "123456789¹²³".Contains(stem[3]));
     }
 
-    private string? FolderPath(string relative)
-    {
-        var path = Path.GetFullPath(_directory);
-        var root = new DirectoryInfo(path);
-        if (root.LinkTarget is not null || (root.Exists && (root.Attributes & FileAttributes.ReparsePoint) != 0))
-            throw new IOException("the mod file root is a link: " + path);
-        foreach (var part in relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
-        {
-            // Ask the directory for the actual spelling; the volume can be case-insensitive on any OS.
-            if (!Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path, part,
-                new EnumerationOptions { MatchCasing = MatchCasing.CaseSensitive, AttributesToSkip = 0 })
-                .Any(p => Path.GetFileName(p) == part)) return null;
-            path = Path.Combine(path, part);
-            // A folder view cannot escape through a reparse point either.
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("a mod-relative file path crosses a link: " + relative);
-        }
-        return path;
-    }
 }

@@ -25,6 +25,23 @@ public sealed class PackageFilesTests : ModsFixture
         Assert.Throws<IOException>(() => files.Enumerate());
     }
 
+    [Fact]
+    public void Directory_lookup_pins_the_parent_until_the_file_is_open()
+    {
+        var sub = Directory.CreateDirectory(Path.Combine(Root, "tree")).FullName;
+        File.WriteAllText(Path.Combine(sub, "value"), "original");
+        using var pin = ModFileDirectory.Open(Root, "tree")!;
+        if (OperatingSystem.IsWindows()) Assert.Throws<IOException>(() => Directory.Move(sub, sub + "-moved"));
+        else
+        {
+            Directory.Move(sub, sub + "-moved");
+            Directory.CreateDirectory(sub);
+            File.WriteAllText(Path.Combine(sub, "value"), "replacement");
+        }
+        using var reader = new StreamReader(pin.Read("value")!);
+        Assert.Equal("original", reader.ReadToEnd());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -48,6 +65,10 @@ public sealed class PackageFilesTests : ModsFixture
         Assert.Equal(["blocks/nested/value.json"], context.Files.Enumerate("blocks"));
         using var stream = context.Files.Open("blocks/nested/value.json");
         Assert.False(stream.CanWrite);
+        Parallel.For(0, 8, _ => {
+            Assert.Equal(["blocks/nested/value.json"], context.Files.Enumerate("blocks"));
+            Assert.Equal("content", Encoding.UTF8.GetString(context.Files.ReadAllBytes("blocks/nested/value.json")));
+        });
         Assert.Throws<ArgumentException>(() => context.Files.Open("../outside"));
         Assert.Throws<ArgumentException>(() => context.Files.Exists("C:/outside"));
         Assert.False(string.IsNullOrEmpty(context.Files.DisplayName));
