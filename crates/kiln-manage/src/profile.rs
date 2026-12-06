@@ -1410,7 +1410,15 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
             let placed = game_path.clone().or_else(|| crate::engine_mods::placed_folder_routed(k, &install.path, &m.id, route));
             // XHL-Core named dinput8.dll runs from Kiln's copy under its own name, in kiln/chain/ (Copy mode too)
             let xhl_core = k == ModKind::Native && m.enabled && crate::engine_mods::xhl_core_chain_dlls(&folder).is_some();
-            let rec = if k == ModKind::Kiln { Some(crate::library::record(dirs, &lref(k, m))?) } else { None };
+            // Native/Z profiles keep missing folder entries for the core to report. Copy mode still refuses
+            // them in sync_copies; a missing record cannot turn a folder selection into a package selection.
+            let rec = if k == ModKind::Kiln {
+                match crate::library::record(dirs, &lref(k, m)) {
+                    Ok(rec) => Some(rec),
+                    Err(e) if e.code == ErrorCode::NotFound => None,
+                    Err(e) => return Err(e),
+                }
+            } else { None };
             let path = match placed {
                 _ if let Some(name) = rec.as_ref().and_then(crate::mod_package::payload) =>
                     game_or_copy(&folder.join(name), install, mode, || copy_rel(pid, k, name))?,
@@ -1424,7 +1432,8 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
             };
             let enabled = m.enabled && !(k == ModKind::Native && crate::engines::own_loader_in(&folder)
                 .is_some_and(|(engine, _)| engine == crate::engines::Engine::Set));
-            let fm = FolderMod { id: m.id.clone(), version: Some(m.version.clone()), path, hash: Some(m.hash.clone()), enabled };
+            let hash = rec.as_ref().and_then(|r| r.content_hash.as_ref()).unwrap_or(&m.hash).clone();
+            let fm = FolderMod { id: m.id.clone(), version: Some(m.version.clone()), path, hash: Some(hash), enabled };
             if let Some(list) = mods.folders_mut(k) {
                 list.push(fm);
             }

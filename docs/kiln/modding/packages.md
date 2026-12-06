@@ -86,6 +86,15 @@ The game-side profile points to the `<id>.kiln` **file**, not the metadata folde
 that path is the selected Library version's file. In Copy mode the launcher atomically replaces the single file
 `kiln/profiles/<profile>/kiln/<id>.kiln`. Neither mode puts a profile-only selection in the shared drop-in folder.
 
+The Library's `hash` still identifies its immutable storage (package bytes plus mirrored metadata). A package also
+records `contentHash`, the logical `kdh1:` identity the runtime advertises and required-mod matching compares. It hashes
+the files **inside** the package, not the ZIP bytes: skip paths with a dot-prefixed component and `assets/cooked/`,
+NFC-normalize relative paths with `/`, sort by UTF-8 bytes, then SHA-256 the concatenated records
+`path + "\0" + decimal-byte-length + "\0" + lowercase-SHA256-of-file + "\n"`; prefix the lowercase digest with `kdh1:`.
+Compression, ZIP entry order and timestamps do not change that identity. Folder mods keep their existing identity.
+Game-side profiles carry the logical hash; Library selections and Crucible storage references keep the storage hash.
+Server modpacks carry both when needed and preserve the package when imported.
+
 Manual installs, `kiln deploy --package` and standalone server sync use files directly in `kiln/mods/`; the tools
 write `<id>.kiln`. To update a manual install, replace the old file rather than leaving two versions together.
 Switching off a synced server package moves it to `kiln/disabled/kiln/`. As with folder mods, removing the mod

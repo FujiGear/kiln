@@ -145,6 +145,9 @@ pub struct PackMod {
     pub path: String,
     /// kdh1 (a Kiln mod's identity); sha256 for a plugin DLL.
     pub hash: String,
+    /// Packaged Kiln mods: their logical runtime identity; hash remains the immutable Library wrapper's hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
     #[serde(default)]
     pub dep: Dep,
     /// An optional mod's switch until the player sets it (default on).
@@ -390,6 +393,9 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
         let hash_ok = if m.kind == ModKind::Plugin { sha256_ok(&m.hash) } else { crate::hash::hash8(&m.hash).is_some() && m.hash.starts_with("kdh1:") };
         if !hash_ok {
             problems.push(format!("mod {}: hash {:?}", m.id, m.hash));
+        }
+        if let Some(hash) = &m.content_hash && (m.kind != ModKind::Kiln || !hash.starts_with("kdh1:") || crate::hash::hash8(hash).is_none()) {
+            problems.push(format!("mod {}: contentHash must name a packaged Kiln mod's logical kdh1", m.id));
         }
         if m.dep == Dep::Required && m.default.is_some() {
             problems.push(format!("mod {}: default is for optional mods", m.id));
@@ -1184,6 +1190,7 @@ pub fn build(dirs: &DataDirs, req: &BuildRequest, out_dir: &Path, progress: &mut
                 name: lib.map(|e| e.name.clone()).filter(|n| !n.is_empty() && *n != m.id),
                 path,
                 hash,
+                content_hash: lib.and_then(|e| e.versions.iter().find(|v| v.hash == m.hash)).and_then(|v| v.content_hash.clone()),
                 dep,
                 default,
                 env,
@@ -1802,7 +1809,7 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
         for m in r.index.mods.iter().filter(|m| use_mod(m)) {
-            paths.push(staging.join(&m.path));
+            paths.push(crate::mod_package::pack_import_path(m.kind, &m.id, &staging.join(&m.path), m.content_hash.as_deref())?);
             want.push(m.library_ref());
         }
         if let Some(l) = r.index.layer.as_ref().filter(|_| layer) {

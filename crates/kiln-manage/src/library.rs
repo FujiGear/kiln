@@ -40,6 +40,9 @@ pub struct ImportSource {
 pub struct LibraryVersion {
     pub version: String,
     pub hash: String,
+    /// Packaged mods: the logical identity advertised by the runtime, not the Library storage hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
     pub folder: PathBuf,
     pub imported: String,
     pub side: Option<Side>,
@@ -221,6 +224,9 @@ impl ImportReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportRecord {
+    /// Packaged mods: kdh1 of the logical files, with the runtime's dot/cook exclusions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
     pub format: u32,
     pub kind: ModKind,
     pub id: String,
@@ -2050,7 +2056,8 @@ fn record_of_changed(folder: &Path, rec: &ImportRecord, hash: String) -> Result<
         }
         _ => (rec.side, rec.clients),
     };
-    Ok(ImportRecord { version, hash, imported: crate::util::now_rfc3339(), name, side, clients, ..rec.clone() })
+    let content_hash = crate::mod_package::payload(rec).map(|name| crate::mod_package::logical_hash(&folder.join(name))).transpose()?;
+    Ok(ImportRecord { content_hash, version, hash, imported: crate::util::now_rfc3339(), name, side, clients, ..rec.clone() })
 }
 
 /// The entry that [`take_over`] made of a changed one.
@@ -2241,7 +2248,7 @@ fn import_native_folder(dirs: &DataDirs, d: &Detected, src: &Path, dlls: Vec<Str
     size += body.len() as u64;
     std::fs::write(work.join(crate::manifest::NATIVE_MANIFEST), body).map_err(io(&work, "writing"))?;
     let hash = crate::hash::dirhash(&work)?;
-    let rec = ImportRecord { format: 1, kind: ModKind::Native, id, version, hash, imported: now, source: Some(from.clone()), size,
+    let rec = ImportRecord { content_hash: None, format: 1, kind: ModKind::Native, id, version, hash, imported: now, source: Some(from.clone()), size,
         name: Some(name), side: Some(Side::Both), clients: Some(Clients::default_for(Side::Both)), file: None, manifest_id: None,
         game_folder: None, loader_part: None };
     commit(dirs, &work, rec, report)
@@ -2294,7 +2301,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
                 _ => (None, None),
             };
             let version = if semverish(&version) { version.trim().to_string() } else { fallback_version(&version) };
-            let rec = ImportRecord { format: 1, kind, id, version, hash, imported: now, source: Some(from.clone()), size, name: d.name.clone(), side, clients, file: None, manifest_id: None, game_folder: None, loader_part: None };
+            let rec = ImportRecord { content_hash: None, format: 1, kind, id, version, hash, imported: now, source: Some(from.clone()), size, name: d.name.clone(), side, clients, file: None, manifest_id: None, game_folder: None, loader_part: None };
             commit(dirs, &work, rec, report)
         }
         DetectKind::Plugin => {
@@ -2305,7 +2312,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
             let size = std::fs::copy(src, work.join(&file)).map_err(io(src, "copying"))?;
             let (hash, _) = crate::hash::sha256_file(&work.join(&file))?;
             let id = d.id.clone().unwrap_or_else(|| id_from_name(&file));
-            let rec = ImportRecord { format: 1, kind: ModKind::Plugin, id, version: d.version.clone().unwrap_or("0.0.0".into()), hash, imported: now,
+            let rec = ImportRecord { content_hash: None, format: 1, kind: ModKind::Plugin, id, version: d.version.clone().unwrap_or("0.0.0".into()), hash, imported: now,
                 source: Some(from.clone()), size, name: Some(file.clone()), side: None, clients: None, file: Some(file), manifest_id: None,
                 game_folder: None, loader_part: None };
             commit(dirs, &work, rec, report)
@@ -2348,7 +2355,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
             size += body.len() as u64;
             std::fs::write(work.join(crate::manifest::NATIVE_MANIFEST), body).map_err(io(&work, "writing"))?;
             let hash = crate::hash::dirhash(&work)?;
-            let rec = ImportRecord { format: 1, kind: ModKind::Native, id, version, hash, imported: now, source: Some(from.clone()), size,
+            let rec = ImportRecord { content_hash: None, format: 1, kind: ModKind::Native, id, version, hash, imported: now, source: Some(from.clone()), size,
                 name: Some(name), side: Some(Side::Client), clients: Some(Clients::Mod), file: None, manifest_id: None, game_folder: None, loader_part: None };
             commit(dirs, &work, rec, report)
         }
@@ -2425,7 +2432,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
             size += body.len() as u64;
             std::fs::write(work.join(manifest_name), body).map_err(io(&work, "writing"))?;
             let hash = crate::hash::dirhash(&work)?;
-            let rec = ImportRecord { format: 1, kind, id, version, hash, imported: now, source: Some(from.clone()), size,
+            let rec = ImportRecord { content_hash: None, format: 1, kind, id, version, hash, imported: now, source: Some(from.clone()), size,
                 name: Some(if kind == ModKind::Native { shown } else { file }), side: Some(Side::Client), clients: Some(Clients::Mod), file: None,
                 manifest_id: None, game_folder: None, loader_part: None };
             commit(dirs, &work, rec, report)
@@ -2598,6 +2605,7 @@ pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>>
                     manifest_id: r.manifest_id,
                     version: r.version,
                     hash: r.hash,
+                    content_hash: r.content_hash,
                     folder,
                     imported: r.imported,
                     side: r.side,
@@ -2795,8 +2803,12 @@ impl Usage {
             .map(|(id, _)| id.clone())
             .collect();
         let entry = checked_entry(dirs, r).ok().map(|e| host_key(&e));
+        let mut runtime_ref = r.clone();
+        if let Ok(rec) = record(dirs, r) {
+            if let Some(hash) = rec.content_hash { runtime_ref.hash = hash; }
+        }
         for g in &self.games {
-            if out.iter().any(|u| *u == g.id) || !g.lists(r, entry.as_deref()) {
+            if out.iter().any(|u| *u == g.id) || !g.lists(&runtime_ref, entry.as_deref()) {
                 continue;
             }
             out.push(format!("{} ({} in {})", g.id, if g.once { "play-once" } else { "active" }, g.game));

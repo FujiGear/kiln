@@ -50,7 +50,8 @@ pub struct ModpackMod {
     /// kdh1 (sha256 for a plugin DLL).
     pub hash: String,
     /// What the server advertises for this mod when that is not [`ModpackMod::hash`] (0.2.0-dev.29.18): another
-    /// engine's mod whose advertised hash leaves out what changes while it runs ([`engine_identity`]). Players'
+    /// engine's mod whose advertised hash leaves out what changes while it runs ([`engine_identity`]), or a
+    /// packaged mod's logical hash (the pack hash covers its immutable Library wrapper). Players'
     /// launchers accept the server's hash when it is either. Absent: the server advertises `hash`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
@@ -207,6 +208,20 @@ pub fn client_mods(server_dir: &Path) -> Result<Vec<ClientMod>> {
                 },
             };
             out.push(m);
+        }
+    }
+    // Folders above retain precedence, even over a same-id package whose clients policy differs.
+    let root = kiln.join("mods");
+    let folder_ids: std::collections::HashSet<_> = std::fs::read_dir(&root).into_iter().flatten().flatten()
+        .filter(|e| e.path().is_dir()).filter_map(|e| crate::manifest::read_kiln(&e.path()).ok().map(|m| m.id)).collect();
+    let mut packages: Vec<_> = std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|p| p.is_file() && crate::mod_package::is_package(p)).collect();
+    packages.sort();
+    for dir in packages {
+        if let Ok(m) = crate::mod_package::manifest(&dir) {
+            if m.clients == Clients::Mod && !failed.contains(&m.id) && !folder_ids.contains(&m.id) {
+                out.push(ClientMod { kind: ModKind::Kiln, id: m.id, version: m.version, name: Some(m.name), side: m.side, dir });
+            }
         }
     }
     for kind in ModKind::ALL.into_iter().filter(|k| k.is_engine()) {
@@ -532,6 +547,7 @@ pub fn build(server_dir: &Path, out_dir: &Path, name: &str, version: &str, progr
     let mut entries: Vec<(String, PathBuf)> = Vec::new();
     let mut listed = Vec::new();
     let mut newest = 0i64;
+    let mut packages = Vec::new(); // keep wrapper files alive until the pack zip is written
     for (i, m) in mods.iter().enumerate() {
         if progress.canceled() {
             return Err(err(ErrorCode::Canceled, "canceled"));
@@ -543,11 +559,21 @@ pub fn build(server_dir: &Path, out_dir: &Path, name: &str, version: &str, progr
             let hash = crate::hash::of_mod_records(m.kind, records(&id.files)?)?;
             let identity = (hash != id.advertised).then_some(id.advertised);
             (id.files, hash, identity)
+        } else if m.kind == ModKind::Kiln && m.dir.is_file() && crate::mod_package::is_package(&m.dir) {
+            let wrapper = crate::mod_package::stage(&m.dir, out_dir)?;
+            let hash = crate::hash::mod_identity(wrapper.path())?;
+            let identity = crate::mod_package::logical_hash(&wrapper.path().join(crate::mod_package::filename(&m.id)))?;
+            let files = mod_files(m.kind, wrapper.path())?;
+            packages.push(wrapper);
+            (files, hash, Some(identity))
         } else {
             (mod_files(m.kind, &m.dir)?, crate::hash::of_mod(m.kind, &m.dir)?, None)
         };
+        if m.dir.is_file() {
+            if let Ok(t) = std::fs::metadata(&m.dir).and_then(|md| md.modified()) { newest = newest.max(crate::util::unix(t)); }
+        }
         for (rel, p) in &files {
-            if let Ok(t) = std::fs::metadata(p).and_then(|md| md.modified()) {
+            if m.dir.is_dir() && let Ok(t) = std::fs::metadata(p).and_then(|md| md.modified()) {
                 newest = newest.max(crate::util::unix(t));
             }
             entries.push((format!("{}/{rel}", zip_path(m.kind, &m.id)), p.clone()));
@@ -685,7 +711,7 @@ fn library_has(dirs: &DataDirs, r: &RequiredMod) -> bool {
     if r.unknown_kind.is_some() { return false; }
     let kind = r.kind.unwrap_or(ModKind::Kiln);
     crate::library::list(dirs, Some(kind))
-        .map(|all| all.iter().any(|e| e.kind == kind && e.id == r.id && e.versions.iter().any(|v| v.hash == r.hash)))
+        .map(|all| all.iter().any(|e| e.kind == kind && e.id == r.id && e.versions.iter().any(|v| v.content_hash.as_ref().unwrap_or(&v.hash) == &r.hash)))
         .unwrap_or(false)
 }
 
@@ -700,7 +726,7 @@ pub fn inspect(dirs: &DataDirs, source: &ModpackSource, last: Option<&crate::sta
         }
     };
     let required: Vec<RequiredMod> = match (&manifest, last) {
-        (Some(m), _) => m.mods.iter().map(|x| RequiredMod { id: x.id.clone(), version: x.version.clone(), hash: x.hash.clone(), kind: Some(x.kind), unknown_kind: None, name: x.name.clone() }).collect(),
+        (Some(m), _) => m.mods.iter().map(|x| RequiredMod { id: x.id.clone(), version: x.version.clone(), hash: if x.kind == ModKind::Kiln { x.identity.as_ref().unwrap_or(&x.hash).clone() } else { x.hash.clone() }, kind: Some(x.kind), unknown_kind: None, name: x.name.clone() }).collect(),
         (None, Some(l)) => l.required.clone(),
         (None, None) => vec![],
     };
@@ -946,7 +972,7 @@ pub fn extract(zip_file: &Path, manifest: &ModpackManifest, staging: &Path) -> R
         if have != m.hash {
             return Err(err(ErrorCode::HashMismatch, format!("mod {} unpacked to {have}, expected {}", m.id, m.hash)));
         }
-        out.push(p);
+        out.push(crate::mod_package::pack_import_path(m.kind, &m.id, &p, m.identity.as_deref())?);
     }
     Ok(out)
 }

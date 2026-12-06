@@ -148,7 +148,9 @@ pub fn mod_identity(root: &Path) -> Result<String> {
 /// The hash a mod folder of `kind` is known by: a Kiln mod's identity, the plain kdh1 of any other kind's folder
 /// (another loader's files are all its own). Plugins are single DLLs with a sha256 and never come here.
 pub fn of_mod(kind: crate::manifest::ModKind, root: &Path) -> Result<String> {
-    if kind == crate::manifest::ModKind::Kiln { mod_identity(root) } else { dirhash(root) }
+    if kind == crate::manifest::ModKind::Kiln && root.is_file() && crate::mod_package::is_package(root) {
+        crate::mod_package::logical_hash(root)
+    } else if kind == crate::manifest::ModKind::Kiln { mod_identity(root) } else { dirhash(root) }
 }
 
 /// [`of_mod`] for a zip's entries of one mod.

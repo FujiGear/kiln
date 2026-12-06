@@ -124,6 +124,33 @@ pub(crate) fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
 #[cfg(not(feature = "zip"))]
 pub(crate) fn manifest(_: &Path) -> Result<crate::manifest::KilnManifest> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
 
+/// The runtime's logical kdh1: NFC paths sorted by UTF-8, dot components skipped, and a managed mod's
+/// assets/cooked omitted. ZIP order, compression, timestamps and mirrored Library metadata do not count.
+#[cfg(feature = "zip")]
+pub fn logical_hash(path: &Path) -> Result<String> {
+    use std::io::Read;
+    use sha2::{Digest, Sha256};
+    let mut zip = archive(path)?;
+    let mut records = Vec::new();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(zip_error)?;
+        if entry.is_dir() { continue; }
+        let path = entry.name().map_err(zip_error)?.into_owned();
+        let size = entry.size();
+        let mut digest = Sha256::new();
+        let mut buf = [0u8; 65536];
+        loop {
+            let n = entry.read(&mut buf)?;
+            if n == 0 { break; }
+            digest.update(&buf[..n]);
+        }
+        records.push(crate::hash::Record { path, size, sha256: crate::hash::hex(&digest.finalize()) });
+    }
+    crate::hash::mod_identity_records(records)
+}
+#[cfg(not(feature = "zip"))]
+pub fn logical_hash(_: &Path) -> Result<String> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
+
 /// Prepare an internal Library folder, without unpacking executable code or content. The ordinary Library import
 /// keeps its update, profile, rollback, icon and list behavior; profile rendering points the host at the package file.
 #[cfg(feature = "zip")]
@@ -174,12 +201,26 @@ pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate:
     let m = crate::manifest::read_kiln(tmp.path())?;
     let file = filename(&m.id);
     let rec = crate::library::ImportRecord {
+        content_hash: Some(logical_hash(&tmp.path().join(&file))?),
         format: 1, kind: crate::manifest::ModKind::Kiln, id: m.id, name: Some(m.name), version: m.version,
         hash: crate::hash::mod_identity(tmp.path())?, imported: crate::util::now_rfc3339(), source: Some(source.clone()),
         size: std::fs::metadata(tmp.path().join(&file))?.len(), side: Some(m.side), clients: Some(m.clients),
         file: Some(file), manifest_id: None, game_folder: None, loader_part: None,
     };
     crate::library::commit_folder(dirs, tmp.path(), rec, report)
+}
+
+/// A verified modpack explicitly marks Library wrappers with their logical identity. Never infer package
+/// installation from a folder mod's payload names: it may legitimately carry an opaque <id>.kiln file.
+pub(crate) fn pack_import_path(kind: crate::manifest::ModKind, id: &str, folder: &Path,
+    content_hash: Option<&str>) -> Result<std::path::PathBuf> {
+    let Some(expected) = content_hash.filter(|_| kind == crate::manifest::ModKind::Kiln) else { return Ok(folder.to_path_buf()) };
+    let package = folder.join(filename(id));
+    let staged = stage(&package, folder.parent().unwrap())?;
+    if crate::hash::mod_identity(staged.path())? != crate::hash::mod_identity(folder)? || logical_hash(&package)? != expected {
+        return Err(Error::new(ErrorCode::HashMismatch, format!("{id}: package wrapper or logical identity differs from the modpack")));
+    }
+    Ok(package)
 }
 
 /// The Mods page keeps both rows and explains why a development folder takes precedence over a package of its id.

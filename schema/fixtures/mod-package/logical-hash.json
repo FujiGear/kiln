@@ -1,0 +1,12 @@
+{
+  "hash": "kdh1:53ea81c9bd1050e4deeef851aa0f9e78d7c948c25b3c624d5cfe82f6f090be2d",
+  "files": {
+    "kiln.mod.json": "{\"id\":\"pack-test\",\"name\":\"Pack Test\",\"version\":\"1.2.3\",\"apiVersion\":\"0.2\",\"clients\":\"mod\"}",
+    "content.txt": "same bytes",
+    "names/é.txt": "normalized",
+    "names/.txt": "BMP",
+    "names/𐀀.txt": "supplementary",
+    ".hidden/value": "ignored",
+    "assets/cooked/local.bin": "machine-specific"
+  }
+}

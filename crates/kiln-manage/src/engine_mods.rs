@@ -436,6 +436,7 @@ pub fn import_engine_mod(ctx: &mut ImportCtx) -> Result<()> {
         eml_companion_loader(src).map(|(file, what)| crate::engines::eml_partial_note(&file, &what))
     } else { None };
     let rec = ImportRecord {
+        content_hash: None,
         format: 1,
         kind,
         id,
@@ -6161,7 +6162,7 @@ mod tests {
                 std::fs::write(src.join("extended.mod.json"), br#"{"schemaVersion":1,"enabled":true,"settings":{}}"#).unwrap();
             }
             let hash = crate::hash::dirhash(&src).unwrap();
-            let rec = ImportRecord { format: 1, kind, id: id.into(), version: version.into(), hash: hash.clone(), imported: crate::util::now_rfc3339(),
+            let rec = ImportRecord { content_hash: None, format: 1, kind, id: id.into(), version: version.into(), hash: hash.clone(), imported: crate::util::now_rfc3339(),
                 source: None, size: 0, name: None, side: None, clients: None, file: None, manifest_id: None,
                 game_folder: game_folder.then(|| id.into()), loader_part: None };
             crate::library::commit_folder(&dirs, &src, rec, &mut Default::default()).unwrap();
