@@ -19,12 +19,7 @@ import { addTitle, goneBefore, removedLine } from "./addWords";
 import { t, useT } from "../i18n";
 import { useCrucibleUi } from "../crucible/state";
 
-/** (dev.30) A dropped .kilnpack opens the pack preview (pack_inspect / pack_install), never the Library import. */
-function takePackFiles(paths: string[]): string[] {
-  const packs = paths.filter((p) => /\.kilnpack$/i.test(p));
-  if (packs.length) useCrucibleUi.getState().openPreview({ kind: "file", path: packs[0] });
-  return paths.filter((p) => !packs.includes(p));
-}
+import { takePackFiles } from "./modFiles";
 
 /** "Night Owl", "Night Owl and Dawn Lamp", "3 mods". */
 function names(m: { name: string }[]): string {
@@ -181,7 +176,7 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
     return r;
   };
   return (all, target) => {
-    const paths = takePackFiles(all);
+    const paths = takePackFiles(all, path => useCrucibleUi.getState().openPreview({ kind: "file", path }));
     if (!paths.length) return Promise.resolve(null);
     const game = target ?? ref.current.game;
     const key = JSON.stringify([game?.id, [...new Set(paths)].sort()]);
@@ -207,7 +202,7 @@ function windowTakes(el: Element | null): boolean {
  *  useAddMods. Mounted once in the shell. */
 export function DropAnywhere({ add }: { add: (paths: string[]) => void }) {
   const t = useT();
-  const { game } = useGame();
+  const { game, loading } = useGame();
   const active = useActiveProfile(game?.id);
   const profiles = useProfiles();
   const settings = useSettings();
@@ -255,13 +250,13 @@ export function DropAnywhere({ add }: { add: (paths: string[]) => void }) {
   }, []);
 
   useEffect(() => {
-    if (!game) return;
-    let live = true;
-    const take = () => { void api.modPackageFiles().then((paths) => { if (live && paths.length) cb.current(paths); }).catch(() => {}); };
+    if (loading || !api.isTauri()) return;
+    // Once consumed, deliver even when the selected game changed while the request was in flight.
+    const take = () => { void api.modPackageFiles().then((paths) => { if (paths.length) cb.current(paths); }).catch(() => {}); };
     take();
     const timer = setInterval(take, 1000);
-    return () => { live = false; clearInterval(timer); };
-  }, [game?.id]);
+    return () => clearInterval(timer);
+  }, [loading]);
 
   if (!over) return null;
   // (only whether there is one matters here: "My mods" is the profile a first add makes)

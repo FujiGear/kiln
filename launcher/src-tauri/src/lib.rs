@@ -472,6 +472,8 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the Kiln Launcher")
         .run(|_, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event { mod_files::opened(urls); }
             // any exit (the page's own close, Deck's Quit, a restart): the close path quits nothing more (webproc.rs)
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 webproc::leaving();

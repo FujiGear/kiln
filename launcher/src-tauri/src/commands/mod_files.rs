@@ -20,6 +20,15 @@ pub fn argument(args: &[String]) -> Result<Option<&str>, ()> {
 }
 fn inbox(d: &DataDirs) -> std::path::PathBuf { d.root.join("mod-file-inbox") }
 
+/// Finder delivers file URLs to the running process instead of using command-line arguments.
+#[cfg(target_os = "macos")]
+pub(crate) fn opened(urls: &[tauri::Url]) {
+    let mut held = HELD.lock().unwrap();
+    for path in urls.iter().filter_map(|url| url.to_file_path().ok()) {
+        if let Some(p) = path.to_str().filter(|p| accepted(p)) { held.push(p.into()); }
+    }
+}
+
 /// Before the data gate: only hand off to a running launcher when its folder explicitly permits it. Otherwise keep
 /// the path in memory for this window, as kiln:// links do. No package is opened or code loaded here.
 pub fn entry(path: &str) -> bool {
@@ -28,9 +37,10 @@ pub fn entry(path: &str) -> bool {
     {
         let dir = inbox(&d);
         let queued = (|| -> Result<(), Error> {
+            kiln_manage::engine_mods::refuse_symlink_path(&d.root, &dir)?;
             std::fs::create_dir_all(&dir)?;
             let p = dir.join(format!("{}.json", kiln_manage::util::uuid_v4()?));
-            kiln_manage::util::write_atomic(&p, &serde_json::to_vec(path)?)
+            kiln_manage::util::write_atomic_exclusive(&p, &serde_json::to_vec(path)?)
         })();
         if queued.is_ok() { return false; }
     }
@@ -43,8 +53,10 @@ pub async fn mod_package_files() -> Result<Vec<String>, Error> {
     crate::state::blocking(|| {
         let _writing = crate::state::writing();
         let d = crate::state::dirs()?; // nothing is consumed until the data gate is open
+        let dir = inbox(&d);
+        kiln_manage::engine_mods::refuse_symlink_path(&d.root, &dir)?;
         let mut out = std::mem::take(&mut *HELD.lock().unwrap());
-        for e in std::fs::read_dir(inbox(&d)).into_iter().flatten().flatten() {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let p = e.path();
             if p.extension().is_none_or(|s| s != "json") { continue; }
             if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && !m.is_symlink() && m.len() < 65536
@@ -64,7 +76,10 @@ mod tests {
     #[test]
     fn file_arguments_keep_mods_and_modpacks_distinct_and_reject_options() {
         let args = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        for p in ["/tmp/a.kiln", "/tmp/a.KILNPACK"] {
+        let dir = std::env::temp_dir();
+        for name in ["a.kiln", "a.KILNPACK"] {
+            let file = dir.join(name);
+            let p = file.to_str().unwrap();
             assert_eq!(argument(&args(&["kiln", p])), Ok(Some(p)));
             assert_eq!(argument(&args(&["kiln", "--open-mod", p])), Ok(Some(p)));
             assert!(argument(&args(&["kiln", "--open-mod", p, "--selftest"])).is_err());

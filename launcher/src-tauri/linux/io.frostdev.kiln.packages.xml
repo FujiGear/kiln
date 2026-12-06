@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.kiln.mod+zip">
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.kiln"/>
+  </mime-type>
+  <mime-type type="application/vnd.kiln.pack+zip">
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.kilnpack"/>
+  </mime-type>
+</mime-info>
