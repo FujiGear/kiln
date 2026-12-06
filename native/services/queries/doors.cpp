@@ -250,13 +250,27 @@ void report_persistence(bool available, const char *why) {
     last = available;
 }
 bool field(const KilnTypesApi *types, const char *type, const char *name, uint32_t width, Field &f) {
-    uint32_t bytes = 0;
     const auto size = kiln::game_enum::type_size(types, type);
-    if (!size || !kiln::game_enum::field(types, type, name, &f.at, &bytes) || bytes != width || f.at > size ||
-        size - f.at < width)
+    if (!size)
         return false;
-    f.bytes = size;
-    return true;
+    // kiln.types exposes own fields only. A struct's inner is its base at offset zero;
+    // ServerToggleState inherits state/lastChange from ToggleState, but reads still need the derived size.
+    const auto *ty = types->type_by_name({type, std::strlen(type)});
+    for (unsigned depth = 0; ty && depth < 8; ++depth) {
+        KilnTypeInfo info{};
+        info.size = sizeof info;
+        if (types->type_info(ty, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT || info.type_size > size)
+            return false;
+        uint32_t bytes = 0;
+        if (kiln::game_enum::field(types, {info.qualified_name.ptr, info.qualified_name.len}, name, &f.at, &bytes)) {
+            if (bytes != width || f.at > info.type_size || info.type_size - f.at < width)
+                return false;
+            f.bytes = size;
+            return true;
+        }
+        ty = info.inner;
+    }
+    return false;
 }
 bool read(KilnEntity entity, const char *name, Field f, void *out, size_t bytes) {
     uint32_t n = 0;
@@ -529,10 +543,11 @@ void doors_ready() {
                         field(types, "keen::ecs::DirectionalInteraction", "state", 1, side) &&
                         field(types, "keen::ecs::InteractionOfferRuntime", "isDisabled", 1, disabled) &&
                         field(types, "keen::ecs::LogicGraphNodeConnected", "writerGraphId", 4, logic);
-    uint64_t pos = 99;
-    uint32_t width = 0;
-    const bool transform = kiln::game_enum::field(types, "keen::ecs::CurrentTransform", "position", &pos, &width) &&
-                           pos == 0 && width == 24;
+    Field transform_field, position;
+    const bool transform = field(types, "keen::ecs::CurrentTransform", "transform",
+                                 kiln::game_enum::type_size(types, "keen::WorldTransform"), transform_field) &&
+                           field(types, "keen::WorldTransform", "position", 24, position) &&
+                           transform_field.at == 0 && position.at == 0;
     if (!layout || !transform || !g_world || !g_world->mark_written || !g_world->register_program ||
         !g_world->program_slot || !g_world->component || !g_world->position) {
         report(false, "missing reflected door fields or tracked world programs");

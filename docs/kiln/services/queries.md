@@ -409,7 +409,8 @@ It retains the saved namespace's locks so binding that namespace on a later load
 owner, order or lock-count cap. World closure discards queued mutations; entity-id reuse at another place never inherits one.
 
 Capability `queries.door_control` requires the reflected ServerToggleState.state/lastChange, DirectionalInteraction.state,
-InteractionOfferRuntime.isDisabled, LogicGraphNodeConnected.writerGraphId and qualified CurrentTransform position.
+InteractionOfferRuntime.isDisabled, LogicGraphNodeConnected.writerGraphId and qualified CurrentTransform.transform.position.
+The lookup follows struct bases (`state`/`lastChange` belong to ToggleState), keeping the derived component's size.
 A refused/faulted native program disables the capability. `queries.door_persistence` also needs the saves world GUID
 and a readable/writable sidecar. The first asynchronous load must finish before mutations; callers may retry UNAVAILABLE.
 Disk I/O is serialized on a service-owned worker; it never reads game memory. Results carry the server-session stamp,

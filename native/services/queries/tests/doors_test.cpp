@@ -4,6 +4,37 @@
 #include "../../../plugins/emf/tests/fake_game_types.h"
 #include <chrono>
 #include <cstdlib>
+#include "nlohmann/json.hpp"
+
+// Load the real type graph, including own fields and base links (not flattened test-only components).
+static std::map<std::string, std::string> bases;
+static void real_types(fake_game_types::Catalog &catalog, const char *path) {
+    nlohmann::json doc;
+    std::ifstream(path) >> doc;
+    std::map<std::string, uint32_t> sizes;
+    for (const auto &t : doc["types"])
+        sizes[t["qualifiedName"]] = t["size"];
+    for (const auto &t : doc["types"]) {
+        const std::string name = t["qualifiedName"];
+        std::vector<std::pair<std::string, uint64_t>> fields;
+        std::vector<uint32_t> widths;
+        for (const auto &f : t.value("fields", nlohmann::json::array())) {
+            fields.emplace_back(f["name"], f["offset"]);
+            widths.push_back(sizes.at(f["type"]));
+        }
+        auto &type = catalog.add_struct(name, t["size"], std::move(fields), std::move(widths));
+        type.kind = t["kind"];
+        if (t.contains("inner")) bases[name] = t["inner"];
+    }
+}
+static KilnResult KILN_CALL real_type_info(const KilnType *type, KilnTypeInfo *out) {
+    const auto rc = fake_game_types::type_info(type, out);
+    if (rc == KILN_OK) {
+        const auto it = bases.find(std::string(out->qualified_name.ptr, out->qualified_name.len));
+        if (it != bases.end()) out->inner = fake_game_types::type_by_name({it->second.data(), it->second.size()});
+    }
+    return rc;
+}
 namespace kq {
 const KilnApi *g_api = nullptr;
 KilnOwner g_owner = 99;
@@ -43,9 +74,9 @@ static uint32_t hash(std::string_view s) {
 }
 static auto &bytes(KilnEntity e, const char *n) { return memory[{e, hash(std::string("keen::ecs::") + n)}]; }
 static void populate(KilnEntity e) {
-    bytes(e, "ServerToggleState") = std::vector<uint8_t>(16);
-    bytes(e, "DirectionalInteraction") = std::vector<uint8_t>(8);
-    bytes(e, "InteractionOfferRuntime") = std::vector<uint8_t>(24);
+    bytes(e, "ServerToggleState") = std::vector<uint8_t>(24);
+    bytes(e, "DirectionalInteraction") = std::vector<uint8_t>(160);
+    bytes(e, "InteractionOfferRuntime") = std::vector<uint8_t>(56);
     bytes(e, "CurrentTransform") = std::vector<uint8_t>(56);
     bytes(e, "LogicGraphNodeConnected") = std::vector<uint8_t>(8);
     int64_t p[3] = {int64_t(10) << 32, int64_t(20) << 32, int64_t(30) << 32};
@@ -61,7 +92,7 @@ static void run(KilnEntity e) {
     door::each(nullptr, iter, e, nullptr);
 }
 int main(int argc, char **argv) {
-    CHECK(argc == 2);
+    CHECK(argc == 3);
     config = (std::filesystem::path(argv[1]) /
               ("door-fixture-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())))
                  .string();
@@ -69,12 +100,17 @@ int main(int argc, char **argv) {
     KilnWorldApi world{};
     g_api = &api;
     g_world = &world;
-    catalog.add_struct("keen::ecs::ServerToggleState", 16, {{"state", 1}, {"lastChange", 8}}, {1, 8});
-    catalog.add_struct("keen::ecs::DirectionalInteraction", 8, {{"state", 3}}, {1});
-    catalog.add_struct("keen::ecs::InteractionOfferRuntime", 24, {{"isDisabled", 7}}, {1});
-    catalog.add_struct("keen::ecs::LogicGraphNodeConnected", 8, {{"writerGraphId", 4}}, {4});
-    catalog.add_struct("keen::ecs::CurrentTransform", 56, {{"position", 0}}, {24});
+    real_types(catalog, argv[2]);
     types = fake_game_types::api(&catalog);
+    types.type_info = &real_type_info;
+    uint64_t at = 99;
+    uint32_t width = 0;
+    CHECK(!kiln::game_enum::field(&types, "keen::ecs::ServerToggleState", "state", &at, &width));
+    CHECK(!kiln::game_enum::field(&types, "keen::ecs::CurrentTransform", "position", &at, &width));
+    door::Field inherited;
+    CHECK(door::field(&types, "keen::ecs::ServerToggleState", "state", 1, inherited) &&
+          inherited.at == 0 && inherited.bytes == 24);
+    CHECK(!door::field(&types, "keen::ecs::ServerToggleState", "state", 4, inherited));
     api.on_tick_thread = []() { return tick_thread; };
     api.post = [](KilnOwner, KilnTaskFn, void *) -> KilnResult { return KILN_OK; };
     api.service = [](KilnStr n, uint32_t) -> const void * {
@@ -160,16 +196,16 @@ int main(int argc, char **argv) {
     CHECK(t_door_state(2000, &out) == KILN_OK && out.state == KILN_DOOR_CLOSED && out.display_name[0]);
     CHECK(t_door_set(1, 2000, 0, 0) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(t_door_set(1, 2000, 1, 1) == KILN_OK);
-    CHECK(bytes(2000, "ServerToggleState")[1] == 0);
+    CHECK(bytes(2000, "ServerToggleState")[0] == 0);
     CHECK(t_door_set(1, 2000, 1, 2) == KILN_ERR_INVALID_ARGUMENT); // queued effective state
     run(2000);
-    CHECK(bytes(2000, "ServerToggleState")[1] == 1 && bytes(2000, "DirectionalInteraction")[3] == 1);
+    CHECK(bytes(2000, "ServerToggleState")[0] == 1 && bytes(2000, "DirectionalInteraction")[0] == 1);
     int64_t stamp = 0;
     std::memcpy(&stamp, bytes(2000, "ServerToggleState").data() + 8, 8);
     CHECK(stamp == 1000 && marks == 2);
     CHECK(t_door_lock(1, 2000, 1) == KILN_OK);
     run(2000);
-    CHECK(bytes(2000, "InteractionOfferRuntime")[7] == 1);
+    CHECK(bytes(2000, "InteractionOfferRuntime")[46] == 1);
     // Nearby doors are distinct while live. Unlocking the neighbour cannot release this hold.
     populate(2002);
     int64_t next_x = (int64_t(10) << 32) + (int64_t(1) << 30);
@@ -191,28 +227,28 @@ int main(int argc, char **argv) {
     run(2000);
     CHECK(t_door_set(1, 2000, 1, 1) == KILN_OK);
     run(2000);
-    bytes(2000, "ServerToggleState")[1] = 0;
+    bytes(2000, "ServerToggleState")[0] = 0;
     run(2000);
-    CHECK(bytes(2000, "ServerToggleState")[1] == 1);
+    CHECK(bytes(2000, "ServerToggleState")[0] == 1);
     CHECK(t_door_set(1, 2000, 0, 0) == KILN_OK);
     run(2000);
-    CHECK(bytes(2000, "DirectionalInteraction")[3] == 0);
+    CHECK(bytes(2000, "DirectionalInteraction")[0] == 0);
     CHECK(t_door_state(2000, &out) == KILN_OK && (out.state & KILN_DOOR_LOCKED));
     uint32_t writer = 4;
-    std::memcpy(bytes(2000, "LogicGraphNodeConnected").data() + 4, &writer, 4);
+    std::memcpy(bytes(2000, "LogicGraphNodeConnected").data(), &writer, 4);
     CHECK(t_door_set(1, 2000, 1, 2) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(t_door_lock(1, 2000, 0) == KILN_OK);
     run(2000);
-    CHECK(bytes(2000, "InteractionOfferRuntime")[7] == 0);
+    CHECK(bytes(2000, "InteractionOfferRuntime")[46] == 0);
     writer = 0;
-    std::memcpy(bytes(2000, "LogicGraphNodeConnected").data() + 4, &writer, 4);
+    std::memcpy(bytes(2000, "LogicGraphNodeConnected").data(), &writer, 4);
     CHECK(t_door_bind(2, {"other", 5}) == KILN_OK);
     CHECK(t_door_lock(1, 2000, 1) == KILN_OK);
     CHECK(t_door_lock(2, 2000, 1) == KILN_OK);
     run(2000);
     CHECK(t_door_lock(2, 2000, 0) == KILN_OK);
     run(2000);
-    CHECK(bytes(2000, "InteractionOfferRuntime")[7] == 1);
+    CHECK(bytes(2000, "InteractionOfferRuntime")[46] == 1);
     door::tick(&time, nullptr);
     door::disk.idle();
     doors_closed();
@@ -241,10 +277,10 @@ int main(int argc, char **argv) {
     CHECK(t_door_state(3000, &out) == KILN_OK && !(out.state & KILN_DOOR_LOCKED));
     CHECK(t_door_lock(1, 3000, 1) == KILN_OK);
     run(3000);
-    CHECK(bytes(3000, "InteractionOfferRuntime")[7] == 1);
+    CHECK(bytes(3000, "InteractionOfferRuntime")[46] == 1);
     CHECK(t_door_release_owner(1) == KILN_OK);
     run(3000);
-    CHECK(bytes(3000, "InteractionOfferRuntime")[7] == 0);
+    CHECK(bytes(3000, "InteractionOfferRuntime")[46] == 0);
     CHECK(t_door_bind(1, {"test", 4}) == KILN_ERR_REVOKED);
     tick_thread = false;
     CHECK(t_door_state(3000, &out) == KILN_ERR_WRONG_THREAD);
