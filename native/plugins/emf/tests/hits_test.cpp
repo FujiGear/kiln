@@ -20,6 +20,9 @@
 #include "emf_internal.h"
 #include "fake_game_types.h"
 #include "hits_model.h"
+#include "hit_rules_model.h"
+#include <limits>
+#include <thread>
 
 static int failures = 0, checks = 0;
 #define CHECK(x)                                                \
@@ -477,7 +480,12 @@ int main(int argc, char** argv) {
     fill_hits(&t);
     CHECK(t.on_hit != nullptr);
     const std::string mode = argc > 1 ? argv[1] : "";
-    if (mode == "no-mods") test_no_mods(t);
+    if (mode == "before") {
+        CHECK(t.on_hit_before != nullptr);
+        CHECK(t.hit_rule_add != nullptr);
+        CHECK(t.hit_rule_remove != nullptr);
+    }
+    else if (mode == "no-mods") test_no_mods(t);
     else if (mode == "no-relay") test_no_relay(t);
     else if (mode == "mod-event") test_mod_event(t);
     else if (mode == "bad-layout") test_bad_layout(t);

@@ -207,6 +207,6 @@ void hits_after_ready() {
     switch_off("kiln.world did not register the HitEvent relay, or the event queue layout is not resolved on this build");
 }
 
-void fill_hits(EmfApi* t) { t->on_hit = &api_on_hit; }
+void fill_hits(EmfApi* t) { t->on_hit = &api_on_hit; fill_hit_rules(t); }
 
 }  // namespace kemf

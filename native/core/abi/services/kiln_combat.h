@@ -276,6 +276,31 @@ typedef struct KilnMaxHealth {
     int32_t own_target;   /* the calling owner's, 0 = none */
 } KilnMaxHealth;
 
+/* Inline before-hit snapshots. Values are copies, valid during the callback only; no engine pointers or calls to
+ * tick-only services are permitted here. display_name is a never-null readable fallback ("Entity hit").
+ * Classes: 0 unknown/none, 1 player, 2 creature, 3 destructible object. Positive amounts damage; negative heal.
+ * Blocked/parried hits have amount 0. health_before is -1 when unknown. */
+typedef struct KilnInlineHit {
+    uint32_t size;
+    KilnEntity attacker, source, target, part;
+    int32_t amount, stamina, health_before;
+    uint32_t flags, weapon_category, weapon_item, program, impact;
+    uint16_t damage_types, reaction;
+    uint8_t attacks, target_faction, from_mod, attacker_class, target_class;
+    uint8_t reserved[3];
+    KilnVec3 position;
+    char display_name[32];
+} KilnInlineHit;
+
+typedef struct KilnInlineHitChange {
+    uint32_t size;
+    int32_t amount, stamina;
+    uint16_t reaction;
+    uint8_t cancel; /* whole hit: no health/stamina, reaction, aggro, event or credit; no original call */
+    uint8_t reserved;
+} KilnInlineHitChange;
+typedef void(KILN_CALL* KilnInlineHitFn)(const KilnInlineHit* facts, KilnInlineHitChange* change, void* user);
+
 typedef struct KilnCombatApi {
     KilnServiceHeader header; /* { sizeof(KilnCombatApi), KILN_COMBAT_VERSION } */
 
@@ -371,6 +396,17 @@ typedef struct KilnCombatApi {
     KilnResult(KILN_CALL* max_health_raise)(KilnOwner owner, KilnEntity entity, int32_t at_least, KilnMaxHealth* out);
     KilnResult(KILN_CALL* max_health_release)(KilnOwner owner, KilnEntity entity, KilnMaxHealth* out);
     KilnResult(KILN_CALL* max_health_get)(KilnOwner owner, KilnEntity entity, KilnMaxHealth* out);
+    /* Appended multicast inline subscriptions, independent of set_listener and its one-step hold. Subscribe/remove:
+     * any thread outside inline callbacks (no game calls); remove may wait for workers. Callback: the game's impact
+     * worker, just before an entity hit applies,
+     * once at the first handling part of a propagation chain. Registration order; later handlers see previous changes.
+     * Owner 0 or null callback/output is INVALID_ARGUMENT; missing qualified seam is UNAVAILABLE (combat.before_hit).
+     * Unsubscribe/release_owner stop admission and wait for in-flight callbacks before returning; only own handles.
+     * A callback fault rolls back that callback's changes and disables only that subscription. No listener-count cap.
+     * Existing native protections (retired roots, pets, shelter, villagers, god mode) run on the final changes and
+     * take priority: they may still drop/clamp a modified hit. Environment damage is not part of this entity-hit seam. */
+    KilnResult(KILN_CALL* hit_subscribe)(KilnOwner owner, KilnInlineHitFn callback, void* user, KilnHandle* subscription);
+    KilnResult(KILN_CALL* hit_unsubscribe)(KilnOwner owner, KilnHandle subscription);
 } KilnCombatApi;
 
 #ifdef __cplusplus
@@ -382,7 +418,8 @@ static_assert(sizeof(KilnMaxHealth) == 32 && offsetof(KilnMaxHealth, refusal) ==
               "KilnMaxHealth layout (managed mirror: Kiln.Combat/Native.cs MaxHealth)");
 static_assert(offsetof(KilnCombatApi, attribute_add_by) == 152 && offsetof(KilnCombatApi, max_health_raise) == 160 &&
                   offsetof(KilnCombatApi, max_health_release) == 168 && offsetof(KilnCombatApi, max_health_get) == 176 &&
-                  sizeof(KilnCombatApi) == 184,
+                  offsetof(KilnCombatApi, hit_subscribe) == 184 && offsetof(KilnCombatApi, hit_unsubscribe) == 192 &&
+                  sizeof(KilnCombatApi) == 200,
               "kiln.combat's table only grows at its end");
 #endif
 #endif

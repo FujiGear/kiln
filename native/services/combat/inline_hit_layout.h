@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MIT
+// gate: binder creatureState (reflected facts for the qualified inline hit seam)
+#pragma once
+#include "kiln_game_enum.hpp"
+#include "services/kiln_combat.h"
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <cstring>
+#include <string>
+namespace kc::inlinehit {
+enum Field {
+    Attacker,
+    Source,
+    Target,
+    Part,
+    Amount,
+    Stamina,
+    Flags,
+    Types,
+    Attacks,
+    Weapon,
+    Program,
+    Impact,
+    Reaction,
+    Faction,
+    Position,
+    From,
+    Kind,
+    WeaponEntity,
+    FieldCount
+};
+struct Layout {
+    uint32_t bytes = 0;
+    std::array<uint64_t, FieldCount> at{};
+    uint64_t handles = 0, item = 0, destructible_health = 0;
+    uint32_t blocked = 0, parried = 0;
+    bool ok = false;
+    std::string why;
+};
+inline Layout resolve(const KilnTypesApi *types, uint32_t qualified_size) {
+    Layout l;
+    l.bytes = kiln::game_enum::type_size(types, "keen::ecs::HitCandidate");
+    if (!l.bytes || l.bytes != qualified_size) {
+        l.why = "HitCandidate size does not match the qualified hit hook";
+        return l;
+    }
+    const char *names[] = {"rootSourceId",   "sourceId",       "rootTargetId", "targetId",
+                           "healthChange",   "staminaChange",  "flags",        "damageTypes",
+                           "attackCategory", "weaponCategory", "programId",    "impactId",
+                           "hitReaction",    "targetFaction",  "position",     "propagatedFromEntityId",
+                           "candidateType",  "weaponPideId"};
+    const uint32_t widths[] = {4, 4, 4, 4, 4, 4, 4, 2, 1, 4, 4, 4, 2, 1, 12, 4, 1, 4};
+    auto field = [&](const char *type, const char *name, uint32_t width, uint64_t &at) {
+        const auto size = kiln::game_enum::type_size(types, type);
+        uint32_t found = 0;
+        if (!size || !kiln::game_enum::field(types, type, name, &at, &found) || found != width || at > size ||
+            size - at < width) {
+            l.why = std::string(type) + "." + name + " is not a reflected in-record field of the required width";
+            return false;
+        }
+        return true;
+    };
+    for (size_t i = 0; i < FieldCount; ++i)
+        if (!field("keen::ecs::HitCandidate", names[i], widths[i], l.at[i]))
+            return l;
+    if (!field("keen::ecs::CombatFlags", "handleHits", 1, l.handles) ||
+        !field("keen::ecs::ItemState", "itemId", 4, l.item) ||
+        !field("keen::ecs::Destructible", "maxHealth", 2, l.destructible_health))
+        return l;
+    l.blocked = static_cast<uint32_t>(kiln::game_enum::bit(types, "keen::ecs::HitEventFlags", "WasBlocked"));
+    l.parried = static_cast<uint32_t>(kiln::game_enum::bit(types, "keen::ecs::HitEventFlags", "WasParried"));
+    if (!l.blocked || !l.parried) {
+        l.why = "the reflected hit flags lack WasBlocked/WasParried";
+        return l;
+    }
+    l.ok = true;
+    return l;
+}
+template <class T> inline T read(const uint8_t *bytes, uint64_t at) {
+    T out{};
+    std::memcpy(&out, bytes + at, sizeof out);
+    return out;
+}
+inline int32_t negated(int32_t value) {
+    return static_cast<int32_t>(std::clamp<int64_t>(-static_cast<int64_t>(value), -INT32_MAX, INT32_MAX));
+}
+inline KilnInlineHit facts(const Layout &l, const uint8_t *record) {
+    KilnInlineHit h{};
+    h.size = sizeof h;
+    h.attacker = read<uint32_t>(record, l.at[Attacker]);
+    h.source = read<uint32_t>(record, l.at[Source]);
+    h.part = read<uint32_t>(record, l.at[Part]);
+    h.target = read<uint32_t>(record, l.at[Target]);
+    if (!h.target)
+        h.target = h.part;
+    h.flags = read<uint32_t>(record, l.at[Flags]);
+    h.amount = (h.flags & (l.blocked | l.parried)) ? 0 : negated(read<int32_t>(record, l.at[Amount]));
+    h.stamina = negated(read<int32_t>(record, l.at[Stamina]));
+    h.damage_types = read<uint16_t>(record, l.at[Types]);
+    h.attacks = record[l.at[Attacks]];
+    h.weapon_category = read<uint32_t>(record, l.at[Weapon]);
+    h.program = read<uint32_t>(record, l.at[Program]);
+    h.impact = read<uint32_t>(record, l.at[Impact]);
+    h.reaction = read<uint16_t>(record, l.at[Reaction]);
+    h.target_faction = record[l.at[Faction]];
+    h.health_before = -1;
+    const auto at = l.at[Position];
+    h.position = {read<float>(record, at), read<float>(record, at + 4), read<float>(record, at + 8)};
+    std::memcpy(h.display_name, "Entity hit", 11);
+    return h;
+}
+inline void changed(const Layout &l, const KilnInlineHitChange &change, uint8_t *record) {
+    if (!(read<uint32_t>(record, l.at[Flags]) & (l.blocked | l.parried))) {
+        const auto v = negated(change.amount);
+        std::memcpy(record + l.at[Amount], &v, 4);
+    }
+    const auto stamina = negated(change.stamina);
+    std::memcpy(record + l.at[Stamina], &stamina, 4);
+    std::memcpy(record + l.at[Reaction], &change.reaction, 2);
+}
+} // namespace kc::inlinehit
