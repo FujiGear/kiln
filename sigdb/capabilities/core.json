@@ -1309,7 +1309,7 @@
       "evidence": [
         "native/core/abi/services/kiln_boot.h:1-12",
         "native/core/abi/services/kiln_boot.h:88",
-        "native/core/src/services/boot_service.cpp:1245"
+        "native/core/src/services/boot_service.cpp:1255"
       ],
       "confidence": "checked",
       "note": "Mod.OnBoot's definition phase: staged definitions and baked files published before the game's entry point (the game then loads them as its data)"
@@ -2345,11 +2345,11 @@
       "writes": [
         {
           "what": "a client's boot generation (see kiln.boot)",
-          "at": "native/core/src/services/boot_service.cpp:1254-1259"
+          "at": "native/core/src/services/boot_service.cpp:1264-1269"
         }
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1254-1262"
+        "native/core/src/services/boot_service.cpp:1264-1272"
       ],
       "confidence": "checked",
       "note": "boot mods on a game client (hosted world and client): the same publication as kiln.boot"
@@ -2363,7 +2363,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1218-1232"
+        "native/core/src/services/boot_service.cpp:1228-1242"
       ],
       "confidence": "checked",
       "note": "OnBoot reads the game's data: the .kfc and index files on disk, or the committed archive generation (reads only)"
@@ -2378,7 +2378,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/boot_service.cpp:376-382"
+        "native/core/src/services/boot_service.cpp:377-383"
       ],
       "confidence": "checked",
       "note": "whether a boot-author frame is open: Kiln's own phase state"
@@ -2399,11 +2399,11 @@
       "writes": [
         {
           "what": "VFX and material files staged into the boot generation (not built yet)",
-          "at": "native/core/src/services/boot_service.cpp:1256-1262"
+          "at": "native/core/src/services/boot_service.cpp:1266-1272"
         }
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1256-1262",
+        "native/core/src/services/boot_service.cpp:1266-1272",
         "native/services/vfx/vfx.cpp:151"
       ],
       "confidence": "guess",
@@ -3636,7 +3636,7 @@
             "ui/xp.textSize"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:528 0x150 (text object size bounding the fields)",
+            "native/core/src/services/ui_values_internal.h:529 0x150 (text object size bounding the fields)",
             "native/core/src/services/ui_values_service.cpp:315 0x80 (frame buffer; the game's is 0x28)",
             "native/core/src/services/ui_values_service.cpp:316 0x200 (text object buffer)",
             "native/core/src/services/ui_values_service.cpp:327 8 (small-size flag)",
@@ -3847,7 +3847,7 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:695 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:425 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:426 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
           "native/core/src/services/ui_values_slots.cpp:217 22 / 41 / 28 (HudScreenType numbers: chest, chest-style transfer, factory; the screens whose container is proven)"
         ]
       },
@@ -3908,7 +3908,7 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:695 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:425 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:426 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4051,7 +4051,7 @@
             "ui/tt.palUnique"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:528 0x150 (the game's text object size bounding the field offsets)",
+            "native/core/src/services/ui_values_internal.h:529 0x150 (the game's text object size bounding the field offsets)",
             "native/core/src/services/ui_values_service.cpp:246 0x200 (Kiln's buffer for the text object)",
             "native/core/src/services/ui_values_service.cpp:257 {1, 0} (UiNodeSize mode)",
             "native/core/src/services/ui_values_service.cpp:262 0x40 / bits |= 1 (colour flags)",
@@ -4072,7 +4072,7 @@
         "native/core/src/services/ui_values_tooltip.cpp:213-251",
         "native/core/src/services/ui_values_tooltip.cpp:372-401",
         "native/core/src/services/ui_values_service.cpp:235-282",
-        "native/core/src/services/ui_values_internal.h:511-528"
+        "native/core/src/services/ui_values_internal.h:512-529"
       ],
       "confidence": "checked"
     },
@@ -4143,7 +4143,7 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:695 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:425 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:426 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4205,7 +4205,7 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:695 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:425 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:426 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4337,7 +4337,7 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:695 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:425 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:426 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4389,7 +4389,7 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:695 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:425 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:426 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4773,7 +4773,7 @@
         },
         {
           "what": "a mod's zoom steps (kiln.map v3 zoom_steps): a window of the list written into the view's steps, its count byte and the step index, slid by one at the window's ends; the game's own steps written back when the list goes",
-          "at": "native/core/src/services/ui_map_native.cpp:260-264",
+          "at": "native/core/src/services/ui_map_native.cpp:269-273",
           "via": [
             "@ui/MapZoomStep.fields",
             "ui/MapCanvasDraw"
@@ -4799,7 +4799,7 @@
         "native/core/src/services/ui_map.cpp:503-538",
         "native/core/src/services/ui_map.cpp:963-995",
         "native/core/tests/map_control_sigdb_test.py:278-311",
-        "native/core/src/services/ui_map_native.cpp:462-517"
+        "native/core/src/services/ui_map_native.cpp:475-530"
       ],
       "confidence": "checked",
       "note": "map-178-center. Also what Map.State reads of the zoom (the step, the count; Kiln orders the scales, 0 the widest). Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured fields. Since 0.2.0-dev.32.13 also Map.SetZoomSteps (gel-native-map): Worst Map's sliding window as a mechanism; the room is map/view.step_count's measured byte."
@@ -4835,8 +4835,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-native.json:126",
-        "native/core/src/services/ui_map_native.cpp:172-200",
-        "native/core/src/services/ui_map_native.cpp:605-631",
+        "native/core/src/services/ui_map_native.cpp:173-201",
+        "native/core/src/services/ui_map_native.cpp:632-658",
         "native/core/tests/map_native_sigdb_test.py:118-136"
       ],
       "confidence": "checked",
@@ -4862,7 +4862,7 @@
         {
           "symbol": "rules/client.FogDiscover",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_native.cpp:213-249"
+          "at": "native/core/src/services/ui_map_native.cpp:222-258"
         }
       ],
       "writes": [
@@ -4871,7 +4871,7 @@
           "via": [
             "rules/client.FogDiscover"
           ],
-          "at": "native/core/src/services/ui_map_native.cpp:213-249"
+          "at": "native/core/src/services/ui_map_native.cpp:222-258"
         }
       ],
       "api": [

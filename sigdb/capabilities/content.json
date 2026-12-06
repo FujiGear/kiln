@@ -1531,7 +1531,7 @@
         {
           "symbol": "assets/ResourceInit",
           "mode": "steer",
-          "at": "native/services/quests/native_pack.cpp:1361"
+          "at": "native/services/quests/native_pack.cpp:1367"
         }
       ],
       "writes": [
@@ -1541,7 +1541,7 @@
             "content/ItemRegistryUpdate",
             "assets/ResourceInit"
           ],
-          "at": "native/core/src/services/boot_service.cpp:1275-1276"
+          "at": "native/core/src/services/boot_service.cpp:1285-1286"
         }
       ],
       "api": [
@@ -1549,10 +1549,10 @@
         "BootPhase"
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1275-1276",
-        "native/core/src/services/boot_service.cpp:1402",
+        "native/core/src/services/boot_service.cpp:1285-1286",
+        "native/core/src/services/boot_service.cpp:1412",
         "native/services/content/newcontent.cpp:6076-6085",
-        "native/services/quests/native_pack.cpp:1349-1361"
+        "native/services/quests/native_pack.cpp:1355-1367"
       ],
       "confidence": "guess",
       "note": "the boot row of the onboot feature; the writes are those of content.new and mods.boot.resource_patches run at this point"

@@ -646,12 +646,12 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:978"
+          "at": "native/services/build/regions.cpp:1110"
         },
         {
           "symbol": "build/WaterSaveRecord",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:994"
+          "at": "native/services/build/regions.cpp:1126"
         }
       ],
       "writes": [
@@ -664,26 +664,26 @@
             "build/region.size"
           ],
           "literals": [
-            "native/services/build/regions.cpp:63 kEntry = 0x30",
-            "native/services/build/regions.cpp:651 min at +0x10, max at +0x20 (regions.cpp:652)",
-            "native/services/build/regions.cpp:622 GameArray {data, count, capacity, grow}"
+            "native/services/build/regions.cpp:71 kEntry = 0x30",
+            "native/services/build/regions.cpp:768 min at +0x10, max at +0x20 (regions.cpp:652)",
+            "native/services/build/regions.cpp:739 GameArray {data, count, capacity, grow}"
           ],
-          "at": "native/services/build/regions.cpp:641-655"
+          "at": "native/services/build/regions.cpp:758-772"
         },
         {
           "what": "the world save's water save of a Kiln box gets the box's chunk bounds instead of its record bounds (0.05 m inside its chunks): the load counts the record's water columns from the bounds the save file keeps, in whole half metres, and drops water saved with another count; with kiln/config/build.json fixBaseWaterSave on (the default) every other record's water save gets the record's bounds as the save file keeps them (rounded half away from zero to half metres, as the game's 0x6fccd0), so its water comes back in the columns it was saved from; off: the game's own bounds",
           "via": [
             "build/WaterSaveRecord"
           ],
-          "at": "native/services/build/regions.cpp:912-948"
+          "at": "native/services/build/regions.cpp:1044-1080"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:620-623",
-        "native/services/build/regions.cpp:889-910",
-        "native/services/build/regions.cpp:953-998",
-        "native/services/build/regions.cpp:622-655",
-        "native/services/build/regions.cpp:657-744"
+        "native/services/build/regions.cpp:1021-1042",
+        "native/services/build/regions.cpp:1085-1130",
+        "native/services/build/regions.cpp:739-772",
+        "native/services/build/regions.cpp:774-861"
       ],
       "confidence": "checked",
       "note": "build/bzs.bases_data is declared but not read by kiln.build"
@@ -709,7 +709,7 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:978"
+          "at": "native/services/build/regions.cpp:1110"
         }
       ],
       "writes": [
@@ -722,14 +722,14 @@
             "build/region.size"
           ],
           "literals": [
-            "native/services/build/regions.cpp:63 kEntry = 0x30"
+            "native/services/build/regions.cpp:71 kEntry = 0x30"
           ],
-          "at": "native/services/build/regions.cpp:903-905"
+          "at": "native/services/build/regions.cpp:1035-1037"
         }
       ],
       "evidence": [
-        "native/services/build/regions.cpp:311-346",
-        "native/services/build/regions.cpp:972-977"
+        "native/services/build/regions.cpp:331-366",
+        "native/services/build/regions.cpp:1104-1109"
       ],
       "confidence": "checked"
     },
@@ -777,7 +777,7 @@
       "evidence": [
         "native/services/build/prop_scale.h:96-127",
         "native/services/build/props.cpp:144-177",
-        "docs/re/build.md:731-786"
+        "docs/re/build.md:739-794"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.17; decided at kiln.build's on_ready (pending until the world runs when the build's reflection is not there yet); placement at the template's own size does not depend on it"

@@ -63,8 +63,8 @@
   },
   "declared": {
     "symbols": 1908,
-    "constants": 1986,
-    "features": 425
+    "constants": 1987,
+    "features": 426
   },
   "features": {
     "abilities.attributes": true,
@@ -256,6 +256,7 @@
     "markers.client_map": false,
     "markers.client_map_steps": true,
     "markers.game_hidden": true,
+    "markers.game_identity": true,
     "markers.game_visibility": true,
     "markers.map_delete": true,
     "markers.map_pin_color": true,
@@ -2362,6 +2363,7 @@
     "markers/delete.skip": "0x7",
     "markers/entry.color": "0x80",
     "markers/entry.custom_handle": "0x84",
+    "markers/entry.entity": "0x0",
     "markers/entry.label": "0x50",
     "markers/entry.label_hash": "0x60",
     "markers/entry.label_len": "0x58",
@@ -6861,6 +6863,18 @@
       },
       "features": {
         "markers.map_delete": "static"
+      }
+    },
+    "markers-map-identity": {
+      "level": "static",
+      "date": "2026-12-05",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {},
+      "constants": {
+        "markers/entry.entity": "static"
+      },
+      "features": {
+        "markers.game_identity": "static"
       }
     },
     "net": {

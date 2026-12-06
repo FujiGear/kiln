@@ -10,6 +10,7 @@ internal static partial class KilnApis
     {
         "M:Kiln.Abilities.ApplyBuff(Kiln.EntityId,System.Guid,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuff(EntityId, Guid, TimeSpan?, EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.ApplyBuffById(Kiln.EntityId,System.UInt32,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuffById(EntityId, uint, TimeSpan?, EntityId): via Abilities.ApplyBuff(EntityId, Guid, TimeSpan?, EntityId)
+        "M:Kiln.Abilities.ApplyBuffWithItem(Kiln.EntityId,System.Guid,System.UInt32,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuffWithItem(EntityId, Guid, uint, TimeSpan?, EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.Attributes.Add(Kiln.EntityId,Kiln.AbilityResource,System.Int32)", // Abilities.Attributes.Add(EntityId, AbilityResource, int): Game.AssertTickThread
         "M:Kiln.Abilities.Attributes.Get(Kiln.EntityId,Kiln.AbilityResource)", // Abilities.Attributes.Get(EntityId, AbilityResource): Game.AssertTickThread
         "M:Kiln.Abilities.Attributes.Get(Kiln.EntityId,System.String,System.UInt32)", // Abilities.Attributes.Get(EntityId, string, uint): Game.AssertTickThread
@@ -704,6 +705,7 @@ internal static partial class KilnApis
         "M:Kiln.PlayerStorage.Retrieve(Kiln.EntityId,System.Int32,System.Int32,Kiln.EntityId)", // PlayerStorage.Retrieve(EntityId, int, int, EntityId): via PlayerStorage.Slot(EntityId, int)
         "M:Kiln.PlayerStorage.Slot(Kiln.EntityId,System.Int32)", // PlayerStorage.Slot(EntityId, int): via PlayerStorage.Read(EntityId)
         "M:Kiln.PlayerStorage.Store(Kiln.EntityId,Kiln.SlotId,System.Int32)", // PlayerStorage.Store(EntityId, SlotId, int): via PlayerStorage.EntityOf(EntityId)
+        "M:Kiln.Players.CharacterName(Kiln.EntityId)", // Players.CharacterName(EntityId): Services.RequireTickThread
         "M:Kiln.Players.Diagnostics.ProbePosition(Kiln.EntityId)", // Players.Diagnostics.ProbePosition(EntityId): Services.RequireTickThread
         "M:Kiln.Players.Diagnostics.RawSlot(System.Int32)", // Players.Diagnostics.RawSlot(int): Services.RequireTickThread
         "M:Kiln.Players.Kick(Kiln.PlayerRef,System.String)", // Players.Kick(PlayerRef, string): Game.AssertTickThread
@@ -870,6 +872,7 @@ internal static partial class KilnApis
         "M:Kiln.Spawn.Group(System.String,Kiln.WorldPosition,System.Int32,System.Double,Kiln.SpawnOptions)", // Spawn.Group(string, WorldPosition, int, double, SpawnOptions?): via Spawn.RequireTickThread(string)
         "M:Kiln.Spawn.Inspect(Kiln.EntityId)", // Spawn.Inspect(EntityId): via Spawn.Require(string)
         "M:Kiln.Spawn.Item(System.UInt32,System.Int32,Kiln.WorldPosition,System.Int32,Kiln.SpawnOptions)", // Spawn.Item(uint, int, WorldPosition, int, SpawnOptions?): via Spawn.Run(Func<EntityId>)
+        "M:Kiln.Spawn.ItemWithRarity(System.UInt32,System.Int32,Kiln.WorldPosition,System.Byte,System.Int32,Kiln.SpawnOptions)", // Spawn.ItemWithRarity(uint, int, WorldPosition, byte, int, SpawnOptions?): via Spawn.Run(Func<EntityId>)
         "M:Kiln.Spawn.Refresh", // Spawn.Refresh(): via Spawn.Require(string)
         "M:Kiln.Spawn.TryEntity(System.Guid,Kiln.WorldPosition,System.Single,Kiln.SpawnOptions)", // Spawn.TryEntity(Guid, WorldPosition, float, SpawnOptions?): via Spawn.RequireTickThread(string)
         "M:Kiln.Spawn.TryEntity(System.String,Kiln.WorldPosition,System.Single,Kiln.SpawnOptions)", // Spawn.TryEntity(string, WorldPosition, float, SpawnOptions?): via Spawn.RequireTickThread(string)
@@ -1064,6 +1067,7 @@ internal static partial class KilnApis
     {
         "M:Kiln.Abilities.ApplyBuff(Kiln.EntityId,System.Guid,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuff(EntityId, Guid, TimeSpan?, EntityId)
         "M:Kiln.Abilities.ApplyBuffById(Kiln.EntityId,System.UInt32,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuffById(EntityId, uint, TimeSpan?, EntityId)
+        "M:Kiln.Abilities.ApplyBuffWithItem(Kiln.EntityId,System.Guid,System.UInt32,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuffWithItem(EntityId, Guid, uint, TimeSpan?, EntityId)
         "M:Kiln.Abilities.RenewBuff(Kiln.EntityId,System.UInt32,System.TimeSpan,Kiln.EntityId)", // Abilities.RenewBuff(EntityId, uint, TimeSpan, EntityId)
         "M:Kiln.Abilities.RunImpact(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(Guid, WorldPosition, ImpactOptions?)
         "M:Kiln.Abilities.RunImpact(System.String,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(string, WorldPosition, ImpactOptions?)
@@ -1076,6 +1080,7 @@ internal static partial class KilnApis
         "M:Kiln.Spawn.Entity(System.String,Kiln.WorldPosition,System.Single,Kiln.SpawnOptions)", // Spawn.Entity(string, WorldPosition, float, SpawnOptions?)
         "M:Kiln.Spawn.Group(System.String,Kiln.WorldPosition,System.Int32,System.Double,Kiln.SpawnOptions)", // Spawn.Group(string, WorldPosition, int, double, SpawnOptions?)
         "M:Kiln.Spawn.Item(System.UInt32,System.Int32,Kiln.WorldPosition,System.Int32,Kiln.SpawnOptions)", // Spawn.Item(uint, int, WorldPosition, int, SpawnOptions?)
+        "M:Kiln.Spawn.ItemWithRarity(System.UInt32,System.Int32,Kiln.WorldPosition,System.Byte,System.Int32,Kiln.SpawnOptions)", // Spawn.ItemWithRarity(uint, int, WorldPosition, byte, int, SpawnOptions?)
         "M:Kiln.Taming.Begin(Kiln.PlayerRef,Kiln.EntityRef,System.String,Kiln.TamingRequest)", // Taming.Begin(PlayerRef, EntityRef, string, TamingRequest)
     };
 

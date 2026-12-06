@@ -98,7 +98,7 @@
             "native/services/worldtables/merge.cpp:1268 vanilla terrain material pool id 851579436",
             "native/core/abi/services/kiln_worldtables.h:10 building material ids are cell bytes 128..255 (terrain below 128)"
           ],
-          "at": "native/services/worldtables/worldtables.cpp:1270-1321"
+          "at": "native/services/worldtables/worldtables.cpp:1272-1323"
         }
       ],
       "api": [
@@ -108,10 +108,10 @@
         "kiln.worldtables.add_writer"
       ],
       "evidence": [
-        "native/services/worldtables/worldtables.cpp:2261-2303",
+        "native/services/worldtables/worldtables.cpp:2263-2305",
         "native/services/worldtables/reflect.cpp:151-243",
         "native/services/worldtables/reflect.cpp:250-339",
-        "native/services/worldtables/worldtables.cpp:1270-1321"
+        "native/services/worldtables/worldtables.cpp:1272-1323"
       ],
       "confidence": "guess",
       "note": "Every field offset comes from the exe's own reflection, by name, through Kiln's reader of the reflection records (whose format is compiled in). Enum checks are by value name (reflect.cpp:213-223: value i must carry the expected name). Open: merge.cpp (1926 lines) was only scanned for numeric literals, not read through; a compiled-in offset there would be missed. No detours: the writes go through kiln.assets' resource overrides before the game reads the resources."
@@ -137,8 +137,8 @@
         "MaterialPoolCapacity.GetPoolBudget"
       ],
       "evidence": [
-        "native/services/worldtables/worldtables.cpp:2293-2297",
-        "native/services/worldtables/worldtables.cpp:2003-2034",
+        "native/services/worldtables/worldtables.cpp:2295-2299",
+        "native/services/worldtables/worldtables.cpp:2005-2036",
         "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs:19-30"
       ],
       "confidence": "checked",
@@ -184,7 +184,7 @@
       ],
       "evidence": [
         "native/services/worldtables/reflect.cpp:131-149",
-        "native/services/worldtables/worldtables.cpp:2294-2298",
+        "native/services/worldtables/worldtables.cpp:2296-2300",
         "native/services/worldtables/merge.cpp:1470-1500",
         "native/services/worldtables/merge.cpp:1620-1642",
         "managed/services/Kiln.Blocks/Blocks.cs:79"
@@ -235,8 +235,8 @@
         "WorldTables.GameShapes"
       ],
       "evidence": [
-        "native/services/worldtables/worldtables.cpp:583-632",
-        "native/services/worldtables/worldtables.cpp:1361-1370",
+        "native/services/worldtables/worldtables.cpp:585-634",
+        "native/services/worldtables/worldtables.cpp:1363-1372",
         "native/services/worldtables/merge.cpp:1850-1990",
         "native/services/worldtables/reflect.cpp:267-292",
         "managed/services/Kiln.Blocks/World/ScaledShapeBlocks.cs:85-121"
@@ -312,7 +312,7 @@
         "native/services/worldtables/preview.cpp:89-122",
         "native/services/worldtables/preview.cpp:137-195",
         "native/services/worldtables/preview.h:32-57",
-        "native/services/worldtables/worldtables.cpp:1371-1388",
+        "native/services/worldtables/worldtables.cpp:1373-1390",
         "sigdb/symbols/client.d/shape-preview.json:1-109"
       ],
       "confidence": "checked",
