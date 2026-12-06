@@ -153,7 +153,12 @@ internal static class NativeMapActionsRuntime
         Pending.Add(new(0, w.Mod, w.Id, w.Label, w.HoldMs));
     }
     internal static void Clear() { Pending.Clear(); Received = []; _revision = 0; MapActionHold.Cancel(); }
-    internal static NativeMapAction? First() => MapRuntime.Transport.IsHosting ? MapNativeActions.Snapshot().Actions.FirstOrDefault() : Received.FirstOrDefault();
+    internal static (ulong Revision, NativeMapAction? Action) First()
+    {
+        if (!MapRuntime.Transport.IsHosting) return (0, Received.FirstOrDefault()); // Receive/Clear cancels on replacement
+        var (revision, actions) = MapNativeActions.Snapshot();
+        return (revision, actions.FirstOrDefault());
+    }
 }
 
 // Owner input delivers releases and synthetic Ended events even after focus/world loss. Capture and map/session loss
@@ -161,7 +166,7 @@ internal static class NativeMapActionsRuntime
 internal static class MapActionHold
 {
     private static readonly object Lock = new();
-    private static (NativeMapAction Action, MapClick Click, long At)? _hold;
+    private static (NativeMapAction Action, MapClick Click, long At, ulong Revision)? _hold;
     private static long _epoch;
     internal static void Cancel() { lock (Lock) { _hold = null; ++_epoch; } }
     internal static bool Input(KeyPress k)
@@ -173,11 +178,13 @@ internal static class MapActionHold
             if (_hold is not null && k.Down && k.VirtualKey is 2 or 0x1b) { _hold = null; return true; }
             if (_hold is not null && k.VirtualKey is >= 0x100 and <= 0x103) return true;
             if (!k.Down || k.Owned || k.Repeat || k.VirtualKey != 1 || (k.Mods & KeyMods.Shift) == 0) return false;
-            var a = NativeMapActionsRuntime.First();
+            if (MapPopup.IsOpen || MapControl.TakesPresses()) return false;
+            var (revision, a) = NativeMapActionsRuntime.First();
+            if (a is null) return false;
             var view = MapRuntime.CurrentView();
             var pixel = k.Position ?? ClientArea.Cursor();
-            if (a is null || view is null || view.Data.AgeMs > 120 || pixel is not { } p || !view.TryScreenToWorld(p, out var world)) return false;
-            _hold = (a, new MapClick(MapButton.Left, k.Mods, p, world, null, view), MapRuntime.Transport.NowMs);
+            if (view is null || view.Data.AgeMs > 120 || pixel is not { } p || !view.TryScreenToWorld(p, out var world)) return false;
+            _hold = (a, new MapClick(MapButton.Left, k.Mods, p, world, null, view), MapRuntime.Transport.NowMs, revision);
             return true;
         }
     }
@@ -185,9 +192,10 @@ internal static class MapActionHold
     {
         lock (Lock)
         {
+            if (captured) { Cancel(); return; } // also invalidate a completion waiting in PostClient
             if (_hold is not { } h) return;
             var view = MapRuntime.CurrentView();
-            if (captured || view is null || view.Data.AgeMs > 120 || view.Data.Session != h.Click.View.Data.Session || view.Data.Generation != h.Click.View.Data.Generation)
+            if (view is null || view.Data.AgeMs > 120 || view.Data.Session != h.Click.View.Data.Session || view.Data.Generation != h.Click.View.Data.Generation)
             { Cancel(); return; }
             Finish(MapRuntime.Transport.NowMs);
         }
@@ -223,9 +231,13 @@ internal static class MapActionHold
         MapRuntime.Transport.PostClient(() =>
         {
             var view = MapRuntime.CurrentView();
-            lock (Lock) if (epoch != _epoch) return;
-            if (!MapNativeActions.Captured() && view is not null && view.Data.AgeMs <= 120 && view.Data.Session == h.Click.View.Data.Session && view.Data.Generation == h.Click.View.Data.Generation)
+            lock (Lock)
+            {
+                if (epoch != _epoch || MapNativeActions.Captured() || MapPopup.IsOpen || view is null || view.Data.AgeMs > 120 ||
+                    view.Data.Session != h.Click.View.Data.Session || view.Data.Generation != h.Click.View.Data.Generation ||
+                    h.Revision != NativeMapActionsRuntime.First().Revision) return;
                 _ = MapActionClient.Run(h.Action.Mod, h.Action.Id, h.Click, null);
+            }
         });
     }
 }

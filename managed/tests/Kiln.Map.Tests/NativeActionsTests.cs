@@ -107,7 +107,24 @@ public sealed class NativeActionsTests : MapTestBase, IDisposable
         Assert.True(MapActionHold.Input(Press()));
         T.NowMs += 1000; MapActionHold.Step(); Assert.Single(T.Client);
         MapActionHold.Input(Press(false) with { Ended = KeyOwnEnd.Focus });
-        T.RunAll(); Assert.Empty(T.Server); Assert.Empty(T.Sent);
+        T.Client.Dequeue()(); Assert.Empty(T.Server); Assert.Empty(T.Sent);
+    }
+    [Fact]
+    public void CaptureBetweenCompletionAndDispatchCancelsEvenIfReleasedAgain()
+    {
+        Assert.True(MapActionHold.Input(Press()));
+        T.NowMs += 1000; MapActionHold.Step(); Assert.Single(T.Client);
+        MapActionHold.Step(captured: true);
+        T.Client.Dequeue()(); Assert.Empty(T.Server);
+    }
+    [Fact]
+    public void HostingDeclarationReplacementInvalidatesStartedGesture()
+    {
+        Assert.True(MapActionHold.Input(Press()));
+        MapNativeActions.SnapshotOverride = () => (2, [new NativeMapAction(17, "emf:teleports", "tp", "Teleport", 5000)]);
+        T.NowMs += 1000; MapActionHold.Step();
+        while (T.Client.TryDequeue(out var work)) work();
+        Assert.Empty(T.Server);
     }
     [Fact]
     public void StaleFrameCannotStartOrCompleteHold()
