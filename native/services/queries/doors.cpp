@@ -249,23 +249,37 @@ void report_persistence(bool available, const char *why) {
     previous = why;
     last = available;
 }
-bool field(const KilnTypesApi *types, const char *type, const char *name, uint32_t width, Field &f) {
+bool field(const KilnTypesApi *types, const char *type, std::string_view name, const char *member_type,
+           uint32_t width, Field &f) {
     const auto size = kiln::game_enum::type_size(types, type);
-    if (!size)
+    if (!size || !types->type_field)
         return false;
-    // kiln.types exposes own fields only. A struct's inner is its base at offset zero;
-    // ServerToggleState inherits state/lastChange from ToggleState, but reads still need the derived size.
-    const auto *ty = types->type_by_name({type, std::strlen(type)});
-    for (unsigned depth = 0; ty && depth < 8; ++depth) {
+    const auto *expected = types->type_by_name({member_type, std::strlen(member_type)});
+    if (!expected)
+        return false;
+    // A struct's inner is its base at offset zero. Bound each base by its immediate derived type,
+    // but keep the full component size for reads. Follow handles, not another lookup by name.
+    std::set<const KilnType *> seen;
+    auto limit = size;
+    auto *ty = types->type_by_name({type, std::strlen(type)});
+    while (ty && seen.insert(ty).second) {
         KilnTypeInfo info{};
         info.size = sizeof info;
-        if (types->type_info(ty, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT || info.type_size > size)
+        if (types->type_info(ty, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT || info.type_size > limit)
             return false;
-        uint32_t bytes = 0;
-        if (kiln::game_enum::field(types, {info.qualified_name.ptr, info.qualified_name.len}, name, &f.at, &bytes)) {
-            if (bytes != width || f.at > info.type_size || info.type_size - f.at < width)
+        limit = info.type_size;
+        for (uint32_t i = 0; i < info.field_count; ++i) {
+            KilnTypeField m{};
+            if (types->type_field(ty, i, &m) != KILN_OK || !m.name.ptr || !m.type)
+                return false; // an unreadable own field might shadow the inherited one
+            if (std::string_view(m.name.ptr, m.name.len) != name)
+                continue;
+            KilnTypeInfo member{};
+            member.size = sizeof member;
+            if (m.type != expected || types->type_info(m.type, &member) != KILN_OK || !member.type_size ||
+                (width && member.type_size != width) || m.offset > limit || member.type_size > limit - m.offset)
                 return false;
-            f.bytes = size;
+            f = {m.offset, size};
             return true;
         }
         ty = info.inner;
@@ -538,15 +552,14 @@ void doors_ready() {
     if (kiln_caps_held(g_caps, KilnStr{"queries.door_control", 20}))
         return;
     const auto *types = kiln::game_enum::types(g_api);
-    const bool layout = field(types, "keen::ecs::ServerToggleState", "state", 1, toggle) &&
-                        field(types, "keen::ecs::ServerToggleState", "lastChange", 8, changed) &&
-                        field(types, "keen::ecs::DirectionalInteraction", "state", 1, side) &&
-                        field(types, "keen::ecs::InteractionOfferRuntime", "isDisabled", 1, disabled) &&
-                        field(types, "keen::ecs::LogicGraphNodeConnected", "writerGraphId", 4, logic);
+    const bool layout = field(types, "keen::ecs::ServerToggleState", "state", "keen::bool", 1, toggle) &&
+                        field(types, "keen::ecs::ServerToggleState", "lastChange", "keen::Time", 8, changed) &&
+                        field(types, "keen::ecs::DirectionalInteraction", "state", "keen::ecs::DirectionalState", 1, side) &&
+                        field(types, "keen::ecs::InteractionOfferRuntime", "isDisabled", "keen::bool", 1, disabled) &&
+                        field(types, "keen::ecs::LogicGraphNodeConnected", "writerGraphId", "keen::LogicGraphId", 4, logic);
     Field transform_field, position;
-    const bool transform = field(types, "keen::ecs::CurrentTransform", "transform",
-                                 kiln::game_enum::type_size(types, "keen::WorldTransform"), transform_field) &&
-                           field(types, "keen::WorldTransform", "position", 24, position) &&
+    const bool transform = field(types, "keen::ecs::CurrentTransform", "transform", "keen::WorldTransform", 0, transform_field) &&
+                           field(types, "keen::WorldTransform", "position", "keen::WorldPosition", 24, position) &&
                            transform_field.at == 0 && position.at == 0;
     if (!layout || !transform || !g_world || !g_world->mark_written || !g_world->register_program ||
         !g_world->program_slot || !g_world->component || !g_world->position) {

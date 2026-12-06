@@ -8,21 +8,18 @@
 
 // Load the real type graph, including own fields and base links (not flattened test-only components).
 static std::map<std::string, std::string> bases;
+static std::map<std::string, std::vector<std::string>> member_types;
 static void real_types(fake_game_types::Catalog &catalog, const char *path) {
     nlohmann::json doc;
     std::ifstream(path) >> doc;
-    std::map<std::string, uint32_t> sizes;
-    for (const auto &t : doc["types"])
-        sizes[t["qualifiedName"]] = t["size"];
     for (const auto &t : doc["types"]) {
         const std::string name = t["qualifiedName"];
         std::vector<std::pair<std::string, uint64_t>> fields;
-        std::vector<uint32_t> widths;
         for (const auto &f : t.value("fields", nlohmann::json::array())) {
             fields.emplace_back(f["name"], f["offset"]);
-            widths.push_back(sizes.at(f["type"]));
+            member_types[name].push_back(f["type"]);
         }
-        auto &type = catalog.add_struct(name, t["size"], std::move(fields), std::move(widths));
+        auto &type = catalog.add_struct(name, t["size"], std::move(fields));
         type.kind = t["kind"];
         if (t.contains("inner")) bases[name] = t["inner"];
     }
@@ -34,6 +31,13 @@ static KilnResult KILN_CALL real_type_info(const KilnType *type, KilnTypeInfo *o
         if (it != bases.end()) out->inner = fake_game_types::type_by_name({it->second.data(), it->second.size()});
     }
     return rc;
+}
+static KilnResult KILN_CALL real_type_field(const KilnType *type, uint32_t i, KilnTypeField *out) {
+    const auto rc = fake_game_types::type_field(type, i, out);
+    if (rc != KILN_OK) return rc;
+    const auto &name = member_types.at(fake_game_types::of(type)->qname).at(i);
+    out->type = fake_game_types::type_by_name(fake_game_types::ks(name));
+    return out->type ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 namespace kq {
 const KilnApi *g_api = nullptr;
@@ -103,14 +107,15 @@ int main(int argc, char **argv) {
     real_types(catalog, argv[2]);
     types = fake_game_types::api(&catalog);
     types.type_info = &real_type_info;
+    types.type_field = &real_type_field;
     uint64_t at = 99;
     uint32_t width = 0;
     CHECK(!kiln::game_enum::field(&types, "keen::ecs::ServerToggleState", "state", &at, &width));
     CHECK(!kiln::game_enum::field(&types, "keen::ecs::CurrentTransform", "position", &at, &width));
     door::Field inherited;
-    CHECK(door::field(&types, "keen::ecs::ServerToggleState", "state", 1, inherited) &&
+    CHECK(door::field(&types, "keen::ecs::ServerToggleState", "state", "keen::bool", 1, inherited) &&
           inherited.at == 0 && inherited.bytes == 24);
-    CHECK(!door::field(&types, "keen::ecs::ServerToggleState", "state", 4, inherited));
+    CHECK(!door::field(&types, "keen::ecs::ServerToggleState", "state", "keen::bool", 4, inherited));
     api.on_tick_thread = []() { return tick_thread; };
     api.post = [](KilnOwner, KilnTaskFn, void *) -> KilnResult { return KILN_OK; };
     api.service = [](KilnStr n, uint32_t) -> const void * {
@@ -183,6 +188,37 @@ int main(int argc, char **argv) {
     KilnQueryDoor out{};
     out.size = sizeof out;
     CHECK(t_door_state(2000, &out) == KILN_ERR_UNAVAILABLE);
+    // Same widths and offsets as the real layout, but the nested field path no longer exists.
+    auto refused = [&] {
+        doors_ready();
+        return !door::program && t_door_state(2000, &out) == KILN_ERR_UNAVAILABLE;
+    };
+    auto &transform_type = member_types.at("keen::ecs::CurrentTransform").at(0);
+    const auto transform_saved = std::exchange(transform_type, "keen::ecs::InteractionOfferRuntime");
+    CHECK(refused());
+    transform_type = transform_saved;
+    auto &position_type = member_types.at("keen::WorldTransform").at(0);
+    const auto position_saved = std::exchange(position_type, "keen::ecs::ServerToggleState");
+    CHECK(refused());
+    position_type = position_saved;
+
+    // Don't fall through an unreadable derived declaration and write the base's state instead.
+    auto &own = catalog.types.at("keen::ecs::ServerToggleState").fields.at(0).first;
+    auto &own_type = member_types.at("keen::ecs::ServerToggleState").at(0);
+    const auto own_saved = std::exchange(own, "state");
+    const auto type_saved = std::exchange(own_type, "missing");
+    CHECK(refused());
+    own = own_saved;
+    own_type = type_saved;
+
+    auto &base = bases.at("keen::ecs::ServerToggleState");
+    const auto base_saved = std::exchange(base, "keen::ecs::ServerToggleState");
+    CHECK(refused()); // cycle with no state
+    catalog.add_struct("ShortBase", 8, {});
+    bases["ShortBase"] = base_saved;
+    base = "ShortBase";
+    CHECK(refused()); // the 16-byte ToggleState can't be a base of an 8-byte intermediate
+    base = base_saved;
     doors_ready();
     CHECK(door::on);
     CHECK(t_door_bind(1, {"test", 4}) == KILN_OK);
