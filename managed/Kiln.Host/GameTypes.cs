@@ -92,25 +92,25 @@ internal static class GameTypes
     /// <summary>Checks mod <paramref name="modId"/> in <paramref name="directory"/> against the loaded Kiln.Game. False
     /// with the reason when its layout stamp says it cannot run on this game build. A stamp that cannot be checked (a
     /// stale one, an unreadable one, a check that throws) is one warning line naming the mod, and the mod loads.</summary>
-    public static bool CheckMod(string modId, string directory, string entryAssembly, Action<LogLevel, string> log, out string? reason) =>
-        CheckMod(modId, directory, entryAssembly, Load, log, out reason);
+    public static bool CheckMod(string modId, string directory, string entryAssembly, Action<LogLevel, string> log, out string? reason, ModPackage? package = null) =>
+        CheckMod(modId, directory, entryAssembly, Load, log, out reason, package);
 
-    public static bool CheckMod(string modId, string directory, string entryAssembly, Func<Assembly?> game, Action<LogLevel, string> log, out string? reason)
+    public static bool CheckMod(string modId, string directory, string entryAssembly, Func<Assembly?> game, Action<LogLevel, string> log, out string? reason, ModPackage? package = null)
     {
         reason = null;
         var stampPath = Path.Combine(directory, StampFile);
         var entryPath = Path.Combine(directory, entryAssembly);
-        if (!File.Exists(stampPath) || !File.Exists(entryPath)) return true;
+        if (!(package?.Exists(StampFile) ?? File.Exists(stampPath)) || !(package?.Exists(entryAssembly) ?? File.Exists(entryPath))) return true;
         string stamp;
         Guid? stamped = null, built;
         try
         {
-            stamp = File.ReadAllText(stampPath);
+            stamp = package?.ReadText(StampFile) ?? File.ReadAllText(stampPath);
             using (var doc = JsonDocument.Parse(stamp))
                 if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("mvid", out var m) &&
                     m.ValueKind == JsonValueKind.String && Guid.TryParse(m.GetString(), out var g))
                     stamped = g;
-            built = Mvid(entryPath);
+            built = package is null ? Mvid(entryPath) : Mvid(new MemoryStream(package.ReadBytes(entryAssembly)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or BadImageFormatException or InvalidOperationException)
         {
@@ -142,7 +142,12 @@ internal static class GameTypes
 
     private static Guid Mvid(string path)
     {
-        using var pe = new PEReader(File.OpenRead(path));
+        return Mvid(File.OpenRead(path));
+    }
+
+    private static Guid Mvid(Stream stream)
+    {
+        using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
         return md.GetGuid(md.GetModuleDefinition().Mvid);
     }

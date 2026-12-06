@@ -28,6 +28,7 @@ internal sealed class ModPackage
         var compressed = new MemoryStream(_bytes, entry.Offset, entry.Compressed, writable: false);
         return entry.Method == 0 ? compressed : new DeflateStream(compressed, CompressionMode.Decompress);
     }
+    public byte[] ReadBytes(string path) { using var stream = Open(path); using var output = new MemoryStream(); stream.CopyTo(output); return output.ToArray(); }
     public string ReadText(string path) { using var reader = new StreamReader(Open(path)); return reader.ReadToEnd(); }
 
     private static InvalidDataException Bad(string why) => new("invalid .kiln zip: " + why);

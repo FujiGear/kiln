@@ -73,7 +73,7 @@ internal sealed class ModManagerOptions
 /// <summary>One collectible context per loaded mod instance. Assemblies load from bytes, so the files on disk stay
 /// free to be replaced while the mod runs. Resolution order: Kiln.Api, Kiln's shared assemblies (kiln/host/Kiln.*),
 /// assemblies exported by the mod's dependencies (loaded in their contexts, so types are shared), the mod's folder.</summary>
-internal sealed class ModLoadContext(string id, string directory, Func<AssemblyName, Assembly?>? exports = null, Action<Assembly>? loaded = null)
+internal sealed class ModLoadContext(string id, string directory, Func<AssemblyName, Assembly?>? exports = null, Action<Assembly>? loaded = null, ModPackage? package = null)
     : AssemblyLoadContext("kiln-mod:" + id, isCollectible: true)
 {
     private static readonly Assembly ApiAssembly = typeof(Kiln.Mod).Assembly;
@@ -90,15 +90,17 @@ internal sealed class ModLoadContext(string id, string directory, Func<AssemblyN
         lock (_lock)
         {
             if (Find(name) is { } existing) return existing;
-            using var image = new MemoryStream(File.ReadAllBytes(path));
+            using var image = package is null ? new MemoryStream(File.ReadAllBytes(path)) : new MemoryStream(package.ReadBytes(Relative(path)));
             var pdb = System.IO.Path.ChangeExtension(path, ".pdb");
             Assembly assembly;
-            if (!File.Exists(pdb)) assembly = LoadFromStream(image);
-            else { using var symbols = new MemoryStream(File.ReadAllBytes(pdb)); assembly = LoadFromStream(image, symbols); }
+            if (!(package?.Exists(Relative(pdb)) ?? File.Exists(pdb))) assembly = LoadFromStream(image);
+            else { using var symbols = package is null ? new MemoryStream(File.ReadAllBytes(pdb)) : new MemoryStream(package.ReadBytes(Relative(pdb))); assembly = LoadFromStream(image, symbols); }
             loaded?.Invoke(assembly);
             return assembly;
         }
     }
+
+    private string Relative(string path) => Path.GetRelativePath(directory, path).Replace('\\', '/');
 
     private Assembly? Find(string simpleName)
     {
@@ -112,6 +114,11 @@ internal sealed class ModLoadContext(string id, string directory, Func<AssemblyN
     public Assembly? LoadOwn(string simpleName)
     {
         var candidate = System.IO.Path.Combine(directory, simpleName + ".dll");
+        if (package is not null)
+        {
+            var name = package.Names.FirstOrDefault(p => p.Equals(simpleName + ".dll", StringComparison.OrdinalIgnoreCase));
+            return name is null ? null : LoadFile(Path.Combine(directory, name));
+        }
         return File.Exists(candidate) ? LoadFile(candidate) : null;
     }
 
@@ -485,7 +492,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 continue;
             }
             _options.Probation?.Loading(c.Directory);
-            if (!LoadCore(c.Directory, m, out var error))
+            if (!LoadCore(c, out var error))
             {
                 SetRecord(c, ModState.Failed, error);
                 _options.Probation?.Failed(c.Directory, error);
@@ -573,8 +580,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private (double Check, double Code, double OnLoad) _loadSplit;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool LoadCore(string directory, Manifest manifest, out string error)
+    private bool LoadCore(ModCandidate candidate, out string error)
     {
+        var directory = candidate.Directory;
+        var manifest = candidate.Manifest!;
         error = "";
         var phase = Stopwatch.StartNew();
         _loadSplit = default;
@@ -593,7 +602,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             return false;
         }
         // its layout stamp against this game build's Kiln.Game, before any of its code loads
-        if (manifest.HasCode && !GameTypes.CheckMod(manifest.Id, directory, manifest.EntryAssembly, _host.Log, out var refusal))
+        if (manifest.HasCode && !GameTypes.CheckMod(manifest.Id, directory, manifest.EntryAssembly, _host.Log, out var refusal, candidate.Package))
         {
             error = $"mod {manifest.Id}: {refusal}";
             _host.Log(LogLevel.Error, error);
@@ -609,7 +618,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 if (demand!=0) {
                     gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
                 }
-            });
+            }, package: candidate.Package);
         try
         {
             owner = _host.OwnerCreate("mod:" + manifest.Id);
