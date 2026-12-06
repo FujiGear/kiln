@@ -248,6 +248,20 @@ fn package_logical_identity_matches_the_shared_runtime_vector() {
     let other = library::import(&dirs, &[package], &mut NoProgress).unwrap().imported.remove(0);
     assert_ne!(r.hash, other.hash);
     assert_eq!(serde_json::to_value(library::record(&dirs, &other).unwrap()).unwrap()["contentHash"], expected);
+
+    // A direct game-side path still selects one immutable ZIP, not every repack of the same logical files.
+    use kiln_manage::game::{self, GameInstall, GameKind, PathMode, Platform};
+    let install = GameInstall { id:"test".into(), kind:GameKind::Client, path:s.0.join("game"), exe:game::CLIENT_EXE.into(),
+        app_id:kiln_manage::CLIENT_APP_ID, library:None, platform:Platform::Proton, prefix:None, build_id:None,
+        exe_sha256:None, steam_flavor:None, path_mode:PathMode::Z, source:"manual".into() };
+    std::fs::create_dir_all(install.path.join("kiln")).unwrap();
+    game::write_record(&dirs, &install, None).unwrap();
+    let selected = library::path_of(&dirs, &r).unwrap().join("pack-test.kiln");
+    let path = if cfg!(windows) { selected.to_string_lossy().into_owned() } else { kiln_manage::winpath::unix_to_z(&selected).unwrap() };
+    std::fs::write(install.path.join("kiln/profile.json"), serde_json::json!({"format":1, "id":"active", "generation":1,
+        "mods":{"kiln":[{"id":r.id,"version":r.version,"hash":expected,"path":path}]}}).to_string()).unwrap();
+    assert!(!library::users(&dirs, &r).is_empty());
+    assert!(library::users(&dirs, &other).is_empty(), "an unselected repack is not in use");
 }
 
 
@@ -323,6 +337,8 @@ fn a_folder_mods_same_named_kiln_payload_is_not_a_packaged_mod() {
     let target = DataDirs::at(s.0.join("receiver"));
     let req = serde_json::from_value(serde_json::json!({"source":{"type":"path", "path":built.file}, "consent":true, "activate":false})).unwrap();
     pack::install(&target, None, &req, &mut NoProgress).unwrap();
+    assert!(serde_json::to_value(&built.index).unwrap()["mods"][0].get("contentHash").is_none(), "old hash-only folder format");
+    assert!(pack::lacking(&target, &built.index).unwrap().is_empty(), "the installed hash-only pack must match");
     assert_eq!(library::record(&target, &r).unwrap().content_hash, None);
     assert_eq!(std::fs::read_to_string(library::path_of(&target, &r).unwrap().join("pack-test.kiln")).unwrap(), "opaque example data");
 }

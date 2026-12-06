@@ -2848,8 +2848,14 @@ impl ActiveFile {
     /// compared with the entry's folder (`entry`, a [`host_key`]; a plugin DLL lies inside it).
     fn lists(&self, r: &LibraryRef, entry: Option<&Path>) -> bool {
         self.entries.iter().filter(|m| m.kind == r.kind).any(|m| {
-            (m.id.as_deref() == Some(r.id.as_str()) && m.version.as_deref() == Some(r.version.as_str()) && m.hash.as_deref() == Some(r.hash.as_str()))
-                || entry.is_some_and(|e| m.host.as_deref().is_some_and(|h| h.starts_with(e)))
+            if let (Some(folder), Some(host)) = (entry, m.host.as_deref()) {
+                if host.starts_with(folder) { return true; }
+                // A Library package path identifies the selected storage version exactly, even when two ZIPs
+                // advertise identical contents. A game-side copy has no such path: keep the hash fallback.
+                if r.kind == ModKind::Kiln && crate::mod_package::is_package(host)
+                    && folder.parent().is_some_and(|versions| host.starts_with(versions)) { return false; }
+            }
+            m.id.as_deref() == Some(r.id.as_str()) && m.version.as_deref() == Some(r.version.as_str()) && m.hash.as_deref() == Some(r.hash.as_str())
         })
     }
 }
