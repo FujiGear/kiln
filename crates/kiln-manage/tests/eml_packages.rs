@@ -2490,54 +2490,56 @@ fn package_profiles_pass_the_native_cores_own_parser() {
         } else { tmp(&format!("native-package-{case}")) };
         let dirs = DataDirs::at(t.0.join("data"));
         let mut g = game_with_z(&t.0);
-        let prefix = g.prefix.clone();
-        g.path_mode = PathMode::Copy;
-        g.prefix = None;
+        if case != "z" { g.path_mode = PathMode::Copy; g.prefix = None; }
         runtime_in_game(&dirs, &g, Some(2), "a633659");
         let source = t.0.join("src");
         put(&source, "kiln.mod.json", br#"{"id":"pack-test","name":"Package","version":"1.0.0","apiVersion":"0.2"}"#);
         let package = t.0.join("pack-test.kiln");
         zip_of(&source, &package);
-        kiln_manage::quick::add_with(&dirs, &g, &[package.clone()], false, &mut NoProgress).unwrap();
-        let mut f = profile::read_game_profile(&g.path).unwrap().unwrap();
-        let p = profile::get(&dirs, &f.id).unwrap();
-        let pm = &p.mods.kiln[0];
-        let r = library::LibraryRef { kind:ModKind::Kiln, id:pm.id.clone(), version:pm.version.clone(), hash:pm.hash.clone() };
-        let stored = library::path_of(&dirs, &r).unwrap().join("pack-test.kiln");
-        match case {
-            "copy" => assert_eq!(f.mods.kiln[0].path, format!("profiles/{}/kiln/pack-test.kiln", f.id)),
-            "z" => {
-                g.prefix = prefix;
-                g.path_mode = PathMode::Z;
-                f = profile::render(&dirs, &p, &g, PathMode::Z).unwrap();
-                assert_eq!(f.mods.kiln[0].path, kiln_manage::winpath::unix_to_z(&stored).unwrap());
-            }
-            "dropin" => {
-                put(&g.path, "kiln/mods/pack-test.kiln", &std::fs::read(&package).unwrap());
-                f.mods.kiln[0].path = "mods/pack-test.kiln".into();
-                f.dropins = profile::Dropins::Kinds(vec![ModKind::Kiln]);
-            }
-            "folder-conflict" => {
-                put(&g.path, "kiln/mods/dev/kiln.mod.json", &std::fs::read(source.join("kiln.mod.json")).unwrap());
-                let mut dev = f.mods.kiln[0].clone(); dev.path = "mods/dev".into();
-                f.mods.kiln.push(dev);
-            }
-            "modpack" => {
+        let dropin = g.path.join("kiln/mods/pack-test.kiln");
+        let selected = matches!(case, "copy" | "z");
+        let entries = if selected {
+            kiln_manage::quick::add_with(&dirs, &g, std::slice::from_ref(&package), false, &mut NoProgress).unwrap();
+            let f = profile::read_game_profile(&g.path).unwrap().unwrap();
+            let p = profile::get(&dirs, &f.id).unwrap();
+            let pm = &p.mods.kiln[0];
+            let r = library::LibraryRef { kind:ModKind::Kiln, id:pm.id.clone(), version:pm.version.clone(), hash:pm.hash.clone() };
+            let stored = library::path_of(&dirs, &r).unwrap().join("pack-test.kiln");
+            let rel = format!("profiles/{}/kiln/pack-test.kiln", f.id);
+            let copy = g.path.join("kiln").join(&rel);
+            assert_eq!(copy.exists(), case == "copy");
+            assert!(!dropin.exists());
+            assert_eq!(f.mods.kiln[0].hash.as_deref(), Some(kiln_manage::mod_package::logical_hash(&package).unwrap().as_str()));
+            let path = if case == "z" { kiln_manage::winpath::unix_to_z(&stored).unwrap() } else { rel };
+            vec![serde_json::json!({"id":"pack-test", "path":path})]
+        } else {
+            // The renderer sets the drop-in mask. It never writes hand-installed sources into the selection list.
+            let p = kiln_manage::found::with_dropin(&profile::create(&dirs, "Dropins", None).unwrap(), ModKind::Kiln);
+            profile::save(&dirs, &p).unwrap();
+            if case == "modpack" {
                 let built = kiln_manage::modpack::pack::build(&dirs, &kiln_manage::modpack::pack::BuildRequest {
                     profile:p.id.clone(), version:"1.0.0".into(), ..Default::default()
                 }, &t.0.join("pack-out"), &mut NoProgress).unwrap();
                 put(&g.path, "kiln/mods/not-a-mod.kilnpack", &std::fs::read(built.file).unwrap());
-                f.mods.kiln[0].path = "mods/not-a-mod.kilnpack".into();
+            } else {
+                put(&g.path, "kiln/mods/pack-test.kiln", &std::fs::read(&package).unwrap());
+                if case == "folder-conflict" {
+                    put(&g.path, "kiln/mods/dev/kiln.mod.json", &std::fs::read(source.join("kiln.mod.json")).unwrap());
+                    let scan = kiln_manage::found::scan(&dirs, &g, &p);
+                    assert!(scan.mods.iter().any(|m| m.path == "kiln/mods/dev" && m.state == kiln_manage::found::FoundState::Loads));
+                    assert!(scan.mods.iter().any(|m| m.path == "kiln/mods/pack-test.kiln" && m.reason == "package-folder-conflict"));
+                }
             }
-            _ => unreachable!(),
-        }
-        let expected: Vec<_> = f.mods.kiln.iter().map(|m| serde_json::json!({"id":m.id, "path":m.path})).collect();
-        let (entries, missing) = if case == "modpack" { (vec![], expected) } else { (expected, vec![]) };
+            profile::activate(&dirs, &p.id, &g).unwrap();
+            assert!(profile::read_game_profile(&g.path).unwrap().unwrap().mods.kiln.is_empty(), "manual drop-ins are not profile selections: {case}");
+            vec![]
+        };
+        // Give the native parser exactly the file activation wrote, not a mutated or reserialized ProfileFile.
         let file = t.0.join(format!("package-{case}.json"));
-        std::fs::write(&file, serde_json::to_vec_pretty(&f).unwrap()).unwrap();
+        std::fs::copy(g.path.join(kiln_manage::paths::game::PROFILE), &file).unwrap();
         std::fs::write(file.with_extension("expected.json"), serde_json::to_vec_pretty(&serde_json::json!({
-            "kilnRoot":g.path.join("kiln"), "entries":entries, "missing":missing,
-            "dropins": if case == "dropin" { 1 } else { 15 }
+            "kilnRoot":g.path.join("kiln"), "entries":entries, "missing":[], "dropins": if selected { 15 } else { 1 },
+            "hasPackages": case != "modpack"
         })).unwrap()).unwrap();
         fixtures.push(file);
         roots.push(t);

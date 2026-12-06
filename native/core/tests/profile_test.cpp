@@ -300,6 +300,11 @@ int main(int argc, char** argv) try {
                 check(g_state.missing[n].path == kiln::u8(resolve(missing[n].at("path").get<std::string>())), "missing path differs");
             }
             check(g_state.dropins == expected.at("dropins").get<uint32_t>(), "drop-in mask differs");
+            std::vector<std::filesystem::path> sources;
+            for (const auto& entry : entries) sources.emplace_back(entry.path);
+            const auto mods = std::filesystem::path(expected.at("kilnRoot").get<std::string>()) / "mods";
+            check(kiln::mod_files::has_packages(sources, mods, dropins(KILN_PROFILE_KIND_KILN)) == expected.at("hasPackages").get<bool>(),
+                  "package preflight differs");
             std::printf("launcher package contract ok: %zu entries, %zu missing: %s\n", entries.size(), missing.size(), argv[i]);
         }
         std::printf("launcher profile ok: %s\n", argv[i]);
