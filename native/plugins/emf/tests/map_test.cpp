@@ -181,7 +181,13 @@ static void test_clicks(const EmfApi& t) {
     CHECK(pointer_fn(&press, pointer_user) == KILN_UI_POINTER_PASS && clicks == 3);
     callback_fault = false;
     CHECK(pointer_fn(&press, pointer_user) == KILN_UI_POINTER_PASS && clicks == 3);  // fault disabled only this listener
-    for (int i = 1; i < 16; ++i) CHECK(t.on_map_click(&click_cb, &clicks));
+    for (int i = 1; i < 15; ++i) CHECK(t.on_map_click(&click_cb, &clicks));
+    // Upstream accepts the registration on a dedicated server; there is simply no window to signal it.
+    g_side = KILN_SIDE_SERVER;
+    auto* ui = S.ui; S.ui = nullptr;
+    CHECK(t.on_map_click(&click_cb, &clicks));
+    CHECK(!t.on_map_click(&click_cb, &clicks));
+    S.ui = ui; g_side = KILN_SIDE_CLIENT;
     CHECK(!t.on_map_click(&click_cb, &clicks) && subscriptions == 1);
 }
 

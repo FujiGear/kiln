@@ -113,8 +113,15 @@ uint32_t KILN_CALL on_pointer(const KilnUiPointerPress* p, void*) {
 
 bool api_on_map_click(EmfMapClickCallback cb, void* user) {
     note_call("on_map_click");
-    if (!cb || g_side == KILN_SIDE_SERVER) return false;
+    if (!cb) return false;
     Mod* m = caller_mod(_ReturnAddress());
+    if (g_side == KILN_SIDE_SERVER) {
+        // The listener limit and registration result are process-wide in EMF, even without a game window.
+        std::lock_guard lock(g_click_mu);
+        if (g_stopped || g_clicks.size() >= 16) return false;
+        g_clicks.push_back(std::make_shared<ClickListener>(m, cb, user));
+        return true;
+    }
     if (!S.ui || S.ui->header.size < offsetof(KilnUiApi, subscribe_pointer_press) + sizeof(S.ui->subscribe_pointer_press) ||
         !S.ui->subscribe_pointer_press || !S.ui->unsubscribe) {
         unsupported(m, "on_map_click", "kiln.ui pointer presses are not available");
