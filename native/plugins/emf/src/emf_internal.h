@@ -381,6 +381,7 @@ void hits_on_ready(bool any_mod_loaded);
 void hits_after_ready();
 void fill_hits(EmfApi* t);  // after fill_v40: on_hit plus native-backed before-hit callbacks and rules
 void fill_hit_rules(EmfApi* t);  // api_hit_rules.cpp: inline entity hits; no tick-only game reads
+void hit_rules_shutdown();  // drain the native worker subscription before plugin code can unload
 // v28 on_player (api_players.cpp, players_model.*; since 0.2.0-dev.32.17): fill_players after fill_v40; players_on_ready
 // before events_on_ready (the EntityDiedEvent and HitEvent relays), players_after_ready right after it
 void fill_players(EmfApi* t);

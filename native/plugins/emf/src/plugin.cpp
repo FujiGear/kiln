@@ -301,6 +301,7 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    hit_rules_shutdown();
     terrain_world_stopping();
     orders_shutdown();
     net_shutdown();

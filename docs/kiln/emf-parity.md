@@ -11,7 +11,7 @@ API (`docs/modding/lua.md` in matenm/emf-enshrouded), with the Kiln service behi
 - **tested**: `probe` = the conformance probe (`mods/tests/emf-test/probe`, lab server), `host` = host test
   (`native/plugins/emf/tests/run.sh`), `client` = only a joined player can show it (client checklist in
   [emf.md](emf.md)), `lab-mod` = a shipped EMF mod uses it in the lab check (`tools/emf/lab-check.py`).
-- Counts: **94 full, 31 partial, 19 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
+- Counts: **95 full, 33 partial, 16 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
   v40 append 45: fifteen full (`player_character_name` with the upcoming native service; `world_to_screen`; since 0.2.0-dev.31.13 `buff_types`, `buff_type`, `buffs_of`,
   `buff_remove`, `on_buff`, `marker_remove`, `marker_clear`, `marker_unsend`, `enemy_order_cancel`,
   `enemy_move_cancel` and `enemy_moving`; since 0.2.0-dev.32.17 `on_player` and `game_language`), fourteen partial
@@ -141,7 +141,8 @@ not carry yet. Host tests check every answer (`tests/glue_test.cpp`, `test_v40`;
 | `game_language` (29) | Since 0.2.0-dev.32.17. `kiln.content` `text_language`: the language the game's texts come in (the selected one while its table is loaded, else the fallback, En_Us), its keen::LanguageId, and EMF's code from the game's reflection ("en_us", "es_419"). 0 and "" on the dedicated server or before the game's text is known. | full | host (`tests/text_test.cpp`); probe (0 on a dedicated server); client check pending |
 | `player_character_name` (30) | Upcoming native service: `kiln.players.character_name`, the game's custom character text through kiln.items' qualified string-table read, never the platform name. Current server world on its own thread; buffer size at least 2. Unknown/invalid text clears the buffer and returns false; a known truncated name returns true with only whole UTF-8 characters. Missing native slot/reader logs unavailable. Lua `world:character_name` gets the same text or nil. | full | production adapter `tests/character_name_test.cpp` (17 checks); owning service `native/services/players/tests/character_name_test.cpp` (64 checks, ASan/UBSan); no live-player check |
 | `on_hit` (31) | Since 0.2.0-dev.30.3. The game's HitEvents of the server world, as EMF's core takes them: kiln-emf's own relay program for HitEvent (the one `on_event` uses: a `kiln.world` SYSTEM program, host only) copies them in the step, and after the step, on the tick thread, each becomes EMF's `EmfHit`: attacker = root source, part, target = root target (else the part), amount and stamina (positive = damage), the game's flags (`EMF_HIT_KILLED` on the killing blow), damage types, attack kinds, weapon category, program, impact, reaction, target faction, position; `health_before` -1; `health_after` = `kiln.combat` `health()` of the part, else of the target; `weapon_item` = the weapon entity's ItemState `itemId`, where kiln.types puts it on the running build (0 on a build without it); `from_mod` = a `damage()` hit (kiln.combat's impact ids, so a Kiln mod's damage counts too). Terrain and building hits are never passed. At most 16 callbacks, null refused; a faulting callback is switched off. A call before the worlds are set up is kept (EMF: any time). | partial: entity hits only: fall, shroud, cold and drowning damage (`EMF_HIT_KIND_FALL` to `_DROWNING`, which EMF reads from its own hooks on four game programs) never arrive; `health_after` of a placed object whose Health is gone is -1 (EMF: the object's maximum). The mod's log says so once, at its first `on_hit`. | host (`tests/hits_test.cpp`); probe (lab: passed 2026-11-21, the Vukah killing blow reached `on_hit` with `EMF_HIT_KILLED`) |
-| `on_hit_before`, `hit_rule_add`, `hit_rule_remove` (31) | Answer: `false` / 0. Hits are not changed. | not yet | host, probe |
+| `on_hit_before`, `hit_rule_add` (31) | Upcoming `kiln.combat.hit_subscribe`: worker-safe copied health, item and classification facts, rules first then callbacks in registration order. Amount/stamina/reaction and whole-hit cancellation write back inline, once at the first handling part. Native protections still take priority. No managed listener is replaced. | partial: entity hits only; any rule requesting environment kinds is refused whole. Before callbacks cannot use tick-only APIs. | production `tests/hits_test.cpp before`; native `combat/tests/inline_hit_test.cpp` (109 checks, ASan/UBSan); no live hit check |
+| `hit_rule_remove` (31) | Removes an installed rule by id, any thread; false if unknown or already removed, as EMF. | full | `tests/hits_test.cpp before` |
 | `buff_types`, `buff_type` (32) | Since 0.2.0-dev.31.13. The world's BuffRegistry collection (the game's buffs and kiln.gamedata's buff clones), any world kind, any thread: each record read field by field where this game build keeps EMF's fields (kiln.types, since 0.2.0-dev.32.16; [below](#buffs-on-kiln-v32)). 0 / `false` when the collection cannot be read, or when sigdb `gamedata/buffreg.collection` or one of the fields is not on the running game build (kiln.log says which, once). | full | host (also native Windows); probe (not run yet) |
 | `buffs_of` (32) | Since 0.2.0-dev.31.13. `kiln.playerstate` `buffs()` (BuffContainer and each buff entity's BuffNetworkData; players, creatures, NPCs) on the world's own thread, in slot order with each buff's place in its slot group; time left against the world's ECS time, -1 while BuffNetworkData has no end. A client world answers 0: BuffContainer is a server component (EMF reads the same component there). Another thread: 0. | full | host (also native Windows); probe (not run yet) |
 | `buff_remove` (32) | Since 0.2.0-dev.31.13. The game's `removeBuff` native (what the game's own programs call: the buff entity, its effect and HUD icon go) in kiln-emf's Impact program through `kiln.abilities`, on the game's generic impact entity spawned at the target (`kiln.spawn`). Queued from any thread, started in the server's next Pre (16 a step, 64 waiting); `done` once, after the step on the server thread: REMOVED (`cleansed` 1, the instance taken) or REFUSED (`the target does not have it`, a target not in the world, a world that closed, 120 steps without an answer). False at once (logged): not the server world, entity or type 0, an unknown type, 64 waiting, `kiln.abilities` without its instance hooks on this build. Before a world has loaded its ImpactRegistry a request waits up to 60 steps. | full | host (also native Windows); probe (refusals, not run yet); in-game check pending |
@@ -181,17 +182,23 @@ The record is read at EMF's offsets. At start kiln-emf checks them against the g
 where one differs, `on_hit` answers `false`, as on EMF where HitEvent is not usable. `kiln.log` says
 `on_hit: the HitEvent layout differs: ...`, and a mod that registered earlier gets `on_hit: no hits will arrive (...)`.
 
-Changing a hit before it lands (`on_hit_before`, the hit rules, and with them `emf.hit_rule`) stays "not yet".
-EMF does it inline in the game's applyHitToEntity, on the impact thread, before the health change. `kiln.combat`
-holds hits for one listener (the managed `Kiln.Combat`; a second `set_listener` replaces the first) and decides on
-them a step later, not inline. A second link through `kiln.hooks` can reach the call, but cannot obtain all the facts
-through the current native services: `kiln.combat.health` refuses worker threads, and `kiln.world.component` allows
-only the tick thread or a kiln.world program's own worker context, not an arbitrary detour on the impact worker.
-The hook needs health before the change, the weapon item, entity classification and whether this part handles hits
-(to run once while a hit propagates through parts). This lane stops rather than replace the managed listener or
-add direct engine reads. A worker-safe native inline-hit subscription/view is needed before porting EMF's rule
-matcher and write-back. Fall, shroud, cold and drowning likewise need native observations of the environment
-programs' health changes; the existing HitEvent relay does not contain them.
+Changing an entity hit now uses the appended multicast `kiln.combat.hit_subscribe` / `hit_unsubscribe`, independent
+of the existing managed listener and its one-step hold. Native combat owns all worker reads: reflected HitCandidate,
+CombatFlags.handleHits, ItemState.itemId and template Destructible.maxHealth, qualified against its existing sigdb hit
+captures. Missing facts turn `combat.before_hit` off with a reason. Rules run first (EMF's validation, matching, ordered
+scale/add, healing, minimum health, cancellation, 64-rule limit), then up to 16 guarded callbacks. A fault disables only
+that EMF callback. Mutable fields are amount, stamina, reaction and cancel; other fields are observations only.
+The callback has the package context but is not a world/tick callback: do not call tick-only APIs from the impact worker.
+Native subscriptions are drained before host unload, without holding a callback-registration lock while waiting.
+
+Integration for `emf-move`: call the normal `EmfApi.hit_rule_add` with `size = sizeof(EmfHitRule)`, attacker = the
+ordered enemy, target = 0 (or the order's target if that policy is intended), scale = 0, add = the requested fixed
+damage, kinds = 0 (entity hits), healing = 0. Keep its nonzero rule id in the order; call `hit_rule_remove(id)` on every
+order-ending/replacement path. Registration/removal are any-thread and a removal from a before callback is allowed.
+The shared native subscription is owned by kiln-emf, not by the enemy-order lane; never replace `set_listener`.
+
+Fall, shroud, cold and drowning still need native environment observations. They are not synthesized from HitEvent;
+requests including those rule kinds refuse whole rather than silently installing an entity-only subset.
 
 ### Players on Kiln (v28)
 
@@ -447,7 +454,7 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.on_player_joined`, `emf.on_player_left`, `emf.on_player_died` (1.20) | `on_player` | since 0.2.0-dev.32.17: full (as C) |
 | `emf.item_name`, `emf.language` (1.21) | `item_name`, `game_language` | since 0.2.0-dev.32.17: partial / full (as C; on the dedicated server `emf.item_name` gives the debug name and `false`, `emf.language` `nil`, as on EMF) |
 | `emf.on_hit` (1.23) | v31 `on_hit` | partial (since 0.2.0-dev.30.3): entity hits, the default, arrive after the server step with every field of EMF's hit table; `{kinds = ...}` with fall, shroud, cold or drowning gets none of those |
-| `emf.hit_rule`, `emf.hit_rule_remove` | v31 `hit_rule_add`, `hit_rule_remove` | not yet (`nil` / `false`): the worker-safe native inline-hit view is missing, as in the C row; the managed combat listener is not replaced. |
+| `emf.hit_rule`, `emf.hit_rule_remove` | v31 `hit_rule_add`, `hit_rule_remove` | partial / full, as C: entity rules work inline; environment kinds refuse whole. Upstream Lua binding traced; Lua DLL not executed. |
 | `emf.buff_types`, `emf.buff_type`, `emf.buffs`, `emf.apply_buff`, `emf.remove_buff`, `emf.on_buff` | v32 | since 0.2.0-dev.31.13: full except `emf.apply_buff` (partial as C: `{item = ...}` now uses the owned native request; source-stat-copy differences remain) and a type's `name` / `description`, which are nil on the dedicated server (as EMF) and, off the game's main thread, until it looked them up |
 | `emf.marker`, `emf.remove_marker`, `emf.clear_markers`, `emf.marker_types`, `emf.send_marker`, `emf.unsend_marker` | v33 | since 0.2.0-dev.31.13: partial / full / full / partial / partial / full (as C) |
 | `emf.map_cursor`, `emf.on_map_click`, `emf.map_action`, `emf.remove_map_action`, `emf.ground_at` | v34 | not yet |
@@ -501,8 +508,9 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
   the mode and treats pickup failure separately from uncertain writes. Its per-sphere drop position and exact-cell
   differences keep it partial. Native `kiln.abilities.buff_apply_item` and managed `Abilities.ApplyBuffWithItem` now
   connect the native's ItemId without inventory consumption; the EMF adapter carries it and still checks the result.
-  Source-stat-copy differences keep `buff_apply` partial. Counts: **94 full / 31 partial / 19 not yet**. Door and
-  combat/other damage services have not been implemented in this pass; their unavailable answers remain.
+  Source-stat-copy differences keep `buff_apply` partial. Counts: **95 full / 33 partial / 16 not yet**. Inline entity-hit callbacks/rules now use the native multicast seam; environment kinds still refuse. Doors and
+  environment observations remain pending. The managed worker-callback counterpart is follow-up, not a thin wrapper
+  over managed tick events.
 
 - **Unreleased, after 0.2.0-dev.32.21 (emf-world):** v19/v30 chat speaker and SYSTEM-mode translation now use
   `kiln.chat`'s typed/private and notice sends, under the EMF package's owner; the local host gets the existing

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (owner-scoped callbacks for the qualified inline hit seam)
+// gate: binder creatureState (owner-scoped callbacks for the qualified inline
+// hit seam)
 #pragma once
 #include "services/kiln_combat.h"
 #include <atomic>
@@ -136,7 +137,8 @@ class Callbacks {
         }
     }
 };
-// EMF's MIT once-per-propagation-chain policy: don't spend the callback on a non-handling weakspot.
+// EMF's MIT once-per-propagation-chain policy: don't spend the callback on a
+// non-handling weakspot.
 class Once {
     const void *hit_ = nullptr;
     uint32_t impact_ = 0, last_ = 0;
@@ -160,5 +162,8 @@ class Once {
     void note(bool propagate) { propagate_ = propagate; }
     void reset() { *this = Once{}; }
 };
+using TemplateFn = const void *(KILN_CALL *)(uintptr_t, uint32_t, uint32_t);
+inline TemplateFn get_template = nullptr;
+const void *template_component(uintptr_t world, uint32_t entity);
 bool guarded(KilnInlineHitFn, const KilnInlineHit *, KilnInlineHitChange *, void *);
 } // namespace kc::inlinehit

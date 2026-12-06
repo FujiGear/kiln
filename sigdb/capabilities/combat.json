@@ -1035,6 +1035,37 @@
       ],
       "confidence": "guess",
       "note": "reported by kiln.content's patches collector; kiln.combat reads the row"
+    },
+    "combat.before_hit": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.combat",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "combat.hits"
+        ],
+        "symbols": [
+          "GetTemplateComponent"
+        ]
+      },
+      "writes": [
+        {
+          "what": "inline entity hit amount, stamina and reaction; whole-hit cancellation before the original",
+          "via": [
+            "combat/ApplyHit"
+          ],
+          "at": "native/services/combat/combat.cpp:678"
+        }
+      ],
+      "evidence": [
+        "native/services/combat/inline_hit_layout.h:1",
+        "native/services/combat/tests/inline_hit_test.cpp:1"
+      ],
+      "confidence": "checked",
+      "note": "Runtime row: qualified hit captures cross-checked against reflection; no environment damage. Host fixtures only; real-game check pending."
     }
   }
 }

@@ -666,13 +666,13 @@ bool pets_denied(const uint8_t* hit) {
 uint8_t inline_class(uint32_t entity) {
     if(!entity)return 0;
     if(component(world(),kPlayerInputHash,entity))return 1;
-    if(component(world(),fnv1a("keen::ecs::Destructible"),entity))return 3;
+    if(kc::inlinehit::template_component(world(),entity))return 3;
     return component(world(),kHealthHash,entity)?2:0;
 }
 int32_t inline_health(uint32_t entity) {
     int32_t cur=-1,max=-1;if(read_health(world(),registry(),entity,&cur,&max))return cur;
-    uint64_t size=0;const auto* p=static_cast<const uint8_t*>(component(world(),fnv1a("keen::ecs::Destructible"),entity,&size));
-    uint16_t value=0;const auto at=g_inline_layout.destructible_health;
+    const auto* p=static_cast<const uint8_t*>(kc::inlinehit::template_component(world(),entity));
+    uint16_t value=0;const auto at=g_inline_layout.destructible_health;const auto size=g_inline_layout.destructible_bytes;
     return p && at<=size && size-at>=2 && copy_bytes(&value,p+at,2)?value:-1;
 }
 bool inline_before(uint8_t* hit) {
@@ -3056,7 +3056,10 @@ void KILN_CALL on_ready(void*) {
                 g_inline_layout.ok=false;g_inline_layout.why="reflected hit fields disagree with the qualified hook captures";break;
             }
     }
-    g_inline_on=g_hits_ok && E.get_component && g_inline_layout.ok;
+    uintptr_t template_fn=0;
+    if(sym("GetTemplateComponent",&template_fn))kc::inlinehit::get_template=reinterpret_cast<kc::inlinehit::TemplateFn>(template_fn);
+    else if(g_inline_layout.ok)g_inline_layout.why="GetTemplateComponent is unavailable";
+    g_inline_on=g_hits_ok && E.get_component && kc::inlinehit::get_template && g_inline_layout.ok;
     inline_caps();
     // the factions the shelter's and the villager guard's rules compare (factions.h), by name from the build's reflection,
     // before either reads them (since 0.2.0-dev.32.16); a missing name turns off the shelter (its on_ready) and the guard

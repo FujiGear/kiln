@@ -13,6 +13,7 @@
 namespace {
 std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> components;
 std::map<uint32_t, int32_t> health;
+std::map<uint32_t, std::vector<uint8_t>> destructibles;
 void *game_record = nullptr;
 bool fail_read = false, fail_write = false;
 } // namespace
@@ -42,6 +43,10 @@ bool copy_bytes(void *out, const void *p, size_t size) {
 bool read_u8(const void *p, uint8_t *out) { return copy_bytes(out, p, 1); }
 bool read_u32(const void *p, uint32_t *out) { return copy_bytes(out, p, 4); }
 namespace inlinehit {
+const void* template_component(uintptr_t, uint32_t entity) {
+    auto it=destructibles.find(entity);
+    return it==destructibles.end()?nullptr:it->second.data();
+}
 bool guarded(KilnInlineHitFn fn, const KilnInlineHit *facts, KilnInlineHitChange *change, void *user) {
     try {
         fn(facts, change, user);
@@ -138,6 +143,11 @@ int main() {
     g_inline_layout = resolve(&types, 336);
     g_inline_on = g_inline_layout.ok;
     l = g_inline_layout;
+    destructibles[4000] = std::vector<uint8_t>(16);
+    uint16_t prop_health=250;
+    std::memcpy(destructibles[4000].data()+l.destructible_health,&prop_health,2);
+    check(inline_class(4000)==3, "template-only Destructible classifies as an object");
+    check(inline_health(4000)==250, "unhit object health falls back to its template maximum");
     std::array<uint8_t, 336> bytes{};
     game_record = bytes.data();
     auto put = [&]<class T>(Field f, T v) { std::memcpy(bytes.data() + l.at[f], &v, sizeof v); };

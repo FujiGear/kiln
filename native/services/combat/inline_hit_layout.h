@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (reflected facts for the qualified inline hit seam)
+// gate: binder creatureState (reflected facts for the qualified inline hit
+// seam)
 #pragma once
 #include "kiln_game_enum.hpp"
 #include "services/kiln_combat.h"
@@ -34,7 +35,7 @@ struct Layout {
     uint32_t bytes = 0;
     std::array<uint64_t, FieldCount> at{};
     uint64_t handles = 0, item = 0, destructible_health = 0;
-    uint32_t blocked = 0, parried = 0;
+    uint32_t blocked = 0, parried = 0, destructible_bytes = 0;
     bool ok = false;
     std::string why;
 };
@@ -68,6 +69,7 @@ inline Layout resolve(const KilnTypesApi *types, uint32_t qualified_size) {
         !field("keen::ecs::ItemState", "itemId", 4, l.item) ||
         !field("keen::ecs::Destructible", "maxHealth", 2, l.destructible_health))
         return l;
+    l.destructible_bytes = kiln::game_enum::type_size(types, "keen::ecs::Destructible");
     l.blocked = static_cast<uint32_t>(kiln::game_enum::bit(types, "keen::ecs::HitEventFlags", "WasBlocked"));
     l.parried = static_cast<uint32_t>(kiln::game_enum::bit(types, "keen::ecs::HitEventFlags", "WasParried"));
     if (!l.blocked || !l.parried) {

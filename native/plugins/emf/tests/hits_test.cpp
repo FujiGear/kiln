@@ -470,6 +470,72 @@ static void test_mod_event(EmfApi& t) {
     CHECK(mod_events == 1 && health_calls == 0);  // no on_hit callback: no conversion, no health read
 }
 
+static KilnInlineHitFn inline_fn = nullptr;
+static void* inline_user = nullptr;
+static int inline_subscribes = 0, inline_unsubscribes = 0, before_calls = 0;
+static EmfHit before_seen{};
+static void before_cb(EmfWorld* w, EmfHit* h, void*) {
+    ++before_calls;
+    CHECK(w == server() && t_ctx.mod == &mod_a && !t_ctx.world_cb);
+    before_seen = *h;
+    h->amount += 3;
+    h->stamina = 8;
+    h->reaction = 7;
+}
+static void test_before(EmfApi& t) {
+    CHECK(!t.on_hit_before(nullptr, nullptr));
+    CHECK(!t.on_hit_before(&before_cb, nullptr)); // old native tables still refuse, never steal set_listener
+    combat.hit_subscribe = [](KilnOwner owner, KilnInlineHitFn fn, void* user, KilnHandle* out) -> KilnResult {
+        CHECK(owner == g_owner); ++inline_subscribes; inline_fn = fn; inline_user = user; *out = 99; return KILN_OK;
+    };
+    combat.hit_unsubscribe = [](KilnOwner owner, KilnHandle h) -> KilnResult {
+        CHECK(owner == g_owner && h == 99); ++inline_unsubscribes; inline_fn = nullptr; return KILN_OK;
+    };
+    EmfHitRule r{}; r.size = sizeof r; r.scale = 2; r.target = EMF_HIT_CREATURES;
+    r.flags_all = EMF_HIT_CRIT; r.damage_types_any = 4; r.attacks = 2;
+    const auto id = t.hit_rule_add(&r);
+    CHECK(id != 0 && inline_subscribes == 1);
+    CHECK(t.on_hit_before(&before_cb, nullptr) && inline_subscribes == 1);
+    KilnInlineHit f{}; f.size = sizeof f; f.attacker = 22; f.target = 2000; f.part = 2001;
+    f.target_class = 2; f.health_before = 100; f.flags = EMF_HIT_CRIT; f.damage_types = 4; f.attacks = 2;
+    f.weapon_item = 456; f.from_mod = 1; f.position = {1,2,3};
+    KilnInlineHitChange c{};
+    auto fire = [&] { c = {}; c.size = sizeof c; c.amount = 10; c.stamina = 2; c.reaction = 1; inline_fn(&f, &c, inline_user); };
+    fire();
+    CHECK(before_calls == 1 && before_seen.amount == 20 && before_seen.health_after == 80);
+    CHECK(before_seen.weapon_item == 456 && before_seen.from_mod && before_seen.part == 2001 && before_seen.position[2] == 3);
+    CHECK(c.amount == 23 && c.stamina == 8 && c.reaction == 7);
+    f.target_class = 3; fire(); CHECK(before_seen.amount == 10); f.target_class = 2;
+    f.flags = 0; fire(); CHECK(before_seen.amount == 10); f.flags = EMF_HIT_CRIT;
+    f.damage_types = 8; fire(); CHECK(before_seen.amount == 10); f.damage_types = 4;
+    f.attacks = 1; fire(); CHECK(before_seen.amount == 10); f.attacks = 2;
+    CHECK(t.hit_rule_remove(id) && !t.hit_rule_remove(id));
+    r = {}; r.size = sizeof r; r.scale = 1; r.min_health = 95; r.target = f.part;
+    const auto floor = t.hit_rule_add(&r); CHECK(floor != 0);
+    fire(); CHECK(before_seen.amount == 5 && before_seen.health_after == 95);
+    CHECK(t.hit_rule_remove(floor));
+    r.min_health = 0; r.cancel = 1; const auto cancel_id = t.hit_rule_add(&r);
+    fire(); CHECK(c.cancel == 1); CHECK(t.hit_rule_remove(cancel_id));
+    r.cancel = 0; r.healing = 1; r.scale = 2; const auto heal_id = t.hit_rule_add(&r);
+    c = {}; c.size = sizeof c; c.amount = -10; c.stamina = 0; inline_fn(&f,&c,inline_user);
+    CHECK(before_seen.amount == -20 && before_seen.health_after == 120 && c.amount == -17);
+    CHECK(t.hit_rule_remove(heal_id));
+    r.healing = 0; r.kinds = EMF_HIT_KINDS_ALL;
+    CHECK(t.hit_rule_add(&r) == 0); // do not silently install an entity-only subset
+    r.kinds = 0; r.scale = std::numeric_limits<float>::quiet_NaN(); CHECK(t.hit_rule_add(&r) == 0);
+    r.scale = 2; r.size = 4; CHECK(t.hit_rule_add(&r) == 0);
+    fault_mod = &mod_a; const auto calls = before_calls; fire(); fire(); CHECK(before_calls == calls);
+    fault_mod = nullptr; fire(); CHECK(before_calls == calls); // only this EMF callback is disabled
+    // Rule arithmetic is independent of callbacks, including integer overflow, healing and ordered application.
+    hits::Rules model; std::string why; r = {}; r.size = sizeof r; r.scale = 2;
+    CHECK(model.add(r,&why) != 0); r.scale = 1; r.add = 5; CHECK(model.add(r,&why) != 0);
+    EmfHit h{}; h.amount = 10; h.health_before = 100; model.apply(h,0,0); CHECK(h.amount == 25 && h.health_after == 75);
+    h.amount = INT32_MAX; model.apply(h,0,0); CHECK(h.amount == INT32_MAX && h.health_after == 0);
+    // A worker callback remains registered through world switches; no callback is permitted after plugin unload.
+    hit_rules_shutdown();
+    CHECK(inline_unsubscribes == 1 && inline_fn == nullptr);
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     static KilnApi api{};
@@ -481,9 +547,7 @@ int main(int argc, char** argv) {
     CHECK(t.on_hit != nullptr);
     const std::string mode = argc > 1 ? argv[1] : "";
     if (mode == "before") {
-        CHECK(t.on_hit_before != nullptr);
-        CHECK(t.hit_rule_add != nullptr);
-        CHECK(t.hit_rule_remove != nullptr);
+        test_before(t);
     }
     else if (mode == "no-mods") test_no_mods(t);
     else if (mode == "no-relay") test_no_relay(t);

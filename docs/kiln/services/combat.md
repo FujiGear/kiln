@@ -996,3 +996,24 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
 - **Sample note.** `CritMultiplies` multiplies the hit by the crit factor but keeps the backstab bonus additive,
   outside the crit, by design: a critical backstab is `hit x crit + base x backstab`, not `(hit + backstab) x crit`. Change
   that line if a mod wants backstab inside the crit.
+
+## Inline entity hits (upcoming mod API 0.2.47)
+
+The appended native `hit_subscribe(owner, callback, user, out_handle)` and `hit_unsubscribe(owner, handle)` are
+independent of `set_listener`, which retains its existing one-step managed event behavior. Check the table's byte size.
+Subscriptions have no Kiln listener-count cap and run in registration order on the impact worker. They receive copied
+`KilnInlineHit` facts (including health before, item id, entity classes and a never-empty display name) and a separate
+`KilnInlineHitChange` for amount, stamina, reaction and cancellation. Later callbacks see earlier changes.
+
+Subscribe/remove are any-thread **outside** an inline callback. Removing a subscription or releasing its owner stops
+admission and drains admitted callbacks before returning. A native callback fault rolls back its changes and disables
+only its subscription. Whole-hit cancellation skips health, stamina, event, reaction, aggro and credit. Native retired-root,
+pet, shelter, villager and god-mode protections run on final changes and may still deny them. Tick-only services must
+not be called from the worker; use the supplied facts and queue work for the tick thread instead.
+
+Capability `combat.before_hit` requires the existing qualified hit hooks, GetTemplateComponent and reflected candidate,
+handling flag, item and destructible fields. A missing seam returns UNAVAILABLE; a candidate-copy/write fault latches
+this seam off until restart and reports the reason. Environment damage is not included. Host tests cover actual
+snapshot/write-back entry points, registration, retirement and propagation under ASan/UBSan; no game run yet.
+A managed counterpart needs worker-safe callback lifetime/dispatch support and remains follow-up, not a thin wrapper
+over managed tick events. Native API reference: `native/core/abi/services/kiln_combat.h`.
