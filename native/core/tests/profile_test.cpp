@@ -37,7 +37,8 @@ std::wstring to_wide(std::string_view s) {
     return out;
 }
 const Paths& paths() {
-    static Paths p = [] { Paths p; p.kiln = g_test_root; return p; }();
+    static Paths p;
+    p.kiln = g_test_root;
     return p;
 }
 void set_config_dir(const std::filesystem::path&) {}
@@ -254,8 +255,53 @@ int main(int argc, char** argv) try {
         std::fprintf(stderr, "SKIP: no profile written by kiln-manage was given, so the launcher-to-core contract was NOT checked "
                              "(cargo test -p kiln-manage --features full --test eml_packages runs this script with them)\n");
     for (int i = 3; i < argc; ++i) {
+        auto expected_file = std::filesystem::path(argv[i]);
+        expected_file.replace_extension("expected.json");
+        json expected;
+        if (std::filesystem::exists(expected_file)) {
+            std::ifstream in(expected_file); in >> expected;
+            kiln::g_test_root = std::filesystem::path(argv[1]) / ("fixture-" + std::to_string(i));
+            std::filesystem::create_directories(kiln::g_test_root);
+            json input; std::ifstream profile_in(argv[i]); profile_in >> input;
+            // Only the filesystem is bridged: preserve the launcher's original Windows path strings for the
+            // production parser. POSIX treats backslashes/drives as ordinary names; symlink those spellings to
+            // the real files kiln-manage placed. Missing files stay missing, independent of the expectations.
+            for (const auto& m : input.at("mods").at("kiln")) {
+                const std::string raw = m.at("path");
+                std::string host = raw;
+                std::replace(host.begin(), host.end(), '\\', '/');
+                if (host.starts_with("Z:/") || host.starts_with("z:/")) host.erase(0, 2);
+                else host = (std::filesystem::path(expected.at("kilnRoot").get<std::string>()) / host).string();
+                const auto alias = resolve(raw);
+                if (std::filesystem::exists(host)) {
+                    std::filesystem::create_directories(alias.parent_path().empty() ? "." : alias.parent_path());
+                    if (std::filesystem::is_directory(host)) std::filesystem::create_directory_symlink(host, alias);
+                    else std::filesystem::create_symlink(host, alias);
+                }
+            }
+        }
         read_profile(argv[i], KILN_PROFILE_ACTIVE);
         if (g_state.mode != KILN_PROFILE_ACTIVE) throw std::runtime_error(std::string(argv[i]) + ": " + g_state.error);
+        if (!expected.is_null()) {
+            const auto& entries = g_state.mods[KILN_PROFILE_KIND_KILN];
+            const auto& wanted = expected.at("entries");
+            const auto& missing = expected.at("missing");
+            auto check = [&](bool ok, const char* what) {
+                if (!ok) throw std::runtime_error(std::string(argv[i]) + ": " + what);
+            };
+            check(entries.size() == wanted.size(), "parsed entry count differs");
+            for (size_t n = 0; n < entries.size(); ++n) {
+                check(entries[n].id == wanted[n].at("id").get<std::string>(), "parsed entry id differs");
+                check(entries[n].path == kiln::u8(resolve(wanted[n].at("path").get<std::string>())), "parsed entry path differs");
+            }
+            check(g_state.missing.size() == missing.size(), "missing count differs");
+            for (size_t n = 0; n < missing.size(); ++n) {
+                check(g_state.missing[n].kind == KILN_PROFILE_KIND_KILN && g_state.missing[n].id == missing[n].at("id").get<std::string>(), "missing entry differs");
+                check(g_state.missing[n].path == kiln::u8(resolve(missing[n].at("path").get<std::string>())), "missing path differs");
+            }
+            check(g_state.dropins == expected.at("dropins").get<uint32_t>(), "drop-in mask differs");
+            std::printf("launcher package contract ok: %zu entries, %zu missing: %s\n", entries.size(), missing.size(), argv[i]);
+        }
         std::printf("launcher profile ok: %s\n", argv[i]);
     }
     std::puts("profile parser checks passed");

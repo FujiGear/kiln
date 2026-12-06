@@ -2473,3 +2473,80 @@ fn in_copy_mode_a_plain_eml_mods_live_file_is_the_games_copy() {
     profile::activate(&dirs, &p.id, &g).unwrap();
     assert_eq!(std::fs::read(&live).unwrap(), b"range=99\n");
 }
+
+
+/// Actual launcher output, plus hand-installed sources alongside it. The core keeps conflicting sources for the
+/// managed host to resolve (the folder wins); it must never admit a Crucible .kilnpack as a managed package.
+#[test]
+fn package_profiles_pass_the_native_cores_own_parser() {
+    let keep = std::env::var_os("KILN_PACKAGE_PROFILE_FIXTURE_OUT").map(PathBuf::from);
+    let mut fixtures = Vec::new();
+    let mut roots = Vec::new(); // every real game/Library path must survive the native parser invocation
+    for case in ["copy", "z", "dropin", "folder-conflict", "modpack"] {
+        let t = if let Some(root) = &keep {
+            let root = root.join(format!("package-{case}-{}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            Tmp(root.canonicalize().unwrap())
+        } else { tmp(&format!("native-package-{case}")) };
+        let dirs = DataDirs::at(t.0.join("data"));
+        let mut g = game_with_z(&t.0);
+        let prefix = g.prefix.clone();
+        g.path_mode = PathMode::Copy;
+        g.prefix = None;
+        runtime_in_game(&dirs, &g, Some(2), "a633659");
+        let source = t.0.join("src");
+        put(&source, "kiln.mod.json", br#"{"id":"pack-test","name":"Package","version":"1.0.0","apiVersion":"0.2"}"#);
+        let package = t.0.join("pack-test.kiln");
+        zip_of(&source, &package);
+        kiln_manage::quick::add_with(&dirs, &g, &[package.clone()], false, &mut NoProgress).unwrap();
+        let mut f = profile::read_game_profile(&g.path).unwrap().unwrap();
+        let p = profile::get(&dirs, &f.id).unwrap();
+        let pm = &p.mods.kiln[0];
+        let r = library::LibraryRef { kind:ModKind::Kiln, id:pm.id.clone(), version:pm.version.clone(), hash:pm.hash.clone() };
+        let stored = library::path_of(&dirs, &r).unwrap().join("pack-test.kiln");
+        match case {
+            "copy" => assert_eq!(f.mods.kiln[0].path, format!("profiles/{}/kiln/pack-test.kiln", f.id)),
+            "z" => {
+                g.prefix = prefix;
+                g.path_mode = PathMode::Z;
+                f = profile::render(&dirs, &p, &g, PathMode::Z).unwrap();
+                assert_eq!(f.mods.kiln[0].path, kiln_manage::winpath::unix_to_z(&stored).unwrap());
+            }
+            "dropin" => {
+                put(&g.path, "kiln/mods/pack-test.kiln", &std::fs::read(&package).unwrap());
+                f.mods.kiln[0].path = "mods/pack-test.kiln".into();
+                f.dropins = profile::Dropins::Kinds(vec![ModKind::Kiln]);
+            }
+            "folder-conflict" => {
+                put(&g.path, "kiln/mods/dev/kiln.mod.json", &std::fs::read(source.join("kiln.mod.json")).unwrap());
+                let mut dev = f.mods.kiln[0].clone(); dev.path = "mods/dev".into();
+                f.mods.kiln.push(dev);
+            }
+            "modpack" => {
+                let built = kiln_manage::modpack::pack::build(&dirs, &kiln_manage::modpack::pack::BuildRequest {
+                    profile:p.id.clone(), version:"1.0.0".into(), ..Default::default()
+                }, &t.0.join("pack-out"), &mut NoProgress).unwrap();
+                put(&g.path, "kiln/mods/not-a-mod.kilnpack", &std::fs::read(built.file).unwrap());
+                f.mods.kiln[0].path = "mods/not-a-mod.kilnpack".into();
+            }
+            _ => unreachable!(),
+        }
+        let expected: Vec<_> = f.mods.kiln.iter().map(|m| serde_json::json!({"id":m.id, "path":m.path})).collect();
+        let (entries, missing) = if case == "modpack" { (vec![], expected) } else { (expected, vec![]) };
+        let file = t.0.join(format!("package-{case}.json"));
+        std::fs::write(&file, serde_json::to_vec_pretty(&f).unwrap()).unwrap();
+        std::fs::write(file.with_extension("expected.json"), serde_json::to_vec_pretty(&serde_json::json!({
+            "kilnRoot":g.path.join("kiln"), "entries":entries, "missing":missing,
+            "dropins": if case == "dropin" { 1 } else { 15 }
+        })).unwrap()).unwrap();
+        fixtures.push(file);
+        roots.push(t);
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/core/tests/test-profile.sh");
+    let out = std::process::Command::new("bash").arg(script).args(&fixtures).env("TMPDIR", &roots[0].0).output().unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    println!("{text}");
+    assert!(out.status.success(), "native package contract failed:\n{text}");
+    assert_eq!(text.matches("launcher package contract ok").count(), fixtures.len(), "native parser must assert entries and missing, not just profile validity:\n{text}");
+    if keep.is_some() { for root in roots { std::mem::forget(root); } } // requested, reusable contract artifacts
+}

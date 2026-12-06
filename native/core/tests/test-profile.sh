@@ -10,5 +10,7 @@ touch "$out/windows.h"
 printf '#define KILN_VERSION "test"\n' > "$out/kiln_version.h"
 "${CXX:-c++}" -std=c++20 -O1 -Wall -Wextra -I"$out" -I"$here/../abi" -I"$here/../../third_party" \
     "$here/profile_test.cpp" -o "$out/profile_test"
+profiles=()
+for profile in "$@"; do profiles+=("$(realpath "$profile")"); done
 # The folder-name table every validator of ../mods/<folder> is checked with; then the profiles kiln-manage wrote, if any
-"$out/profile_test" "$out/game" "$here/../../../schema/fixtures/profile/game-folder-names.json" "$@"
+(cd "$out"; "$out/profile_test" "$out/game" "$here/../../../schema/fixtures/profile/game-folder-names.json" "${profiles[@]}")
