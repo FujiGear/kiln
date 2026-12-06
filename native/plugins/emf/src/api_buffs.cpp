@@ -37,8 +37,9 @@
 //    target's buffs read back (EMF's check: the game says "ok" without giving for an excluded faction).
 //    No engine call or write in kiln-emf itself: no new hook, no new signature.
 //  - on_buff: kiln.players' in-game players, their kiln.playerstate buffs compared with the step before (EMF's diff).
-// Differences (docs/kiln/emf-parity.md, v32): an `item` (a food buff's stats from the eaten item) is refused, since the
-// applyBuff native takes no item; buff_text off the main thread answers from the copy.
+// With an item, the appended kiln.abilities.buff_apply_item request connects applyBuff's ItemId argument, without
+// a fake inventory use or consumption; its answer variables match the existing poll path. Older tables refuse.
+// Difference (docs/kiln/emf-parity.md, v32): buff_text off the main thread answers from the copy.
 #include <intrin.h>
 
 #include <algorithm>
@@ -301,7 +302,7 @@ struct Job {
     bool remove = false;
     Mod* mod = nullptr;
     EmfWorld* world = nullptr;
-    uint32_t target = 0, type = 0, source = 0;
+    uint32_t target = 0, type = 0, source = 0, item = 0;
     int64_t duration = 0;
     EmfBuffCallback done = nullptr;
     void* user = nullptr;
@@ -362,9 +363,11 @@ bool request(Mod* m, const char* fn, bool remove, EmfWorld* w, uint32_t target, 
     if (!target) return no("entity 0");
     if (!type) return no("buff type 0");
     if (!remove && duration < 0) return no("a negative duration");
-    if (!remove && item)
-        return no("giving a buff with an item's stats (item " + std::to_string(item) +
-                  ") is not available on Kiln yet: the game's applyBuff takes no item (pass 0)");
+    if (!remove && item) {
+        const auto* a = abilities();
+        if (!a || a->header.size < offsetof(KilnAbilitiesApi, buff_apply_item) + sizeof(a->buff_apply_item) || !a->buff_apply_item)
+            return no("kiln.abilities has no item-aware buff request on this build");
+    }
     if (const std::string off = giving_unavailable(); !off.empty()) {
         unsupported(m, fn, off.c_str());
         return false;
@@ -380,6 +383,7 @@ bool request(Mod* m, const char* fn, bool remove, EmfWorld* w, uint32_t target, 
     j.type = type;
     j.duration = duration;
     j.source = source;
+    j.item = item;
     j.done = done;
     j.user = user;
     j.guid = guid_for(type);
@@ -403,6 +407,18 @@ Start start(Job& j, uint64_t step, std::vector<std::pair<uint32_t, uint32_t>>& t
     Coll c;
     if (!collection(j.world, &c)) return finish(j, EMF_BUFF_REFUSED, "the world's buff types cannot be read"), Start::Finished;
     if (!find_type(c, j.type, &j.t)) return finish(j, EMF_BUFF_REFUSED, "unknown buff type " + hex(j.type)), Start::Finished;
+    if (j.item) {
+        if (a->header.size < offsetof(KilnAbilitiesApi, buff_apply_item) + sizeof(a->buff_apply_item) || !a->buff_apply_item)
+            return finish(j, EMF_BUFF_REFUSED, "the item-aware native buff request is unavailable"), Start::Finished;
+        KilnGuid buff{}; std::memcpy(buff.b, j.guid.data(), sizeof buff.b);
+        const auto rc = a->buff_apply_item(owner_for(j.mod) ? owner_for(j.mod) : g_owner, j.target, buff, j.item,
+                                           j.duration, j.source, &j.impact);
+        if (rc == KILN_ERR_UNAVAILABLE && step - j.queued <= buffs::kRegistryWaitSteps) return Start::Retry;
+        if (rc != KILN_OK || !j.impact)
+            return finish(j, EMF_BUFF_REFUSED, "kiln.abilities refused the item-aware buff request (" + std::to_string(rc) + ")"), Start::Finished;
+        j.started = step;
+        return Start::Running;
+    }
     // Kiln keeps registered programs across worlds and puts them back into each new world's registry; asked of the live
     // registry every time (a world change empties it)
     const uint8_t* guid = j.remove ? buffs::kRemoveProgram : buffs::kApplyProgram;

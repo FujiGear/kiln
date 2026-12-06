@@ -177,7 +177,9 @@ or placed object arrives after the server's step, as on EMF; fall, shroud, cold 
 Kiln yet, and the mod's log says so once). Since 0.2.0-dev.31.13 also:
 - buffs (`buff_types`, `buff_type`, `buff_text`, `buffs_of`, `buff_apply`, `buff_remove`, `on_buff`; Lua `emf.buffs`,
   `emf.apply_buff`, `emf.remove_buff` and the rest): giving and removing run the game's own buff natives, so the
-  effect, the HUD icon and saving are the game's; a give with an `item` is refused;
+  effect, the HUD icon and saving are the game's. The upcoming item-aware native request connects a catalog ItemId
+  without consuming inventory. `buff_apply` remains partial for source-stat-copy differences; real food effects and
+  timing have not been observed in this lane;
 - `player_view` (the local player's position, heading and camera direction);
 - markers (`marker_set` ... `marker_unsend`, Lua `emf.marker` ... `emf.unsend_marker`, and v47's bar) on Kiln's own
   marker service: a world label, Kiln's compass strip for the edge arrow, and the game's map with one of its icons;

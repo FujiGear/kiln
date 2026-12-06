@@ -20,6 +20,7 @@
 #ifndef KILN_ABILITIES_H
 #define KILN_ABILITIES_H
 #include "../kiln_api.h"
+#include "kiln_spawn.h" /* KilnGuid for the appended item-aware buff request */
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -520,6 +521,16 @@ typedef struct KilnAbilitiesApi {
      * reflection (kiln.types), KILN_ITEM_USE_COST_ITEM and no triggerContext.costItem in it, or kiln.items not here
      * (kiln.log says which, once). */
     KilnResult(KILN_CALL* item_use)(KilnItemUse* use);
+    /* Appended item-aware buff request. Server tick, outside programs/native callbacks. No inventory use or consumption:
+     * calls the game's applyBuff with the catalog ItemId, so its stats/duration can come from that item. duration_ns 0:
+     * item/type default; positive: explicit override. source 0: target as the impact's root. Owner/item/target must be nonzero.
+     * KILN_OK returns a transient impact entity, NOT proof the buff applied: the game's faction/slot rules still run.
+     * Its instance variables 3 (Applied bool) and 4 (Done bool) remain readable for 30 steps, then it self-destructs.
+     * Check the target's buffs after Done. Invalid/unknown item refuses before spawn; output cleared on failure.
+     * Capability abilities.buff_item; missing services, VM hooks, ItemId reflection or native => UNAVAILABLE.
+     * Existing slots/structs unchanged; old tables end at 320. */
+    KilnResult(KILN_CALL* buff_apply_item)(KilnOwner owner, KilnEntity target, KilnGuid buff, uint32_t item,
+                                           int64_t duration_ns, KilnEntity source, KilnEntity* impact);
 } KilnAbilitiesApi;
 enum { KILN_NATIVE_ECS_ATTRIBUTE = 1u << 0 };
 

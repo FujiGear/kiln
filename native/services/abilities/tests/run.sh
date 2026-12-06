@@ -22,11 +22,22 @@ from pathlib import Path
 import sys
 s = Path(sys.argv[1]).read_text()
 start = s.index("kab::use::Layout g_use;")
-end = s.index("const KilnAbilitiesApi kTable = {", start)
+end = s.index("// ---- item-aware buff request:", start)
 Path(sys.argv[2]).write_text(s[start:end])
 PYCODE
 g++ "${flags[@]}" -I"$out" "$here/item_use_test.cpp" -o "$out/item_use_test"
 "$out/item_use_test"
+
+python3 -I - "$here/../abilities.cpp" "$out/buff_item_under_test.h" <<'PYCODE'
+from pathlib import Path
+import sys
+s = Path(sys.argv[1]).read_text()
+start = s.index("// ---- item-aware buff request:")
+end = s.index("const KilnAbilitiesApi kTable = {", start)
+Path(sys.argv[2]).write_text(s[start:end])
+PYCODE
+g++ "${flags[@]}" -I"$out" "$here/buff_item_test.cpp" "$here/../verify.cpp" -o "$out/buff_item_test"
+"$out/buff_item_test"
 
 # The impact pool watch's pure parts (impact_watch.h): layout check, thresholds, top programs, age table, control words;
 # since 0.2.0-dev.31.33 fates, the creation ring, makers, the maker table, orphan counts, suspects and the cleanup's pick.

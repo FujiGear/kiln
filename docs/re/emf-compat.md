@@ -374,6 +374,13 @@ added: every engine access goes through an existing Kiln service or reads static
   fixes the remove order), `GSTORE` the apply result into a bool and set a bool Done; both pass kiln.abilities'
   verifier in the host test. The impact entity is the game's generic impact template `a4207ae9-...` with Impact,
   ImpactHierarchy and Faction components (sizes 24, 16, 1 from sigdb/types), as Kiln.Abilities' RunProgram spawns it.
+- **Item-aware gives (upcoming):** appended native `kiln.abilities.buff_apply_item` connects the existing game's
+  `applyBuff` argument 3 (`ItemId`, not a slot or GUID; `tools/impact/data/natives.json`, static trace in abilities
+  notes section 13). The service validates the item/catalog, builds a verifier-checked program, creates an owned
+  transient impact and sets buff/target/duration/item overrides. No invented inventory-use or consume event. EMF
+  retains its queued Post callback and existing readback; its native result variables remain Applied 3 / Done 4.
+  Source stats still reach the buff through the impact root, not copied into EMF's own context, so giving stays
+  partial. Host tests cover the producer and adapter; actual food effects/time/save/replication remain unverified.
 - **player_view:** `keen::ecs::CurrentTransform` = `WorldTransform {WorldPosition position (3 x s64, 32.32 fixed) +0,
   Quaternion orientation +24, float3 scale +40}` (56 B, sigdb/types, both sides). Camera: `kiln.render` camera(),
   whose rotation is camera space to world (docs/re/client-render.md "The camera"). Headings: forward = q · (0, 0, 1),

@@ -30,6 +30,28 @@
       ],
       "confidence": "checked"
     },
+    "abilities.buff_item": {
+      "kind": "service-row",
+      "sides": ["server"],
+      "producer": "kiln.abilities",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["abilities.programs", "abilities.instances", "abilities.natives", "kiln.spawn", "kiln.items", "kiln.types"]
+      },
+      "writes": [{
+        "what": "an owned transient impact runs the game's registered five-argument applyBuff native with a catalog ItemId; no synthetic inventory use or consuming event",
+        "at": "native/services/abilities/abilities.cpp:3190"
+      }],
+      "api": ["Abilities.ApplyBuffWithItem"],
+      "evidence": [
+        "native/services/abilities/buff_item.h",
+        "native/services/abilities/tests/buff_item_test.cpp",
+        "tools/impact/data/natives.json applyBuff.args[3] ItemId",
+        "docs/re/abilities.md:1046-1057"
+      ],
+      "confidence": "checked",
+      "note": "requires existing qualified VM hooks, spawn-time components, reflected 4-byte ItemId, native argc 5 and loaded server Impact registry; host verifies VM arguments/request handling, not in-game food stats or replication"
+    },
     "abilities.ecs_pin": {
       "kind": "sigdb-feature",
       "sides": [
