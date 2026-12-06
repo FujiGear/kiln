@@ -126,14 +126,23 @@ void ready(const KilnApi *a, KilnOwner o, Read read, bool health) {
     world = static_cast<const KilnWorldApi *>(
         api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, KILN_WORLD_VERSION));
     caps = static_cast<const KilnCapsApi *>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
-    qualified = health && reader && world &&
-                world->header.size >= offsetof(KilnWorldApi, game_wraps_release) + sizeof(world->game_wraps_release) &&
-                world->game_program_find && world->game_program_wrap && world->game_program_unwrap &&
-                world->game_wrap_info;
+    if (world && world->header.size < offsetof(KilnWorldApi, game_wrap_info) + sizeof(world->game_wrap_info))
+        world = nullptr; // shutdown must not inspect wrap slots in a pre-wrap table either
+    const bool has_session = api->size >= offsetof(KilnApi, session) + sizeof(api->session) && api->session;
+    qualified = health && reader && world && has_session && world->game_program_find && world->game_program_wrap &&
+                world->game_program_unwrap && world->game_wrap_info;
     if (kiln_caps_held(caps, KilnStr{"combat.environment_damage", 25}))
         qualified = false;
     report(0, qualified.load() ? "waiting for the four server environment programs"
-                               : "qualified health reader or native world slice wraps unavailable");
+                               : "core session, qualified health reader or native world slice wraps unavailable");
+}
+void world_closed() {
+    const auto previous_session = session.exchange(0);
+    mask = 0;
+    for (auto &p : programs)
+        p.active = false;
+    if (previous_session)
+        report(0, "waiting for the next server world");
 }
 void tick() {
     if (!qualified.load())
@@ -141,8 +150,7 @@ void tick() {
     KilnSessionInfo info{};
     info.size = sizeof info;
     if (!api->session || api->session(&info) != KILN_OK || !info.worlds[KILN_WORLD_SERVER]) {
-        mask = 0;
-        session = 0;
+        world_closed();
         return;
     }
     session = info.sessions[KILN_WORLD_SERVER];

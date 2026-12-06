@@ -11,6 +11,7 @@ struct Snapshot {
 using Read = bool (*)(KilnEntity, uint32_t kind, Snapshot *);
 void ready(const KilnApi *, KilnOwner, Read, bool qualified_health);
 void tick();
+void world_closed();
 void shutdown();
 KilnResult release(KilnOwner);
 KilnResult KILN_CALL subscribe(KilnOwner, KilnEnvironmentDamageFn, void *, KilnHandle *);

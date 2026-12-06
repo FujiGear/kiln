@@ -106,6 +106,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 "$out/damage-test"
 
 # Read-only environment observations: real slice-wrap coordinator and owner-draining subscriptions.
+sed -n '/^void KILN_CALL on_world_event(/,/^}/p' "$here/../combat.cpp" > "$out/environment_world_event.h"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
-    -I"$here/../../../core/abi" "$here/environment_damage_test.cpp" -o "$out/environment-damage-test"
+    -I"$here/../../../core/abi" -I"$out" "$here/environment_damage_test.cpp" -o "$out/environment-damage-test"
 "$out/environment-damage-test"

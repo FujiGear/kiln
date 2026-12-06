@@ -1081,8 +1081,10 @@ void reset_world(const char* why) {
 }
 
 void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
-    if (ev && ev->kind == KILN_WORLD_SERVER && ev->event == KILN_WORLD_STOPPING && g_bound_world)
-        reset_world("the game is closing it");
+    if (ev && ev->kind == KILN_WORLD_SERVER && ev->event == KILN_WORLD_STOPPING) {
+        kc::environment::world_closed();
+        if (g_bound_world) reset_world("the game is closing it");
+    }
 }
 
 void refresh_singletons(uintptr_t w) {

@@ -24,6 +24,8 @@ static int checks = 0, failures = 0;
         }                                                                                                              \
     } while (0)
 static KilnWorldApi fake_world{};
+static KilnCapsApi fake_caps{};
+static uint32_t reported = KILN_CAP_PENDING;
 static uint32_t fake_session = 1;
 static bool disabled_wrap = false;
 struct Wrap {
@@ -57,14 +59,26 @@ static void stage_for(uint32_t program, int32_t stage, KilnGameSlice &slice) {
         if (w.program == program && w.stage == stage && !w.removed)
             w.fn(&slice, w.user);
 }
+static uintptr_t g_bound_world = 1;
+static void reset_world(const char *) { g_bound_world = 0; }
+#include "environment_world_event.h"
 int main() {
     KilnApi core{};
+    core.size = sizeof core;
     core.service = [](KilnStr n, uint32_t) -> const void * {
-        return std::string(n.ptr, n.len) == KILN_WORLD_SERVICE ? &fake_world : nullptr;
+        const std::string name(n.ptr, n.len);
+        if (name == KILN_WORLD_SERVICE) return &fake_world;
+        if (name == KILN_CAPS_SERVICE) return &fake_caps;
+        return nullptr;
     };
     core.session = [](KilnSessionInfo *out) -> KilnResult {
         out->worlds[0] = 0x1000;
         out->sessions[0] = fake_session;
+        return KILN_OK;
+    };
+    fake_caps.header.size = sizeof fake_caps;
+    fake_caps.report = [](KilnOwner, KilnStr, uint32_t state, uint32_t, KilnStr) -> KilnResult {
+        reported = state;
         return KILN_OK;
     };
     fake_world.header.size = sizeof fake_world;
@@ -91,6 +105,11 @@ int main() {
         out->running = 0;
         return KILN_OK;
     };
+    core.size = offsetof(KilnApi, session); // the process core can predate session(), even with a new world service
+    ready(&core, 9, &read_health, true);
+    uint32_t older = 99;
+    CHECK(status(&older) == KILN_ERR_UNAVAILABLE && !older);
+    core.size = sizeof core;
     ready(&core, 9, &read_health, true);
     KilnHandle a = 0, b = 0;
     CHECK(subscribe(1, &observer, nullptr, &a) == KILN_OK);
@@ -98,6 +117,7 @@ int main() {
     tick();
     uint32_t active = 0;
     CHECK(status(&active) == KILN_OK && active == 30);
+    CHECK(reported == KILN_CAP_AVAILABLE);
     CHECK(wraps.size() == 8);
     std::array<uint32_t, 4> ids = {2000, 0, 0, 0};
     KilnGameSlice slice{};
@@ -148,6 +168,11 @@ int main() {
     CHECK(unsubscribe(2, a) == KILN_ERR_NOT_FOUND);
     CHECK(release(1) == KILN_OK);
     CHECK(subscribe(1, &observer, nullptr, &a) == KILN_ERR_REVOKED);
+    // No more server Pre callbacks occur between STOPPING and the main menu.
+    KilnWorldEvent stopping{}; stopping.kind = KILN_WORLD_SERVER; stopping.event = KILN_WORLD_STOPPING;
+    on_world_event(&stopping, nullptr);
+    CHECK(status(&active) == KILN_OK && active == 0);
+    CHECK(reported == KILN_CAP_UNAVAILABLE);
     disabled_wrap = true;
     tick();
     CHECK(status(&active) == KILN_OK && active == 0);
