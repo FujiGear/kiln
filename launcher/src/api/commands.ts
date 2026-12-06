@@ -1464,6 +1464,7 @@ export interface ServerSettings {
   running?: boolean;
 }
 export interface ServerMod {
+  folderConflict?: boolean;
   id: string;
   version: string | null;
   folder: string;

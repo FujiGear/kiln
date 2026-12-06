@@ -249,11 +249,6 @@ void parse(const std::string& text) {
             else g_state.engine_mods[k - KILN_PROFILE_KINDS].push_back(std::move(e));
         }
     }
-    auto& managed = g_state.mods[KILN_PROFILE_KIND_KILN];
-    std::stable_partition(managed.begin(), managed.end(), [](const Entry& e) {
-        std::error_code error;
-        return fs::is_directory(fs::u8path(e.path), error);
-    }); // folder-first for duplicate ids, retaining both so the host can report the skipped package
 }
 
 void read_profile(const fs::path& file, uint32_t mode) {

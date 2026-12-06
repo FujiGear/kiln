@@ -1410,7 +1410,10 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
             let placed = game_path.clone().or_else(|| crate::engine_mods::placed_folder_routed(k, &install.path, &m.id, route));
             // XHL-Core named dinput8.dll runs from Kiln's copy under its own name, in kiln/chain/ (Copy mode too)
             let xhl_core = k == ModKind::Native && m.enabled && crate::engine_mods::xhl_core_chain_dlls(&folder).is_some();
+            let rec = if k == ModKind::Kiln { Some(crate::library::record(dirs, &lref(k, m))?) } else { None };
             let path = match placed {
+                _ if let Some(name) = rec.as_ref().and_then(crate::mod_package::payload) =>
+                    game_or_copy(&folder.join(name), install, mode, || copy_rel(pid, k, name))?,
                 _ if xhl_core => game_or_copy(&crate::engine_mods::xhl_core_copy(&install.path, &m.id), install, mode,
                     || crate::engine_mods::xhl_core_copy_rel(&m.id))?,
                 Some(placed) if mode != PathMode::Copy => game_or_copy(&placed, install, mode, String::new)?,
@@ -1419,9 +1422,6 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
                 _ if mode == PathMode::Copy && crate::engine_mods::run_folder(k).is_some() => run_folder_copy_rel(profile, install, k, m, &folder)?,
                 _ => game_or_copy(&folder, install, mode, || copy_rel(pid, k, &copy_name(profile, k, m, game_path.as_deref())))?,
             };
-            let path = if k == ModKind::Kiln && crate::library::record(dirs, &lref(k, m))?.file.as_deref() == Some(crate::mod_package::LIBRARY_FILE) {
-                format!("{path}/{}", crate::mod_package::LIBRARY_FILE)
-            } else { path };
             let enabled = m.enabled && !(k == ModKind::Native && crate::engines::own_loader_in(&folder)
                 .is_some_and(|(engine, _)| engine == crate::engines::Engine::Set));
             let fm = FolderMod { id: m.id.clone(), version: Some(m.version.clone()), path, hash: Some(m.hash.clone()), enabled };
@@ -1641,8 +1641,11 @@ fn sync_copies(dirs: &DataDirs, profile: &Profile, install: &GameInstall, warnin
         && *reader.get_or_init(|| runtime_profile_reader(dirs, install)) >= reader_for_game_path(k);
     for k in ModKind::ALL {
         let kdir = base.join(k.as_str());
+        if k == ModKind::Kiln { crate::engine_mods::refuse_symlink_path(&install.path, &kdir)?; }
         let wanted = list_of(&profile.mods, k).iter().filter(|m| m.enabled && !runs_placed(k, m)).map(|m| {
-            let rel = if crate::engine_mods::run_folder(k).is_some() {
+            let rel = if k == ModKind::Kiln && let Some(name) = crate::mod_package::payload(&crate::library::record(dirs, &lref(k, m))?) {
+                copy_rel(&profile.id, k, name)
+            } else if crate::engine_mods::run_folder(k).is_some() {
                 run_folder_copy_rel(profile, install, k, m, &crate::library::path_of(dirs, &lref(k, m))?)?
             } else {
                 let game_path = (k == ModKind::Emf).then(|| crate::engine_mods::game_path_of(dirs, k, m, &install.path)).flatten();
@@ -1663,6 +1666,10 @@ fn sync_copies(dirs: &DataDirs, profile: &Profile, install: &GameInstall, warnin
                         warnings.push(format!("{}:{name}: kept the unused profile copy at {}: its files are changed or unverified", k.as_str(), e.path().display()));
                         continue;
                     }
+                }
+                if k == ModKind::Kiln && crate::mod_package::is_package(&e.path()) && e.file_type()?.is_file() {
+                    std::fs::remove_file(e.path())?;
+                    continue;
                 }
                 let _cook = match hold_copy(k, &e.path(), &name) {
                     Ok(held) => held,
@@ -1695,6 +1702,11 @@ fn sync_copies(dirs: &DataDirs, profile: &Profile, install: &GameInstall, warnin
                 }
             } else {
                 let rec = crate::library::record(dirs, &lref(k, m))?;
+                if crate::mod_package::payload(&rec).is_some() {
+                    crate::engine_mods::refuse_symlink_path(&install.path, &dst)?;
+                    if crate::mod_package::place(&src, &rec, &dst)?.1 { copied += 1; }
+                    continue;
+                }
                 let output = if crate::engine_mods::run_folder(k).is_none() {
                     crate::library::own_output(&src, &rec)?.unwrap_or_default()
                 } else { Vec::new() };

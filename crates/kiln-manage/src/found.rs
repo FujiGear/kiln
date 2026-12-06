@@ -443,6 +443,21 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
         return m;
     }
     if let Some(pm) = profile_entry(cx.dirs, cx.profile, kind, d.id.as_deref(), abs) {
+        if kind == ModKind::Kiln && root.kinds.contains(&kind) && cx.profile.dropins_file().names(kind) {
+            let r = LibraryRef { kind, id: pm.id.clone(), version: pm.version.clone(), hash: pm.hash.clone() };
+            if let Ok(rec) = crate::library::record(cx.dirs, &r) {
+                let package = crate::mod_package::payload(&rec).is_some();
+                if package && abs.is_dir() {
+                    let mut m = found_loads(cx, kind, m);
+                    m.reason = "package-folder-conflict".into();
+                    m.profile_mod = Some(pm.id.clone());
+                    return m;
+                } else if !package && abs.is_file() && crate::mod_package::is_package(abs) {
+                    m.reason = "package-folder-conflict".into();
+                    return m;
+                }
+            }
+        }
         m.state = FoundState::InProfile;
         m.reason = if pm.enabled {
             "This profile has this mod too. The profile's copy loads.".into()
@@ -707,7 +722,7 @@ pub fn scan(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> FoundR
             rep.mods.push(entry(&cx, &root, &abs, &name, is_zip));
         }
     }
-    crate::mod_package::mark_folder_conflicts(&mut rep.mods);
+    if profile.dropins_file().names(ModKind::Kiln) { crate::mod_package::mark_folder_conflicts(game, &mut rep.mods); }
     rep
 }
 

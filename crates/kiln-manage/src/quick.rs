@@ -37,6 +37,12 @@ pub(crate) fn import_is_link(meta: &std::fs::Metadata) -> bool {
 /// Reject links (including cycles), special files and lossy path names before library detection can follow them.
 /// Nested archives are opaque mod assets; the library does not recursively extract them.
 pub fn validate_import_path(path: &Path) -> Result<()> {
+    validate_tree(path, crate::mod_package::is_package(path).then_some(path))
+}
+
+/// Only the package being installed uses archive integrity bounds. Files inside an ordinary mod folder are its
+/// opaque assets, even when they use the same extension. A prepared Library entry identifies its exact payload.
+pub(crate) fn validate_tree(path: &Path, package: Option<&Path>) -> Result<()> {
     let mut pending = vec![(path.to_path_buf(), 0)];
     let (mut entries, mut bytes) = (0, 0u64);
     while let Some((p, depth)) = pending.pop() {
@@ -59,7 +65,7 @@ pub fn validate_import_path(path: &Path) -> Result<()> {
                     return Err(Error::new(ErrorCode::Refused, "Too many files in this mod (limit: 10000 entries)."));
                 }
             }
-        } else if crate::mod_package::is_package(&p) {
+        } else if Some(p.as_path()) == package {
             crate::mod_package::validate(&p)?;
         } else {
             bytes = bytes.saturating_add(m.len());

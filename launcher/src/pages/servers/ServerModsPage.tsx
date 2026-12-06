@@ -76,7 +76,7 @@ function ModsView({ id, live, liveError }: { id: string; live: KilnMod[] | null;
     const out: Row[] = [];
     const used = new Set<KilnMod>();
     for (const d of disk.data ?? []) {
-      const l = live?.find((m) => m.folder === d.folder || m.id === d.id) ?? null;
+      const l = live?.find(m => m.folder === d.folder) ?? (d.folderConflict ? null : live?.find(m => m.id === d.id)) ?? null;
       if (l) used.add(l);
       out.push({ key: `${d.kind ?? "kiln"}:${d.folder}`, id: d.id, name: l?.name ?? d.id, folder: d.folder, disk: d, live: l });
     }
@@ -107,6 +107,7 @@ function ModsView({ id, live, liveError }: { id: string; live: KilnMod[] | null;
     ) },
     { key: "name", header: t("servers.modpack.mod"), sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <NameId name={r.name} id={r.id} dim={!!r.disk && !r.disk.enabled} /> },
     { key: "state", header: t("servers.list.state"), width: "86px", render: (r) => {
+      if (r.disk?.folderConflict) return <span className="k-tone-warn">{t("shell.mods.folderWins")}</span>;
       if (r.live) return <span className={`k-badge k-tone-${STATE_TONE[r.live.state] ?? "idle"}`}>{r.live.state}</span>;
       return <span className={`k-badge k-tone-${r.disk?.enabled ? "ember" : "idle"}`}>{r.disk?.enabled ? t("servers.mods.lit") : t("servers.mods.out")}</span>;
     } },
@@ -155,6 +156,7 @@ function ModDetail({ id, row, live, onEnable, onDone }: { id: string; row: Row; 
         <div style={{ fontSize: 20, fontWeight: 500, color: "var(--k-text-0)", overflowWrap: "anywhere" }}>{row.name}</div>
         <div className="k-mono k-muted" style={{ fontSize: 14.5 }}>{row.id}{(m?.version ?? d?.version) ? `, ${m?.version ?? d?.version}` : ""}</div>
       </div>
+      {d?.folderConflict && <Banner tone="warn" title={t("shell.mods.folderWins")} />}
       {m?.description && <p style={{ fontSize: 16, color: "var(--k-text-1)" }}>{m.description}</p>}
       {live && m ? <LiveActions id={id} m={m} self={self} onDone={onDone} /> : live ? null : <span className="k-hint">{t("servers.mods.startToAct")}</span>}
       {m?.error && !/\.disabled/.test(m.error) && <Banner tone={m.state === "Failed" ? "err" : "warn"} title={m.state === "Failed" ? t("servers.mods.failed") : t("servers.mods.note")}>{m.error}</Banner>}
